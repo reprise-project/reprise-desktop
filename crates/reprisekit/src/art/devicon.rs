@@ -1,7 +1,4 @@
-//! Device icons for reprise-bluetooth, 32x32, from the PNGs in
-//! [`icons`]: headphones, a headset, a speaker, a game controller, a
-//! keyboard, a mouse, a phone, a computer, and a generic device that
-//! carries the Bluetooth badge.
+//! Device icons for reprise-bluetooth, from the PNGs in [`icons`].
 
 use crate::art::icons;
 use crate::raster::Canvas;
@@ -61,8 +58,6 @@ fn grey(c: Color) -> Option<Color> {
     })
 }
 
-/// `d`'s icon. [`Device::Generic`] is the computer in [`grey`], with the
-/// Bluetooth badge over its bottom-right corner.
 pub fn draw(d: Device) -> Canvas {
     let mut c = Canvas::new(SIZE, SIZE);
     if d == Device::Generic {

@@ -1,9 +1,6 @@
-//! Ember: Blue's ember scheme as named colours and metrics.
-
 use super::*;
 use crate::theme::Color;
 
-/// Ember's scheme.
 pub const EMBER: Scheme = Scheme {
     name: "ember",
     system: System {

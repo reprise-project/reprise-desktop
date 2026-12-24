@@ -140,9 +140,8 @@ fn a_small_drops_ring_is_as_high_on_the_diagonals_as_along_the_rows() {
     assert!(off < 0.15, "{row} along a row, {diagonal} on the diagonal");
 }
 
-/// How far from a disc's centre its leading crest lies after half a
-/// second of undamped steps at `hz`: the outermost texel along the row
-/// through the centre still moved by 1% of the splash.
+/// How far out a disc's leading crest lies after half a second of undamped steps at `hz`: the
+/// outermost texel still moved by 1% of the splash.
 fn front_after_half_a_second(r: &mut GlesRenderer, fx: &WaterFx, hz: f32) -> i32 {
     let mut p = pool(r, fx, 128, 128);
     let step = Step::new(1.0, hz);
@@ -267,8 +266,7 @@ fn damping_settles_the_field() {
     assert!(p.heights(&mut r).unwrap().iter().all(|&h| h == 0.0));
 }
 
-/// The field's RMS height at the end of each of `seconds` seconds after one
-/// click, stepped at `hz` with `damping` (per reference step).
+/// The field's RMS height at the end of each second after one click.
 fn rms_each_second(
     r: &mut GlesRenderer,
     fx: &WaterFx,
@@ -341,7 +339,6 @@ render_elements! {
     Water=WaterElement,
 }
 
-/// A `w` x `h` RGB texture, `f` giving each pixel.
 fn picture(r: &mut GlesRenderer, w: i32, h: i32, f: impl Fn(i32, i32) -> [u8; 3]) -> GlesTexture {
     let mut bytes = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
@@ -354,8 +351,7 @@ fn picture(r: &mut GlesRenderer, w: i32, h: i32, f: impl Fn(i32, i32) -> [u8; 3]
         .unwrap()
 }
 
-/// Draw `el` on a `w` x `h` output turned by `t` and read the output
-/// back as seen (upright), RGB, row by row.
+/// Read back as seen (upright), RGB, row by row.
 fn shoot(r: &mut GlesRenderer, el: WaterElement, w: i32, h: i32, t: Transform) -> Vec<[u8; 3]> {
     let mode = t.transform_size(Size::<i32, Physical>::from((w, h)));
     let mut target: GlesTexture = r
@@ -672,7 +668,6 @@ fn an_unchanged_field_reports_no_damage() {
     );
 }
 
-/// The wallpaper drawn through `p` on a 64 x 48 output.
 fn through(r: &mut GlesRenderer, fx: &WaterFx, p: &Pool, wall: &GlesTexture) -> Vec<[u8; 3]> {
     let geo = Rectangle::from_size((64, 48).into());
     let el = p

@@ -24,12 +24,11 @@ const ICON_GAP: i32 = 4;
 const PROMPT_AT: Rect = Rect::new(54, 12, 327, LINE_H);
 const FILE_AT: Rect = Rect::new(54, 38, 327, LINE_H);
 const FILE_NAME_X: i32 = 90;
-/// How much narrower a link is counted than drawn, so its lines still fit at another scale's glyph
-/// widths.
+/// So a link's lines still fit at another scale's glyph widths.
 const LINK_SLACK: i32 = 6;
 /// Between the label of a link's host and the host.
 const HOST_GAP: i32 = 4;
-/// The most lines a link takes; a longer one ends in "...".
+/// A longer link ends in "...".
 const LINK_LINES: i32 = 8;
 const GROUP_R: Rect = Rect::new(9, 66, 368, 288);
 const GROUP_LABEL: (i32, i32) = (18, 61);
@@ -40,7 +39,6 @@ const CANCEL_R: Rect = Rect::new(291, 363, BUTTON_W, BUTTON_H);
 
 pub const CLIENT: (i32, i32) = (390, 395);
 
-/// The client's size with its text grown by `cm.text`.
 pub fn client(cm: &ControlMetrics) -> (i32, i32) {
     cm.text.size(CLIENT)
 }
@@ -49,8 +47,7 @@ pub fn title() -> String {
 }
 pub const ICON: &str = "system-run";
 pub const PROGRAM_ICON: &str = "application-x-executable";
-/// What the chooser picks a program for: the heading names it, and only a file or a link has
-/// the "Always use" box.
+/// The heading names it, and only a file or a link has the "Always use" box.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Target {
     #[default]
@@ -73,7 +70,6 @@ impl Target {
     }
 }
 
-/// The heading over the programs.
 pub fn prompt(target: Target) -> String {
     tr!("openwith-prompt", target = target.key())
 }
@@ -86,7 +82,6 @@ pub fn others() -> String {
 pub fn group() -> String {
     tr!("openwith-group")
 }
-/// The check box under the programs.
 pub fn always(target: Target) -> String {
     tr!("openwith-always", target = target.key())
 }
@@ -163,8 +158,7 @@ pub struct Layout {
 pub enum Event {
     None,
     Redraw,
-    /// The host picks a program file and hands it to `add_program`.
-    /// OK with this program picked; `always` is the box.
+    /// OK; `always` is the box.
     Choose {
         id: String,
         always: bool,
@@ -176,8 +170,7 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenWith {
     pub file: String,
-    /// The host a link leads to, on a line of its own under it, as a long link can hide it; empty
-    /// for none.
+    /// The host a link leads to, on its own line, as a long link can hide it; empty for none.
     pub host: String,
     pub target: Target,
     pub list: GroupList<Program>,
@@ -188,18 +181,16 @@ pub struct OpenWith {
     thumb: ThumbDrag,
     /// The list's rows in view at the last layout's text size: what the keys page and scroll by.
     rows: std::cell::Cell<usize>,
-    /// The client height the box must fit in, at its text size: on a short screen the list gives
-    /// up height, down to [`MIN_ROWS`] rows, and what lies under it moves up.
+    /// The client height the box must fit in: the list gives up height, down to [`MIN_ROWS`] rows.
     pub room: Option<i32>,
 }
 
-/// A program's name with `tell` (what tells it from another program of its name, such as its
-/// maker or its desktop-file id's stem) after it.
+/// `tell` is what tells the program from another of its name, such as its maker.
 pub fn tagged(name: &str, tell: &str) -> String {
     tr!("openwith-same-name", name = name, tell = tell)
 }
 
-/// How a program was installed, when its desktop entry says: its tell next to a twin of its name.
+/// How a program was installed, when its desktop entry says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Origin {
     Snap,
@@ -208,7 +199,7 @@ pub enum Origin {
 }
 
 impl Origin {
-    /// The word [`tagged`] shows for a program installed this way.
+    /// The tell for [`tagged`].
     pub fn tell(self) -> String {
         match self {
             Origin::Snap => tr!("openwith-origin-snap"),
@@ -218,8 +209,7 @@ impl Origin {
     }
 }
 
-/// The names a list of `programs`, each `(name, tell)`, shows: a name listed more than once
-/// [`tagged`] with each one's tell.
+/// The names of `programs`, each `(name, tell)`, one listed more than once [`tagged`].
 pub fn told_apart_each(programs: &[(&str, &str)]) -> Vec<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for &(name, _) in programs {
@@ -297,8 +287,7 @@ fn redraw_if(changed: bool) -> Event {
 }
 
 impl OpenWith {
-    /// The chooser for `file`, its first recommended program picked; with none recommended
-    /// nothing is, and OK waits for a pick.
+    /// Picks the first recommended program; with none, OK waits for a pick.
     pub fn new(file: &str, recommended: Vec<Program>, others: Vec<Program>) -> OpenWith {
         OpenWith {
             file: file.into(),
@@ -326,8 +315,7 @@ impl OpenWith {
         self.chosen().is_some()
     }
 
-    /// Replace the programs, keeping the pick when its id is still
-    /// listed; otherwise the pick is [`OpenWith::new`]'s.
+    /// Keeps the pick while its id is still listed.
     pub fn set_programs(&mut self, recommended: Vec<Program>, others: Vec<Program>) {
         let keep = self.chosen().map(|p| p.id.clone());
         self.list = programs_list(recommended, others);
@@ -369,7 +357,7 @@ impl OpenWith {
         self.list.select(last, self.rows.get());
     }
 
-    /// Whether the "Always use" box is there: a program for log on has no kind of file to keep.
+    /// A program for log on has no kind of file to keep.
     fn shows_always(&self) -> bool {
         self.target != Target::Startup
     }
@@ -458,8 +446,7 @@ impl OpenWith {
                 };
                 redraw_if(self.list.step(delta, self.rows.get()))
             }
-            // Hosts flatten one-character inserts to `Key::Char` (`form::flat_key`)
-            // and drop longer ones, so no raw `Key::Edit` insert lands here.
+            // `form::flat_key` makes one-character inserts `Key::Char`; hosts drop longer ones.
             Key::Char(c) if self.focus == Focus::List => self.type_ahead(c),
             _ => Event::None,
         }
@@ -501,12 +488,12 @@ impl OpenWith {
         }
     }
 
-    /// A reader asked to see list row `row`: it scrolls in and nothing is picked.
+    /// A reader's ScrollIntoView: nothing is picked.
     pub fn reveal(&mut self, row: usize) -> Event {
         redraw_if(self.list.reveal(row, self.rows.get()))
     }
 
-    /// A reader's Focus on what `hit` names: it takes the keyboard as Tab gives it, unpressed.
+    /// A reader's Focus: as Tab gives it, nothing pressed.
     pub fn focus_on(&mut self, hit: Option<Hit>) -> Event {
         let f = match hit {
             Some(Hit::List(_)) => Focus::List,
@@ -601,8 +588,7 @@ impl OpenWith {
         }
     }
 
-    /// How many lines the file or link takes: a link shows whole, wrapped, as far as the list keeps
-    /// its [`MIN_ROWS`].
+    /// A link wraps whole, as far as the list keeps its [`MIN_ROWS`].
     fn link_lines(&self, text: &TextRenderer, px: u32, cm: &ControlMetrics) -> i32 {
         if self.target != Target::Link || self.file.is_empty() {
             return 1;
@@ -627,9 +613,8 @@ impl OpenWith {
         let moved = |r: Rect| Rect::new(r.x + origin.0, r.y + origin.1, r.width, r.height);
         let full = moved(u.rect(LIST));
         let keep = 4 + MIN_ROWS * u.len(grouplist::ROW_H);
-        // With no file named, the group moves up into the File: line's place, kept below the
-        // icon, which does not grow with the text, and the list takes the height. A link's further
-        // lines push the group down.
+        // With no file named the group moves up into the File: line's place, but stays below the icon,
+        // which does not grow with the text.
         let more = self.link_lines(text, px, cm) - 1;
         let lift = match self.file.is_empty() {
             true => {
@@ -658,7 +643,6 @@ impl OpenWith {
         };
         let (plain_group, _) = split_mnemonic(&group());
         let (plain_always, _) = split_mnemonic(&always(self.target));
-        // The box grows with the text, centred down the label's grown line.
         let line = at(Rect::new(
             CHECK_AT.0,
             CHECK_AT.1,
@@ -1006,9 +990,6 @@ mod tests {
         assert!(o.ok_enabled());
     }
 
-    /// At 200% text the client, the list and the buttons grow, the list's rows with them; the
-    /// check box doubles on its label's line, the icon keeps its 32 px, and Page Down
-    /// steps by the rows the grown list shows.
     #[test]
     fn a_grown_chooser_grows_its_rects_and_rows() {
         let mut o = sample();
@@ -1032,9 +1013,7 @@ mod tests {
         assert_eq!(ok, Some(grouplist::Hit::Row(o.list.top + 1)));
     }
 
-    /// At 125% on a 540-line screen the window holds a 453 px client: the list gives up the
-    /// rest, so the box, Browse..., OK and Cancel stay inside, and a client too short for that
-    /// leaves the list three rows.
+    /// At 125% on a 540-line screen the window holds a 453 px client.
     #[test]
     fn a_short_client_takes_its_height_from_the_list() {
         let mut o = sample();
@@ -1078,8 +1057,6 @@ mod tests {
         );
     }
 
-    /// A URL that names no file leaves the File: line out, on screen and for a reader, and the
-    /// group moves up into its place.
     #[test]
     fn an_empty_file_gives_the_file_line_to_the_list() {
         let theme = Theme::default();
@@ -1916,8 +1893,7 @@ mod tests {
             "list inside is window colour"
         );
         let sel_y = l.list.inner.y + 18 + 9;
-        // A px left of the label, inside the selection's lead-in padding,
-        // so the check never lands on a glyph's own ink.
+        // Left of the label, clear of its ink.
         assert_eq!(
             c.get(f.x + 44, sel_y),
             cs.hilight.argb(),
@@ -2016,9 +1992,7 @@ mod tests {
         );
     }
 
-    /// A focused button or box wears its dotted rectangle only once the
-    /// keyboard is used, and never in an inactive window; the default
-    /// ring still follows the focus.
+    /// The default ring still follows the focus.
     #[test]
     fn focus_rectangles_wait_for_the_keyboard() {
         let cs = Theme::default().colors;

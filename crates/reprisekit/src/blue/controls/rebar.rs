@@ -1,5 +1,5 @@
-//! The rebar's parts: [`Part::Rebar`], the background behind every band (one 320x13 frame), and
-//! [`Part::RebarBand`], the line along the top of each band after the first (one 1x2 frame).
+//! The rebar's parts: the background behind every band, and the line along the top of each band
+//! after the first.
 
 use crate::blue::scheme::{Face, stops};
 use crate::blue::{Tone, Variant};

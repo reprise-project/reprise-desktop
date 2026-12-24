@@ -1,8 +1,6 @@
-//! Blue's security page: the welcome screen's bands with the Reprise mark left of the middle rule
-//! and the items right of it, each a tile with its mark and words, wearing the tiles' band while
-//! focused or under the pointer. Turn off computer sits where the lock has it, ringed while
-//! focused; Cancel, the look's push button that `interfaces::security` draws, at the bottom
-//! band's right end.
+//! Blue's security page: the welcome screen's bands and mark, with the items as tiles right of the
+//! middle rule. `interfaces::security` draws Cancel, the look's push button, at the bottom band's
+//! right end.
 
 use super::{
     POWER, POWER_GAP, POWER_X, Pen, SIDE_GAP, TILE_GAP, TILE_PAD, TILE_W, cached_backdrop,
@@ -24,7 +22,6 @@ const ROW_H: i32 = POWER + 2 * TILE_PAD;
 const CANCEL: (i32, i32) = (75, 23);
 const CANCEL_PAD: i32 = 8;
 
-/// Each item's tile.
 fn tile_of(i: Item) -> (Hue, Mark) {
     match i {
         Item::Lock => (Hue::Amber, Mark::Padlock),

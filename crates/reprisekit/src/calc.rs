@@ -12,24 +12,21 @@ pub fn evaluate(text: &str) -> Option<f64> {
     parse(text).and_then(|(v, ops)| (ops > 0).then_some(v))
 }
 
-/// The finite value of `text`, a plain number included: what Calculator's `=` shows and the
-/// amount in front of a unit.
+/// A plain number counts too, unlike in [`evaluate`].
 pub fn value(text: &str) -> Option<f64> {
     parse(text).map(|(v, _)| v)
 }
 
-/// Why an expression has no finite value, named by the first operation on finite operands
-/// that left them.
+/// Named by the first operation on finite operands that left the finite numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
-    /// A division by zero, or zero to a negative power.
+    /// Zero to a negative power, too.
     DivideByZero,
     Overflow,
     Invalid,
 }
 
-/// The finite value of `text`, a plain number included, or why it has none; None when it does
-/// not parse.
+/// A plain number counts; None when `text` does not parse.
 pub fn checked_value(text: &str) -> Option<Result<f64, Fault>> {
     let mut p = Parser::new(text)?;
     let v = p.expr()?;
@@ -40,7 +37,7 @@ pub fn checked_value(text: &str) -> Option<Result<f64, Fault>> {
     })
 }
 
-/// The finite value of `text` and how many operators and calls it took.
+/// The value and how many operators and calls it took.
 fn parse(text: &str) -> Option<(f64, usize)> {
     parse_any(text).filter(|(v, _)| v.is_finite())
 }
@@ -51,10 +48,10 @@ fn parse_any(text: &str) -> Option<(f64, usize)> {
     (p.at == p.tokens.len()).then_some((v, p.ops))
 }
 
-/// `text` with the locale's `seps` read as the calculator does: a group separator before
-/// exactly three digits in a number's whole part is dropped (never after a lone leading 0),
-/// and the decimal separator, a point or a comma anywhere else is the point. None when a
-/// number then holds two points ("1.234,5" read with English separators).
+/// `text` with the locale's `seps` read as the calculator does: a group separator before exactly
+/// three digits goes (never after a lone leading 0); the decimal separator, or any other comma or
+/// point, is the point. None when a number then holds two points ("1.234,5" read with English
+/// separators).
 pub fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
     let one = |s: &str| {
         let mut c = s.chars();
@@ -99,12 +96,11 @@ pub fn ungrouped(text: &str, seps: &Separators) -> Option<String> {
     Some(out)
 }
 
-/// `text`, which writes the point as `.`, with the decimal separator of `seps` in its place.
 pub fn with_decimal(text: &str, seps: &Separators) -> String {
     text.replace('.', &seps.decimal)
 }
 
-/// `a op b` for `op` one of `+ - * / % ^` (`%` is the remainder); NaN for any other `op`.
+/// `%` is the remainder; an unknown `op` gives NaN.
 pub fn apply(op: char, a: f64, b: f64) -> f64 {
     match op {
         '+' => a + b,
@@ -117,16 +113,15 @@ pub fn apply(op: char, a: f64, b: f64) -> f64 {
     }
 }
 
-/// `v` to 12 significant digits, without trailing zeros; tiny values, and values past
-/// [`EXACT_MAX`] whose last digits an f64 cannot hold, in exponent form.
+/// 12 significant digits without trailing zeros; tiny values and those past [`EXACT_MAX`] take
+/// exponent form.
 pub fn format(v: f64) -> String {
     format_sig(v, 12)
 }
 
-/// 2^53: every whole number up to it is exact in an f64, written out in full.
+/// 2^53: every whole number up to it is exact in an f64.
 const EXACT_MAX: f64 = 9_007_199_254_740_992.0;
 
-/// `v` to `sig` significant digits, as `format`.
 pub fn format_sig(v: f64, sig: usize) -> String {
     if v == 0.0 {
         return "0".into();
@@ -247,7 +242,6 @@ impl Parser {
         })
     }
 
-    /// `a op b`, noting the fault when it is the first operation to leave the finite numbers.
     fn apply(&mut self, op: char, a: f64, b: f64) -> f64 {
         let v = apply(op, a, b);
         if self.fault.is_none() && !v.is_finite() && a.is_finite() && b.is_finite() {

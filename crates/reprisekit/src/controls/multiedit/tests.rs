@@ -635,7 +635,7 @@ fn view_follows_the_caret_and_clicks_land() {
     assert_eq!(v.top, 7 - lay.rows);
     let q = pos_at(&text, &m, &t, &lay, v, 4, lay.inner.y + 1 + 13 + 3, 1);
     assert_eq!(q, p(v.top + 1, 0));
-    // Draws without panicking, caret on the last row.
+    // Caret on the last row.
     let mut c = Canvas::new(200, 60);
     draw(
         &mut c,
@@ -932,8 +932,6 @@ fn place_inside_a_zwj_sequence_snaps_to_its_start() {
     assert_eq!(t.caret(), p(0, 1));
 }
 
-/// Replace All rewrites the whole document and must not run over its own output: replacing "a"
-/// with "aa" terminates and reports 3.
 #[test]
 fn replace_all_does_not_rerun_over_its_own_output() {
     let mut lines = vec!["a b a".to_string(), "a".to_string()];
@@ -1255,8 +1253,6 @@ fn a_caret_scrolled_out_of_view_blinks_in_one_pixel() {
     assert_eq!(blinks(0, Caret::Unfocused), None);
 }
 
-/// The A's foot inks the pen's column: the caret and the drop point stand in the free column left
-/// of it.
 #[test]
 fn the_caret_and_the_drop_point_stand_off_a_stem_on_their_pen() {
     crate::pins::fonts();
@@ -1374,8 +1370,6 @@ fn a_sideways_scroll_steps_character_cells_to_the_text_end() {
     );
 }
 
-/// At scale 2 the selected part of a line draws over the line in the same places, so no ink of
-/// the line's colour shows inside the highlight, whatever char ends the selection.
 #[test]
 fn a_selection_at_scale_2_shows_no_line_ink_inside_its_highlight() {
     crate::pins::fonts();
@@ -1490,7 +1484,6 @@ fn a_rows_last_glyph_draws_at_scale_2_where_it_draws_with_a_char_after_it() {
     assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
-/// Left of a row's selected last char the box shows what it shows when a char follows it.
 #[test]
 fn a_selected_last_glyph_at_scale_2_keeps_its_ink_inside_its_highlight() {
     crate::pins::fonts();
@@ -1507,9 +1500,8 @@ fn a_selected_last_glyph_at_scale_2_keeps_its_ink_inside_its_highlight() {
     assert!(dark.is_empty(), "{}", dark.join("\n"));
 }
 
-/// Each printable ASCII char, in Tahoma and DejaVu Sans, mono and antialiased, 11 and 13 px, with
-/// `f` drawing a flat box at `r` holding a given text scrolled `left` px, as device pixels of a
-/// 240x60 scale 2 canvas (480 a row), and the width of a space.
+/// As [`each_row_end`], for a flat box at a rect, scrolled across, on a 240x60 canvas at scale 2
+/// (480 a row), and the width of a space.
 fn each_row_start(mut f: impl FnMut(char, &dyn Fn(&str, Rect, i32) -> Vec<u32>, i32, &str)) {
     let cs = &Theme::default().colors;
     for (family, antialias) in ["Tahoma", "DejaVu Sans"]
@@ -1572,8 +1564,6 @@ fn a_rows_first_glyph_draws_at_scale_2_where_it_draws_with_a_char_before_it() {
     assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
-/// Scrolled across, a box shows inside its text clip what an unscrolled box that far left shows:
-/// no glyph moves as it reaches the clip's left edge.
 #[test]
 fn a_box_scrolled_at_scale_2_draws_its_glyphs_where_their_pens_put_them() {
     crate::pins::fonts();
@@ -1724,8 +1714,7 @@ fn a_caret_past_a_widened_highlight_at_scale_2_blinks_in_its_damage_and_clip() {
     }
 }
 
-/// Rows starting and ending with digits inked from their first column and with descenders, for
-/// selections that start and end at row edges.
+/// Rows with ink at their very edges and with descenders.
 const EDGE_ROWS: &str = "8605\ngjpqy\n8605 gjpqy\ngjpqy 8605";
 const EDGE_SELECTIONS: [((usize, usize), (usize, usize)); 6] = [
     ((0, 0), (3, 10)),
@@ -1736,9 +1725,6 @@ const EDGE_SELECTIONS: [((usize, usize), (usize, usize)); 6] = [
     ((3, 0), (3, 10)),
 ];
 
-/// A selection over rows keeps every selected glyph's edge on the highlight, left, right, above
-/// and below, with "8605" and "gjpqy" at the rows' starts and ends, Tahoma and DejaVu Sans at 11
-/// and 13 px, scale 1 and 2.
 #[test]
 fn a_selection_over_rows_keeps_its_glyphs_edges_on_the_highlight() {
     crate::pins::fonts();
@@ -1820,8 +1806,6 @@ fn a_selection_over_rows_keeps_its_glyphs_edges_on_the_highlight() {
     );
 }
 
-/// Rows selected from their start share the inset column left of the text as their left edge,
-/// whether or not their first glyph inks its pen's column.
 #[test]
 fn rows_selected_from_their_start_share_one_left_edge() {
     crate::pins::fonts();
@@ -1861,8 +1845,6 @@ fn rows_selected_from_their_start_share_one_left_edge() {
     }
 }
 
-/// Without the focus the box hides its selection and keeps its caret where it was; the focus
-/// coming back shows the selection again.
 #[test]
 fn an_unfocused_box_hides_its_selection() {
     crate::pins::fonts();
@@ -1905,8 +1887,6 @@ fn an_unfocused_box_hides_its_selection() {
     );
 }
 
-/// The fixed-pitch face's accented capitals stand taller than a 13 px row: their accents ink the
-/// pixel row above each line, the inset over the first.
 #[test]
 fn accents_over_capitals_ink_above_a_row_shorter_than_them() {
     crate::pins::fonts();
@@ -2047,8 +2027,6 @@ fn a_one_mib_line_measures_a_bounded_slice() {
     }
 }
 
-/// A row longer than the cut draws only its steps in view, each glyph where the whole row puts
-/// it: it draws as its short start does, at both scales.
 #[test]
 fn a_long_row_draws_its_part_in_view_as_a_short_row_does() {
     crate::pins::fonts();
@@ -2198,8 +2176,6 @@ fn a_key_typed_on_a_one_mib_line_lays_out_a_bounded_slice() {
     assert_eq!(t.line_steps(&text, &m, 0).as_deref(), Some(&fresh[..]));
 }
 
-/// Edits patch a long line's steps in place; the patched table is the one the line lays out
-/// afresh.
 #[test]
 fn edits_to_a_long_line_patch_its_steps_as_a_fresh_layout_has_them() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -2245,7 +2221,7 @@ fn edits_to_a_long_line_patch_its_steps_as_a_fresh_layout_has_them() {
     check(&t, "three edits before a layout");
 }
 
-/// A form memo draws at device px and is read at 1x: each pass keeps its own widths.
+/// A form memo draws at device px and is read at 1x.
 #[test]
 fn passes_at_two_font_sizes_keep_each_one_s_widths() {
     use crate::access::{ROOT, Tree};

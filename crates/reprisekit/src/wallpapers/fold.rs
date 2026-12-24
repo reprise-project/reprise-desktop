@@ -95,8 +95,8 @@ fn draw(w: usize, h: usize, v: &str, seed: u32) -> Vec<C> {
     // Tone at a point, the facet it lies on (half-row, half-pleat) and
     // whether a crease passes within a pixel or two.
     let tone = |x: f32, y: f32| -> (f32, (i32, i32), bool) {
-        // Fold depth: a wave of folding crossing the sheet on a diagonal,
-        // flat in the top-left corner and easing off at the bottom right.
+        // A wave of folding on a diagonal, flat in the top-left corner and easing off at the bottom
+        // right.
         let band = (x * 0.75 + y * 0.66 - 0.3) / 0.42;
         let a = depth * (-band * band).exp() * smoothstep(-0.9, 0.2, x);
         let (x, y) = (rc * x - rs * y, rs * x + rc * y);

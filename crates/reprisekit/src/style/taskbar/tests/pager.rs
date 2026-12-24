@@ -412,8 +412,6 @@ fn a_dimmed_number_follows_the_text_contrast() {
     });
 }
 
-/// A dimmed label's colour glyphs dim with its ink: each pixel is the full-strength drawing laid
-/// over the bar at the label's alpha, at each text contrast.
 #[test]
 fn a_dimmed_label_dims_its_colour_glyphs_too() {
     use crate::text::Contrast;

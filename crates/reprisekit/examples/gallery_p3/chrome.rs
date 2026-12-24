@@ -1,5 +1,3 @@
-//! Window frames and the taskbar in the column's variant.
-
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
 use reprisekit::look;
 use reprisekit::raster::{Canvas, Rect};

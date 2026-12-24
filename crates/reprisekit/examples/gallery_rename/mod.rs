@@ -1,6 +1,5 @@
-//! The Rename dialog for several items in Classic, Blue and Glass light and dark, replacing with
-//! a clash, with a text in front, numbering and by date taken, then a drive name's limit balloon with its stem up and down, written to
-//! `target/reprisekit-gallery-rename@<scale>.png`.
+//! The Rename dialog for several items in each mode, then a drive name's limit balloon with its
+//! stem up and down.
 
 use crate::interfaces;
 use reprisekit::controls::batchrename::{self, Fields, Row, Scheme};

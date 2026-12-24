@@ -1,4 +1,4 @@
-//! The explorer bar's title strip with its close box at rest, lit and held, over a white body, beside the file dialog's places bar panel.
+//! The explorer bar's title strip with its close box in each state, beside the places bar panel.
 
 use reprisekit::controls::explorerbar::{self, ExplorerBar};
 use reprisekit::controls::placesbar::{self, Place, PlacesBar};

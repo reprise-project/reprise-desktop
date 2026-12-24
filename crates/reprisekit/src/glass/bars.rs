@@ -111,10 +111,9 @@ const PRESSED_FACE: [Color; 4] = [
 ];
 const GREYED_FACE: Color = Color::rgb(0xF3, 0xF4, 0xF4);
 
-/// A part's painter at a scale.
+/// Takes the scale.
 type Paint = fn(i32) -> PartImage;
 
-/// Each bar part with its painter.
 pub fn parts() -> [(Part, Paint); 8] {
     [
         (Part::ProgressBar, bar_part),
@@ -139,8 +138,7 @@ fn progress_fill_part(d: i32) -> PartImage {
     fill_part(&PROGRESS_FILL, d)
 }
 
-/// The teal fill of a share bar ([`crate::look::widgets::draw_share_bar`]), in the progress
-/// fill's shape.
+/// For a share bar ([`crate::look::widgets::draw_share_bar`]), in the progress fill's shape.
 fn share_fill_part(d: i32) -> PartImage {
     fill_part(&SHARE_FILL, d)
 }
@@ -152,8 +150,7 @@ fn fill_part(ink: &Fill, d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// A white band, clear at both ends and brightest mid-way, as tall as the fill and stretched
-/// with its rows.
+/// A white band, clear at both ends and brightest mid-way; stretched with the fill's rows.
 fn glint_part(d: i32) -> PartImage {
     let band = draw(GLINT_W, FILL_H, d, |x, _| {
         let across = (centre(x as i32, d) + 0.5) / f64::from(GLINT_W);
@@ -1147,8 +1144,7 @@ mod tests {
         }
     }
 
-    /// Every state of the upright thumb drawn into a `w` x `h` rect at
-    /// (1, 0), one under the other, on a canvas a column wider each side.
+    /// Every state of the upright thumb, `w` x `h`, one under the other.
     fn thumb_v_in(w: i32, h: i32, d: i32) -> Canvas {
         let img = part(d, Part::TrackbarThumbV);
         let n = THUMB_STATES.len() as i32;

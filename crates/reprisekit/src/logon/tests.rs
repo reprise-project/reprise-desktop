@@ -3,15 +3,14 @@ use crate::access::accesskit::Role;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
-/// The longest client list a lock's notice names: the longest IPv6 address, and two more.
+/// The longest IPv6 address, and two more.
 pub(crate) const LONGEST_CLIENTS: [&str; 3] = [
     "fd12:3456:789a:bcde:f012:3456:789a:bcde",
     "192.0.2.7",
     "192.0.2.8",
 ];
 
-/// Each notice a look's message area must hold whole: dated or not, under Caps Lock or not,
-/// with no address, the longest one, and the longest list.
+/// Notices a message area must hold whole: (dated, under Caps Lock, clients).
 pub(crate) fn remote_notices() -> Vec<(bool, bool, &'static [&'static str])> {
     let lists: [&'static [&'static str]; 3] = [&[], &LONGEST_CLIENTS[..1], &LONGEST_CLIENTS];
     let mut all = Vec::new();
@@ -23,9 +22,8 @@ pub(crate) fn remote_notices() -> Vec<(bool, bool, &'static [&'static str])> {
     all
 }
 
-/// `m` as it asks for a new password that an administrator wants: the reason and whose password it
-/// is beside the question, for a short and for the longest user name, with Caps Lock and the
-/// layout badge or without.
+/// `m` asking for a new password an administrator wants, for a short and the longest user name,
+/// with and without Caps Lock and the badge.
 pub(crate) fn asked_for_a_new_password(m: &Logon) -> Vec<(String, Logon)> {
     let mut all = Vec::new();
     for user in ["jo", "maximiliane-von-hohenzollern-sig"] {
@@ -47,7 +45,7 @@ pub(crate) fn asked_for_a_new_password(m: &Logon) -> Vec<(String, Logon)> {
     all
 }
 
-/// The Caps Lock notice when it shows, then the text `m` shows whole, on one line.
+/// The Caps Lock notice, if shown, then `m`'s whole text, on one line.
 pub(crate) fn whole(m: &Logon) -> String {
     let caps = m.caps_lock.then(text::caps_lock);
     let said: Vec<String> = caps.into_iter().chain(m.whole_texts()).collect();

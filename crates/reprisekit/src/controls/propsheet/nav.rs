@@ -133,9 +133,7 @@ pub(super) fn nav_key(
     }
 }
 
-/// A press on tab `i`: a closed tab opens (see [`nav_key`]); the open one takes
-/// the focus onto the strip. With `list`, a press on a closed page's row also
-/// focuses the list.
+/// A press on the open tab focuses the strip; with `list`, one on a closed page's row does too.
 pub(super) fn nav_click(tabs: &mut TabStrip, pages: &mut [Form], i: usize, list: bool) -> StripKey {
     if i >= tabs.labels.len() {
         return StripKey::None;
@@ -157,9 +155,7 @@ pub(super) fn nav_click(tabs: &mut TabStrip, pages: &mut [Form], i: usize, list:
     StripKey::Moved
 }
 
-/// Whether a key press steps the sheet's pages, as `ctrl_tab` for
-/// [`PropSheet::key`]: `Some(false)` for Ctrl+Tab and Ctrl+Page Down,
-/// `Some(true)` for Ctrl+Shift+Tab and Ctrl+Page Up.
+/// The `ctrl_tab` of [`PropSheet::key`] that a key press stands for.
 pub fn page_step(sym: u32, ctrl: bool, shift: bool) -> Option<bool> {
     use crate::textedit::keysym;
     if !ctrl {
@@ -175,8 +171,7 @@ pub fn page_step(sym: u32, ctrl: bool, shift: bool) -> Option<bool> {
     }
 }
 
-/// Whether a key press is Ctrl+F, which puts the keyboard in the page list's search field
-/// ([`PropSheet::focus_search`]).
+/// Ctrl+F, which calls [`PropSheet::focus_search`].
 pub fn find_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> bool {
     const LETTER_F: u32 = 0x66;
     // Caps Lock sends the capital.
@@ -184,17 +179,15 @@ pub fn find_key(sym: u32, ctrl: bool, shift: bool, alt: bool) -> bool {
     ctrl && !shift && !alt && matches!(sym, LETTER_F | CAPITAL_F)
 }
 
-/// After a press on the open `page`: a control that took the focus takes it from
-/// the strip.
+/// After a press: a control that took the focus takes it from the strip.
 pub(super) fn page_clicked(tabs: &mut TabStrip, page: &Form) {
     if page.focus().is_some() {
         tabs.focused = false;
     }
 }
 
-/// The open tab changed from `was`: the page left behind releases the pointer,
-/// the new tab is no longer lit, and the new page's opening stop
-/// ([`Form::focus_start`]) takes the focus unless the strip holds it.
+/// After the open tab changed from `was`. The new page's opening stop ([`Form::focus_start`])
+/// takes the focus unless the strip holds it.
 pub(super) fn turned(tabs: &mut TabStrip, pages: &mut [Form], was: usize) {
     if let Some(old) = pages.get_mut(was) {
         old.cancel_pointer();

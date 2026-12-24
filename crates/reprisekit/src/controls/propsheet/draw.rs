@@ -14,11 +14,7 @@ const PANE_PAST: i32 = 3;
 /// The heading's indent from the page's edge, where a page's group boxes start.
 pub(super) const HEADING_IN: i32 = 14;
 
-/// Draw the sheet onto a canvas already filled with face: the page, the tabs (or
-/// the search field, the list and the open page's name, over the band the buttons sit in under a
-/// look with one, under the nav row while it is on), then the open page's controls and buttons.
-/// While the list's keys rest on a link, its name heads a page that holds a line saying Enter
-/// starts it, and the buttons.
+/// `c` is already filled with face.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -28,9 +24,7 @@ pub fn draw(
     px: u32,
 ) {
     let s = p.s;
-    // The list's scrollbar is the look's width, which the layout reads from the
-    // open page: keep the look on every page so a page opened next lays the list
-    // out as drawn.
+    // The layout reads the look's scrollbar width off the open page, so every page keeps the look.
     for page in &sheet.pages {
         page.drawn_with(p);
     }
@@ -46,8 +40,6 @@ pub fn draw(
         }
         Nav::Tabs => *p,
     };
-    // A list sheet under a look with page inks is a settings page: the list stands in a side
-    // pane and the page has no frame of its own.
     let inks = page::inks(p).filter(|_| sheet.is_list());
     if inks.is_none() {
         draw_page(c, p, page);
@@ -83,8 +75,7 @@ pub fn draw(
                 let title = l.title.scaled(s);
                 match &inks {
                     Some(inks) => {
-                        // The heading is a third larger than the row it sits on: centred
-                        // on it, it reaches as far above as below.
+                        // Centred on the row, a third larger than it.
                         let (dx, dy) = (sheet.units().len(HEADING_IN) * s, title.height / 6 + s);
                         let (w, h) = (title.width - dx, title.height + 2 * dy);
                         let r = Rect::new(title.x + dx, title.y - dy, w, h);
@@ -116,8 +107,6 @@ pub fn draw(
         .draw(c, p, &sheet.view_frame(), &sheet.page_view(l.page));
 }
 
-/// The nav row over the frame's glass; the address's open lists come last
-/// ([`draw_popups`]).
 fn draw_row(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -144,7 +133,6 @@ pub fn draw_popups(c: &mut Canvas, text: &TextRenderer, p: &Paint, sheet: &PropS
     }
 }
 
-/// The open page's combo list or colour popup.
 impl Hosted for PropSheet {
     fn spots(&self) -> Vec<Spot> {
         self.open().spots()

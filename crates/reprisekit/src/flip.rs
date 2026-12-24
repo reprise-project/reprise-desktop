@@ -1,6 +1,11 @@
-//! The 3D switcher (Super+Tab) model: windows tilted into a stack receding up and to the left, the front card at the lower right, the entry in front selected. The host lists the entries and steps them with [`crate::switcher::step`].
-//! Entry `k` sits at depth `k - pos`, wrapped into -1 (exclusive) to `len - 1`; depth 0 is the front card and a card between -1 and 0 is on its way from front to back, so animating `pos` between whole numbers rolls the stack. Each card's picture maps to the screen by a [`Homography`]; hosts draw through the inverse and hit test with [`hit`].
-//! On opening and closing, cards fly between the windows' places and the stack along each [`Pose`]; [`fly`] lays them out anywhere on that way.
+//! The 3D switcher (Super+Tab) model: windows tilted into a stack receding up and to the left, the
+//! selected entry in front at the lower right. The host steps the entries with
+//! [`crate::switcher::step`].
+//!
+//! Entry `k` sits at depth `k - pos`, wrapped into -1 (exclusive) to `len - 1`: depth 0 is the
+//! front card and a card between -1 and 0 is on its way from front to back, so animating `pos`
+//! between whole numbers rolls the stack. Hosts draw each card's picture through the inverse of its
+//! [`Homography`].
 
 use crate::raster::Rect;
 
@@ -10,7 +15,7 @@ use crate::raster::Rect;
 pub struct Homography(pub [[f64; 3]; 3]);
 
 impl Homography {
-    /// Where `(u, v)` lands, or None behind the eye.
+    /// None behind the eye.
     pub fn map(&self, u: f64, v: f64) -> Option<(f64, f64)> {
         let [a, b, c] = self.0;
         let w = c[0] * u + c[1] * v + c[2];
@@ -23,7 +28,7 @@ impl Homography {
         ))
     }
 
-    /// The most a short line at `(u, v)` grows on the way, whichever way it runs.
+    /// The most a short line at `(u, v)` grows, whichever way it runs.
     fn stretch(&self, u: f64, v: f64) -> f64 {
         let [a, b, c] = self.0;
         let at = |r: [f64; 3]| r[0] * u + r[1] * v + r[2];
@@ -36,14 +41,12 @@ impl Homography {
         ((sum + (sum * sum - 4.0 * det * det).max(0.0).sqrt()) / 2.0).sqrt()
     }
 
-    /// The map `(u, v)` to `(sx·u + tx, sy·v + ty)`: a change of units or
-    /// origin on either side of a card's map.
+    /// A change of units or origin on either side of a card's map.
     pub fn affine(sx: f64, sy: f64, tx: f64, ty: f64) -> Homography {
         Homography([[sx, 0.0, tx], [0.0, sy, ty], [0.0, 0.0, 1.0]])
     }
 
-    /// `first`, then `self`: `self.after(&first).map(p)` is
-    /// `self.map(first.map(p))` wherever both are defined.
+    /// `self.after(&first).map(p)` is `self.map(first.map(p))` wherever both are defined.
     pub fn after(&self, first: &Homography) -> Homography {
         let (a, b) = (self.0, first.0);
         Homography(std::array::from_fn(|r| {
@@ -51,7 +54,7 @@ impl Homography {
         }))
     }
 
-    /// The map back, or None when it collapses the plane.
+    /// None when the map collapses the plane.
     pub fn inverse(&self) -> Option<Homography> {
         let m = self.0;
         let cof = |r0: usize, r1: usize, c0: usize, c1: usize| {
@@ -138,9 +141,8 @@ impl Geometry {
     }
 }
 
-/// One drawn card: entry `entry` at `depth` (0 front, below 0 leaving),
-/// drawn at `alpha`, its picture of `size` (logical, the window's)
-/// mapped to the area's coordinates by `to_screen`, inside `bounds`.
+/// Entry `entry` at `depth` (0 front, below 0 leaving). `to_screen` maps its picture of `size`
+/// (logical, the window's) to the area's coordinates, inside `bounds`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Card {
     pub entry: usize,
@@ -151,21 +153,16 @@ pub struct Card {
     pub bounds: Rect,
 }
 
-/// The cards for entries of `sizes` at position `pos` in `area`, back to
-/// front (draw order). Cards past the tail or fully faded are not drawn.
+/// Back to front (draw order). Cards past the tail or fully faded are not drawn.
 pub fn layout(area: Rect, sizes: &[(i32, i32)], pos: f64, g: &Geometry) -> Vec<Card> {
     fly(area, sizes, &vec![None; sizes.len()], 0, pos, 1.0, g)
 }
 
-/// The cards at position `pos` on their way between the desktop and the
-/// stack, back to front: `out` 0 is every window flat where it lies on the
-/// desktop, 1 the stack ([`layout`]), and each card's pose is the
-/// [`Pose::lerp`] between the two. `flat` is each entry's rect on the
-/// desktop (area coordinates), or None for one that is not there (a
-/// minimized window, the desktop), which fades in at its stack pose
-/// instead. A flat card fades toward its alpha in the stack. On the
-/// desktop the entries lie in their order, `top` over the rest; the draw
-/// order moves from that to the stack's as `out` grows.
+/// The cards on their way between the desktop and the stack, back to front: `out` 0 is every window
+/// flat on the desktop, 1 the stack ([`layout`]). `flat` is each entry's rect there (area
+/// coordinates), or None for one that is not there (a minimized window, the desktop), which fades
+/// in at its stack pose. On the desktop the entries lie in their order, `top` over the rest; the
+/// draw order moves from that to the stack's as `out` grows.
 pub fn fly(
     area: Rect,
     sizes: &[(i32, i32)],
@@ -209,9 +206,9 @@ pub fn fly(
     cards.into_iter().map(|(_, c)| c).collect()
 }
 
-/// The most screen pixels a pixel of a `size` picture takes, each way, anywhere in the stack
-/// [`layout`] draws in `area`: a card drawn only there needs its picture no larger than this
-/// share of its size. A card on its way to or from the desktop ([`Pose::flat`]) reaches 1.
+/// The most screen pixels a pixel of a `size` picture takes anywhere in the stack [`layout`] draws
+/// in `area`: a card drawn only there needs its picture at no more than this share of its size. On
+/// its way to or from the desktop ([`Pose::flat`]) a card reaches 1.
 pub fn stack_scale(area: Rect, size: (i32, i32), g: &Geometry) -> f64 {
     // A card is last seen half a step forward of the front, as it leaves; the perspective
     // scale of a plane peaks at a corner.
@@ -223,10 +220,9 @@ pub fn stack_scale(area: Rect, size: (i32, i32), g: &Geometry) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// The position that holds the stack still as entry `k` of `n` leaves
-/// it at `pos`: the cards in front of it keep their depth and the ones
-/// behind move up one, so the one after it takes its place. The result is
-/// wrapped into `0..n - 1`; renumber the entries after `k` down one.
+/// The position that holds the stack still as entry `k` of `n` leaves: the cards in front of it
+/// keep their depth and the ones behind move up one. Wrapped into `0..n - 1`; renumber the entries
+/// after `k` down one.
 pub fn forget(pos: f64, n: usize, k: usize) -> f64 {
     if n <= 1 {
         return 0.0;
@@ -236,14 +232,13 @@ pub fn forget(pos: f64, n: usize, k: usize) -> f64 {
     p.rem_euclid((n - 1) as f64)
 }
 
-/// [`forget`] for a roll under way from `pos` toward `to`: where it stands
-/// now, and where it heads, about as many steps on as before, at the entry
-/// `to` brought to the front (the one after it, if that one left).
+/// [`forget`] for a roll under way from `pos` toward `to`: where it stands now, and where it heads,
+/// about as many steps on, at the entry `to` brought to the front (the one after it, if that one
+/// left).
 ///
-/// Mid-roll one card is always on its way round between the front and the
-/// back. When that card leaves, the rest cannot keep their depths on the
-/// shorter round (the last would have to go round in its place): they
-/// finish the step at once instead, each moving up less than one place.
+/// Mid-roll one card is always on its way round between the front and the back. When that card
+/// leaves, the rest cannot keep their depths on the shorter round, so they finish the step at once,
+/// each moving up less than one place.
 pub fn forget_roll(pos: f64, to: f64, n: usize, k: usize) -> (f64, f64) {
     let mut now = forget(pos, n, k);
     if n <= 2 {
@@ -258,11 +253,10 @@ pub fn forget_roll(pos: f64, to: f64, n: usize, k: usize) -> (f64, f64) {
     (now, end + ((ahead - end) / m).round() * m)
 }
 
-/// The position that holds the stack still as an entry joins `n` at index
-/// `i` (the entries from `i` on renumber up one) at `pos`: the cards in
-/// front of it keep their depth and the ones behind move back one. It
-/// never takes the front: joining at the front entry's index, it goes to
-/// the back. Wrapped into `0..n + 1`; [`forget`] takes it out again.
+/// The position that holds the stack still as an entry joins `n` at index `i` (the entries from `i`
+/// on renumber up one): the cards in front of it keep their depth and the ones behind move back
+/// one. Joining at the front entry's index, it goes to the back. Wrapped into `0..n + 1`;
+/// [`forget`] takes it out again.
 pub fn insert(pos: f64, n: usize, i: usize) -> f64 {
     if n == 0 {
         return 0.0;
@@ -271,12 +265,10 @@ pub fn insert(pos: f64, n: usize, i: usize) -> f64 {
     if p < i as f64 { p } else { p + 1.0 }
 }
 
-/// [`insert`] for a roll under way from `pos` toward `to`, which brings
-/// entry `to` (wrapped) to the front: where it stands now, and where it
-/// heads, about as many steps on as before, at that same entry. With
-/// `follow`, a roll forward onto entry `i` ends on the joining entry
-/// instead, which comes in at that entry's place; past it, the roll
-/// would take a step more.
+/// [`insert`] for a roll under way from `pos` toward `to`: where it stands now, and where it heads,
+/// about as many steps on, at the same entry. With `follow`, a roll forward onto entry `i` ends on
+/// the joining entry instead, which comes in at that entry's place; past it, the roll would take a
+/// step more.
 pub fn insert_roll(pos: f64, to: f64, n: usize, i: usize, follow: bool) -> (f64, f64) {
     let now = insert(pos, n, i);
     if n == 0 {
@@ -310,12 +302,9 @@ fn depth(k: usize, n: usize, pos: f64) -> f64 {
     if d > n as f64 - 1.0 { d - n as f64 } else { d }
 }
 
-/// Where a card at `depth` among `n` stands (a depth on the path) and how
-/// opaque it is. A card leaving the front (depth -1 to 0) fades out in
-/// the first half of its step, moving on forward, and fades in again at
-/// the back in the second, sliding into the last place; a step back runs
-/// the same way round. With more than `shown` cards the last shown one
-/// is half faded and the ones behind it are not drawn.
+/// A card's depth on the path and its opacity. A card leaving the front (depth -1 to 0) fades out
+/// in the first half of its step, moving on forward, and fades in at the back in the second. With
+/// more than `shown` cards the last shown one is half faded and the ones behind it are not drawn.
 fn place(depth: f64, n: usize, g: &Geometry) -> (f64, f32) {
     let tail = |d: f64| {
         if n <= g.shown {
@@ -353,9 +342,8 @@ pub struct Pose {
 }
 
 impl Pose {
-    /// A window lying where it is on the desktop, `rect`: on the screen,
-    /// unturned, full size. Its [`Pose::homography`] maps a picture of the
-    /// rect's size onto the rect.
+    /// A window where it lies on the desktop: unturned, full size. Its [`Pose::homography`] maps a
+    /// picture of the rect's size onto the rect.
     pub fn flat(rect: Rect) -> Pose {
         Pose {
             x: f64::from(rect.x),
@@ -445,8 +433,8 @@ impl Pose {
     }
 }
 
-/// The whole pixels round the four corners of a `size` picture mapped by
-/// `m`; float noise under a millionth of a pixel does not reach the next.
+/// The whole pixels round the four mapped corners; float noise under a millionth of a pixel does
+/// not reach the next.
 pub fn bounds(m: &Homography, size: (i32, i32)) -> Rect {
     const NOISE: f64 = 1e-6;
     let (w, h) = (f64::from(size.0), f64::from(size.1));
@@ -793,8 +781,7 @@ mod tests {
                     let was = card(&before, j).depth;
                     let now = card(&after, if j > k { j - 1 } else { j }).depth;
                     let want = if was < gone { was } else { was - 1.0 };
-                    // On the shorter stack's round: mid-roll, the last
-                    // card may stand at -0.3 for 3.7, on its way round.
+                    // Mid-roll on the shorter round the last card may stand at -0.3 for 3.7.
                     let off = (now - want).rem_euclid((n - 1) as f64);
                     assert!(
                         off < 1e-9 || off > (n - 1) as f64 - 1e-9,

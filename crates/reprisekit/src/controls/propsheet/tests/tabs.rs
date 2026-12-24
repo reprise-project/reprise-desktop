@@ -1,7 +1,5 @@
 use super::*;
 
-/// Tabs on two rows grow the sheet by one row: the page keeps its size
-/// 18 px lower, and the controls and buttons move down with it.
 #[test]
 fn a_second_row_of_tabs_grows_the_sheet_by_a_row() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -31,9 +29,6 @@ fn a_second_row_of_tabs_grows_the_sheet_by_a_row() {
     assert_eq!(one.size, (398, 424));
 }
 
-/// Tabs on one row across the sheet as built wrap onto two in a client cut narrower: the
-/// page starts a row lower, the buttons keep to the client's bottom, and a client as wide
-/// as the sheet takes the row back.
 #[test]
 fn a_narrow_client_wraps_the_tabs_to_its_width() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -72,8 +67,6 @@ fn a_narrow_client_wraps_the_tabs_to_its_width() {
     assert_eq!(s.layout(&text, px).ok.bottom(), 424 - BUTTON_BOTTOM);
 }
 
-/// A page cut short above where its last control ends shows whole: no scrollbar, and
-/// the wheel moves nothing.
 #[test]
 fn a_page_cut_short_scrolls_no_further_than_its_last_control() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -87,8 +80,6 @@ fn a_page_cut_short_scrolls_no_further_than_its_last_control() {
     assert_eq!(s.page_offset(), (0, 0));
 }
 
-/// A sheet is set in its first page's font, every page and the tabs
-/// with it, and a page put in later takes it too.
 #[test]
 fn a_sheet_takes_its_first_pages_font() {
     let text =
@@ -165,8 +156,6 @@ fn close_only_lays_out_one_button() {
             }
         );
     }
-    // At a 361x419 client, the Apply slot flush with the page's right
-    // edge.
     let l = s.layout(&text, px);
     assert_eq!(l.ok, Rect::new(280, 389, BUTTON_W, BUTTON_H));
     assert_eq!(l.ok.right(), 361 - MARGIN);
@@ -174,8 +163,6 @@ fn close_only_lays_out_one_button() {
     assert_eq!(l.apply.width, 0);
 }
 
-/// A placed sheet reports its rects and holds its controls at the
-/// origin; fitting and placing again move nothing.
 #[test]
 fn a_placed_sheet_moves_with_its_origin() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -199,8 +186,6 @@ fn a_placed_sheet_moves_with_its_origin() {
     ));
 }
 
-/// A page set anew lands where the pages sit, under the sheet's
-/// buttons, and keeps Apply as it stood.
 #[test]
 fn a_page_set_anew_joins_the_sheet() {
     let mut s = sheet(&["General", "Advanced"], (338, 376));
@@ -226,7 +211,6 @@ fn a_page_set_anew_joins_the_sheet() {
     ));
 }
 
-/// OK and Cancel alone take the row's two right slots.
 #[test]
 fn ok_cancel_fills_the_right_slots() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -281,7 +265,6 @@ fn ctrl_tab_cycles_the_pages() {
         Event::Redraw
     );
     assert_eq!(s.tabs.open, 2, "wraps");
-    // Without the Ctrl flag Tab walks the page's controls instead.
     let before = s.tabs.open;
     assert_eq!(s.key(form::Key::Tab { back: false }, None), Event::Redraw);
     assert_eq!(s.tabs.open, before);
@@ -294,14 +277,11 @@ fn the_sheets_buttons_become_sheet_events() {
     let mut s = sheet(&["Volume", "Sounds"], (361, 292));
     s.set_apply_enabled(true);
     let l = s.layout(&text, px);
-    // Enter with the page's own control focused is the default button.
     assert_eq!(s.key(form::Key::Enter, None), Event::Ok);
     assert_eq!(s.key(form::Key::Escape, None), Event::Cancel);
-    // Press and release Apply.
     let hit = s.hit(l.apply.x + 5, l.apply.y + 5, &text, px);
     assert_eq!(s.click(hit), Event::Redraw, "the button goes down");
     assert_eq!(s.release(), Event::Apply);
-    // A control of the page's own stays the page's.
     let check = s.open().index_of("check").unwrap();
     let hit = s.hit(
         s.open().items[check].rect.x + 3,
@@ -330,17 +310,12 @@ fn a_tab_hit_opens_its_page() {
     assert!(s.tabs.focused);
     assert_eq!(s.open().focus(), None);
     assert_eq!(s.click(hit), Event::None, "already focused");
-    // A control pressed on the page takes the focus back.
     let check = s.hit(25, 55, &text, px);
     s.click(check);
     assert!(!s.tabs.focused);
     assert_eq!(s.open().focus(), Some(0));
 }
 
-/// Around the strip and back: Shift+Tab off the page's first control
-/// reaches the strip, Right and Left turn the tabs with the focus kept
-/// there, Up and Down do nothing, Ctrl+Tab turns them too, and Tab
-/// goes into the open page.
 #[test]
 fn the_strip_is_a_tab_stop_its_arrows_turn_the_tabs() {
     let mut s = sheet(&["Volume", "Sounds", "Audio"], (361, 292));
@@ -367,19 +342,16 @@ fn the_strip_is_a_tab_stop_its_arrows_turn_the_tabs() {
     );
     assert_eq!((s.tabs.open, s.tabs.focused), (2, true));
     assert_eq!(s.key(form::Key::Right, None), Event::None, "last tab");
-    // Enter on the strip is the default button, Escape Cancel.
     assert_eq!(s.key(form::Key::Enter, None), Event::Ok);
     assert_eq!(s.key(form::Key::Escape, None), Event::Cancel);
-    // Shift+Tab leaves for the page's last tab stop: Cancel, the
-    // greyed Apply skipped.
+    // The page's last stop is Cancel: the greyed Apply is skipped.
     assert_eq!(tab(&mut s, true), Event::Redraw);
     assert!(!s.tabs.focused);
     assert_eq!(s.open().focus(), s.open().index_of(CANCEL));
     tab(&mut s, false);
     tab(&mut s, false);
     assert_eq!(s.open().focus(), Some(0), "Tab from the strip");
-    // Ctrl+Tab from the page lands on the new page's first control,
-    // whatever that page last had focused.
+    // Ctrl+Tab lands on the first control, whatever that page last had focused.
     s.pages[0].focus_id(OK);
     s.key(form::Key::Tab { back: false }, Some(false));
     assert_eq!((s.tabs.open, s.tabs.focused), (0, false));

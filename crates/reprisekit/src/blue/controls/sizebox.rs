@@ -1,11 +1,6 @@
-//! The size grip, [`Part::SizeBox`], drawn from the scheme's `size_box`
-//! face at the style's scale: six raised dots in a staircase, 11x11, true
-//! to its own size. The dots sit 4 px apart, the lowest row of three and
-//! the rightmost column of three, so the grip's corner is a full dot.
-//! Each dot is a 2x2 square in the face's grey over a white square one
-//! pixel down and right. The squares' edges fall on design pixel lines,
-//! so they stay sharp at every scale. Everything between the dots is
-//! transparent, so the face shows through.
+//! The size grip, [`Part::SizeBox`]: six raised dots in a staircase, each a 2x2 square over a white
+//! one a pixel down and right. The squares' edges fall on design pixel lines, so they stay sharp at
+//! every scale.
 
 use crate::blue::Tone;
 use crate::blue::scheme::Face;
@@ -73,8 +68,6 @@ mod tests {
         parts(v, d).remove(0).1
     }
 
-    /// Each scheme's grip at scale 1 and 2, as FNV-1a hashes of (width,
-    /// height, pixels).
     #[test]
     fn size_box_pins_at_scale_1_and_2() {
         let got: Vec<_> = Tone::ALL
@@ -97,9 +90,7 @@ mod tests {
         }
     }
 
-    /// The corner dot's grey and white middles are opaque in the scheme's
-    /// colours, the staircase leaves its upper-left clear, the gaps
-    /// between dots are clear, and every pixel is a whole colour or clear.
+    /// Every pixel is a whole colour or clear.
     #[test]
     fn the_grip_is_a_staircase_of_raised_dots() {
         for v in Tone::ALL {

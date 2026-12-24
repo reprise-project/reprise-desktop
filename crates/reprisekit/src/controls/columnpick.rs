@@ -1,6 +1,5 @@
-//! A view's columns in a check list, in their order, with Move Up and Move Down beside it, OK and
-//! Cancel, and with widths the picked column's width under the list. The first row is the view's
-//! own column: it stays ticked, greyed and first, and the list opens on it.
+//! A view's columns in a check list, in their order, with Move Up and Move Down. The first row is
+//! the view's own column: it stays ticked, greyed and first, and the list opens on it.
 
 use crate::access::Tree;
 use crate::access::accesskit::Role;
@@ -20,7 +19,7 @@ pub const WIDTH: &str = "width";
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
 
-/// The widest column the width field takes, in 100% px.
+/// The most the width field takes, in 100% px.
 pub const MAX_W: i32 = 2000;
 
 const EDGE: i32 = 10;
@@ -33,8 +32,7 @@ const WIDTH_Y: i32 = LIST_Y + LIST_H + 8;
 const WIDTH_LABEL_W: i32 = 205;
 const CLIENT_W: i32 = BUTTONS_X + BUTTON_W + EDGE;
 
-/// The dialog's client size before [`ColumnPick::fit_text`], taller by the width row when it
-/// has one.
+/// Before [`ColumnPick::fit_text`], taller by the width row when it has one.
 pub const fn client(widths: bool) -> (i32, i32) {
     let below = LIST_Y + LIST_H + 12 + BUTTON_H + 8;
     match widths {
@@ -43,23 +41,21 @@ pub const fn client(widths: bool) -> (i32, i32) {
     }
 }
 
-/// One column on the list.
 pub struct Row<T> {
     pub id: T,
     pub label: String,
     pub shown: bool,
-    /// Its width in 100% px, for a dialog with the width field.
+    /// In 100% px, for a dialog with the width field.
     pub width: Option<i32>,
 }
 
-/// The dialog and the column on each of its list's rows.
 pub struct ColumnPick<T> {
     pub form: Form,
     rows: Vec<T>,
     widths: Option<Vec<i32>>,
     /// The row the width field shows.
     sizing: usize,
-    /// The client size at 100%.
+    /// At 100%.
     size: (i32, i32),
 }
 
@@ -84,14 +80,13 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         p
     }
 
-    /// The client size at 100%, the host's window for the dialog.
+    /// At 100%, for the host's window.
     pub fn size(&self) -> (i32, i32) {
         self.size
     }
 
-    /// Grows the dialog for its text as `text` sets it at `px`, `u` its growth over 100%: Move Up
-    /// and Move Down widen to their labels, the client with them, and the intro wraps to as
-    /// many lines as it takes, moving everything under it down.
+    /// `px` is the text's 100% size and `u` its growth. Move Up and Move Down widen to their
+    /// labels, the client with them, and the intro wraps, moving everything under it down.
     pub fn fit_text(&mut self, text: &TextRenderer, px: u32, u: TextUnits) {
         let text = text.dialog(self.form.font);
         let base = client(self.widths.is_some());
@@ -154,9 +149,8 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         }
     }
 
-    /// The list or the width field changed: the first row stays ticked, Move Up and Move Down
-    /// follow the picked row, neither moving the first row or past it, and the width field
-    /// keeps what was typed for the row it showed and then shows the picked row's.
+    /// After a change of the list or the width field: the first row stays ticked and first, and the
+    /// width field keeps what was typed for the row it showed, then shows the picked row's.
     pub fn follow(&mut self) {
         let n = self.rows.len();
         let list = self.list_mut();
@@ -183,8 +177,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         }
     }
 
-    /// Move Up (`up`) or Move Down on the picked row; true when it moved. The list takes the
-    /// focus when the pressed button greys.
+    /// True when the row moved. The list takes the focus when the pressed button greys.
     pub fn move_picked(&mut self, up: bool) -> bool {
         self.follow();
         let Some(i) = self.list().selected.filter(|&i| i > 0) else {
@@ -217,8 +210,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         true
     }
 
-    /// Marks the first row disabled in `tree`, which the host built from [`ColumnPick::form`]:
-    /// it stays ticked.
+    /// Marks the first row disabled in `tree`, which the host built from [`ColumnPick::form`].
     pub fn access(&self, tree: &mut Tree) {
         if let Some(first) = self.list().items.first()
             && let Some(row) = tree.find(Role::ListBoxOption, first)
@@ -228,7 +220,7 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
         }
     }
 
-    /// The ticked columns in the list's order.
+    /// In the list's order.
     pub fn picked(&self) -> Vec<T> {
         (self.rows.iter().zip(&self.list().checks))
             .filter(|(_, on)| **on)
@@ -246,14 +238,14 @@ impl<T: Copy + PartialEq> ColumnPick<T> {
             .collect()
     }
 
-    /// Picks `id`'s row, as a click on its name does.
+    /// As a click on its name does.
     pub fn select(&mut self, id: T) {
         let at = self.rows.iter().position(|&c| c == id);
         self.list_mut().selected = at;
         self.follow();
     }
 
-    /// Ticks or unticks `id`, as a click on its check box does.
+    /// As a click on its check box does.
     pub fn tick(&mut self, id: T, on: bool) {
         if let Some(at) = self.rows.iter().position(|&c| c == id) {
             self.list_mut().checks[at] = on;
@@ -496,7 +488,7 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// An intro and Move Down label three times as long stand in for a longer translation.
+    /// Labels three times as long stand in for a longer translation.
     #[test]
     fn a_longer_intro_and_button_label_grow_the_dialog_in_every_interface() {
         crate::pins::fonts();

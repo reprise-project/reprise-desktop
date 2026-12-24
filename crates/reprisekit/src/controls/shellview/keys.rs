@@ -6,13 +6,10 @@ use crate::pointer::Axis;
 use crate::raster::Rect;
 use crate::selection::Mods;
 
-/// Move the focus by `dir` (`iconview::move_selection`'s rule: the nearest
-/// cell in a 90-degree cone; List's Left/Right a column, `list_across`; Thumbnails' the next or
-/// previous item, so Right goes on from a row's end to the next row; `iconview::move_page`
-/// over `lay.body` for Page Up/Down),
-/// let `mods` decide the selection, then scroll it into view; `true` when the focus or
-/// the selection moved. Details uses `details_step`.
-/// With nothing selected, a plain arrow selects a focus not yet drawn or placed by the list.
+/// Moves the focus by `dir`, lets `mods` decide the selection and scrolls it into view; true when
+/// the focus or the selection moved. In Thumbnails Left and Right are the previous and next item,
+/// across row ends. With nothing selected, a plain arrow selects a focus not yet drawn or placed by
+/// the list.
 pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
     let arrow = matches!(
         dir,
@@ -63,8 +60,7 @@ pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool
     true
 }
 
-/// List's Left and Right: the next column's nearest row, as a short last column of a group can
-/// end above the focus; the focus stays with no column that way.
+/// The next column's nearest row, as a short last column of a group can end above the focus.
 fn list_across(focus: Option<usize>, cells: &[Rect], right: bool) -> Option<usize> {
     let from = focus.and_then(|i| cells.get(i));
     let ahead = |c: &Rect, f: &Rect| if right { c.x > f.x } else { c.x < f.x };
@@ -74,8 +70,6 @@ fn list_across(focus: Option<usize>, cells: &[Rect], right: bool) -> Option<usiz
     iconview::move_page(focus, cells, right, 0, Axis::Horizontal)
 }
 
-/// Details' arm of `step`: Up/Down move a row, Page Up/Down as many rows as show, Home/End
-/// jump to the ends, Left/Right do nothing.
 fn details_step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
     if matches!(dir, IconMove::Left | IconMove::Right) {
         return false;
@@ -95,8 +89,7 @@ fn details_step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> 
     })
 }
 
-/// Select the entry [`TypeAhead::find_in`](crate::selection::TypeAhead::find_in) picks for `ch`;
-/// `true` when something matched.
+/// True when something matched.
 pub fn type_ahead(sv: &mut ShellView, ch: char) -> bool {
     let names = sv.entries.iter().map(|e| e.name.as_str());
     match sv.typed.find_in(names, &sv.selection, ch) {

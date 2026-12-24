@@ -1,5 +1,5 @@
-//! The Add a Fingerprint dialog: pick a finger, then scan it until the bar is full. The host runs
-//! the reader and hands its answers in ([`AddFinger::started`], [`AddFinger::scanned`]).
+//! The Add a Fingerprint dialog. The host runs the reader and hands its answers in
+//! ([`AddFinger::started`], [`AddFinger::scanned`]).
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::fingerprints::{Finger, Hand};
@@ -26,14 +26,13 @@ pub fn waiting() -> String {
     tr!("addfinger-waiting")
 }
 
-/// How the reader takes a finger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scan {
     Press,
     Swipe,
 }
 
-/// One answer of the reader while a finger is added, by fprintd's name for it.
+/// One answer of the reader, by fprintd's name for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scanned {
     Passed,
@@ -68,7 +67,7 @@ impl Scanned {
     }
 }
 
-/// Why the reader could not be used at all.
+/// Why the reader could not be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// The password prompt was cancelled or refused.
@@ -80,7 +79,6 @@ pub enum Refusal {
     Failed,
 }
 
-/// What was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Add,
@@ -88,7 +86,6 @@ pub enum Action {
 }
 
 impl Refusal {
-    /// What a dialog says for it.
     pub fn text(self, action: Action) -> String {
         match (self, action) {
             (Refusal::NotAuthorized, Action::Add) => tr!("addfinger-refused-add"),
@@ -118,8 +115,7 @@ pub enum Step {
 pub enum Outcome {
     None,
     Redraw,
-    /// Start adding the finger; the host answers with [`AddFinger::started`] or
-    /// [`AddFinger::refused`].
+    /// The host answers with [`AddFinger::started`] or [`AddFinger::refused`].
     Start(Finger),
     /// Stop the reader and close.
     Stop,
@@ -172,7 +168,6 @@ impl AddFinger {
         std::iter::once(Finger::FIRST).chain(Finger::ALL).find(free)
     }
 
-    /// The finger checked in the picker.
     pub fn picked(&self) -> Option<Finger> {
         Finger::ALL
             .into_iter()
@@ -296,7 +291,7 @@ impl AddFinger {
         self.build();
     }
 
-    /// A key or a click the host has already given the form, as what it should do about it.
+    /// For a key or click the host has already given the form.
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match (&self.step, ev) {
             (_, form::Event::Redraw | form::Event::Changed(_)) => Outcome::Redraw,
@@ -320,7 +315,6 @@ impl AddFinger {
         }
     }
 
-    /// The reader is claimed and waits for the finger.
     pub fn started(&mut self) {
         if let Step::Waiting(finger) = self.step {
             self.go(Step::Scanning {
@@ -331,7 +325,6 @@ impl AddFinger {
         }
     }
 
-    /// The reader's answer to a scan.
     pub fn scanned(&mut self, s: Scanned) {
         let (finger, done) = match self.step {
             Step::Scanning { finger, done, .. } => (finger, done),
@@ -374,7 +367,6 @@ impl AddFinger {
         self.go(Step::Failed(finger, why));
     }
 
-    /// The reader could not be used.
     pub fn refused(&mut self, r: Refusal) {
         let finger = match self.step {
             Step::Waiting(f) | Step::Scanning { finger: f, .. } => f,

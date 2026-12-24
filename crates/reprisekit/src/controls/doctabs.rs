@@ -1,5 +1,4 @@
-//! A window's tabs in strip order, kept in step with a document [`TabStrip`]'s labels and open
-//! tab.
+//! A window's tabs, kept in step with a document [`TabStrip`]'s labels and open tab.
 
 use crate::controls::tabstrip::{DocLayout, TabStrip};
 
@@ -22,13 +21,12 @@ impl<T> Tabs<T> {
         }
     }
 
-    /// Add `t` at the end and open it.
     pub fn open(&mut self, t: T, label: String) {
         self.push(t, label);
         self.select(self.list.len() - 1);
     }
 
-    /// Add `t` at the end behind the open tab.
+    /// At the end, behind the open tab.
     pub fn push(&mut self, t: T, label: String) {
         self.list.push(t);
         self.strip.labels.push(label);
@@ -41,7 +39,7 @@ impl<T> Tabs<T> {
         }
     }
 
-    /// Close tab `i`; its right neighbour opens, else its left. True when no tab is left.
+    /// The right neighbour opens, else the left. True when no tab is left.
     pub fn close(&mut self, i: usize) -> bool {
         if i >= self.list.len() {
             return self.list.is_empty();

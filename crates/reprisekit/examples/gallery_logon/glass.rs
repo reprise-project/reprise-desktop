@@ -1,7 +1,4 @@
-//! Glass's login screens: the tile at rest, frame hot, typed into with the arrow hot, Other user,
-//! the tiles, the error, after its OK, busy, and power hot with Caps Lock and a layout badge; then
-//! under High Contrast Black the typed tile, the tiles with one hot, the error and the lock with
-//! Caps Lock and the badge, and under High Contrast White the tile and the lock.
+//! Glass's login screens in each state, then under High Contrast Black and White.
 
 use reprisekit::art::userpic;
 use reprisekit::glass::contrast::Contrast;

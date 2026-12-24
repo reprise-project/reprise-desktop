@@ -1,22 +1,16 @@
-//! The Alt+Tab switcher as a model: what the panel lists and in what order, where it opens, how the
-//! selection steps, and where its cells go. Entries are the windows and open dialogs in focus order
-//! (most recent first), with the desktop entry last when the host lists one.
+//! The Alt+Tab switcher's model. Entries are the windows and open dialogs in focus order, most
+//! recent first, with the desktop entry last when the host lists one.
 //!
-//! Two layouts share [`SwitcherLayout`]. The icon layout ([`SwitcherLayout::compute`]) is a
-//! fixed-width panel of 43 px icon cells, seven to a row, with the selected entry's title in a field
-//! below and an optional preview well above. The thumbnail layout ([`SwitcherLayout::thumbnails`])
-//! puts every entry in a cell of a look's [`Grid`], rows of cells under a title band, each holding a
-//! picture box; a look's icon grid laid out this way may take the preview well under its title
-//! band ([`SwitcherLayout::thumbnails_with_well`]). [`hit`] finds the entry under the pointer in either. `controls::switcher` draws Classic's panels.
+//! Two layouts share [`SwitcherLayout`]: icons over the selected entry's title
+//! ([`SwitcherLayout::compute`]), and a picture per entry in cells of a look's [`Grid`]
+//! ([`SwitcherLayout::thumbnails`]).
 
 use crate::anim::{self, Ease, RectGlide, Tween};
 use crate::raster::{Canvas, Insets, Rect};
 use crate::theme::TextUnits;
 use std::time::Instant;
 
-/// The icon panel: 330 px wide whatever the count, 43 px icon cells from 19 px below the top, at most
-/// 7 per row and 3 rows (more windows page), a 25 px title field (grown with the text size) 14 px in
-/// from the sides, 10 px under the icons and 10 px above the bottom.
+/// The icon panel's width, whatever the count; design px.
 pub const WIDTH: i32 = 330;
 pub const CELL: i32 = 43;
 pub const COLS: usize = 7;
@@ -27,16 +21,15 @@ const FIELD_H: i32 = 25;
 const FIELD_GAP: i32 = 10;
 const BOTTOM: i32 = 10;
 pub const ICON_PX: i32 = 32;
-/// The preview well: 400x250, 14 px in from the panel's top-left, widening the panel to 428; the icon cells start 5 px under it.
 const PREVIEW_W: i32 = 400;
 const PREVIEW_H: i32 = 250;
 const PREVIEW_GAP: i32 = 5;
 const THUMB_MAX_ROWS: usize = 3;
 
-/// A look's thumbnail panel geometry, at scale 1: the cell (the selection box), the row gap (columns
-/// abut), the panel's edge round the cells (its top holds the title band), the title's baseline and size
-/// (0: the theme's font size), the picture box (cell-relative), how far the icon's bottom-right sits
-/// past the picture's, the most columns, and the shadow and corners as in [`crate::taskpreview::Grid`].
+/// At scale 1. The cell is the selection box and columns abut; `pad`'s top holds the title band;
+/// `title_px` 0 is the theme's font size; `picture` is cell-relative; `badge` is how far the icon's
+/// bottom-right sits past the picture's. `shadow` and `corner` are as in
+/// [`crate::taskpreview::Grid`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grid {
     pub cell: (i32, i32),
@@ -51,8 +44,7 @@ pub struct Grid {
     pub corner: &'static [i32],
 }
 
-/// How large a thumbnail layout's pictures are (`[switcher] size`): Small as the look's grid draws
-/// them, Medium 1.5 times, Large twice and Huge three times as wide and tall.
+/// `[switcher] size`: 1, 1.5, 2 and 3 times the look's grid.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Size {
     #[default]
@@ -63,7 +55,7 @@ pub enum Size {
 }
 
 impl Grid {
-    /// The grid with a title size of its own grown with `text`, its band and baseline by as much.
+    /// A title size of its own grows with `text`, its band and baseline by as much.
     pub fn for_text(self, text: TextUnits) -> Grid {
         let title_px = text.px(self.title_px);
         let more = title_px as i32 - self.title_px as i32;
@@ -78,7 +70,7 @@ impl Grid {
         }
     }
 
-    /// The grid with its pictures grown for `size` and its cells with them, margins kept.
+    /// The pictures grow and the cells with them, margins kept.
     pub fn sized(self, size: Size) -> Grid {
         let (num, den) = match size {
             Size::Small => return self,
@@ -97,11 +89,9 @@ impl Grid {
     }
 }
 
-/// One shown entry of a thumbnail layout, for the painters.
-///
-/// `picture: Some(r)`: a picture fills `r`, panel-relative (painters shift it by
-/// `-layout.canvas().x/y`) and fitted by the host. It is live unless `still` is set, in which case the
-/// painter blits `still` at `r`. `picture: None`: the icon (or fallback glyph) stands in, centred in the cell's box.
+/// `picture` is panel-relative (painters shift it by `-layout.canvas().x/y`) and fitted by the
+/// host; it is live unless `still` holds it. None: the icon or fallback glyph stands in, centred in
+/// the cell's box.
 #[derive(Clone, Copy)]
 pub struct ThumbCell<'a> {
     pub icon: Option<&'a Canvas>,
@@ -109,9 +99,9 @@ pub struct ThumbCell<'a> {
     pub still: Option<&'a Canvas>,
 }
 
-/// The switcher's entries, most recent first, from the windows (most recently focused first) and the
-/// open dialogs (top first). Dialogs sit above every window, so they follow the entry with the
-/// keyboard: first when a dialog has it (`dialog_first`), else after the focused window. `desktop` goes last.
+/// Most recent first, `desktop` last. Dialogs (top first) sit above every window, so they follow
+/// the entry with the keyboard: first when a dialog has it (`dialog_first`), else after the focused
+/// window.
 pub fn order<T: Clone>(
     windows: &[T],
     dialogs: &[T],
@@ -125,9 +115,8 @@ pub fn order<T: Clone>(
     entries
 }
 
-/// The entry the panel opens on, or None when there is nothing to switch to. `len` counts the desktop
-/// entry when `desktop` is on, which alone is nothing to switch to. A window or dialog holding the
-/// keyboard (`held`) is entry 0, so the panel starts on entry 1.
+/// None when there is nothing to switch to; `len` counts the desktop entry, which alone is nothing.
+/// A window or dialog holding the keyboard (`held`) is entry 0, so the panel starts on entry 1.
 pub fn start(len: usize, held: bool, desktop: bool) -> Option<usize> {
     let real = len - usize::from(desktop && len > 0);
     if real == 0 {
@@ -137,7 +126,7 @@ pub fn start(len: usize, held: bool, desktop: bool) -> Option<usize> {
     (len > first).then_some(first)
 }
 
-/// Advance `selected` by one, wrapping; `backwards` reverses. `len` zero returns 0.
+/// Wraps; `len` zero returns 0.
 pub fn step(selected: usize, len: usize, backwards: bool) -> usize {
     if len == 0 {
         return 0;
@@ -149,12 +138,12 @@ pub fn step(selected: usize, len: usize, backwards: bool) -> usize {
     }
 }
 
-/// How long the selection box takes to glide to the next entry, and the title to cross-fade.
+/// For the selection box to the next entry, and the title's cross-fade.
 pub const GLIDE_MS: u32 = 80;
 
-/// The selection box gliding from where it was drawn to the selected cell, and the title
-/// cross-fading from `was`'s (a host's key for the entry it named) to the one it names now. A step
-/// while it glides starts a new glide from where the box is drawn, so held keys never queue motion.
+/// The selection box glides to the selected cell while the title cross-fades from `was`'s (a host's
+/// key for its entry). A step mid-glide starts from where the box is drawn, so held keys never
+/// queue motion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Glide<T> {
     motion: RectGlide,
@@ -163,10 +152,9 @@ pub struct Glide<T> {
 }
 
 impl<T: Copy> Glide<T> {
-    /// A step away from the cell `left` (logical, like a layout's cells), whose entry `was` the
-    /// title named. `last`, a glide still under way toward `left`, is continued: the box leaves
-    /// from where it is drawn, and of the two titles it cross-fades the one showing more stays at
-    /// its level while the other gives way to the new one.
+    /// A step away from the cell `left` (logical), whose entry `was` the title named. A glide
+    /// `last` still under way goes on from where the box is drawn; of its two titles the one
+    /// showing more stays, at its level, as the outgoing one.
     pub fn start(last: Option<Glide<T>>, left: Rect, was: T, now: Instant) -> Glide<T> {
         let last = last.filter(|g| !g.settled(now));
         let from = last.map_or_else(|| anim::edges(left), |g| g.motion.edges(left, now));
@@ -182,7 +170,7 @@ impl<T: Copy> Glide<T> {
         }
     }
 
-    /// The box's rect at `now` gliding toward `to` (logical), in device pixels at `scale`.
+    /// `to` is logical, the result device pixels at `scale`.
     pub fn rect(&self, to: Rect, scale: i32, now: Instant) -> Rect {
         self.motion.rect(to, scale, now)
     }
@@ -192,7 +180,7 @@ impl<T: Copy> Glide<T> {
         self.was
     }
 
-    /// How far the title has cross-faded to the new one: 0 shows `was`'s alone, 1 the new one.
+    /// 0 shows `was`'s title alone, 1 the new one.
     pub fn title_level(&self, now: Instant) -> f32 {
         self.title.value(now) as f32
     }
@@ -202,12 +190,10 @@ impl<T: Copy> Glide<T> {
     }
 }
 
-/// The panel's rect (in `area`'s coordinates), each shown entry's cell relative to the panel's
-/// top-left, the title field (the title band of a thumbnail layout), the preview well if any, and the
-/// first entry shown (paging). A thumbnail layout also has each shown cell's well round its picture
-/// box, and the grid it was laid out on; an icon layout has neither. `scale` is device pixels per
-/// logical pixel: 1 from a constructor, `n` from `scaled(n)`. `gliding` is where the selection box
-/// is drawn mid-glide, like a cell; None (as a constructor leaves it) draws it round the selected cell.
+/// `rect` is in `area`'s coordinates, the rest from the panel's top-left; `first` is the first
+/// entry shown. Only a thumbnail layout has `wells` (one round each picture box) and a `grid`.
+/// `scale` is device pixels per logical pixel. `gliding` is where the selection box is drawn
+/// mid-glide; None draws it round the selected cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SwitcherLayout {
     pub rect: Rect,
@@ -222,9 +208,8 @@ pub struct SwitcherLayout {
 }
 
 impl SwitcherLayout {
-    /// Lay out `count` entries as icons with `selected` on the shown page: the row of cells is centred
-    /// (left-aligned rows below), the panel grows 43 px per row and is centred in `area`. `preview` adds the well above;
-    /// the title field grows with `text`.
+    /// `count` icons with `selected` on the shown page, centred in `area`. `preview` adds the well
+    /// above; the title field grows with `text`.
     pub fn compute(
         count: usize,
         selected: usize,
@@ -272,11 +257,9 @@ impl SwitcherLayout {
         }
     }
 
-    /// Lay out `count` entries as thumbnails with `selected` on the shown page: `grid.cell` cells
-    /// abutting across, `grid.row_gap` between rows, as many columns as fit `area` (1 to
-    /// `grid.max_cols`) and rows (1 to 3), the panel as wide as the first row and centred, later rows
-    /// left-aligned. `field` is the title band; `wells` are the picture boxes widened by the 2 px edge
-    /// `taskpreview::fit` takes off.
+    /// As many abutting columns as fit `area` and up to three rows, `selected` on the shown page,
+    /// later rows left-aligned. `field` is the title band; `wells` are the picture boxes widened by
+    /// the 2 px edge `taskpreview::fit` takes off.
     pub fn thumbnails(count: usize, selected: usize, area: Rect, grid: Grid) -> SwitcherLayout {
         let (cw, ch) = grid.cell;
         let p = grid.pad;
@@ -319,9 +302,7 @@ impl SwitcherLayout {
         }
     }
 
-    /// [`SwitcherLayout::thumbnails`] with the preview well under the title band, the cells a row
-    /// gap below it and centred, the panel widened to the well and centred in `area`. The rows
-    /// that fit are counted with the well's height taken off `area`. Whether the well shows
+    /// The preview well goes under the title band, the cells below it and centred. Whether it shows
     /// depends on `area` and `grid` alone ([`well_fits`]), so every page and count agree.
     pub fn thumbnails_with_well(
         count: usize,
@@ -364,7 +345,7 @@ impl SwitcherLayout {
         }
     }
 
-    /// The same layout in device pixels for drawing at scale `n`; the grid stays at scale 1.
+    /// In device pixels for scale `n`; the grid stays at scale 1.
     pub fn scaled(&self, n: i32) -> SwitcherLayout {
         let n = n.max(1);
         SwitcherLayout {
@@ -380,7 +361,7 @@ impl SwitcherLayout {
         }
     }
 
-    /// The panel plus its shadow, relative to the panel's top-left, in this layout's pixels. No grid, no shadow.
+    /// The panel plus its shadow, from the panel's top-left; no grid, no shadow.
     pub fn canvas(&self) -> Rect {
         let s = self.scale.max(1);
         let m = self.grid.map_or(Insets::ZERO, |g| g.shadow);
@@ -392,14 +373,14 @@ impl SwitcherLayout {
         )
     }
 
-    /// Where the panel's buffers take the pointer: the panel itself, relative to `canvas()`'s top-left, so the shadow takes none.
+    /// The panel from `canvas()`'s top-left, so the shadow takes no pointer.
     pub fn input_area(&self) -> Rect {
         let c = self.canvas();
         Rect::new(-c.x, -c.y, self.rect.width, self.rect.height)
     }
 }
 
-/// Whether the preview well fits `area` above one row of `grid`'s cells.
+/// Above one row of `grid`'s cells.
 pub fn well_fits(area: Rect, grid: Grid) -> bool {
     let p = grid.pad;
     let height = p.top + PREVIEW_H + grid.row_gap + grid.cell.1 + p.bottom;
@@ -407,8 +388,7 @@ pub fn well_fits(area: Rect, grid: Grid) -> bool {
     height <= area.height && width <= area.width
 }
 
-/// The entry under `(x, y)`, relative to the panel's top-left in the layout's pixels: a shown cell's,
-/// counted from `layout.first`. Gaps, the title band and the edge hit nothing.
+/// The entry whose shown cell holds `(x, y)`, from the panel's top-left in the layout's pixels.
 pub fn hit(layout: &SwitcherLayout, x: i32, y: i32) -> Option<usize> {
     layout
         .cells
@@ -417,7 +397,8 @@ pub fn hit(layout: &SwitcherLayout, x: i32, y: i32) -> Option<usize> {
         .map(|k| layout.first + k)
 }
 
-/// Where an icon `icon_px` square goes over `picture` (device pixels at `scale`): bottom-right `grid.badge` past the picture's.
+/// An `icon_px` square's bottom-right goes `grid.badge` past `picture`'s (device pixels at
+/// `scale`).
 pub fn badge(grid: &Grid, picture: Rect, icon_px: i32, scale: i32) -> (i32, i32) {
     let s = scale.max(1);
     (
@@ -536,7 +517,7 @@ mod tests {
     #[test]
     fn start_ignores_a_lone_desktop_entry() {
         assert_eq!(start(1, false, true), None);
-        // One window and the desktop: the desktop holds the keyboard, so the window is entry 0 and the panel opens on it.
+        // The desktop holds the keyboard, so the one window is entry 0.
         assert_eq!(start(2, false, true), Some(0));
         assert_eq!(start(2, true, true), Some(1));
         assert_eq!(start(3, true, false), Some(1));

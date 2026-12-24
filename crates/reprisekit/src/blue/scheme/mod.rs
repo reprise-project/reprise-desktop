@@ -1,6 +1,5 @@
-//! Blue colour schemes as named colours and metrics: one [`Scheme`] const per scheme, reached
-//! through [`Variant::scheme`], and its dark twin built from it (`twin`), reached through
-//! [`scheme_in`]. A [`Face`] names the colours one state of a part is drawn from.
+//! Blue's colour schemes: one [`Scheme`] const each, reached through [`Variant::scheme`], and a
+//! dark twin built from it (`twin`), reached through [`scheme_in`].
 
 mod carbon;
 mod cobalt;
@@ -48,7 +47,6 @@ pub fn scheme(v: Variant) -> &'static Scheme {
     }
 }
 
-/// `v`'s scheme, or its dark twin when `dark`.
 pub fn scheme_in(v: Variant, dark: bool) -> &'static Scheme {
     if dark { twin::twin(v) } else { scheme(v) }
 }
@@ -59,11 +57,10 @@ impl Variant {
     }
 }
 
-/// (position, colour) stops, linear between, end colours held past the ends.
-/// Positions run 0..=1 over the face at rest; pixel `i` of `n` sits at `(i + 0.5) / n`.
+/// (position, colour) stops, linear between, end colours held past the ends. Pixel `i` of `n` sits
+/// at `(i + 0.5) / n` of the face at rest.
 pub type Grad = &'static [(f32, Color)];
 
-/// `g` as opaque premultiplied [`crate::shape::Stops`] positions.
 pub(crate) fn stops(g: Grad) -> Vec<(f64, crate::shape::Px)> {
     g.iter()
         .map(|&(t, c)| (f64::from(t), crate::shape::premul(c, 255)))
@@ -74,21 +71,17 @@ pub(crate) fn stops(g: Grad) -> Vec<(f64, crate::shape::Px)> {
 pub struct Face {
     pub rim: Color,
     pub inner: Color,
-    /// A translucent ring outside the rim and its alpha out of 255, where
-    /// the part has one (a push button's soft shadow).
+    /// A translucent ring outside the rim (a push button's soft shadow) and its alpha out of 255.
     pub halo: Option<(Color, u8)>,
-    /// The fill top to bottom, through the part's stretchable middle
-    /// columns, rim rows included.
+    /// Top to bottom through the part's stretchable middle columns, rim rows included.
     pub down: Grad,
-    /// The fill left to right, through the part's stretchable middle rows,
-    /// rim columns included.
+    /// Left to right through the part's stretchable middle rows, rim columns included.
     pub across: Grad,
-    /// The colour drawn over the fill (glyph, tick, dot, glow); None if none.
+    /// Drawn over the fill: glyph, tick, dot or glow.
     pub mark: Option<Color>,
 }
 
-/// A task button whose window wants attention, in every scheme: orange, a light band under its top
-/// rim and a light left column, deepening to a burnt rim at its foot and right side.
+/// A task button whose window wants attention, the same in every scheme.
 pub const TASK_ATTENTION: Face = Face {
     rim: Color::rgb(0xA4, 0x4E, 0x08),
     inner: Color::rgb(0xFF, 0xB8, 0x66),
@@ -116,7 +109,6 @@ pub const TASK_ATTENTION: Face = Face {
     mark: None,
 };
 
-/// The title on a [`TASK_ATTENTION`] button.
 pub const TASK_ATTENTION_INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 /// The frame pixel a dialog's thinner frame leaves out, per border: `left`
@@ -129,7 +121,7 @@ pub struct DialogDrop {
     pub caption: usize,
 }
 
-/// Chrome sizes that differ between schemes, in design px.
+/// Design px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     pub frame: i32,
@@ -197,7 +189,7 @@ pub struct System {
 }
 
 impl System {
-    /// These slots over Reprise Standard's for the rest (the band's text).
+    /// Unnamed slots keep Reprise Standard's colours.
     pub fn colors(&self) -> ColorScheme {
         ColorScheme {
             active_title: self.active_title,
@@ -264,14 +256,12 @@ pub struct Inks {
     pub workspace: Color,
 }
 
-/// A window frame part, drawn `inactive` while its window is not active.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameFaces {
     pub normal: Face,
     pub inactive: Face,
 }
 
-/// A caption button, also drawn `inactive` while its window is not active.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CaptionButtonFaces {
     pub normal: Face,
@@ -281,13 +271,11 @@ pub struct CaptionButtonFaces {
     pub inactive: Face,
 }
 
-/// A part with one look.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RestFaces {
     pub normal: Face,
 }
 
-/// A part that lights under the pointer and shows pressed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LitFaces {
     pub normal: Face,
@@ -314,7 +302,7 @@ pub struct PushButtonFaces {
     pub focused: Face,
 }
 
-/// The 13 px check box; `mark` on a checked or mixed face is the tick or square.
+/// `mark` on a checked or mixed face is the tick or square.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CheckBoxFaces {
     pub normal: Face,
@@ -331,7 +319,7 @@ pub struct CheckBoxFaces {
     pub disabled_mixed: Face,
 }
 
-/// The 13 px radio; `mark` on a checked face is the dot.
+/// `mark` on a checked face is the dot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RadioFaces {
     pub normal: Face,
@@ -344,14 +332,12 @@ pub struct RadioFaces {
     pub disabled_checked: Face,
 }
 
-/// A part that greys out and has no pointer states.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GreyedFaces {
     pub normal: Face,
     pub disabled: Face,
 }
 
-/// A [`LitFaces`] part that also greys out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LitGreyedFaces {
     pub normal: Face,
@@ -360,7 +346,7 @@ pub struct LitGreyedFaces {
     pub disabled: Face,
 }
 
-/// The grip lines on a scrollbar thumb; `disabled` is None where the scheme draws none.
+/// `disabled` is None where the scheme draws no grip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollGripFaces {
     pub normal: Face,
@@ -369,7 +355,7 @@ pub struct ScrollGripFaces {
     pub disabled: Option<Face>,
 }
 
-/// A scrollbar track; it has no hot state.
+/// It has no hot state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollTrackFaces {
     pub normal: Face,
@@ -377,10 +363,8 @@ pub struct ScrollTrackFaces {
     pub disabled: Face,
 }
 
-/// A tab, 12x18, its top corners rounded over [`Radii::tab_item`]. `rim` is
-/// the outline down its sides and over its top, `mark` (where lit) the
-/// outline over its top three rows, `down` the body over all 18 rows (a lit
-/// tab's first two rows are its light top band), `across` a tint multiplied
+/// `rim` is the outline down the sides and over the top, `mark` (where lit) the outline over the
+/// top three rows, `across` a tint multiplied into `down`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TabItemFaces {
     pub normal: Face,
@@ -388,7 +372,7 @@ pub struct TabItemFaces {
     pub checked: Face,
 }
 
-/// The caption help button, 21x21; `mark` is the question mark.
+/// `mark` is the question mark.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HelpButtonFaces {
     pub normal: Face,
@@ -397,7 +381,7 @@ pub struct HelpButtonFaces {
     pub inactive: Face,
 }
 
-/// A toolbar button or drop-down segment: flat at rest, nothing drawn while normal or disabled.
+/// Nothing is drawn while normal or disabled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToolbarFaces {
     pub hot: Face,
@@ -406,23 +390,21 @@ pub struct ToolbarFaces {
     pub checked_hot: Face,
 }
 
-/// A header sort arrow; `mark` is the arrow.
+/// `mark` is the arrow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeaderSortArrowFaces {
     pub normal: Face,
     pub checked: Face,
 }
 
-/// The Start menu's colours; rows lit and the left column take the [`System`] colours.
+/// Lit rows and the left column take the [`System`] colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StartMenu {
-    /// Down the bands over and under the columns.
     pub band: Grad,
-    /// The frame beside the columns.
     pub edge: Color,
     /// The line under the top band, at its middle.
     pub accent: Color,
-    /// The user's name and the bottom buttons' labels, over `band_shadow` 1 px down and right.
+    /// The user's name and the bottom buttons' labels.
     pub band_ink: Color,
     pub band_shadow: Color,
     /// The right column, its left edge and rules, and its labels.
@@ -433,7 +415,7 @@ pub struct StartMenu {
     pub rule: Color,
 }
 
-/// Corner radii in design px, for parts whose rounding differs by scheme.
+/// Design px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Radii {
     pub caption: f32,
@@ -449,54 +431,40 @@ pub struct Scheme {
     pub metrics: Metrics,
     pub caption: FrameFaces,
     pub max_caption: FrameFaces,
-    /// The left border, 4 px; `across` runs outside in.
+    /// `across` runs outside in.
     pub frame_left: FrameFaces,
-    /// The right border, 4 px; `across` runs inside out.
+    /// `across` runs inside out.
     pub frame_right: FrameFaces,
-    /// The bottom border, 4 rows; `down` runs top to bottom.
     pub frame_bottom: FrameFaces,
-    /// The minimize caption button, 21x21; `mark` is the glyph.
     pub min_button: CaptionButtonFaces,
-    /// The maximize caption button, 21x21; `mark` is the glyph.
     pub max_button: CaptionButtonFaces,
-    /// The restore caption button, 21x21; `mark` is the glyph.
     pub restore_button: CaptionButtonFaces,
-    /// The close caption button, 21x21, the red one; `mark` is the cross.
     pub close_button: CaptionButtonFaces,
     pub taskbar: RestFaces,
     pub start_button: LitFaces,
     pub task_button: TaskButtonFaces,
-    /// The notification area: `down` is its band, `across` its 3 px left edge then the band.
+    /// `across` is the left edge, then the band.
     pub tray_area: RestFaces,
     pub push_button: PushButtonFaces,
     pub check_box: CheckBoxFaces,
     pub radio: RadioFaces,
     pub group_box: GreyedFaces,
-    /// A scrollbar arrow button, 17x17; `mark` is the arrow.
     pub scroll_arrow_up: LitGreyedFaces,
-    /// A scrollbar arrow button, 17x17; `mark` is the arrow.
     pub scroll_arrow_down: LitGreyedFaces,
-    /// A scrollbar arrow button, 17x17; `mark` is the arrow.
     pub scroll_arrow_left: LitGreyedFaces,
-    /// A scrollbar arrow button, 17x17; `mark` is the arrow.
     pub scroll_arrow_right: LitGreyedFaces,
     pub scroll_thumb_v: LitGreyedFaces,
     pub scroll_thumb_h: LitGreyedFaces,
-    /// The grip lines on a vertical thumb.
     pub scroll_grip_v: ScrollGripFaces,
-    /// The grip lines on a horizontal thumb.
     pub scroll_grip_h: ScrollGripFaces,
-    /// A vertical scrollbar track; `across` runs left to right.
     pub scroll_track_v: ScrollTrackFaces,
-    /// A horizontal scrollbar track; `down` runs top to bottom.
     pub scroll_track_h: ScrollTrackFaces,
     pub edit_border: GreyedFaces,
     pub list_border: Option<GreyedFaces>,
-    /// A combo box drop button, 15x17; `mark` is the arrow.
     pub combo_drop: LitGreyedFaces,
     pub tab_item: TabItemFaces,
-    /// The tab page under the tabs: `rim` is its border, `inner` the line inside
-    /// it, `down` the body's fade over its height, `across` the soft shadow
+    /// `rim` is the page's border, `inner` the line inside it, `down` the body's fade, `across` the
+    /// near and far colours of its soft shadow.
     pub tab_pane: RestFaces,
     pub progress_bar: GreyedFaces,
     pub progress_chunk: GreyedFaces,
@@ -504,15 +472,12 @@ pub struct Scheme {
     pub trackbar_thumb: LitGreyedFaces,
     pub trackbar_track_v: GreyedFaces,
     pub trackbar_thumb_v: LitGreyedFaces,
-    /// A spinner's up button, 15x8; `mark` is the arrow.
     pub spin_up: LitGreyedFaces,
-    /// A spinner's down button, 15x8; `mark` is the arrow.
     pub spin_down: LitGreyedFaces,
     pub help_button: HelpButtonFaces,
     pub size_box: RestFaces,
     pub calendar_band: GreyedFaces,
     pub toolbar_button: ToolbarFaces,
-    /// The drop-down arrow segment beside a toolbar button.
     pub toolbar_drop: ToolbarFaces,
     pub toolbar_separator: RestFaces,
     pub rebar: RestFaces,
@@ -522,22 +487,18 @@ pub struct Scheme {
     pub header_sort_arrow: HeaderSortArrowFaces,
     pub status_bar: RestFaces,
     pub status_pane: RestFaces,
-    /// The task pane background; `down` runs its height.
     pub task_pane: RestFaces,
     pub task_group_header: RestFaces,
     pub task_group_body: RestFaces,
-    /// A task pane group's collapse button; `mark` is the chevron.
+    /// `mark` is the chevron.
     pub task_collapse: LitFaces,
-    /// A task pane group's expand button; `mark` is the chevron.
+    /// `mark` is the chevron.
     pub task_expand: RestFaces,
     pub explorer_bar_header: RestFaces,
-    /// The explorer bar close button; `mark` is the cross.
     pub explorer_bar_close: LitFaces,
     pub places_bar: RestFaces,
     pub tray_arrow: ArrowRecipe,
     pub start_menu: StartMenu,
-    /// The welcome screen: its dark top and bottom bands, the field between them with its glow
-    /// on the left, the lit rules along the bands and down the middle, and its text.
     pub welcome_band: Color,
     pub welcome_field: Color,
     pub welcome_glow: Color,
@@ -554,12 +515,11 @@ mod tests {
     use crate::blue::{Tone, style_for};
     use crate::style::{Part, State};
 
-    /// Every face of a part, named by state.
     trait States {
         fn all(&self) -> Vec<(&'static str, &Face)>;
     }
 
-    /// Destructures without `..`, so a state added to a type fails to build until it is listed.
+    /// No `..` here, so a state added to a type fails to build until it is listed.
     macro_rules! states {
         ($($t:ident { $($f:ident),* $(; $o:ident)? })*) => {$(
             impl States for $t {
@@ -605,8 +565,8 @@ mod tests {
         }
     }
 
-    /// (part, state, face) for every face of `s`. Destructures without `..`, so a part added to
-    /// [`Scheme`] fails to build until it is listed here.
+    /// (part, state, face) for every face of `s`; no `..`, so a part added to [`Scheme`] fails to
+    /// build until it is listed.
     fn faces(s: &Scheme) -> Vec<(&'static str, &'static str, &Face)> {
         macro_rules! parts {
             ($($p:ident),*; $($skip:ident),*) => {{
@@ -817,7 +777,6 @@ mod tests {
         assert_eq!(blue.menu_band_top, standard.menu_band_top);
     }
 
-    /// Each scheme's band is its own, and dark enough all along for the white banner.
     #[test]
     fn every_scheme_tints_its_start_band_dark_under_a_white_banner() {
         let band = |v: Variant| {

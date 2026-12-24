@@ -1,6 +1,5 @@
-//! The Classic colour schemes, as the Appearance tab lists them. Ten dark
-//! schemes come from editor palettes via `scripts/dark-schemes.py`, which
-//! regenerates their entries.
+//! The Classic colour schemes, as the Appearance tab lists them. `scripts/dark-schemes.py`
+//! generates ten dark ones from editor palettes.
 
 use crate::theme::{Color, ColorScheme};
 
@@ -1139,16 +1138,15 @@ pub fn name_of(cs: &ColorScheme) -> Option<&'static str> {
     SCHEMES.iter().find(|(_, c)| c == cs).map(|(n, _)| *n)
 }
 
-/// Whether `cs` is one of the High Contrast schemes, in which art drops its own colours for the
-/// scheme's. A High Contrast scheme with a `[colors]` override no longer counts.
+/// In these, art drops its own colours for the scheme's. A `[colors]` override ends it.
 pub fn is_high_contrast(cs: &ColorScheme) -> bool {
     SCHEMES
         .iter()
         .any(|(n, c)| n.starts_with("High Contrast") && c == cs)
 }
 
-/// The colour of a 1 px line that stands alone on `cs`'s face or window: its shadow, which a High
-/// Contrast scheme has at or near its face, so there the text colour.
+/// For a 1 px line alone on `cs`'s face or window: the shadow, which High Contrast has at or near
+/// its face, so there the text colour.
 pub fn line(cs: &ColorScheme) -> Color {
     match is_high_contrast(cs) {
         true => cs.button_text,
@@ -1156,8 +1154,8 @@ pub fn line(cs: &ColorScheme) -> Color {
     }
 }
 
-/// The colour of a title or line on the dark dim over the screen: the highlight's text, and under
-/// High Contrast, where that may be black, the lighter of it and the button text.
+/// For a title or line on the dark dim over the screen. High Contrast's highlight text may be black
+/// there.
 pub fn on_dim(cs: &ColorScheme) -> Color {
     match is_high_contrast(cs) && cs.button_text.luminance() > cs.hilight_text.luminance() {
         true => cs.button_text,
@@ -1165,7 +1163,7 @@ pub fn on_dim(cs: &ColorScheme) -> Color {
     }
 }
 
-/// High Contrast Black and White as Classic and as Glass wear them.
+/// Black and White, as Classic and as Glass wear them.
 #[cfg(test)]
 pub(crate) fn high_contrast_themes() -> Vec<(String, crate::theme::Theme)> {
     use crate::glass::{Settings, contrast::Contrast};
@@ -1192,7 +1190,6 @@ pub(crate) fn high_contrast_themes() -> Vec<(String, crate::theme::Theme)> {
         .collect()
 }
 
-/// Glass and Onyx in each High Contrast scheme.
 #[cfg(test)]
 pub(crate) fn high_contrast_glass() -> Vec<(String, crate::theme::Theme)> {
     use crate::glass::{Settings, Style, contrast::Contrast};
@@ -1213,8 +1210,7 @@ pub(crate) fn high_contrast_glass() -> Vec<(String, crate::theme::Theme)> {
         .collect()
 }
 
-/// Whether `argb` is one of `cs`'s colours or a blend of two of them, as an anti-aliased edge
-/// between them is.
+/// Whether `argb` is one of `cs`'s colours, or two blended as on an anti-aliased edge.
 #[cfg(test)]
 pub(crate) fn in_scheme(cs: &ColorScheme, argb: u32) -> bool {
     let inks: Vec<Color> = cs.pairs().into_iter().map(|(_, c)| c).collect();
@@ -1365,7 +1361,7 @@ mod tests {
         );
     }
 
-    /// The five text-on-fill pairs, each with its WCAG ratio in `cs`.
+    /// The five text-on-fill pairs with their WCAG ratios.
     fn text_pairs(cs: &ColorScheme) -> [(&'static str, f64); 5] {
         [
             ("hilight_text", cs.hilight_text.contrast(cs.hilight)),

@@ -1,6 +1,5 @@
 use super::*;
 
-/// A disabled tile is drawn (glyph kept, label greyed) but has nowhere to navigate.
 #[test]
 fn a_disabled_place_refuses_selection_and_activation() {
     let mut d = FileDlg::new(
@@ -46,8 +45,6 @@ fn a_places_tile_asks_for_its_place() {
     assert!(matches!(out, Event::NeedPlace(0)), "got {out:?}");
 }
 
-/// Under a look that lights the pointer a place lights under it and shows held until the
-/// button comes up; Classic asks for no redraw.
 #[test]
 fn a_place_lights_under_the_pointer_and_shows_held() {
     use crate::interface::Interface;
@@ -105,8 +102,6 @@ fn arrow_keys_skip_a_disabled_place() {
     assert_eq!(key(&mut d, form::Key::Up), Some(1));
 }
 
-/// Tab onto the bar marks the folder shown and scrolls it into view; Down moves the mark and
-/// leaves the selection on the folder shown, and Space or Enter opens the marked place.
 #[test]
 fn down_moves_the_focus_mark_and_space_or_enter_opens_it() {
     for open in [form::Key::Space, form::Key::Enter] {
@@ -128,7 +123,6 @@ fn down_moves_the_focus_mark_and_space_or_enter_opens_it() {
     }
 }
 
-/// The lit tile is the shown folder's, whether a tile, Back, Up or a typed path reached it.
 #[test]
 fn the_places_bar_lights_the_tile_of_the_folder_shown() {
     const RECENT: FolderId = 10;
@@ -189,7 +183,7 @@ fn down_on_an_empty_places_bar_does_not_panic() {
     let _ = d.key(R, form::Key::Down, None, Mods::default());
 }
 
-/// Six built-in tiles, then two pinned folders, the second missing, over folder 1.
+/// Six built-in tiles, then two pinned folders, the second missing.
 fn bookmarked() -> FileDlg {
     let tile = |label: &str, enabled, pinned| Place {
         label: label.into(),
@@ -362,8 +356,6 @@ fn a_renamed_crumb_relabels_look_in_the_address_and_the_search_cue() {
     );
 }
 
-/// The dialog with two pinned folders, the second missing: the places bar scrolled to them and
-/// Look in open on them, under each interface at 1x and 2x.
 #[test]
 fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
     use crate::interface::Interface;
@@ -386,7 +378,7 @@ fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
         d.set_folder_icon(Some(solid(16, Color::rgb(0xE8, 0xC0, 0x50))));
         d.places.top = 8;
         d.drawn_with(&p);
-        // Under the shell chrome the pinned folders are the navigation pane's rows.
+        // Under the shell chrome they are the navigation pane's rows.
         if !d.has_chrome() {
             d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
         }
@@ -397,8 +389,6 @@ fn the_pinned_folders_are_drawn_as_pinned_in_every_interface() {
     crate::pins::check("filedlg_pinned_folders", &got);
 }
 
-/// Writes target/filedlg-pinned-preview.png: [`bookmarked`] with Look in open under Classic and
-/// Blue, and in the navigation pane under Glass.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_pinned_folders() {

@@ -1,18 +1,15 @@
-//! Theme names Reprise draws itself, by four rules.
+//! Theme names Reprise draws itself.
 //!
-//! [`Own`]: the configured theme, its inherits and `hicolor` keep their own picture for such a
-//! name (or an alias); where none of them has one, or theirs is the same file as the
-//! generic icon beside it, Reprise's own drawing stands in. The fallback themes never supply one.
+//! [`Own`]: the configured theme, its inherits and `hicolor` keep their own picture unless it is
+//! the generic icon's file; else Reprise's drawing stands in. The fallback themes never supply one.
 //!
-//! [`Sharp`]: the best file a lookup finds keeps its place unless it is a PNG at most three
-//! quarters of the slot's device px; then Reprise's drawing at the slot's size stands in. A name
-//! no theme has stays missing.
+//! [`Sharp`]: the best file keeps its place unless it is a PNG at most three quarters of the slot's
+//! device px. A name no theme has stays missing.
 //!
-//! [`Badged`]: the configured theme, its inherits and `hicolor` keep their own picture unless it
-//! is any file of the base name; else the base name's colour picture, as the cache answers it
-//! (Reprise's where that is a glyph), with a badge.
+//! [`Badged`]: the same themes as for [`Own`] keep their own picture unless it is any file of the
+//! base name; else the base name's colour picture, as the cache answers it, gets a badge.
 //!
-//! [`last`]: a name no theme carries, fallbacks and stand-ins included, is Reprise's drawing.
+//! [`last`]: a name no theme carries, fallbacks and stand-ins included.
 
 use super::decode::{open_icon_file, read_icon_file};
 use crate::art::goarrow::{self, Arrow};
@@ -26,21 +23,20 @@ use std::path::Path;
 
 static PRINTER: [&Icon; 2] = [&PRINTER_16, &PRINTER_32];
 
-/// The theme name of Reprise's Show Desktop picture.
 pub const SHOW_DESKTOP: &str = "reprise-show-desktop";
-/// The theme name of Reprise's Magnifier picture, which the Magnifier's desktop entry names.
+/// The Magnifier's desktop entry names it.
 pub const MAGNIFIER: &str = "reprise-magnifier";
-/// The theme name of Reprise's Run picture, which the Run box's caption asks for.
+/// The Run box's caption asks for it.
 pub const RUN: &str = "reprise-run";
-/// The theme name of a printer in Glass's set; a theme's own `printer` still wins.
+/// A printer in Glass's set; a theme's own `printer` still wins.
 pub const GLASS_PRINTER: &str = "reprise-glass-printer";
 
 pub(super) struct Own {
-    /// Other names a theme may carry the picture under, tried after the name.
+    /// Tried after the name.
     pub(super) aliases: &'static [&'static str],
-    /// The generic name a theme may give this one's file.
+    /// A theme may give the name this generic one's file.
     generic: Option<&'static str>,
-    /// The drawing at a device px size.
+    /// At a device px size.
     draw: fn(i32) -> Canvas,
 }
 
@@ -60,14 +56,14 @@ impl Own {
             "printer" => (&["gnome-dev-printer"][..], None, |dpx| {
                 icons::sized(&PRINTER, dpx)
             }),
-            // No theme carries it: Quick Launch's Show Desktop button asks for it.
+            // No theme carries it.
             SHOW_DESKTOP => (&[][..], None, |dpx| icons::sized(icons::SHOW_DESKTOP, dpx)),
             MAGNIFIER => (&[][..], None, |dpx| icons::sized(icons::MAGNIFIER, dpx)),
             RUN => (&[][..], None, |dpx| icons::filled(icons::RUN, dpx)),
             GLASS_PRINTER => (&["printer", "gnome-dev-printer"][..], None, |dpx| {
                 icons::GLASS_PRINTER.at(dpx)
             }),
-            // Control Panel's row: breeze's "other" is a placeholder-like circle of dots.
+            // Breeze's "other" is a placeholder-like circle of dots.
             "preferences-other" => (&["preferences-system"][..], None, programicon::draw),
             _ => return None,
         };
@@ -78,8 +74,7 @@ impl Own {
         })
     }
 
-    /// Whether theme file `path` is the generic icon in its directory: the same file through any
-    /// chain of links or a hard link, or a copy of it byte for byte.
+    /// Whether theme file `path` is the generic icon in its directory ([`same_file`]).
     pub(super) fn is_generic(&self, path: &Path) -> bool {
         let Some(generic) = self.generic else {
             return false;
@@ -94,8 +89,7 @@ impl Own {
     }
 }
 
-/// Whether `a` and `b` are the same file through any chain of links or a hard link, or copies
-/// byte for byte.
+/// Through any chain of links or a hard link, or a copy byte for byte.
 pub(super) fn same_file(a: &Path, b: &Path) -> bool {
     let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
         return false;
@@ -127,13 +121,12 @@ impl Badged {
         })
     }
 
-    /// The base name and its aliases.
     pub(super) fn base_names(&self) -> impl Iterator<Item = &'static str> {
         std::iter::once(self.base).chain(self.own.aliases.iter().copied())
     }
 
-    /// `base`, the base name's picture at `dpx` device px, with the badge. A glyph gives way to
-    /// Reprise's drawing: under a colour badge the bar could no longer ink it.
+    /// `base` with the badge. A glyph gives way to Reprise's drawing: under a colour badge the bar
+    /// could no longer ink it.
     pub(super) fn draw(&self, base: Canvas, dpx: i32) -> Canvas {
         let base = match crate::icon::is_symbolic(&base) {
             true => self.own.draw(dpx).at_scale(base.scale()),
@@ -143,19 +136,19 @@ impl Badged {
     }
 }
 
-/// The drawing at a device px size for a name no theme carries.
+/// For a name no theme carries, by device px size.
 pub(super) fn last(name: &str) -> Option<fn(i32) -> Canvas> {
     match name {
-        // Bluetooth Devices wears it, and Adwaita 50 has no picture by this name.
+        // Adwaita 50 has no picture by this name.
         "bluetooth" => Some(|dpx| icons::sized(&[&icons::BLUETOOTH], dpx)),
         _ => None,
     }
 }
 
 pub(super) struct Sharp {
-    /// The name, then other spellings a theme may carry the picture under.
+    /// The name first, then other spellings.
     pub(super) names: &'static [&'static str],
-    /// The drawing at a device px size.
+    /// At a device px size.
     pub(super) draw: fn(i32) -> Canvas,
 }
 
@@ -178,7 +171,7 @@ impl Sharp {
     }
 }
 
-/// Whether `path` is a PNG whose larger side is at most three quarters of `dpx`, by its header.
+/// Whether `path` is a PNG at most three quarters of `dpx` on its larger side, by its header.
 pub(super) fn too_small(path: &Path, dpx: i32) -> bool {
     let png = path
         .extension()

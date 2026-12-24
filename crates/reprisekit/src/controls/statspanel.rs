@@ -1,6 +1,5 @@
-//! The debug overlay's panel: a bold title and label/value rows in a box of fixed width ([`W`] at
-//! 100% text, grown with the text size), so it keeps still while numbers change. Under a glass look the box is glass and the text white. It
-//! takes no clicks: [`hit`] only says which row a point is on.
+//! The debug overlay's panel: a bold title and label/value rows in a box of fixed width, so it
+//! keeps still while numbers change. It takes no clicks: [`hit`] only names the row at a point.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::{Paint, panel};
@@ -35,7 +34,6 @@ pub struct StatsPanel {
     pub rows: Vec<Row>,
 }
 
-/// The panel's size with `rows` rows at text size `u`.
 pub fn size(rows: usize, u: TextUnits) -> (i32, i32) {
     u.size((W, 2 * PAD + LINE_H * (rows as i32 + 1)))
 }
@@ -45,7 +43,6 @@ pub struct Layout {
     pub rows: Vec<(Rect, Rect)>,
 }
 
-/// The parts of a panel at `(x, y)` at text size `u`.
 pub fn layout(p: &StatsPanel, (x, y): (i32, i32), u: TextUnits) -> Layout {
     let inner = W - 2 * PAD;
     let line = |i: i32| PAD + LINE_H * i;

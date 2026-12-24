@@ -1,5 +1,4 @@
-//! Reprise Blue's Start menu, drawn from a [`Scheme`]'s [`StartMenu`] colours at the output scale
-//! over the rects of `crate::startpanel::bluelayout`.
+//! Reprise Blue's Start menu, painted over the rects of `crate::startpanel::bluelayout`.
 
 use crate::blue::powerpanel::{self, TileState};
 use crate::blue::scheme::{Scheme, StartMenu};
@@ -21,8 +20,7 @@ const FOOT_CORNER: f64 = 5.0;
 const ACCENT_H: i32 = 2;
 const PICTURE_PX: i32 = 48;
 const PICTURE_CORNER: f64 = 3.0;
-/// The places' icons, design px at 100% text: they grow with the text as the program rows'
-/// [`PROGRAM_ICON`] do.
+/// Design px at 100% text; they grow with the text as [`PROGRAM_ICON`] does.
 pub const PLACE_ICON_PX: i32 = 24;
 const TILE_PX: i32 = 24;
 const ARROW: (i32, i32) = (16, 18);
@@ -30,7 +28,7 @@ const ARROW: (i32, i32) = (16, 18);
 const DETAIL: u8 = 0x80;
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-/// Where things sit in their rects at 100% text, in design px from the rect's top-left.
+/// Design px at 100% text, from the rect's top-left.
 mod at {
     pub const NAME_GAP: i32 = 9;
     pub const NAME_BASE: i32 = 36;
@@ -49,8 +47,8 @@ mod at {
     pub const BUTTON_BASE: i32 = 17;
 }
 
-/// [`StartPanel::foot_labels`] as [`draw`] sets the labels with `text` at `g`: each label's
-/// device width as the shortest 100% length that grows to it.
+/// [`StartPanel::foot_labels`] for `text` at `g`: each label's device width as the shortest 100%
+/// length that grows to it.
 pub fn foot_labels(text: &TextRenderer, g: Grow) -> [i32; 2] {
     let size = g.px(TEXT_PX);
     [&log_off(), &turn_off()].map(|label| {
@@ -59,8 +57,7 @@ pub fn foot_labels(text: &TextRenderer, g: Grow) -> [i32; 2] {
     })
 }
 
-/// Paints the Blue Start menu `p` laid out as `l` (device px, `l.scale` per design px) onto a
-/// clear `canvas` the size of `l.canvas`, in `s`'s colours; `pressed` is the spot a button is held on.
+/// `canvas` is clear, device px, the size of `l.canvas`; `pressed` is the spot a button is held on.
 pub fn draw(
     canvas: &mut Canvas,
     s: &Scheme,
@@ -234,7 +231,6 @@ pub fn draw(
                 }
                 let ink = if is_lit { hot_ink } else { s.system.menu_text };
                 let w = text.measure(&all_programs(), true, size);
-                // The arrows grow by whole steps with the text, each a fresh drawing.
                 let ad = d * p.text.small();
                 let (aw, ah) = (ARROW.0 * ad, ARROW.1 * ad);
                 let gap = g.len(at::ARROW_GAP);
@@ -337,8 +333,7 @@ pub fn draw(
     }
 }
 
-/// The access-key underline under char `key` of `shown`, set at pen `x` on baseline `base`: `d`
-/// px under the baseline and `d` thick, inside `clip`.
+/// The access-key underline under char `key` of `shown`, set at pen `x` on baseline `base`.
 #[expect(clippy::too_many_arguments)]
 fn key_mark(
     canvas: &mut Canvas,
@@ -363,8 +358,6 @@ fn stops(m: &StartMenu) -> Vec<(f64, Px)> {
         .collect()
 }
 
-/// The top band, `w` x `h` device px: `band` down it, its top corners rounded, the accent line
-/// along its bottom fading out toward the sides.
 fn top_band(m: &StartMenu, w: i32, h: i32, d: i32) -> Canvas {
     let grad = stops(m);
     let grad = Stops(&grad);
@@ -394,7 +387,6 @@ fn top_band(m: &StartMenu, w: i32, h: i32, d: i32) -> Canvas {
     })
 }
 
-/// The bottom band, `w` x `h` device px: `band` down it, its bottom corners rounded.
 fn foot_band(m: &StartMenu, w: i32, h: i32, d: i32) -> Canvas {
     let grad = stops(m);
     let grad = Stops(&grad);
@@ -412,7 +404,6 @@ fn foot_band(m: &StartMenu, w: i32, h: i32, d: i32) -> Canvas {
     })
 }
 
-/// A rule: `colour` along `r`, fading in from its ends.
 fn rule(canvas: &mut Canvas, r: Rect, colour: Color) {
     let line = shape::draw(r.width, r.height, 1, |x, _| {
         let t = (x + 0.5) / f64::from(r.width);
@@ -422,7 +413,6 @@ fn rule(canvas: &mut Canvas, r: Rect, colour: Color) {
     canvas.blit_over(r.x, r.y, &line);
 }
 
-/// The user picture in a white rounded frame with a soft shadow under its right and bottom edges.
 fn picture(canvas: &mut Canvas, m: &StartMenu, frame: Rect, pic: Option<&Canvas>, d: i32) {
     let k = f64::from(d);
     let (w, h) = (f64::from(frame.width), f64::from(frame.height));
@@ -444,8 +434,6 @@ fn picture(canvas: &mut Canvas, m: &StartMenu, frame: Rect, pic: Option<&Canvas>
     canvas.blit_over(x, y, pic);
 }
 
-/// All Programs' arrow: a right-pointing triangle with rounded corners, light at its top-left and
-/// dark at its tip, in the Start button's greens.
 fn arrow(s: &Scheme, d: i32) -> Canvas {
     let f = &s.start_button.normal;
     let (light, dark) = (shape::premul(f.inner, 255), shape::premul(f.rim, 255));
@@ -478,7 +466,7 @@ fn arrow(s: &Scheme, d: i32) -> Canvas {
     })
 }
 
-/// The see-through box a lit or held bottom-band button stands in, so the keyboard's stop shows.
+/// Behind a lit or held bottom-band button, so the keyboard's stop shows.
 fn button_light(r: Rect, d: i32, state: State) -> Canvas {
     let fill = match state {
         State::Pressed => shape::premul(Color::rgb(0, 0, 0), 0x24),
@@ -491,8 +479,7 @@ fn button_light(r: Rect, d: i32, state: State) -> Canvas {
     })
 }
 
-/// A bottom-band button's tile, `size` design px: the power panel's tile for `choice`, lit while
-/// hot or held.
+/// `size` is in design px.
 fn tile_image(choice: Choice, size: i32, d: i32, state: State) -> Canvas {
     let state = match state {
         State::Hot => TileState::Hot,
@@ -582,8 +569,6 @@ mod tests {
             .collect()
     }
 
-    /// All Programs' green arrow grows by whole steps with the text: twice as wide and tall at
-    /// 200% as at 100%, at scale 1 and 2.
     #[test]
     fn the_all_programs_arrow_grows_by_whole_steps_with_the_text() {
         let green_box = |u: TextUnits, d: i32| {
@@ -726,9 +711,6 @@ mod tests {
         }
     }
 
-    /// Opened from the keyboard, each row underlines its first letter in its ink, `d` px under
-    /// the baseline and `d` thick, a lit row in the lit ink; the bottom band's buttons take no
-    /// letter and nothing else moves.
     #[test]
     fn opened_from_the_keyboard_each_row_underlines_its_first_letter() {
         let s = Variant::Blue.scheme();

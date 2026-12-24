@@ -1,7 +1,5 @@
-//! A settings page in a look with page inks ([`crate::style::Style::page`]): a side pane of task
-//! links on a pale gradient, a heading over the content, sections titled by a label and a rule
-//! instead of a group box, and links underlined only under the pointer. A look without page
-//! inks draws none of it and its callers keep their own painters. Rects are in device pixels.
+//! A settings page in a look with page inks ([`crate::style::Style::page`]). A look without them
+//! draws none of it and its callers keep their own painters. Rects are in device px.
 
 use crate::classic::widgets::draw_label;
 use crate::look::Paint;
@@ -12,9 +10,8 @@ use crate::style::{PANE_AT, PageInks, Part};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
-/// A heading's size against the body text's.
+/// (num, den) of the body text's size.
 pub const HEADING_SCALE: (u32, u32) = (4, 3);
-/// From a section's label to its rule.
 const RULE_GAP: i32 = 6;
 
 pub fn inks(p: &Paint) -> Option<PageInks> {
@@ -25,8 +22,7 @@ pub fn heading_px(px: u32) -> u32 {
     px * HEADING_SCALE.0 / HEADING_SCALE.1
 }
 
-/// The side pane's ground over `r`, a fresh gradient at the canvas's scale; false, drawing
-/// nothing, under a look without page inks.
+/// A fresh gradient at the canvas's scale; false, drawing nothing, in a look without page inks.
 pub fn draw_pane(c: &mut Canvas, p: &Paint, r: Rect) -> bool {
     let Some(inks) = inks(p) else {
         return false;
@@ -42,7 +38,7 @@ pub fn draw_pane(c: &mut Canvas, p: &Paint, r: Rect) -> bool {
     true
 }
 
-/// The pane's colour a fraction `t` of the way down.
+/// `t` is how far down the pane, 0 to 1.
 fn pane_at(inks: &PageInks, t: f64) -> Color {
     let k = PANE_AT.iter().rposition(|&at| at <= t).unwrap_or(0);
     let Some(&end) = PANE_AT.get(k + 1) else {
@@ -54,7 +50,6 @@ fn pane_at(inks: &PageInks, t: f64) -> Color {
     Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b))
 }
 
-/// The page's heading in `r`, one size up from the body text at `px`.
 pub fn draw_heading(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -74,9 +69,8 @@ pub fn draw_heading(
     );
 }
 
-/// A section over `group` (a group box's rect): `label` in the window text at `lr`, or a greyed
-/// group box caption's ink when not `enabled`, moved to the group's left edge, then a rule across to the group's
-/// right edge through the label's middle.
+/// `group` is a group box's rect: `label` moves from `lr` to its left edge, and a rule runs to its
+/// right edge.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_section(
     c: &mut Canvas,
@@ -105,16 +99,14 @@ pub fn draw_section(
     }
 }
 
-/// A greyed section heading's ink: the group box's Disabled text colour, as a greyed group box
-/// caption takes.
 fn greyed_heading_ink(p: &Paint) -> Color {
     p.look.style().map_or(p.cs.gray_text, |st| {
         styled::disabled_ink(st, Part::GroupBox, p)
     })
 }
 
-/// A link's ink: a task's or a content link's, lighter under the pointer, `gray` when dead; a
-/// task over a deep pane takes the pane's own inks ([`PageInks::pane_text`]).
+/// `task` links over a deep pane take its own inks ([`PageInks::pane_text`]); `gray` is a dead
+/// link's.
 pub fn link_ink(inks: &PageInks, task: bool, enabled: bool, hot: bool, gray: Color) -> Color {
     let pane = inks.pane_text.filter(|_| task);
     match (enabled, hot, task) {
@@ -125,11 +117,10 @@ pub fn link_ink(inks: &PageInks, task: bool, enabled: bool, hot: bool, gray: Col
     }
 }
 
-/// The bullet's width before the open page on a deep pane.
 const BULLET: i32 = 5;
 
-/// The bullet before the open page on a deep pane, centred in `r`, drawn at `s` pixels per
-/// design pixel on the canvas's own scale.
+/// Marks the open page on a deep pane: centred in `r`, at `s` px per design px on the canvas's own
+/// scale.
 pub fn draw_bullet(c: &mut Canvas, s: i32, r: Rect, ink: Color) {
     let d = s * c.scale();
     let n = f64::from(BULLET * d) / 2.0;
@@ -141,12 +132,11 @@ pub fn draw_bullet(c: &mut Canvas, s: i32, r: Rect, ink: Color) {
     c.blit_over(at.0, at.1, &dot.at_scale(c.scale()));
 }
 
-/// A side pane's group label's ink.
 pub fn pane_label_ink(inks: &PageInks) -> Color {
     inks.pane_text.map_or(inks.detail, |t| t.label)
 }
 
-/// `label` from the left of `r` in `ink`, underlined one row under the baseline when `hot`.
+/// From the left of `r`, underlined one row under the baseline when `hot`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_link(
     c: &mut Canvas,

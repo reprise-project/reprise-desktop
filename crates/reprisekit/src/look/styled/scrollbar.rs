@@ -1,6 +1,7 @@
-//! The scrollbars through the scroll parts: track, two arrow buttons and the thumb with its grip, laid out as [`scrollbar_parts`] does Classic's (each arrow square to the bar's thickness). A bar with everything in view draws its track and arrows disabled and no thumb; with no track left between the arrows it draws no thumb and live arrows.
-//! The grip keeps its own size, centred in the thumb's content rect (an odd pixel of slack goes after it), and only when that rect holds it: Blue's thumb keeps 3 px of bevel at each end, so its 8 px grip needs a thumb at least 14 px long.
-//! The lit part takes its Hot or Pressed frame: an arrow of a live bar, the thumb with its grip, or a held page of the track (Pressed, no hot look). Under [`Style::held_arrow_hot_at_end`] an arrow held at its end of travel stays Hot, as it has nothing to scroll. While any part of a live bar is lit, each arrow and the thumb at rest take their BarHot frame, if the look has one. A bar with everything in view ignores the pointer.
+//! The scrollbars through the scroll parts, laid out as [`scrollbar_parts`] does Classic's. The
+//! grip is drawn only where the thumb's content rect holds it whole. Under
+//! [`Style::held_arrow_hot_at_end`] an arrow held at its end of travel stays Hot, as it has nothing
+//! to scroll.
 
 use crate::classic::widgets::{ScrollHit, scrollbar_parts};
 use crate::look::Paint;
@@ -8,8 +9,6 @@ use crate::pointer::{Interaction, Lit, lit_of};
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 
-/// [`crate::look::widgets::draw_scrollbar`] through `st`; `false` when
-/// `st` lacks the vertical track, either arrow or the thumb.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_scrollbar(
     st: &Style,
@@ -24,8 +23,6 @@ pub fn draw_scrollbar(
     bar(st, c, p, sb, (top, visible, total), lit, false)
 }
 
-/// [`crate::look::widgets::draw_hscrollbar`] through `st`; `false` when
-/// `st` lacks the horizontal track, either arrow or the thumb.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_hscrollbar(
     st: &Style,
@@ -67,12 +64,11 @@ fn bar(
             Part::ScrollGripV,
         )
     };
-    // The grip is the one optional part: a thumb with none draws bare,
-    // as one too short to hold it does.
+    // The grip is optional: a thumb without one draws bare.
     if !st.has_parts(&[track, back, forward, thumb]) {
         return false;
     }
-    // Laid out at the paint's own scale, as the bar's hit test is, and drawn grown.
+    // Laid out at the paint's own scale, as the bar's hit test is.
     let thumb_min = p.small_k() * p.look.controls_at_100().thumb_min;
     let parts = scrollbar_parts(sb, p.s, pos, visible, total, horizontal, thumb_min);
     let look = p.small_look(c);
@@ -89,8 +85,7 @@ fn bar(
         State::Pressed if st.held_arrow_hot_at_end && spent(hit) => State::Hot,
         s => s,
     };
-    // An arrow or thumb at rest on a bar the pointer lights elsewhere
-    // takes its BarHot frame, its first frame in a style without one.
+    // On a bar lit elsewhere, an arrow or thumb at rest takes its BarHot frame.
     let near = |hit| match (state(hit), lit) {
         (State::Normal, Some(_)) => State::BarHot,
         (s, _) => s,
@@ -114,9 +109,8 @@ fn bar(
     true
 }
 
-/// The part of `track` a held page covers: from the track's start to the
-/// thumb for `PageBack`, from the thumb to the track's end for
-/// `PageForward`; `None` for any other part, or a page with no room.
+/// The part of `track` between its end and the thumb that a held page covers; `None` for any other
+/// part, or a page with no room.
 fn page_rect(track: Rect, thumb: Rect, page: ScrollHit, horizontal: bool) -> Option<Rect> {
     let r = match (page, horizontal) {
         (ScrollHit::PageBack, false) => Rect::new(track.x, track.y, track.width, thumb.y - track.y),
@@ -138,10 +132,8 @@ fn page_rect(track: Rect, thumb: Rect, page: ScrollHit, horizontal: bool) -> Opt
     (!r.is_empty()).then_some(r)
 }
 
-/// Where `grip` lands in `room`, the thumb's content rect, at `s` device
-/// pixels per pixel of the look's design: at its own size times `s`,
-/// centred on whole `s`-blocks with an odd block of slack after it; `None`
-/// when `room` is too short or too narrow to hold it.
+/// `grip` centred in `room`, the thumb's content rect, on whole `s`-blocks with an odd one after
+/// it; `None` when `room` is too small.
 fn grip_rect(st: &Style, grip: Part, room: Rect, s: i32) -> Option<Rect> {
     let img = st.part(grip)?;
     let f = img.frame(State::Normal);
@@ -824,7 +816,7 @@ mod tests {
         }
     }
 
-    /// A bar in `theme` with `hit` lit `how`, scrolled to `pos` of 20 rows with 5 in view.
+    /// `hit` is lit `how`; `pos` is of 20 rows with 5 in view.
     fn bar_in(
         theme: &Theme,
         horizontal: bool,

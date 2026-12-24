@@ -1,4 +1,4 @@
-//! The capacity pie in flat colours, drawn by [`crate::pieart`].
+//! The capacity pie, drawn by [`crate::pieart`].
 
 use crate::pieart::Palette;
 use crate::theme::Color;

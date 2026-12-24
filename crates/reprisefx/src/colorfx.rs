@@ -1,10 +1,6 @@
-//! The screen's colour filter (`reprisekit::colorfilter`): a texture of
-//! the whole frame drawn through one affine colour map per pixel.
-//!
-//! The host compiles the program once per renderer ([`ColorFx::new`]) and
-//! wraps the element that shows its frame texture in a [`ColorElement`]:
-//! the same element, id, damage and all, drawn through the map. A change
-//! of map is the host's to announce, by giving the element a new id.
+//! The screen's colour filter (`reprisekit::colorfilter`): the element showing the frame's texture,
+//! drawn through one affine colour map per pixel. It keeps that element's id and damage, so the
+//! host announces a new map by giving the element a new id.
 
 use reprisekit::colorfilter::Matrix;
 use smithay::backend::renderer::element::texture::TextureRenderElement;

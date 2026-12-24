@@ -1,20 +1,14 @@
-//! The `gtk-4.0/gtk.css` that `[toolkits] gtk4_colors = true` hands GTK4 and
-//! libadwaita programs: its named colours (as `@define-color` and `--var`) set
-//! from the scheme in force. Pure text.
+//! The `gtk-4.0/gtk.css` that `[toolkits] gtk4_colors = true` hands GTK4 and libadwaita programs.
+//! Pure text.
 //!
-//! Pages take the face, lists and cards the paper, popovers the menu, header bars
-//! the caption (Glass: the face), the accent the selection. The scheme's own pairs
-//! stand unless under 2.5:1; colours Reprise picks read at 4.5:1 (header text on
-//! an inactive caption 3:1), else black, white or the active caption stands in.
-//! Windows are square under every interface since Reprise draws their frame;
-//! Classic squares dialogs, sheets and popovers too. Where paper and face match
-//! (high-contrast schemes), cards and sheets get a 1 px text-colour edge.
+//! Pages take the face, lists and cards the paper, popovers the menu, header bars the caption
+//! (Glass: the face), the accent the selection. A pair that does not read gives way to black, white
+//! or the active caption.
 //!
-//! Under Classic with the generated theme in force, the file also carries Classic's 3D edges, the
-//! theme's GTK4 rules with their pictures inline. GTK ranks a user sheet above libadwaita's
-//! whatever the selectors, so the edges reach every GTK widget libadwaita draws; its own widgets
-//! (boxed lists, cards, toggle groups, entry rows) keep libadwaita's shapes in the look's colours.
-//! Without the theme, plain GTK4 programs would draw the edges over GTK4's own colours.
+//! Under Classic with the generated theme in force the file also carries Classic's 3D edges: GTK
+//! ranks a user sheet above libadwaita's whatever the selectors, so they reach every GTK widget
+//! libadwaita draws. Without the theme, plain GTK4 programs would draw the edges over GTK4's own
+//! colours.
 
 use super::{gtk_units, named_colors};
 use crate::interface::Interface;
@@ -24,14 +18,14 @@ pub const MARKER: &str = "/* Written by Reprise for [toolkits] gtk4_colors = tru
 
 const READABLE: f64 = 4.5;
 const READABLE_BACKDROP: f64 = 3.0;
-/// The least contrast a pair the scheme makes itself keeps, so its own accent
-/// and caption text stand where they read under 4.5:1.
+/// The least contrast of a pair the scheme makes itself, so its own accent and caption text stand
+/// where they read under 4.5:1.
 const OWN_PAIR: f64 = 2.5;
-/// Under this contrast between a card's paper and its face, cards, sheets and
-/// popovers get their own edge; the high-contrast schemes sit at 1:1.
+/// Under this contrast between a card's paper and its face, cards, sheets and popovers get their
+/// own edge; the high-contrast schemes sit at 1:1.
 const CARD_GROUND: f64 = 1.05;
-/// The least contrast a border keeps against the face and the paper; High Contrast Black's
-/// black shadow on black falls back to its grey highlight.
+/// A border's least contrast against the face and the paper; High Contrast Black's black shadow on
+/// black falls back to its grey highlight.
 const BORDER_LEAST: f64 = 1.5;
 
 const SQUARE_WINDOWS: &[&str] = &[
@@ -174,7 +168,7 @@ pub fn colors(cs: &ColorScheme, interface: Interface) -> Vec<(&'static str, Colo
     colors
 }
 
-/// The scheme's border colour: its shadow, unless that vanishes on the face or the paper.
+/// The scheme's shadow, unless that vanishes on the face or the paper.
 pub(super) fn border(cs: &ColorScheme) -> Color {
     readable(
         &[cs.button_shadow, cs.button_hilight, cs.window_text],
@@ -201,8 +195,7 @@ fn rule(selectors: &[&str], declaration: &str) -> String {
     format!("\n{} {{\n  {declaration}\n}}\n", selectors.join(",\n"))
 }
 
-/// The file's text for the look in force at `text_size` percent; `edges` adds Classic's when
-/// GTK4 reads the generated Classic theme.
+/// `edges` adds Classic's, for when GTK4 reads the generated Classic theme.
 pub fn css(cs: &ColorScheme, interface: Interface, text_size: u32, edges: bool) -> String {
     let mut out = format!("{MARKER}\n\n");
     out += &colors_css(cs, interface);

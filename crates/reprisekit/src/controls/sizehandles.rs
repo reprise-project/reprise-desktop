@@ -1,7 +1,6 @@
-//! A raster editor's sizing handles: one on the sheet's right edge, one on its bottom edge and one
-//! on its bottom-right corner, each just outside the sheet. A drag on one gives the sheet a new
-//! width, height or both; while it runs a dotted outline shows the size it would give. Layout is
-//! logical window px; `draw` scales by `s`.
+//! A raster editor's sizing handles, just outside the sheet's right edge, bottom edge and corner. A
+//! drag shows a dotted outline of the size it would give. Layout is logical window px; `draw`
+//! scales by `s`.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::Paint;
@@ -10,7 +9,6 @@ use crate::pointer::Shape;
 use crate::raster::{Canvas, Rect};
 use accesskit::{NodeId, Role};
 
-/// A handle's side.
 pub const HANDLE: i32 = 3;
 /// How far past a handle's square a press still takes it.
 const SLOP: i32 = 1;
@@ -43,8 +41,7 @@ impl Handle {
     }
 }
 
-/// A drag on a handle: where it started and where the pointer is now, in window px, and the
-/// sheet's size then and now, in sheet px.
+/// `start` and `at` are in window px, `from` and `size` in sheet px.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drag {
     pub handle: Handle,
@@ -65,8 +62,7 @@ impl Drag {
         }
     }
 
-    /// How far the pointer lies past `view`'s edges, in window px, along the axes the handle
-    /// moves: negative past the left or top, 0 inside.
+    /// In window px along the axes the handle moves: negative past the left or top, 0 inside.
     pub fn past(&self, view: Rect) -> (i32, i32) {
         let out = |at: i32, lo: i32, hi: i32| {
             if at < lo {
@@ -92,15 +88,13 @@ impl Drag {
         )
     }
 
-    /// The sheet scrolled `by` window px under the resting pointer, as when the view follows a
-    /// drag past its edge: the size follows as [`Drag::motion`] does; true when it changed.
+    /// The view scrolled `by` window px under the resting pointer. True when the size changed.
     pub fn scrolled(&mut self, by: (i32, i32), unit: (i32, i32), max: i32) -> bool {
         self.start = (self.start.0 - by.0, self.start.1 - by.1);
         self.motion(self.at, unit, max)
     }
 
-    /// Follows the pointer to `at`, `q` sheet px every `p` window px, each side held to
-    /// `1..=max`; true when the size changed.
+    /// `q` sheet px every `p` window px, each side held to `1..=max`. True when the size changed.
     pub fn motion(&mut self, at: (i32, i32), (p, q): (i32, i32), max: i32) -> bool {
         self.at = at;
         let p = p.max(1);
@@ -121,7 +115,6 @@ impl Drag {
         std::mem::replace(&mut self.size, size) != size
     }
 
-    /// The size changed since the press.
     pub fn resized(&self) -> bool {
         self.size != self.from
     }
@@ -144,13 +137,11 @@ impl Layout {
     }
 }
 
-/// The handles around `sheet`, the sheet's rect on the window.
 pub fn layout(sheet: Rect) -> Layout {
     device_layout(sheet, 1)
 }
 
-/// [`layout`] in device px: the handles around device rect `sheet`, `k` device px a side for each
-/// px of a handle. For a sheet drawn at a scale whose logical px fall between device px.
+/// [`layout`] in device px, `k` to a handle px: for a sheet whose logical px fall between them.
 pub fn device_layout(sheet: Rect, k: i32) -> Layout {
     let h = HANDLE * k;
     let mid = |at: i32, len: i32| at + (len - h) / 2;
@@ -161,7 +152,6 @@ pub fn device_layout(sheet: Rect, k: i32) -> Layout {
     }
 }
 
-/// The handle under `(x, y)`.
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Handle> {
     device_hit(lay, 1, x, y)
 }
@@ -173,7 +163,6 @@ pub fn device_hit(lay: &Layout, k: i32, x: i32, y: i32) -> Option<Handle> {
         .find(|&h| lay.rect(h).inset(-SLOP * k).contains(x, y))
 }
 
-/// The handles in the look's highlight colour.
 pub fn draw(c: &mut Canvas, p: &Paint, lay: &Layout) {
     for h in Handle::ALL {
         c.fill_rect(lay.rect(h).scaled(p.s), p.cs.hilight);
@@ -190,7 +179,6 @@ pub fn draw_device_outline(c: &mut Canvas, p: &Paint, sheet: Rect) {
     draw_focus_ring(c, p, sheet.inset(-p.s), p.cs.window_text);
 }
 
-/// A splitter per handle, named for the sides it moves.
 pub fn access(lay: &Layout, tree: &mut Tree, parent: NodeId) {
     for h in Handle::ALL {
         let (name, label) = match h {

@@ -18,8 +18,7 @@ pub enum MenuKey {
 }
 
 impl MenuKey {
-    /// The menu key in keysym `sym` typing `utf8`: the arrows, Home, End and Enter with their
-    /// keypad twins, Space as Enter, Escape, and a letter or digit as an access key.
+    /// The keypad twins count, and Space is Enter.
     pub fn from_keysym(sym: u32, utf8: Option<&str>) -> Option<MenuKey> {
         Some(match sym {
             keysym::UP | keysym::KP_UP => MenuKey::Up,
@@ -70,10 +69,8 @@ pub fn row_has_submenu(items: &[MenuItem], row: usize) -> bool {
     )
 }
 
-/// What `key` does to the topmost menu, whose rows are `items` with `current` highlighted:
-/// Up/Down move, Home/End go to the ends, Right/Enter open a submenu (Enter runs a plain row or
-/// the bold default), Left/Escape close, a letter runs its access key when one row has it (only
-/// selects an `enter_only` one) and moves to the next such row when several do.
+/// Enter opens a submenu, or runs a plain row or the bold default. A letter runs its access key
+/// when one row has it (only selects an `enter_only` one), else moves to the next such row.
 pub fn key_act(
     items: &[MenuItem],
     current: Option<usize>,

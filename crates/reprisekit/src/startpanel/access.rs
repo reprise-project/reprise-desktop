@@ -1,5 +1,5 @@
-//! The Start panel's `access` part: a menu filling the panel with an item per row, the search field,
-//! and the Shut down button, Onyx's lock button and the arrow. Results and a jump list hang in groups named by their headers.
+//! The Start panel's `access` part: a menu with an item per row, results and jump rows in groups
+//! named by their headers.
 
 use super::layout::Layout;
 use super::{
@@ -10,8 +10,8 @@ use crate::access::accesskit::{HasPopup, Node, NodeId, Role};
 use crate::access::{self, Tree};
 use crate::raster::Rect;
 
-/// Add the panel's nodes under `parent`, in `l`'s coordinates (pass the unscaled layout for logical
-/// bounds). Returns the focused node: the spot the keyboard walked to, else the keyboard's stop; the pointer's spot never takes it.
+/// In `l`'s coordinates (pass the unscaled layout for logical bounds). Returns the focused node:
+/// the spot the keyboard walked to, else the keyboard's stop, never the pointer's spot.
 pub fn access(p: &StartPanel, l: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let menu = tree.push(
         parent,
@@ -54,8 +54,6 @@ pub fn access(p: &StartPanel, l: &Layout, tree: &mut Tree, parent: NodeId) -> No
     focused
 }
 
-/// Whether `s` is a row of the group headed by header `g`: a result of group `g`, or a jump row
-/// of section `g`.
 fn in_group(p: &StartPanel, s: Spot, g: usize) -> bool {
     match s {
         Spot::Result(sg, _) => sg == g,
@@ -75,7 +73,7 @@ fn item(r: Rect, label: &str) -> Node {
     n
 }
 
-/// A row that opens a submenu, a `Menu` as a menu's submenu row is.
+/// A submenu row is a `Menu` node, as in a menu.
 fn cascade(r: Rect, label: &str) -> Node {
     let mut n = item(r, label);
     n.set_role(Role::Menu);
@@ -83,7 +81,6 @@ fn cascade(r: Rect, label: &str) -> Node {
     n
 }
 
-/// The node for spot `s` at `r`.
 fn spot_node(p: &StartPanel, s: Spot, r: Rect) -> Option<Node> {
     let n = match s {
         Spot::Program(i) => {

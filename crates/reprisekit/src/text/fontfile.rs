@@ -1,13 +1,12 @@
-//! What a font file says of itself: its faces (one, or several in a collection) and each face's
-//! names from its `name` table, read through FreeType so WOFF and WOFF2 files read as well.
+//! A font file's faces and their `name` table names, read through FreeType so WOFF and WOFF2 files
+//! read as well.
 
 use freetype::{Face, Library, ffi};
 use std::path::{Path, PathBuf};
 
-/// One face's names; an empty string is a name the file does not give.
+/// An empty string is a name the file does not give.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FaceNames {
-    /// The face's index in its file, which FreeType opens it by.
     pub index: u32,
     pub family: String,
     pub style: String,
@@ -18,7 +17,7 @@ pub struct FaceNames {
 }
 
 impl FaceNames {
-    /// The face's name as a person reads it: its full name, else its family and style.
+    /// As a person reads it: the full name, else family and style.
     pub fn title(&self) -> String {
         match (&self.full_name, &self.style) {
             (n, _) if !n.is_empty() => n.clone(),
@@ -38,14 +37,12 @@ const POSTSCRIPT: u16 = 6;
 const TYPO_FAMILY: u16 = 16;
 const TYPO_SUBFAMILY: u16 = 17;
 
-/// Platform IDs: Unicode, Macintosh, Windows.
+/// Platform IDs.
 const UNICODE: u16 = 0;
 const MAC: u16 = 1;
 const WINDOWS: u16 = 3;
-/// Windows' US English language ID.
 const EN_US: u16 = 0x409;
 
-/// One `name` table record as FreeType hands it over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NameRecord {
     pub platform: u16,
@@ -55,7 +52,7 @@ pub struct NameRecord {
     pub bytes: Vec<u8>,
 }
 
-/// The faces of the font file at `path`, in file order; `None` when FreeType cannot open it.
+/// In file order; `None` when FreeType cannot open the file.
 pub fn faces(path: &Path) -> Option<Vec<FaceNames>> {
     let lib = Library::init().ok()?;
     let first = lib.new_face(path.as_os_str(), 0).ok()?;
@@ -116,9 +113,8 @@ fn records(face: &Face) -> Vec<NameRecord> {
         .collect()
 }
 
-/// The names `records` give: per name ID, the US English Windows record, else any Windows or
-/// Unicode record, else a Macintosh one. A typographic family and subfamily (IDs 16 and 17) win
-/// over the four-style ones.
+/// Per name ID, a US English record of platform 3 wins, then any of platform 3 or 0, then a
+/// Macintosh one; a typographic family and subfamily (IDs 16 and 17) win over the four-style ones.
 pub fn from_records(records: &[NameRecord]) -> FaceNames {
     let get = |id: u16| -> String {
         let rank = |r: &NameRecord| match (r.platform, r.language) {
@@ -148,7 +144,7 @@ pub fn from_records(records: &[NameRecord]) -> FaceNames {
     }
 }
 
-/// `s` on one line: trimmed, each run of line breaks or other control characters one space.
+/// Trimmed, each run of line breaks or other control characters one space.
 fn one_line(s: &str) -> String {
     let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
     (s.split(breaks).map(str::trim).filter(|l| !l.is_empty()))
@@ -156,8 +152,8 @@ fn one_line(s: &str) -> String {
         .join(" ")
 }
 
-/// A record's text: UTF-16BE on the Unicode and Windows platforms, Mac Roman read as Latin-1 on
-/// Macintosh's Roman encoding; `None` for any other encoding.
+/// UTF-16BE on platforms 0 and 3, Mac Roman read as Latin-1 on platform 1; `None` for any other
+/// encoding.
 fn decode(r: &NameRecord) -> Option<String> {
     match r.platform {
         UNICODE | WINDOWS => {
@@ -175,8 +171,7 @@ fn decode(r: &NameRecord) -> Option<String> {
     }
 }
 
-/// The files of installed faces whose PostScript name is `postscript`, from the font database
-/// text is set from.
+/// The files of installed faces with this PostScript name.
 pub fn installed(postscript: &str) -> Vec<PathBuf> {
     if postscript.is_empty() {
         return Vec::new();

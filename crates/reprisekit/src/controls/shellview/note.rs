@@ -1,8 +1,5 @@
 //! The note a view shows in place of its items, such as a compressed folder that wants its
-//! password: a line of text centred at the top of the cells' area, and a centred row of push
-//! buttons under it when the note has any, stacked when the row is wider than the cells. A
-//! Details list ([`ListView::note`](crate::controls::listview::ListView::note)) draws the same
-//! line over its body.
+//! password: a line of text over a row of push buttons, stacked when wider than the cells.
 
 use super::{Layout, ShellView, cells_area};
 use crate::access::{self, Tree, accesskit};
@@ -14,19 +11,14 @@ use crate::text::{Align, TextRenderer, split_mnemonic};
 use crate::theme::TextUnits;
 use accesskit::NodeId;
 
-/// From the top of the cells' area to the note's text, 100% px.
 const TOP: i32 = 12;
-/// From the text to the buttons.
 const GAP: i32 = 8;
-/// Between two buttons, side by side or stacked.
 const BETWEEN: i32 = 6;
 /// The clear width either side of a label too wide for [`BUTTON_W`].
 const BUTTON_PAD: i32 = 8;
 
-/// What a view says in place of its items, and the labels of the buttons under it, left to
-/// right (`&` marks each one's access key; none for no button). The host tracks `button`'s
-/// pointer by button index and acts on its release. A lone button wears the focus, as Enter's;
-/// a row of several has none.
+/// `&` marks a button's access key. The host tracks `button`'s pointer by button index and acts on
+/// its release. A lone button wears the focus, as Enter's; a row of several has none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Note {
     pub text: String,
@@ -77,8 +69,8 @@ pub(crate) fn draw_line(
     );
 }
 
-/// The note's text rect and its buttons' rects in `lay`, in logical px, the font `px` at scale
-/// 1; None without a note.
+/// The text's rect and the buttons', logical px, for the font's `px` at scale 1; None without a
+/// note.
 pub fn note_rects(
     sv: &ShellView,
     lay: &Layout,
@@ -155,7 +147,6 @@ pub(super) fn draw(
     });
 }
 
-/// The note's text and buttons under the view's list node `list`.
 pub(super) fn access(
     sv: &ShellView,
     lay: &Layout,

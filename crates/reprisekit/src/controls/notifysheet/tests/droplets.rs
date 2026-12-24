@@ -581,8 +581,7 @@ fn opening_frame_cost() {
     }
 }
 
-/// Prints a Droplet's held glass and parts at scale 2, at rest collapsed and open, each warmed
-/// for its next move. Run with `--release -- --ignored --nocapture`.
+/// Prints the bytes a Droplet at rest holds. Run with `--release -- --ignored --nocapture`.
 #[test]
 #[ignore = "memory"]
 fn droplet_memory() {

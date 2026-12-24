@@ -1,10 +1,8 @@
-//! Renders glass over a test picture offscreen and writes it as
-//! `target/glass_preview.png`, for looking at: a focused Frosted window, an
-//! unfocused one, a Smoked one and a taskbar, with the streaks on: the
-//! backdrop each lifts for its chrome, without the chrome.
+//! Renders glass over a test picture offscreen to `target/glass_preview.png`: a focused Frosted
+//! window, an unfocused one, a Smoked one and a taskbar, without their chrome.
 //!
-//! `cargo run -p reprisefx --example glass_preview [blur]`; set
-//! `LIBGL_ALWAYS_SOFTWARE=1` to render on the CPU.
+//! `cargo run -p reprisefx --example glass_preview [blur]`; set `LIBGL_ALWAYS_SOFTWARE=1` to render
+//! on the CPU.
 
 use reprisefx::{Glass, GlassElement, GlassFrame, GlassFx, Quality, Shape, headless};
 use reprisekit::glass::tint::Surface;
@@ -56,7 +54,6 @@ fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
     Rectangle::new((x, y).into(), (w, h).into())
 }
 
-/// A window's glass: its frame with rounded top corners, client area left out.
 struct Window {
     frame: [Shape; 1],
     client: [Rectangle<i32, Physical>; 1],

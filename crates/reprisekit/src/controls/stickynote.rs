@@ -1,6 +1,5 @@
-//! A frameless sticky note: a strip along the top holding New (+) and Delete (x), over a flat
-//! multi-line edit the host draws into [`Layout::text`] with [`scheme`]'s colours, all inside a
-//! one-pixel edge.
+//! A frameless sticky note: a strip with New (+) and Delete (x) over a flat multi-line edit, which
+//! the host draws into [`Layout::text`] with [`scheme`]'s colours.
 
 use crate::access::{self, Tree};
 use crate::frame::{self, Edges, Grip};
@@ -87,7 +86,6 @@ impl Colour {
     }
 }
 
-/// The text and the strip's glyphs.
 pub const INK: Color = Color::rgb(0x2A, 0x26, 0x1E);
 /// How much a lit and a held strip button darken the strip, out of 1.
 const HOT_SHADE: f64 = 0.10;
@@ -101,7 +99,6 @@ const STRIP_H: i32 = 20;
 const BUTTON_W: i32 = 22;
 /// The + and x glyphs' box, design px at 100% text; it grows by [`TextUnits::small`].
 const GLYPH: i32 = 8;
-/// The room between the body's left and top edges and the text.
 const TEXT_PAD: i32 = 4;
 /// The resize band along the note's edges, and how far each corner reaches along them.
 const BAND: i32 = 5;
@@ -113,7 +110,6 @@ pub enum Part {
     Delete,
 }
 
-/// The strip buttons' pointer state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Strip {
     pub hot: Option<Part>,
@@ -127,7 +123,6 @@ impl Strip {
         std::mem::replace(&mut self.hot, over) != over
     }
 
-    /// A left press on `over`.
     pub fn press(&mut self, over: Option<Part>) -> bool {
         self.hot = over;
         self.held = over;
@@ -154,7 +149,6 @@ pub struct Layout {
     pub text: Rect,
 }
 
-/// The note in `r` with its strip and buttons grown by `u`.
 pub fn layout(r: Rect, u: TextUnits) -> Layout {
     let strip = Rect::new(r.x, r.y, r.width, u.len(STRIP_H).min(r.height));
     let below = r.y + strip.height;
@@ -181,8 +175,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Part> {
     }
 }
 
-/// What a left press at `(x, y)` grabs: the band along the edges resizes the note, the strip
-/// outside its buttons moves it.
+/// The band along the edges resizes the note; the strip outside its buttons moves it.
 pub fn grip(lay: &Layout, x: i32, y: i32) -> Option<Grip> {
     let b = lay.body;
     let e = frame::band_edges((b.width, b.height), x - b.x, y - b.y, BAND, CORNER);
@@ -217,8 +210,7 @@ fn shade(c: Color, k: f64) -> Color {
     Color::rgb(f(c.r), f(c.g), f(c.b))
 }
 
-/// The body in `r`, the strip with its buttons and the edge over both; the edit is the host's
-/// to draw over `lay.text`, which stays clear of the edge.
+/// The edit is the host's to draw over `lay.text`, which stays clear of the edge.
 pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, colour: Colour, strip: Strip) {
     let lay = layout(r, p.text);
     let grow = p.text.small();

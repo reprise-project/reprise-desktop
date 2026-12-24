@@ -37,7 +37,7 @@ const ICON: Rect = Rect::new(10, 12, 32, 32);
 const MSG_X: i32 = 52;
 const MSG_Y: i32 = 10;
 pub const MSG_W: i32 = WIDTH - MSG_X - 16;
-/// The most message lines either box shows.
+/// The most either box shows.
 pub const MSG_LINES: usize = 3;
 const LABEL_X: i32 = 29;
 const FIELD_X: i32 = 134;
@@ -50,7 +50,7 @@ const GAP: i32 = 6;
 const BOTTOM: i32 = 12;
 
 pub const CONNECT_CLIENT: (i32, i32) = (WIDTH, 150);
-/// Connect to Server's status text wraps to this width, [`STATUS_LINES`] lines at most.
+/// The host wraps the status text to it.
 pub const STATUS_W: i32 = WIDTH - LABEL_X - 16;
 pub const STATUS_LINES: usize = 4;
 
@@ -82,7 +82,6 @@ fn login_rows(domain: bool) -> (i32, i32) {
     (check, check + 22)
 }
 
-/// The password box's size: a row taller when it asks for a domain.
 pub fn login_client(domain: bool) -> (i32, i32) {
     let (_, status) = login_rows(domain);
     (WIDTH, status + LINE_H + 10 + BUTTON_H + BOTTOM)
@@ -127,8 +126,7 @@ fn buttons(ok: &str, (w, h): (i32, i32)) -> [Item; 2] {
     ]
 }
 
-/// Connect to Server with `address` typed and selected, its message wrapped into `lines`.
-/// Connect greys while the address is empty ([`follow`]).
+/// `address` is typed and selected, `lines` the wrapped message.
 pub fn connect_form(lines: &[String], address: &str, icon: Option<Canvas>) -> Form {
     let mut items = vec![Item::picture("icon", ICON, icon), message(lines)];
     let address = Item::new(
@@ -162,14 +160,13 @@ pub fn connect_form(lines: &[String], address: &str, icon: Option<Canvas>) -> Fo
 }
 
 pub struct Login<'a> {
-    /// The server's message, wrapped to [`MSG_W`].
+    /// Wrapped to [`MSG_W`].
     pub lines: &'a [String],
     pub user: &'a str,
-    /// The user name can be changed.
     pub asks_user: bool,
     /// Asks for a domain, offering this one.
     pub domain: Option<&'a str>,
-    /// A keyring is there to remember the password.
+    /// A keyring is there.
     pub can_remember: bool,
 }
 
@@ -258,7 +255,7 @@ pub fn enabled(form: &Form, id: &str) -> bool {
     }
 }
 
-/// While connecting, everything but Cancel greys and the status line says so.
+/// Greys everything but Cancel while connecting.
 pub fn set_busy(form: &mut Form, busy: bool, status: &str) {
     for id in [
         ADDRESS,

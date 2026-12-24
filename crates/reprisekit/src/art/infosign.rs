@@ -1,5 +1,4 @@
-//! Reprise's information sign: a blue disc with a dark rim and a white lower-case i. The
-//! stand-in for `dialog-information`.
+//! Reprise's information sign, the stand-in for `dialog-information`.
 
 use crate::raster::Canvas;
 use crate::shape::{self, CLEAR, Stops, ellipse, over, premul, radial, rounded, shares};
@@ -24,7 +23,7 @@ const DOT: (f64, f64, f64) = (16.0, 9.0, 2.25);
 /// The i's stem: left, top, width, height and corner radius on the grid.
 const STEM: (f64, f64, f64, f64, f64) = (14.0, 13.0, 4.0, 12.0, 1.0);
 
-/// The sign `px` x `px` device px, drawn afresh at each size with anti-aliased edges.
+/// `px` is in device px.
 pub fn draw(px: i32) -> Canvas {
     let px = px.max(1);
     let k = f64::from(px) / GRID;

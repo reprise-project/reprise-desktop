@@ -23,7 +23,7 @@ use super::refs;
 use super::{Focus, Slot, TrayCustomize, all_icons, current, past};
 use crate::controls::label_rect;
 
-/// `sources` drawn `px` square: the smallest at least that big, else the largest.
+/// From the smallest source at least `px` big, else the largest.
 pub(super) fn icon_at(sources: &[IconSource], px: i32) -> Option<Canvas> {
     let fits = |src: &&IconSource| src.width as i32 >= px;
     sources
@@ -35,10 +35,8 @@ pub(super) fn icon_at(sources: &[IconSource], px: i32) -> Option<Canvas> {
 }
 
 impl TrayCustomize {
-    /// Draw the client area at `p`'s scale. `lay` is measured at the
-    /// device font size `px`. `cues` says whether the focus rectangles
-    /// and access-key underlines show; an inactive window (`p.active`
-    /// false) draws neither the dots nor a default ring.
+    /// `lay` is measured at the device font size `px`. `cues` shows the focus rectangles and
+    /// access-key underlines; an inactive window draws neither the dots nor a default ring.
     pub fn draw(
         &self,
         c: &mut Canvas,
@@ -198,10 +196,6 @@ impl TrayCustomize {
         self.draw_open_list(c, text, p, lay, px);
     }
 
-    /// Glass's page: white down to the band's rule, the heading, the text
-    /// and the framed list with every row's combo, the link, the box and
-    /// the band with OK and Cancel. A hot combo, link, box or button draws
-    /// hot; the box ticked greys the combos and the link.
     #[allow(clippy::too_many_arguments)]
     fn draw_page(
         &self,
@@ -256,8 +250,6 @@ impl TrayCustomize {
         self.draw_open_list(c, text, p, lay, px);
     }
 
-    /// The page's parts above the band, in its view: the heading, the text, the list, the link
-    /// and the box.
     #[allow(clippy::too_many_arguments)]
     fn draw_page_parts(
         &self,
@@ -399,8 +391,7 @@ impl TrayCustomize {
         }
     }
 
-    /// Page row `i` in its slot `r` (logical px): the icon, the name over
-    /// the tip, and the row's own combo, lit as the pointer has it.
+    /// `r` is in logical px.
     #[allow(clippy::too_many_arguments)]
     fn draw_page_row(
         &self,
@@ -489,7 +480,6 @@ impl TrayCustomize {
         );
     }
 
-    /// The rows and group headers in view, clipped to the body.
     fn draw_rows(
         &self,
         c: &mut Canvas,
@@ -578,7 +568,6 @@ impl TrayCustomize {
         }
     }
 
-    /// The selected row's combo list, while open, over everything else.
     fn draw_open_list(
         &self,
         c: &mut Canvas,

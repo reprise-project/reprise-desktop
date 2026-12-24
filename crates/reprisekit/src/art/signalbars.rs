@@ -1,12 +1,9 @@
-//! Wireless signal strength as five rising bars: five 2 px bars 2 px apart, rising 4, 7, 10,
-//! 13 and 16 px from a common bottom, the lit ones green and the rest silver.
+//! Wireless signal strength as five rising bars.
 
 use crate::raster::{Canvas, Rect};
 use crate::theme::Color;
 
-/// The indicator's box. The five bars and their gaps come to 18 px;
-/// [`WIDTH`] leaves the 2 px of air after the last one that a cell in a
-/// list needs before the next column's text.
+/// Holds 2 px of air after the last bar, which a cell in a list needs before the next column.
 pub const WIDTH: i32 = 20;
 pub const HEIGHT: i32 = 16;
 
@@ -16,8 +13,7 @@ const BAR_H: [i32; 5] = [4, 7, 10, 13, 16];
 const ON: Color = Color::rgb(0x00, 0x80, 0x00);
 const OFF: Color = Color::rgb(0xc0, 0xc0, 0xc0);
 
-/// NetworkManager's 0..100 strength to the 0..=5 bars this draws:
-/// nothing at 0, then one bar per 20 points, rounded up.
+/// NetworkManager's 0..100 strength to the 0..=5 bars this draws, rounded up.
 pub fn five(strength: u8) -> u8 {
     if strength == 0 {
         0
@@ -26,15 +22,12 @@ pub fn five(strength: u8) -> u8 {
     }
 }
 
-/// The bars at (`x`, `y`), `bars` of them lit, the rest in [`OFF`]. A
-/// greyed indicator draws every bar in [`OFF`]: the strength shows only
-/// while the list it sits in can act on it.
+/// A greyed indicator lights no bar: the strength shows only while its list can act on it.
 pub fn draw(c: &mut Canvas, x: i32, y: i32, bars: u8, enabled: bool) {
     draw_grown(c, x, y, bars, enabled, 1);
 }
 
-/// [`draw`] `k` times as large in each direction, in a box `k * WIDTH` by `k * HEIGHT`: beside
-/// text grown by [`crate::theme::TextUnits::small`].
+/// [`draw`] `k` times as large, beside text grown by [`crate::theme::TextUnits::small`].
 pub fn draw_grown(c: &mut Canvas, x: i32, y: i32, bars: u8, enabled: bool, k: i32) {
     for (i, h) in BAR_H.iter().enumerate() {
         let lit = enabled && (i as u8) < bars;

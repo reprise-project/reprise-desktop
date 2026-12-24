@@ -1,7 +1,5 @@
-//! The Log Off and Turn Off Computer panels: a title band with the logo, big icon buttons with
-//! labels under them on a lit band, and Cancel in the bottom band, with Restart Into... when offered
-//! and the Install updates check box while an offline update is prepared left of it. Model,
-//! layout, hit and access here; `blue::powerpanel` paints it and `interfaces::draw_power_panel` puts the two together.
+//! The Log Off and Turn Off Computer panels: model, layout, hit and access. `blue::powerpanel`
+//! paints them and `interfaces::draw_power_panel` adds Cancel, Restart Into... and the check box.
 
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self as ax, Tree};
@@ -22,7 +20,7 @@ pub enum Choice {
 }
 
 impl Choice {
-    /// The label under the button, with its access key marked by `&`.
+    /// With its access key marked by `&`.
     pub fn label(self) -> String {
         match self {
             Choice::SwitchUser => tr!("powerpanel-switch-user"),
@@ -36,7 +34,6 @@ impl Choice {
         }
     }
 
-    /// The balloon tip shown while the pointer rests on the button.
     pub fn tip(self) -> String {
         match self {
             Choice::SwitchUser => tr!("powerpanel-switch-user-tip"),
@@ -51,8 +48,8 @@ impl Choice {
     }
 }
 
-/// A big button: `choice` and whether it is live, and the choice it turns into while Shift is
-/// held (Stand By into Hibernate), which is always live.
+/// `choice` and whether it is live; `shifted` replaces it while Shift is held (Hibernate for Stand
+/// By) and is always live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Big {
     pub choice: Choice,
@@ -69,7 +66,6 @@ impl Big {
         }
     }
 
-    /// What the button offers with Shift held or not, and whether it is live.
     pub fn shown(&self, shift: bool) -> (Choice, bool) {
         match self.shifted {
             Some(c) if shift => (c, true),
@@ -78,15 +74,14 @@ impl Big {
     }
 }
 
-/// The Log Off panel's first button: Switch User, live or greyed, or Disconnect.
+/// The Log Off panel's first button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leave {
     SwitchUser { live: bool },
     Disconnect,
 }
 
-/// The Turn Off panel's first button: Stand By, live or greyed and with Hibernate under Shift or
-/// not, or Disconnect.
+/// The Turn Off panel's first button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum First {
     StandBy { live: bool, hibernate: bool },
@@ -98,7 +93,7 @@ pub enum Part {
     Big(usize),
     Updates,
     Cancel,
-    /// Opens the list of boot entries to restart into.
+    /// Opens the list of boot entries.
     RestartInto,
 }
 
@@ -108,37 +103,35 @@ pub struct Panel {
     pub bigs: Vec<Big>,
     pub focus: Part,
     pub shift: bool,
-    /// Restart Into... shows left of Cancel.
     pub restart_into: bool,
-    /// The Install updates check box, None while no offline update is prepared.
+    /// None while no offline update is prepared.
     pub updates: Option<UpdatesBox>,
 }
 
-/// The Install updates check box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UpdatesBox {
     pub checked: bool,
-    /// The user ticked or unticked it.
+    /// By the user.
     pub touched: bool,
 }
 
 /// What Turn Off or Restart does about a prepared offline update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Updates {
-    /// Install it at the next start.
+    /// At the next start.
     Install,
-    /// The user unticked the box: install nothing, taking back a trigger made elsewhere.
+    /// The user unticked the box: also takes back a trigger made elsewhere.
     Skip,
-    /// No box, or one the user never touched: leave whatever is set.
+    /// No box, or one the user never touched.
     Leave,
 }
 
-/// Restart Into...'s label, with its access key marked by `&`.
+/// With its access key marked by `&`.
 pub fn restart_into_label() -> String {
     tr!("powerpanel-restart-into")
 }
 
-/// The Install updates check box's label, with its access key marked by `&`.
+/// With its access key marked by `&`.
 pub fn updates_label() -> String {
     tr!("powerpanel-install-updates")
 }
@@ -164,7 +157,7 @@ pub enum Event {
 }
 
 impl Panel {
-    /// `leave`'s button, Lock and Log Off, which has the focus.
+    /// `leave`, Lock and Log Off, which has the focus.
     pub fn log_off(leave: Leave) -> Panel {
         let first = match leave {
             Leave::SwitchUser { live } => Big::new(Choice::SwitchUser, live),
@@ -227,12 +220,11 @@ impl Panel {
         }
     }
 
-    /// Whether a prepared offline update is to be installed: the check box is shown and checked.
+    /// Shown and checked.
     pub fn installs_updates(&self) -> bool {
         self.updates.is_some_and(|b| b.checked)
     }
 
-    /// What Turn Off or Restart does about the prepared update, by the check box.
     pub fn updates(&self) -> Updates {
         match self.updates {
             Some(b) if b.checked => Updates::Install,
@@ -241,10 +233,8 @@ impl Panel {
         }
     }
 
-    /// Show the Install updates check box, `checked` or not, while an update is `prepared`, else
-    /// hide it. Only a box the panel shows from its first frame may start checked, so a late one
-    /// never turns a press under way into an install. A focused part that greys or goes hands the
-    /// focus to the middle button.
+    /// Shows the check box while an update is `prepared`. Only a box shown from the first frame may
+    /// start checked, so a late one never turns a press under way into an install.
     pub fn offer_updates(&mut self, prepared: bool, checked: bool) -> Event {
         if prepared == self.updates.is_some() {
             return Event::None;
@@ -259,7 +249,7 @@ impl Panel {
         Event::Redraw
     }
 
-    /// Check or uncheck the Install updates check box, giving it the focus.
+    /// Also gives the check box the focus.
     pub fn toggle_updates(&mut self) -> Event {
         let Some(b) = self.updates else {
             return Event::None;
@@ -272,10 +262,8 @@ impl Panel {
         Event::Redraw
     }
 
-    /// Arrows walk the live big buttons and stop at the ends; Tab and Shift+Tab cycle them, the
-    /// check box, Restart Into... and Cancel. Enter and Space press the focused one or toggle the
-    /// check box, Escape presses Cancel and a letter the live button whose access key it is or
-    /// toggles the check box.
+    /// Arrows walk the live big buttons and stop at the ends; Tab also goes through the check box,
+    /// Restart Into... and Cancel.
     pub fn key(&mut self, key: Key) -> Event {
         match key {
             Key::Left | Key::Up => self.step(false),
@@ -331,7 +319,7 @@ impl Panel {
         next.map_or(Event::None, |j| self.focus_on(Part::Big(j)))
     }
 
-    /// Give `part` the focus, if it is live and does not have it.
+    /// Only a live `part` takes the focus.
     pub fn focus_on(&mut self, part: Part) -> Event {
         if part == self.focus || !self.live(part) {
             return Event::None;
@@ -340,8 +328,7 @@ impl Panel {
         Event::Redraw
     }
 
-    /// Shift went down or up. A button that turns into another redraws; a focused one that goes
-    /// greyed hands the focus to the middle button.
+    /// A focused button that goes greyed hands the focus to the middle one.
     pub fn set_shift(&mut self, on: bool) -> Event {
         if self.shift == on {
             return Event::None;
@@ -364,18 +351,18 @@ fn access_key(label: &str) -> Option<char> {
         .and_then(|c| c.to_lowercase().next())
 }
 
-/// Where everything sits, in logical px from the panel's top-left, grown with the text size.
+/// Logical px from the panel's top-left, grown with the text size.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub size: (i32, i32),
     pub title: Rect,
-    /// The lit band the big buttons stand on; the separator fills the rows between it and the
-    /// title band.
+    /// The lit band under the big buttons; the separator fills the rows between it and the title
+    /// band.
     pub band: Rect,
     pub cells: Vec<Rect>,
     pub cancel: Rect,
     pub restart_into: Option<Rect>,
-    /// The Install updates check box and its label, in Cancel's row.
+    /// The check box and its label, in Cancel's row.
     pub updates: Option<Rect>,
     pub units: TextUnits,
 }
@@ -393,8 +380,7 @@ const ICON_Y: i32 = 8;
 const LABEL_Y: i32 = 44;
 const CANCEL: Rect = Rect::new(W - BORDER - 10 - 60, BORDER + 167, 60, 20);
 const RESTART_INTO: Rect = Rect::new(BORDER + 10, CANCEL.y, 90, CANCEL.height);
-/// The check box's row: from the panel's left as far in as Cancel is from the right, or past
-/// Restart Into... when it shows, up to a gap before Cancel.
+/// As far in from the left as Cancel is from the right.
 const UPDATES: Rect = Rect::new(
     BORDER + 10,
     CANCEL.y,
@@ -407,10 +393,10 @@ const UPDATES_PAST_RESTART_INTO: Rect = Rect::new(
     CANCEL.x - 8 - (RESTART_INTO.x + RESTART_INTO.width + 8),
     CANCEL.height,
 );
-/// The box itself, and the gap between it and its label.
+/// The box, and the gap to its label.
 pub const CHECK: i32 = 13;
 pub const CHECK_GAP: i32 = 4;
-/// The three big buttons' cell width and left edges; another count is centred in cells as wide.
+/// Cell width and left edges of three buttons; another count is centred in cells as wide.
 const THREE: (i32, [i32; 3]) = (85, [29, 115, 200]);
 
 pub fn layout(p: &Panel, u: TextUnits) -> Layout {
@@ -445,8 +431,8 @@ pub fn layout(p: &Panel, u: TextUnits) -> Layout {
 }
 
 impl Layout {
-    /// A cell's icon and label: the label keeps its gap to the cell's bottom as the text grows,
-    /// the icon keeps its size and moves down half as far as the label did.
+    /// (icon, label): the label keeps its gap to the cell's bottom as the text grows, the icon its
+    /// size.
     pub fn cell_parts(&self, cell: Rect) -> (Rect, Rect) {
         let u = self.units;
         let label_y = (cell.height - u.len(CELL_H - LABEL_Y)).max(LABEL_Y);
@@ -475,8 +461,7 @@ impl Layout {
         }
     }
 
-    /// The check box row `row`'s box, centred down it, and its label's line right of the box,
-    /// the box and the gap grown with the text `u`.
+    /// (box, label line) of the check box row `row`, grown with the text `u`.
     pub fn check_parts(row: Rect, u: TextUnits) -> (Rect, Rect) {
         let side = u.len(CHECK);
         let b = Rect::new(row.x, row.y + (row.height - side) / 2, side, side);
@@ -501,8 +486,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Part> {
         .map(Part::Big)
 }
 
-/// The buttons under `parent`, placed at `origin`, each described by its tip. Returns the focused
-/// one.
+/// Each button is described by its tip. Returns the focused one.
 pub fn access(
     p: &Panel,
     lay: &Layout,

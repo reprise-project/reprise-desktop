@@ -1,8 +1,6 @@
 //! Back and Forward as one pill of two round buttons, then the drop that lists the recent places.
-//!
-//! Back and Forward fire when the button comes up over the one it went down on; the drop opens
-//! on the press. A look without the round buttons' art draws raised arrow buttons in their place.
-//! The control grows by the text's whole multiple ([`TextUnits::small`]), drawn afresh at it.
+//! Back and Forward fire on the release, the drop on the press. The control grows by the text's
+//! whole multiple ([`TextUnits::small`]).
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::Arrow;
 use crate::look::widgets::draw_arrow_button;
@@ -12,8 +10,7 @@ use crate::style::{Part, State};
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
 
-/// The pill's size at 100% text; Back's and Forward's round buttons sit inside it,
-/// [`ORB_PITCH`] apart.
+/// At 100% text; the round buttons sit inside, [`ORB_PITCH`] apart.
 pub const PILL_W: i32 = 57;
 pub const PILL_H: i32 = 29;
 pub const ORB: i32 = 25;
@@ -23,12 +20,11 @@ pub const ORB_INSET: i32 = 2;
 pub const RECENT_W: i32 = 15;
 pub const RECENT_H: i32 = 21;
 
-/// The whole control's width at text `u`, pill and drop.
+/// Pill and drop.
 pub fn width(u: TextUnits) -> i32 {
     u.small() * (PILL_W + RECENT_W)
 }
 
-/// The pill's height at text `u`.
 pub fn height(u: TextUnits) -> i32 {
     u.small() * PILL_H
 }
@@ -129,7 +125,7 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// The control's whole width, pill and drop.
+    /// Pill and drop.
     pub fn frame(&self) -> Rect {
         Rect::new(
             self.pill.x,
@@ -140,7 +136,7 @@ impl Layout {
     }
 }
 
-/// The control at the left end of `row`, centred down it, at text `u`.
+/// At the left end of `row`, centred down it.
 pub fn layout(row: Rect, u: TextUnits) -> Layout {
     let k = u.small();
     let mid = row.y + row.height / 2;
@@ -166,7 +162,7 @@ pub fn layout(row: Rect, u: TextUnits) -> Layout {
     }
 }
 
-/// The round buttons answer inside their circles; the drop over its whole box.
+/// The round buttons answer inside their circles.
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     let round = |r: Rect| {
         let (dx, dy) = (2 * (x - r.x) + 1 - r.width, 2 * (y - r.y) + 1 - r.height);
@@ -215,7 +211,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, nb: &NavButtons, lay: &Layout) {
     }
 }
 
-/// Whether `look` has the round Back button's art (Glass, Onyx).
+/// Glass and Onyx do.
 pub fn draws_back_orb(look: &Look) -> bool {
     look.style()
         .is_some_and(|st| st.has_parts(&[Part::NavBack]))
@@ -245,7 +241,6 @@ pub fn draw_back(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     }
 }
 
-/// Button `h`'s accessible name.
 pub fn name(h: Hit) -> String {
     match h {
         Hit::Back => tr!("toolbar-back"),
@@ -254,7 +249,7 @@ pub fn name(h: Hit) -> String {
     }
 }
 
-/// Button `h`'s tip: its name, or for Back and Forward the place `to` they go to.
+/// `to` is the place Back or Forward goes to.
 pub fn tip(h: Hit, to: Option<&str>) -> String {
     match (h, to) {
         (Hit::Back, Some(place)) => tr!("navbuttons-back-to", place = place),
@@ -263,7 +258,7 @@ pub fn tip(h: Hit, to: Option<&str>) -> String {
     }
 }
 
-/// Back, Forward and Recent Pages as buttons under one toolbar node, which it returns.
+/// Buttons under one toolbar node, which it returns.
 pub fn access(nb: &NavButtons, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let bar = tree.push(
         parent,
@@ -387,7 +382,7 @@ mod tests {
         assert!(t.get(fwd).unwrap().is_disabled(), "nothing ahead");
     }
 
-    /// The glass's own blue, which the row lies over.
+    /// The glass under the row.
     const GLASS: crate::theme::Color = crate::theme::Color::rgb(0x23, 0x60, 0x9C);
 
     fn render(interface: Interface, dark: bool, nb: &NavButtons, d: i32) -> Canvas {

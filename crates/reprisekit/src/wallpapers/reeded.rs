@@ -1,11 +1,6 @@
-//! Reeded: a light behind a pane of reeded glass. Left of the pane's edge
-//! the light shows clean: a soft disc lit from its upper left, one thin
-//! ring, a bloom and a cooler lobe low right. Right of it every vertical
-//! rib is a small cylindrical lens showing a mirrored, squeezed slice of
-//! what is behind, a little wider in red than in blue; grooves draw thin
-//! dark lines, crowns catch a highlight, and the pane's edge carries a
-//! bright bevel. Drawn in linear light; every colour comes from the
-//! variant's hue.
+//! Reeded: a light behind a pane of reeded glass. Left of the pane's edge it shows clean; right of
+//! it every vertical rib is a small cylindrical lens showing a mirrored, squeezed slice of what is
+//! behind, a little wider in red than in blue. Drawn in linear light.
 
 use super::noise::hash32;
 use super::noise::light::{ffloor, unit};
@@ -36,8 +31,7 @@ impl Reeded {
         let t = smooth(0.0, 2.2, d2.sqrt() * 0.5 + (y + 0.5) * 0.25);
         let mut c = mix(self.bg_hi, self.bg_lo, t);
         let dr = d2.sqrt();
-        // The disc is lit like a sphere from the upper left: hot there,
-        // falling to the glow colour at its far edge.
+        // The disc is lit like a sphere from the upper left.
         let disc = smooth(1.0, 0.82, dr);
         let (lx, ly) = (dx / r + 0.35, dy / r + 0.45);
         let hot = (-(lx * lx + ly * ly) / 0.55).exp();
@@ -83,8 +77,7 @@ impl Reeded {
         let crown = (-((u + 0.35) * (u + 0.35)) / 0.03).exp();
         let lightness = self.glow_at(x, y);
         c = add(c, mul(self.glow, 0.10 * crown * (0.3 + lightness)));
-        // The pane's own edge: a bright bevel line just right of the clear
-        // part.
+        // The pane's own edge: a bright bevel line.
         let de = ex - self.edge;
         let bevel = (-(de * de) / (0.0025 * 0.0025)).exp();
         c = add(c, mul(self.core, 0.6 * bevel * (0.35 + lightness)));

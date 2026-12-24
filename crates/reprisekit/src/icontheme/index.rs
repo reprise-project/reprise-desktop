@@ -33,7 +33,7 @@ impl DirEntry {
         }
     }
 
-    /// Whether the biggest icon here is smaller than `size` at `scale`, so it would be scaled up.
+    /// Whether even the biggest icon here would be scaled up.
     pub fn upscales(&self, size: i32, scale: i32) -> bool {
         let biggest = match self.kind {
             DirKind::Fixed => self.size,
@@ -43,7 +43,7 @@ impl DirEntry {
         biggest * self.scale < size * scale
     }
 
-    /// `DirectorySizeDistance` from the spec, in pixels.
+    /// The spec's `DirectorySizeDistance`, in px.
     pub fn distance(&self, size: i32, scale: i32) -> i32 {
         let want = size * scale;
         match self.kind {
@@ -72,8 +72,8 @@ impl DirEntry {
     }
 }
 
-/// Parse a theme directory's `index.theme` into `Inherits` and directory entries, each path as
-/// the index names it (relative to `theme_dir`); missing or malformed files yield nothing.
+/// `Inherits` and the directory entries, each path relative to `theme_dir`; nothing for a missing
+/// or malformed file.
 pub(super) fn parse_index(theme_dir: &Path) -> (Vec<String>, Vec<DirEntry>) {
     let Ok(bytes) = std::fs::read(theme_dir.join("index.theme")) else {
         return (Vec::new(), Vec::new());

@@ -11,7 +11,7 @@ pub const CANCEL: &str = "cancel";
 pub const LIST: &str = "list";
 const INTRO: &str = "intro";
 const OUTRO: &str = "outro";
-/// The outro of a box listing programs the host could not check ([`Fields::unchecked`]).
+/// For programs the host could not check ([`Fields::unchecked`]).
 const OUTRO_UNCHECKED: &str = "outro-unchecked";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,11 +43,9 @@ pub struct Fields {
     pub goal: Goal,
     pub rows: Vec<Row>,
     pub icon: Option<Canvas>,
-    /// A critical battery ends the programs whatever the answer: Cancel is greyed and the text
-    /// says so.
+    /// A critical battery ends the programs whatever the answer, so Cancel is greyed.
     pub critical: bool,
-    /// The host could not check whether the programs have unsaved work, and End Now asks them to
-    /// close: the text says so.
+    /// The host could not check whether the programs have unsaved work; End Now asks them to close.
     pub unchecked: bool,
     pub closed: Closed,
     /// The client height at 100% the prompt must fit in, on a short screen: its list gives up
@@ -104,8 +102,7 @@ impl Fields {
 pub enum Choice {
     EndNow,
     Cancel,
-    /// Row `n` was double-clicked or took Enter: the host brings up what it lists, and the box
-    /// stays.
+    /// Row `n` was double-clicked or took Enter: the host brings it up, and the box stays.
     Show(usize),
 }
 
@@ -119,8 +116,8 @@ pub fn choice(ev: &Event) -> Option<Choice> {
     }
 }
 
-/// The second press of a double click on `hit`: on a row of the list it picks the row and
-/// answers [`Choice::Show`]; anywhere else None, for [`Form::double_click`].
+/// The second press of a double click: [`Choice::Show`] on a row of the list; None elsewhere, for
+/// [`Form::double_click`].
 pub fn double_click(form: &mut Form, hit: Option<form::Hit>) -> Option<Choice> {
     let h = hit.filter(|h| matches!(h.part, form::Part::List(listbox::Hit::Row(_))))?;
     (form.items.get(h.item)?.id == LIST).then_some(())?;
@@ -131,9 +128,8 @@ pub fn double_click(form: &mut Form, hit: Option<form::Hit>) -> Option<Choice> {
     }
 }
 
-/// Enter while the list has the focus picks the row with the focus mark (the selected one, else
-/// the first) and answers [`Choice::Show`], as a double click does; None for any other key or
-/// focus, for [`Form::key`].
+/// Enter on the list picks the row with the focus mark (the selected one, else the first) and
+/// answers [`Choice::Show`]; None for anything else, for [`Form::key`].
 pub fn key(form: &mut Form, key: form::Key) -> Option<Choice> {
     (key == form::Key::Enter).then_some(())?;
     let focus = form.focus()?;
@@ -201,8 +197,7 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     }
 }
 
-/// The client size the prompt needs. It depends on no row, so refilling the list never moves the
-/// frame.
+/// It depends on no row, so refilling the list never moves the frame.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     (W, plan(f, text, px, u).button_y + BUTTON_H + MARGIN)
 }
@@ -213,9 +208,9 @@ fn list(rows: &[Row]) -> ListBox {
     lb
 }
 
-/// The box's form, a consent form ([`Form::set_consent`]): it takes the keyboard on its own, so
-/// no bare letter presses End Now. Alt+N, a click and a reader's press do. A critical box has no
-/// default button, so its Enter answers Cancel, which the host ignores there.
+/// A consent form ([`Form::set_consent`]): it takes the keyboard on its own, so no bare letter
+/// presses End Now. A critical box has no default button; its Enter answers Cancel, which the host
+/// ignores there.
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let p = plan(f, text, px, u);
     let mut items = Vec::new();
@@ -278,12 +273,12 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     form
 }
 
-/// Whether `form` was built for programs the host could not check ([`Fields::unchecked`]).
+/// Built for programs the host could not check ([`Fields::unchecked`]).
 pub fn unchecked(form: &Form) -> bool {
     form.item(OUTRO_UNCHECKED).is_some()
 }
 
-/// Whether `form` was built for a critical battery ([`Fields::critical`]).
+/// Built for a critical battery ([`Fields::critical`]).
 pub fn critical(form: &Form) -> bool {
     matches!(
         form.item(CANCEL).map(|i| &i.control),
@@ -291,7 +286,7 @@ pub fn critical(form: &Form) -> bool {
     )
 }
 
-/// The rows a list framed in `rect` shows whole.
+/// Whole rows.
 fn shown(rect: Rect) -> usize {
     ((rect.height - 4) / listbox::ROW_H).max(1) as usize
 }
@@ -308,7 +303,6 @@ pub fn clamp_top(form: &mut Form) {
     }
 }
 
-/// What [`set_rows`] did to the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refill {
     Same,
@@ -318,7 +312,6 @@ pub enum Refill {
     Added,
 }
 
-/// Show `rows` in `form`'s list.
 pub fn set_rows(form: &mut Form, rows: &[Row]) -> Refill {
     let Some(item) = form.item_mut(LIST) else {
         return Refill::Same;

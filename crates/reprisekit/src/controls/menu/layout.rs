@@ -7,30 +7,26 @@ use crate::text::TextRenderer;
 use crate::textedit::{TextEdit, edit_first_visible, field_index_at};
 use crate::theme::{Metrics, TextUnits, Theme, line_growth};
 
-/// Inset of a menu's rows from its edges: the border plus its pad. The
-/// Start menu's comes from its look ([`StartMenuMetrics`]).
+/// The border plus its pad; the Start menu's comes from its look ([`StartMenuMetrics`]).
 pub(super) const BORDER: i32 = 3;
 pub(super) const INSET: Insets = Insets::new(BORDER, BORDER, BORDER, BORDER);
 pub(super) const SEPARATOR_H: i32 = 8;
 pub(super) const ICON_X: i32 = 0;
 pub(super) const TEXT_X: i32 = 24;
 const ROOT_ICON_X: i32 = 6;
-/// From a Start menu row's icon to its label; the icon grows with the row.
+/// From a Start menu row's icon to its label.
 const ROOT_LABEL_GAP: i32 = 12;
 pub const CHECK_X: i32 = 4;
-/// How far below the centred position the check glyph sits: its top
-/// row is 6 px down a 17 px row.
+/// How far below the centre the check glyph sits.
 pub(super) const CHECK_DY: i32 = 1;
 pub const BULLET_X: i32 = CHECK_X + 1;
 pub const ARROW_RIGHT_INSET: i32 = 9;
 pub(super) const ARROW_SPACE: i32 = ARROW_RIGHT_INSET + 4;
-/// Space between the longest label's end and the menu's right edge on a
-/// Start submenu (arrow column and margins), less the border `fit` adds. A
-/// context menu's is its style's `right_pad`.
+/// From the longest label to a Start submenu's right edge, less the border `fit` adds; a context
+/// menu has its style's `right_pad`.
 pub(super) const RIGHT_PAD: i32 = 20;
 pub(super) const ROOT_RIGHT_PAD: i32 = 26;
-/// The banner's start up from the band's bottom, and its font's px over the UI font's, at 100%
-/// text: both grow with the text size, as the band does.
+/// The banner's start up from the band's bottom, and its font's px over the UI font's.
 pub(super) const BANNER_PAD: i32 = 4;
 pub(super) const BANNER_OVER: i32 = 3;
 const SHORTCUT_GAP: i32 = 24;
@@ -51,21 +47,19 @@ pub struct MenuStyle {
     pub band: i32,
     pub text_x: i32,
     pub icon_x: i32,
-    /// The rows' icon edge (logical px): [`MenuStyle::icon_px`].
+    /// See [`MenuStyle::icon_px`].
     pub icon: i32,
     pub separator_h: i32,
     pub right_pad: i32,
-    /// How far in from the menu's edges its rows sit, border included
-    /// (logical px). The band starts `inset.left` in on a Classic menu,
-    /// right inside the line on a flat one.
+    /// How far in from the menu's edges its rows sit, border included, logical px.
     pub inset: Insets,
     pub separator_x: i32,
     pub lit_arrow_menu_text: bool,
     pub shortcut_pad: i32,
     pub gutter: i32,
-    /// The least height the menu takes whatever its rows (logical px): see [`MenuStyle::hold_banner`].
+    /// Logical px, see [`MenuStyle::hold_banner`].
     pub min_height: i32,
-    /// The output scale the menu draws at: [`MenuStyle::fit`] measures labels there.
+    /// [`MenuStyle::fit`] measures labels at it.
     pub scale: i32,
 }
 
@@ -110,13 +104,11 @@ impl MenuStyle {
         }
     }
 
-    /// A look with a [`MenuLook`](crate::style::MenuLook) lays every
-    /// context menu out its own way: its rows, its separators, its gutter and
-    /// the label past it. With `Icons` the icon column grows with the text
-    /// size ([`MenuStyle::grown`]).
+    /// A look with a [`MenuLook`](crate::style::MenuLook) lays every context menu out its own way.
+    /// With `Icons` the icon column grows with the text size.
     pub fn context(theme: &Theme, bitmaps: ContextBitmaps) -> MenuStyle {
         let style = Self::context_at_100(theme, bitmaps);
-        // A look's own menu checks in a square the row's height inside its gutter.
+        // A look's own menu checks inside its gutter.
         let (column, arrow) = match theme.look.style().and_then(|st| st.menu) {
             Some(ml) => (ml.gutter, ml.arrow_inset),
             None => (style.text_x, ARROW_RIGHT_INSET),
@@ -189,7 +181,6 @@ impl MenuStyle {
         Self::context(theme, bitmaps)
     }
 
-    /// The Start menu: its band, its rows' icons and the labels past them grow with the text size.
     pub fn root(theme: &Theme) -> MenuStyle {
         let m = &theme.metrics;
         let sm = theme.look.controls_at_100().start_menu;
@@ -213,11 +204,9 @@ impl MenuStyle {
         }
     }
 
-    /// This style for text `u`. Its check marks and submenu arrows grow by [`TextUnits::small`].
-    /// With `icons` its 16 px icon column, which holds the marks, grows as [`TextUnits::icon`]
-    /// does; without, the `column` left of the label grows with the marks. The label, and a
-    /// gutter, move right by that growth, and the right pad widens where it must to keep the
-    /// label as clear of the grown arrow, inset `arrow` px at 100%, as a Classic row's is.
+    /// Marks and arrows grow by [`TextUnits::small`], the icon column by [`TextUnits::icon`];
+    /// without `icons`, the `column` left of the label grows with the marks. The right pad widens
+    /// to keep the label as clear of the grown arrow, inset `arrow` px at 100%, as Classic's is.
     fn grown(self, u: TextUnits, icons: bool, column: i32, arrow: i32) -> MenuStyle {
         let k = u.small();
         let (icon, more) = if icons {
@@ -243,9 +232,8 @@ impl MenuStyle {
         }
     }
 
-    /// This style no shorter than its band's `banner` with a [`BANNER_PAD`] at both ends: a Start
-    /// menu with few rows or none still shows its whole banner. `theme` and `text` are the
-    /// output's scale ones the band draws with, whose glyphs may run longer than twice scale 1's.
+    /// Makes a Start menu with few rows tall enough for its whole banner. `theme` and `text` are
+    /// at the output's scale, whose glyphs may run longer than twice scale 1's.
     pub fn hold_banner(self, theme: &Theme, text: &TextRenderer, banner: &str) -> MenuStyle {
         let s = theme.scale.max(1);
         let pad = theme.text.len(BANNER_PAD);
@@ -259,14 +247,11 @@ impl MenuStyle {
         }
     }
 
-    /// Icon edge length that fits this style's rows (logical px): 16 px at 100% text growing
-    /// with the text size, the row height minus a margin for the root menu's tall rows. Hosts
-    /// load the rows' icons at it.
+    /// The icon edge that fits the rows, logical px; hosts load the rows' icons at it.
     pub fn icon_px(&self) -> i32 {
         self.icon
     }
 
-    /// This style for a menu drawn at output scale `scale`.
     pub fn at_scale(self, scale: i32) -> MenuStyle {
         MenuStyle {
             scale: scale.max(1),
@@ -309,9 +294,8 @@ impl MenuStyle {
         self.layout_within(text, items, theme.fonts.size_px, room)
     }
 
-    /// `items` in a menu at most `room` (width, height) big: too tall, it wraps into columns,
-    /// each fitted ([`MenuStyle::fit`]) to its share of the width. When a label would not fit
-    /// its column's share, the menu stays one column `height` tall that scrolls
+    /// At most `room` (width, height) big: too tall, the menu wraps into columns fitted to their
+    /// share of the width. When a label would not fit there, it stays one column that scrolls
     /// ([`MenuLayout::scroll`]).
     pub fn layout_within(
         self,
@@ -331,17 +315,15 @@ impl MenuStyle {
         MenuLayout::compute_styled(&style, items, rows)
     }
 
-    /// The rows a column `height` tall holds, at least one: as many of the tallest kind of row
-    /// as fit inside the insets.
+    /// The rows a column `height` tall holds, at least one, counted by the tallest kind.
     pub fn rows_in(&self, height: i32) -> usize {
         let tallest = self.row_height.max(self.separator_h).max(1);
         ((height - self.inset.top - self.inset.bottom) / tallest).max(1) as usize
     }
 }
 
-/// The widest row of `items` from its text's start to the menu's inner right edge, logical px.
-/// Text is measured as it draws at `scale`, whose hinted glyphs may run longer than `scale`
-/// times scale 1's, and rounded up.
+/// From the text's start to the menu's inner right edge, logical px. Measured as drawn at `scale`,
+/// whose hinted glyphs may run longer than `scale` times scale 1's.
 fn longest_row(
     text: &TextRenderer,
     items: &[MenuItem],
@@ -393,8 +375,7 @@ pub struct MenuLayout {
     pub selectable: Vec<bool>,
     pub columns: usize,
     pub column_width: i32,
-    /// The most rows a column takes before the next starts; `usize::MAX` for one column
-    /// whatever its length.
+    /// `usize::MAX` for one column whatever its length.
     pub rows_per_column: usize,
     pub band: i32,
     pub text_x: i32,
@@ -404,18 +385,17 @@ pub struct MenuLayout {
     pub separator_x: i32,
     pub lit_arrow_menu_text: bool,
     pub gutter: i32,
-    /// The heights `compute_styled` gives an `Entry` row and a `Separator`, for [`relist`].
+    /// For [`relist`].
     pub row_height: i32,
     pub separator_h: i32,
-    /// The style's paddings past a label, for [`MenuLayout::fit_column`].
+    /// For [`MenuLayout::fit_column`].
     pub right_pad: i32,
     pub shortcut_pad: i32,
     pub min_height: i32,
     /// The output scale its labels were fitted for ([`MenuStyle::scale`]).
     pub scale: i32,
-    /// Set on a menu too tall for its room: one column between two scroll arrows. `rows` hold
-    /// where each row stands now; only the rows wholly between the arrows show
-    /// ([`MenuLayout::shown`]).
+    /// Set on a menu too tall for its room. `rows` hold where each row stands now; only those
+    /// wholly between the scroll arrows show ([`MenuLayout::shown`]).
     pub scroll: Option<MenuScroll>,
 }
 
@@ -433,7 +413,7 @@ pub enum ScrollArrow {
     Down,
 }
 
-/// Where a row dragged over a menu would land ([`MenuLayout::drop_at`]).
+/// See [`MenuLayout::drop_at`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowDrop {
     /// At the end of the folder row `row` opens.
@@ -443,9 +423,8 @@ pub enum RowDrop {
 }
 
 impl MenuLayout {
-    /// Where a row dragged with the pointer `y` px down the menu over row `row` would land: on a
-    /// `folder` row's middle half into that folder, else before the row or, past its middle,
-    /// after it.
+    /// `y` px down the menu: a `folder` row's middle half goes into the folder, else before the
+    /// row or, past its middle, after it.
     pub fn drop_at(&self, row: usize, y: f64, folder: bool) -> Option<RowDrop> {
         let r = self.rows.get(row)?;
         let along = (y - f64::from(r.y)) / f64::from(r.height.max(1));
@@ -455,8 +434,7 @@ impl MenuLayout {
         })
     }
 
-    /// Row `row`'s rename box ([`super::draw_row_rename`]) in this layout drawn at `scale`: from
-    /// the box's text padding left of the label to one pixel short of the row's right.
+    /// The box of [`super::draw_row_rename`] at `scale`.
     pub fn rename_rect(&self, row: usize, scale: i32) -> Option<Rect> {
         let s = scale.max(1);
         let r = self.rows.get(row)?;
@@ -464,8 +442,7 @@ impl MenuLayout {
         Some(Rect::new(x, r.y, r.right() - s - x, r.height))
     }
 
-    /// The byte of `edit` nearest `x` in row `row`'s rename box drawn at scale 1, scrolled as
-    /// [`super::draw_row_rename`] scrolls it; `None` when `x` is off the box or the row is gone.
+    /// The byte nearest `x` in the rename box at scale 1; None off the box or when the row is gone.
     pub fn rename_index_at(
         &self,
         row: usize,
@@ -552,8 +529,7 @@ impl MenuLayout {
         }
     }
 
-    /// This one-column layout cut to `height`, between scroll arrows half a row tall, when its
-    /// rows need more.
+    /// Cut to `height` between scroll arrows half a row tall, when the rows need more.
     fn scrolled_within(mut self, height: i32) -> MenuLayout {
         if self.height <= height {
             return self;
@@ -574,7 +550,7 @@ impl MenuLayout {
         Some((top, self.height - self.inset.bottom - sc.arrow))
     }
 
-    /// Whether row `row` stands wholly in view: every row of a menu that does not scroll.
+    /// Whether the row stands wholly in view.
     pub fn shown(&self, row: usize) -> bool {
         match (self.view(), self.rows.get(row)) {
             (Some((top, bottom)), Some(r)) => r.y >= top && r.bottom() <= bottom,
@@ -583,7 +559,7 @@ impl MenuLayout {
         }
     }
 
-    /// The last row that can stand at the top: the one past which the rest fit in view.
+    /// The first row past which the rest fit in view.
     fn last_first(&self) -> usize {
         let Some((top, bottom)) = self.view() else {
             return 0;
@@ -613,7 +589,7 @@ impl MenuLayout {
         true
     }
 
-    /// Scrolls `rows` rows down (up when negative); true when it moved.
+    /// Negative scrolls up. True when it moved.
     pub fn scroll_by(&mut self, rows: i32) -> bool {
         let first = self.scroll.map_or(0, |sc| sc.first as i32);
         self.scroll_to((first + rows).max(0) as usize)
@@ -637,7 +613,6 @@ impl MenuLayout {
         self.scroll_to(first)
     }
 
-    /// Whether the menu can scroll on toward `arrow`.
     pub fn can_scroll(&self, arrow: ScrollArrow) -> bool {
         self.scroll.is_some_and(|sc| match arrow {
             ScrollArrow::Up => sc.first > 0,
@@ -671,8 +646,8 @@ impl MenuLayout {
         }
     }
 
-    /// The column width `items` need, as [`MenuStyle::fit`] widens it, up to their columns'
-    /// share of a menu `max_width` wide; never narrower than the columns now. For [`relist`].
+    /// The column width `items` need in a menu `max_width` wide; never narrower than now. For
+    /// [`relist`].
     pub fn fit_column(
         &self,
         text: &TextRenderer,
@@ -685,8 +660,7 @@ impl MenuLayout {
         self.style().fit(text, items, size_px, share).width - self.band
     }
 
-    /// Lays `items` out again in columns `column_width` wide with the same rows per column; a
-    /// scrolling menu keeps its height and top row.
+    /// Keeps the rows per column; a scrolling menu keeps its height and top row.
     pub fn set_column_width(&mut self, items: &[MenuItem], column_width: i32) {
         self.column_width = column_width;
         let fresh = MenuLayout::compute_styled(&self.style(), items, self.rows_per_column);
@@ -700,15 +674,13 @@ impl MenuLayout {
         };
     }
 
-    /// The column row `row` stands in.
     pub fn column_of(&self, row: usize) -> usize {
         self.rows.get(row).map_or(0, |r| {
             ((r.x - self.band) / self.column_width.max(1)) as usize
         })
     }
 
-    /// The row a `stop` can land on in column `column` nearest level with row `row`: where Left
-    /// and Right go across a menu in columns. `None` past the columns or with no stop there.
+    /// The row in `column` nearest level with `row` that a `stop` can land on, for Left and Right.
     pub fn level_in(
         &self,
         row: usize,
@@ -743,10 +715,8 @@ impl MenuLayout {
         }
     }
 
-    /// Index of the entry under (x, y); separators and borders return None.
-    /// Rows are excluded by kind (`selectable`), not by height, so a
-    /// configured `menu_item_height` equal to the separator height still
-    /// hit-tests correctly.
+    /// None on a separator or border. Rows are excluded by kind, not by height: a configured
+    /// `menu_item_height` may equal the separator's.
     pub fn hit(&self, x: i32, y: i32) -> Option<usize> {
         (0..self.rows.len())
             .find(|&i| self.selectable[i] && self.shown(i) && self.rows[i].contains(x, y))
@@ -784,10 +754,9 @@ impl MenuLayout {
     }
 }
 
-/// Relists an open menu as `new_items` in columns `column_width` wide (normally
-/// [`MenuLayout::fit_column`]): a row whose key `old_keys` holds keeps its item (and icon); the
-/// rows a column holds stay, so a longer list wraps into another column; a scrolling menu keeps
-/// its height and top row; the hover follows its entry (`selection::follow`).
+/// Puts `new_items` in an open menu: a row whose key `old_keys` holds keeps its item and icon, and
+/// the hover follows its entry. A longer list wraps into another column; a scrolling menu keeps its
+/// height and top row.
 pub fn relist<K: PartialEq>(
     items: &mut Vec<MenuItem>,
     layout: &mut MenuLayout,
@@ -833,8 +802,7 @@ pub fn place_submenu(parent: Rect, row: Rect, size: (i32, i32), usable: Rect) ->
     place_submenu_inset(parent, row, size, usable, BORDER, INSET)
 }
 
-/// [`place_submenu_inset`] for a look whose submenus stand beside their parent, frame to frame,
-/// the child's first row (`child` in from its top) level with `row`.
+/// For a look whose submenus stand beside their parent, the child's first row level with `row`.
 pub fn place_submenu_beside(
     parent: Rect,
     row: Rect,
@@ -846,9 +814,7 @@ pub fn place_submenu_beside(
     place_submenu_inset(parent, row, size, usable, 0, child)
 }
 
-/// [`place_submenu`] for menus with their own borders: the parent's rows
-/// end `parent_right` short of its right edge, and the child's rows sit
-/// `child` in from its edges (their layouts' `inset`).
+/// For menus with their own borders: `parent_right` and `child` are their layouts' insets.
 pub fn place_submenu_inset(
     parent: Rect,
     row: Rect,
@@ -858,15 +824,12 @@ pub fn place_submenu_inset(
     child: Insets,
 ) -> (i32, i32) {
     let (w, h) = size;
-    // The submenu overlaps the parent by both borders, so its first row
-    // column starts right after the parent's last one: Classic's child's
-    // left border starts 6 px short of the parent's right edge.
+    // Overlaps by both borders, so the child's rows start right after the parent's.
     let overlap = parent_right + child.left;
     let mut x = parent.right() - overlap;
     if x + w > usable.right() {
         x = parent.x - w + overlap;
-        // Wider than the usable area (or the flip still runs past its left
-        // edge): pin to the left rather than spilling off-screen.
+        // Too wide to fit: pinned to the left rather than spilling off-screen.
         x = x.max(usable.x);
     }
     let mut y = row.y - child.top;

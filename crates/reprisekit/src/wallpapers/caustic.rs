@@ -106,8 +106,7 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
             }
             let dg = 1.0 + STRENGTH * tr + STRENGTH * STRENGTH * dt;
             let bloom = 1.0 / (dg * dg + 0.16).sqrt();
-            // The pool of light: an ellipse leaning from the upper right
-            // into the middle, and the floor beneath.
+            // The pool of light, leaning from the upper right into the middle.
             let (px_, py_) = (sx - 0.30, sy + 0.06);
             let (u, w2) = (px_ * 0.83 + py_ * 0.55, -px_ * 0.55 + py_ * 0.83);
             let re = ((u * u * 0.55 + w2 * w2 * 1.6) / POOL_R).sqrt();

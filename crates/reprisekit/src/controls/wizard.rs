@@ -1,23 +1,15 @@
-//! A wizard: one page of controls over a row of Back, Next and Cancel, with
-//! Next reading Finish on the last page. In Classic and Blue every page has a
-//! white band with a bold title and an indented subtitle, an etched line under
-//! it.
+//! A wizard: one page of controls over a row of Back, Next and Cancel. The host builds each page's
+//! controls inside [`INTERIOR_BODY`], keeps one [`Wizard`] per page it shows, feeds the form its
+//! input and hands the form's event to [`Wizard::event`]. The buttons are items on the page's
+//! [`Form`], so Tab order and access keys work as in any dialog.
 //!
-//! The host builds each page's controls inside [`INTERIOR_BODY`], keeps one
-//! [`Wizard`] per page it shows, feeds the form its input and hands the form's
-//! event to [`Wizard::event`]. The buttons are items on the page's [`Form`], so
-//! Tab order and access keys work as in any dialog.
+//! In a look with the round Back button (Glass, Onyx) that button stands at the client's top left
+//! with the title beside it, in place of the white header band. A page is laid out for its look
+//! when fitted ([`FormScroll::fit`]) or [`Wizard::arrange`]d.
 //!
-//! In a look with the round Back button (Glass, Onyx) a page has no band: Back is that button at
-//! the client's top left, the title beside it in the look's larger heading ink on the window
-//! colour, the subtitle under it, and Next and Cancel alone in the button band. A page is laid
-//! out for its look when fitted ([`FormScroll::fit`]) or [`Wizard::arrange`]d.
-//!
-//! Everything is laid out for 100% text and grows with [`Paint::text`]: the
-//! window is `CLIENT` grown ([`crate::theme::TextUnits::size`]). In a client
-//! cut shorter than that, the host fits [`Wizard::fit`]: the rule, band and
-//! buttons keep to the client's bottom, the header stays at the top, and the
-//! body scrolls between them.
+//! Everything is laid out for 100% text and grows with [`Paint::text`]. In a client cut shorter
+//! than that the host fits [`Wizard::fit`]: the rule, button band and buttons keep to the client's
+//! bottom, the header stays at the top, and the body scrolls between them.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -34,12 +26,10 @@ pub const BACK: &str = "back";
 pub const NEXT: &str = "next";
 pub const CANCEL: &str = "cancel";
 
-// Client coordinates. Text rects are placed so TextRenderer::draw's
-// baseline centring puts the ink where each constant's comment says.
+// Client coordinates.
 pub const CLIENT: (i32, i32) = (497, 360);
 const HEADER_H: i32 = 58; // the interior band; its etched line starts here
 const TITLE_AT: (i32, i32) = (23, 10); // the interior title's rect top-left
-/// One line under the title, indented 15 px past it.
 const SUBTITLE_AT: (i32, i32) = (TITLE_AT.0 + 15, TITLE_AT.1 + 16);
 const ICON_AT: (i32, i32) = (443, 5); // the header icon's top-left
 const RULE_Y: i32 = 313; // the etched line over the buttons
@@ -47,16 +37,14 @@ const BUTTON_Y: i32 = 327;
 const BACK_X: i32 = 252;
 const CANCEL_GAP: i32 = 10; // Next's right edge to Cancel's left
 pub const INTERIOR_BODY: Rect = Rect::new(44, 84, 376, RULE_Y - 84);
-/// The round Back button at the client's top left, in a look that has it.
+/// In a look with the round Back button.
 const ORB_AT: Rect = Rect::new(6, 5, navbuttons::ORB, navbuttons::ORB);
-/// The top row the round Back button sits in, and the title beside it from `HEAD_X`.
+/// The row of the round Back button and the title beside it.
 const HEAD_ROW_H: i32 = 36;
 const HEAD_X: i32 = 38;
-/// An interior page's subtitle under the top row.
 const HEAD_SUBTITLE_Y: i32 = 40;
 const BUTTONS: [&str; 3] = [BACK, NEXT, CANCEL];
 
-/// A page's band: its title, the subtitle under it and a picture at its right.
 #[derive(Default)]
 pub struct Header {
     pub title: String,
@@ -84,8 +72,8 @@ pub enum Event {
 }
 
 impl Wizard {
-    /// A page of `items` with the three buttons appended: Back greyed on the
-    /// `first` page, Next reading "Finish" on the `last` (the default button).
+    /// Appends the buttons: Back greyed on the `first` page; Next, the default, reads "Finish" on
+    /// the `last`.
     pub fn new(header: Header, items: Vec<Item>, first: bool, last: bool) -> Wizard {
         let mut items = items;
         let at = |x| Rect::new(x, BUTTON_Y, BUTTON_W, BUTTON_H);
@@ -129,8 +117,8 @@ impl Wizard {
         }
     }
 
-    /// Lays a page that is never fitted out for `p`'s look. A fitted page is left to its next fit,
-    /// which [`FormScroll::fitted_for`] asks for once the look changes.
+    /// For a page that is never fitted; a fitted one waits for its next fit, which
+    /// [`FormScroll::fitted_for`] asks for once the look changes.
     pub fn arrange(&mut self, p: &Paint) {
         if self.fit.fitted() {
             return;
@@ -139,7 +127,7 @@ impl Wizard {
         arrange(&mut self.form);
     }
 
-    /// Whether Back is the round Back button, as the page is laid out.
+    /// As the page is laid out.
     pub fn back_orb(&self) -> bool {
         self.form.item(BACK).is_some_and(|it| it.nav_back)
     }
@@ -161,14 +149,13 @@ impl Wizard {
         self.form.set_enabled(CANCEL, on);
     }
 
-    /// The rule's row at 100%: over the buttons, wherever [`Wizard::fit`] put them.
+    /// At 100%: over the buttons, wherever [`Wizard::fit`] put them.
     fn rule_y(&self) -> i32 {
         let next = self.form.item(NEXT).map_or(BUTTON_Y, |it| it.rect.y);
         next - (BUTTON_Y - RULE_Y)
     }
 
-    /// The form's event as the wizard's: Enter stands for a live Next, Escape for
-    /// Cancel.
+    /// Enter stands for a live Next, Escape for Cancel.
     pub fn event(&self, ev: form::Event) -> Event {
         let next = || {
             if self.last {
@@ -190,9 +177,8 @@ impl Wizard {
     }
 }
 
-/// Lays `form`, a page built for the button row, out for the look it was last drawn with
-/// ([`Form::back_orbs`]): Back as the round button at the client's top left and first in Tab
-/// order, or back in the row.
+/// For the look `form` was last drawn with ([`Form::back_orbs`]). The round Back button is first in
+/// Tab order.
 fn arrange(form: &mut Form) {
     let orb = form.back_orbs();
     let Some(i) = form.items.iter().position(|it| it.id == BACK) else {
@@ -217,8 +203,8 @@ fn arrange(form: &mut Form) {
     form.move_item(BACK, to);
 }
 
-/// The page, its header and the buttons; returns the paint a host draws more of the page with,
-/// whose backdrop is the content under a look with a button band.
+/// Returns the paint a host draws more of the page with, whose backdrop is the content under a look
+/// with a button band.
 pub fn draw<'a>(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -283,8 +269,7 @@ pub fn draw<'a>(
     banded
 }
 
-/// The title's and subtitle's rects beside the round Back button at the text size `u`, ending
-/// before the icon.
+/// Beside the round Back button, ending before the icon.
 fn head_text(u: crate::theme::TextUnits) -> (Rect, Rect) {
     let w = CLIENT.0 - HEAD_X - 60;
     (
@@ -293,8 +278,8 @@ fn head_text(u: crate::theme::TextUnits) -> (Rect, Rect) {
     )
 }
 
-/// A page's subtitle wrapped to `first`'s width, `first` its first line's rect: as many
-/// lines as end by `end`, the last ending in "..." when the text runs on.
+/// `first` is the first line's rect. As many lines as end by `end`, the last ending in "..." when
+/// the text runs on.
 fn subtitle_lines(
     text: &TextRenderer,
     subtitle: &str,
@@ -319,7 +304,7 @@ fn subtitle_lines(
         .collect()
 }
 
-/// The rect a page's subtitle's lines take ([`subtitle_lines`]), for its access node.
+/// For the subtitle's access node.
 fn subtitle_span(text: &TextRenderer, subtitle: &str, first: Rect, end: i32, px: u32) -> Rect {
     let lines = subtitle_lines(text, subtitle, first, end, px);
     let bottom = lines.last().map_or(first.bottom(), |(r, _)| r.bottom());
@@ -329,7 +314,6 @@ fn subtitle_span(text: &TextRenderer, subtitle: &str, first: Rect, end: i32, px:
     }
 }
 
-/// The band's title and subtitle rects at the text size `u`.
 fn interior_text(u: crate::theme::TextUnits) -> (Rect, Rect) {
     let cw = CLIENT.0;
     (
@@ -344,8 +328,7 @@ fn interior_text(u: crate::theme::TextUnits) -> (Rect, Rect) {
 }
 
 impl Wizard {
-    /// The page's `access` part: title as a heading and the subtitle, then the form. Returns the
-    /// focused node, as [`Form::access`] does.
+    /// Returns the focused node, as [`Form::access`] does.
     pub fn access(
         &self,
         tree: &mut Tree,
@@ -356,8 +339,7 @@ impl Wizard {
         self.access_view(tree, parent, text, px).0
     }
 
-    /// [`Wizard::access`], also returning the body's scroll view node while it scrolls
-    /// ([`FormScroll::access_view`]).
+    /// Also returns the body's scroll view node while it scrolls ([`FormScroll::access_view`]).
     pub fn access_view(
         &self,
         tree: &mut Tree,
@@ -514,8 +496,7 @@ mod tests {
 
     const CHECKS: [&str; 8] = ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7"];
 
-    /// An interior page with check boxes down its body, fitted under `theme` at 150% text to
-    /// `client` px.
+    /// An interior page with check boxes down its body, at 150% text.
     fn fitted(theme: &Theme, client: (i32, i32)) -> Wizard {
         let t = theme.with_form_text(150);
         let body = INTERIOR_BODY;
@@ -529,7 +510,7 @@ mod tests {
         w
     }
 
-    /// 464 px tall at 150% text, as on a 540 px screen.
+    /// As on a 540 px screen.
     fn short_client() -> (i32, i32) {
         let t = Theme::default().with_form_text(150);
         (t.text.len(CLIENT.0), 464)
@@ -717,7 +698,6 @@ mod tests {
         crate::pins::check("wizard_title_only", &got);
     }
 
-    /// Glass, or Onyx, light or `dark`.
     fn orb_theme(onyx: bool, dark: bool) -> Theme {
         let g = crate::glass::Settings {
             style: match onyx {
@@ -1037,7 +1017,6 @@ mod tests {
         crate::raster::write_preview(&ci, "wizard-interior.png");
     }
 
-    /// A one-grey header picture on a dark header takes window text, at scale 1 and 2.
     #[test]
     fn a_dark_symbolic_header_icon_takes_window_text() {
         use crate::icon::testing::{dark_glyph_hash, dark_themes};

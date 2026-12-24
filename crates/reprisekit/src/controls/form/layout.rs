@@ -13,13 +13,13 @@ use crate::theme::TextUnits;
 use super::item::Item;
 use super::{CHECK, Control, Form, RADIO_ROW};
 
-/// What an editable combo's field has room for, with the caret after it, whatever the controls
-/// beside it ask for: its text scrolls, so its listed values do not count.
+/// The least an editable combo's field has room for: its text scrolls, so its listed values do not
+/// count.
 const EDITABLE_LEAST: &str = "000";
 
 impl Form {
-    /// Takes `cut` px at 100% off the height of item `id`, built `full` tall, and moves what is under
-    /// it up with its edge; a smaller cut gives them back.
+    /// Cuts item `id`, built `full` tall, by `cut` px at 100% and moves what is under it up; a
+    /// smaller cut gives them back.
     pub(crate) fn cut_height(&mut self, id: &str, full: i32, cut: i32) {
         let Some((top, by)) = (self.item(id)).map(|it| (it.rect.y, cut - (full - it.rect.height)))
         else {
@@ -34,7 +34,7 @@ impl Form {
         }
     }
 
-    /// The rect item `it` is clipped to on the surface: the [`View`](super::View)'s, unless it is kept.
+    /// The [`View`](super::View)'s rect on the surface, unless the item is kept in place.
     pub(super) fn clip_of(&self, it: &Item) -> Option<Rect> {
         let v = self.view.filter(|v| !v.keep.contains(&it.id))?;
         let r = self.units().rect(v.rect);
@@ -46,8 +46,7 @@ impl Form {
         ))
     }
 
-    /// Where `it` draws and takes the pointer at the last draw's text size: its
-    /// [`Form::flowed`] rect [`place`]d, then moved and widened for the text ([`Form::fit_text`]).
+    /// Where `it` draws and takes the pointer at the last draw's text size.
     pub(super) fn at(&self, it: &Item) -> Rect {
         let r = place(
             it,
@@ -73,9 +72,8 @@ impl Form {
         }
     }
 
-    /// Item `i`'s [`Form::flowed`] rect grown over the label drawn beside it, the item before it,
-    /// unless the item starts so far right of its label that the [`View`](super::View) shows
-    /// little of it beside the label's start.
+    /// Item `i`'s [`Form::flowed`] rect grown over the label beside it, unless the
+    /// [`View`](super::View) could show little of the item beside its label's start.
     pub(crate) fn flowed_with_label(&self, i: usize) -> Rect {
         let r = self.flowed(&self.items[i]);
         let label = (i.checked_sub(1).map(|l| &self.items[l]))
@@ -89,9 +87,8 @@ impl Form {
         })
     }
 
-    /// `it`'s 100% rect after the notes the last draw flowed ([`Form::lay_out_notes`]): such a
-    /// note takes its lines' height, an item at or below its bottom moves by the change and an
-    /// item around it grows or shrinks by as much. Items the [`View`](super::View) keeps stay.
+    /// `it`'s 100% rect after the notes grew or shrank ([`Form::lay_out_notes`]): an item below
+    /// such a note moves, one around it changes height. Items the [`View`](super::View) keeps stay.
     pub fn flowed(&self, it: &Item) -> Rect {
         let flow = self.rendered.flow.borrow();
         let mut r = it.rect;
@@ -121,8 +118,7 @@ impl Form {
         r
     }
 
-    /// Note `it`'s line `k` as its top and bottom under the note's top, in px grown by `u`: at its
-    /// own height ([`Item::tops`]), else [`LINE_H`] under the line before.
+    /// Line `k`'s top and bottom under the note's top, in px grown by `u`.
     pub fn note_line(&self, it: &Item, k: usize, u: TextUnits) -> (i32, i32) {
         let y0 = self.flowed(it).y;
         match it.tops.as_ref().and_then(|t| t.get(k)) {
@@ -134,23 +130,21 @@ impl Form {
         }
     }
 
-    /// The 100% rect, where the form has it now, of the part of the focused control the
-    /// keyboard rests on: a tree's selected row while it shows in the tree, else the control's
-    /// [`Form::flowed`] rect. None with no control focused.
+    /// The 100% rect the keyboard rests on: a tree's selected row while it shows, else the focused
+    /// control's [`Form::flowed`] rect.
     pub fn focus_part(&self) -> Option<Rect> {
         let it = self.items.get(self.focus?)?;
         let row = self.shown_row(it).map(|r| self.units().covering(r));
         Some(row.unwrap_or_else(|| self.flowed(it)))
     }
 
-    /// [`Form::focus_part`] in px at the last draw's text size: a tree's row as it draws, else
-    /// the flowed rect grown.
+    /// [`Form::focus_part`] in px at the last draw's text size.
     pub fn focus_part_px(&self) -> Option<Rect> {
         let it = self.items.get(self.focus?)?;
         Some((self.shown_row(it)).unwrap_or_else(|| self.units().rect(self.flowed(it))))
     }
 
-    /// Tree `it`'s selected row in px, the origin taken off, while it shows in the tree.
+    /// Tree `it`'s selected row in px, from the form's origin, while it shows.
     fn shown_row(&self, it: &Item) -> Option<Rect> {
         let Control::Tree(tv) = &it.control else {
             return None;
@@ -164,8 +158,7 @@ impl Form {
         Some(Rect::new(b.x - ox, y, b.width, lay.row_h))
     }
 
-    /// Scrolls the focused tree's rows so its selected row is the first shown
-    /// ([`TreeView::lift`](treeview::TreeView::lift)). True when they moved.
+    /// Scrolls the focused tree so that its selected row is the first shown. True when it moved.
     pub fn lift_focus_part(&mut self) -> bool {
         let Some(i) = self.focus else {
             return false;
@@ -176,13 +169,10 @@ impl Form {
         (tv.selected_row(&tv.visible())).is_some_and(|row| tv.lift(row))
     }
 
-    /// Lay the notes out at the last draw's text size, scale `s` and font size `px`: in a form
-    /// with a [`View`](super::View), which scrolls through what it does not show, a note whose
-    /// lines rewrap to more than its rect holds grows, and one that [`shrinks`](Item::shrinks)
-    /// takes only the rows it draws ([`Form::flowed`]). An item built shorter than its
-    /// [`least_height`](Item::least_height) grows to it, a note to the taller of the two.
-    /// An item that draws below its grown rect at the text size records how far, for
-    /// [`Form::ink_below`]. [`draw`](fn@super::draw) does this itself.
+    /// Measures the notes for [`Form::flowed`]: in a form with a [`View`](super::View) a note grows
+    /// to its rewrapped lines, one that [`shrinks`](Item::shrinks) takes only the rows it draws,
+    /// and an item keeps its [`least_height`](Item::least_height). Also records
+    /// [`Form::ink_below`]. [`draw`](fn@super::draw) runs it.
     pub fn lay_out_notes(&self, text: &TextRenderer, s: i32, px: u32) {
         self.rendered.flow.borrow_mut().clear();
         self.rendered.ink.borrow_mut().clear();
@@ -220,9 +210,8 @@ impl Form {
         *self.rendered.ink.borrow_mut() = ink;
     }
 
-    /// How far below item `i`'s grown rect it drew at the last draw, in logical px: a label's line
-    /// and ink, a check box's or radio's label ink and focus ring. 0 for an item that stays inside,
-    /// and in a form without a [`View`](super::View).
+    /// How many logical px item `i` drew below its grown rect; 0 in a form without a
+    /// [`View`](super::View).
     pub fn ink_below(&self, i: usize) -> i32 {
         let ink = self.rendered.ink.borrow();
         ink.iter()
@@ -230,10 +219,8 @@ impl Form {
             .map_or(0, |&(_, below)| below)
     }
 
-    /// How many logical px below its grown rect item `it` draws through `text` at device size `px`
-    /// at scale `s`: a label's line, its descent included, or its ink below the baseline where
-    /// that reaches lower (none for an empty label), and a check box's or radio's lowest ink row,
-    /// on the baseline [`draw`](fn@super::draw) lays it on, and focus ring.
+    /// How many logical px a label's line or ink, or a check box's or radio's label and focus ring,
+    /// reaches below the item's grown rect.
     fn drawn_below(
         &self,
         it: &Item,
@@ -271,8 +258,7 @@ impl Form {
         (bottom - placed.bottom() + s - 1).max(0) / s
     }
 
-    /// Per item, whether the [`View`](super::View) keeps it in place (empty without one), and
-    /// the view's right edge as [`Form::clip_of`] places it.
+    /// Per item, whether the [`View`](super::View) keeps it in place, and the view's right edge.
     fn kept(&self) -> (Vec<bool>, Option<i32>) {
         let Some(v) = self.view else {
             return (Vec::new(), None);
@@ -282,13 +268,10 @@ impl Form {
         (kept.collect(), Some(right))
     }
 
-    /// The rects every item takes as built, before [`Form::fit_text`] moves them and notes
-    /// flow, with what each holds for the fit: text drawn at `px` on a paint at scale `s`, in
-    /// 1x px.
+    /// The rects as built, with what each holds for the fit, in 1x px.
     fn fit_input(&self, text: &TextRenderer, px: u32, s: i32) -> (Vec<Rect>, Vec<fit::Kind>) {
         let (cm, u) = (self.controls(), self.units());
-        // A glyph run drawn at `s` times the 1x size can ink wider than `s` times its 1x width:
-        // the 1x need holds both.
+        // At scale `s` a glyph run can ink wider than `s` times its 1x width: the need holds both.
         let ink_in = |text: &TextRenderer, plain: &str| {
             let one = text.ink_width(plain, false, px / s as u32);
             match s {
@@ -300,7 +283,7 @@ impl Form {
         let measure = |t: &str| ink(&crate::text::split_mnemonic(t).0);
         let measure_label =
             |it: &Item, t: &str| ink_in(item_text(text, it), &crate::text::split_mnemonic(t).0);
-        // A first glyph that hooks left of the pen keeps its ink only in a rect that holds it.
+        // A first glyph that hooks left of the pen needs a rect that holds it.
         let lead = |it: &Item, t: &str| {
             let (text, plain) = (item_text(text, it), crate::text::split_mnemonic(t).0);
             let one = text.ink_before(&plain, false, px / s as u32);
@@ -378,10 +361,9 @@ impl Form {
             .unzip()
     }
 
-    /// Lays the form out for the text `text` sets at `px` on a paint at scale `s`: a label or a
-    /// combo's value wider than its rect, or a label nearer the next control than the gap, takes
-    /// the room right of it, moving the column after it when there is too little ([`fit::fit`]). Run by `draw` after [`Form::drawn_with`] and
-    /// before [`Form::lay_out_notes`], which rewraps the notes at the widths the fit leaves.
+    /// Makes room for text wider than its rect ([`fit::fit`]). `draw` runs it after
+    /// [`Form::drawn_with`] and before [`Form::lay_out_notes`], which rewraps the notes at the
+    /// widths it leaves.
     pub(super) fn fit_text(&self, text: &TextRenderer, px: u32, s: i32) {
         let text = text.dialog(self.font);
         let (rects, kinds) = self.fit_input(text, px, s.max(1));
@@ -405,10 +387,9 @@ impl Form {
         );
     }
 
-    /// Keeps the width each combo's open list takes at the text `text` sets at `px` on a paint at
-    /// scale `s`, and `c`'s logical rect, for [`Form::combo_layout`]. Run by `draw`, closed combos
+    /// Keeps each combo's open-list width for [`Form::combo_layout`]. `draw` runs it, closed combos
     /// too: a host asks for a hosted list's [`Spot`](crate::controls::hosted::Spot) as it opens,
-    /// before the next draw. A combo whose rows, text and scale are unchanged keeps its width.
+    /// before the next draw.
     pub(super) fn measure_lists(&self, c: &Canvas, text: &TextRenderer, px: u32, s: i32) {
         let text = text.dialog(self.font);
         let cm = self.controls();
@@ -432,8 +413,8 @@ impl Form {
             .set(Rect::new(0, 0, b.width / s, b.height / s));
     }
 
-    /// Combo item `i`'s layout in `field`, its open list widened to its longest row as far as the
-    /// last draw's canvas allows. Draw, hit, access and a hosted list all lay the list out here.
+    /// The one layout for draw, hit, access and a hosted list: the open list widens to its longest
+    /// row as far as the last draw's canvas allows.
     pub(super) fn combo_layout(&self, i: usize, cb: &combo::Combo, field: Rect) -> combo::Layout {
         let mut lay = combo::layout(cb, field, &self.controls());
         let need = self
@@ -448,7 +429,7 @@ impl Form {
         if bounds.is_empty() {
             return lay;
         }
-        // A hosted list widens inside the host's room, else from where the host put it.
+        // A hosted list widens inside the host's room.
         if cb.list_at.is_some() {
             match self.rendered.room.get() {
                 Some(room) => bounds = room,
@@ -459,12 +440,9 @@ impl Form {
         lay
     }
 
-    /// The items whose text `text` at `px` does not fit once [`Form::fit_text`] and
-    /// [`Form::lay_out_notes`] have laid them out at 1x, with how many px it runs over: a label
-    /// or a combo's widest value wider than its rect, a label ending nearer the next control on
-    /// its row than [`fit::GAP`], a check box's or radio's label running into the next control
-    /// on its row or past its group box, and a note that wraps to more rows than it was built
-    /// with, even where it flows and pushes the page down, or keeps a line wider than its rect.
+    /// The items whose text does not fit once laid out at 1x, and by how many px. A note counts
+    /// when it wraps to more rows than it was built with, even where it flows and pushes the page
+    /// down.
     pub fn overflows(&self, text: &TextRenderer, px: u32) -> Vec<(&'static str, i32)> {
         self.fit_text(text, px, 1);
         self.lay_out_notes(text, 1, px);
@@ -525,8 +503,7 @@ impl Form {
         over
     }
 
-    /// The laid-out rects a check box's or radio's label runs in, for text `text` at `px`
-    /// ([`Form::fit_text`] has run).
+    /// Needs [`Form::fit_text`] to have run.
     pub(super) fn choice_room(&self, text: &TextRenderer, px: u32) -> ChoiceRoom {
         let (_, kinds) = self.fit_input(text, px, 1);
         let wide = |it: &Item| match it.control {
@@ -545,8 +522,8 @@ impl Form {
         }
     }
 
-    /// How the pointer and the reader measure check box and radio labels for `text` at logical
-    /// `px`: at the last draw's scale, in a [`Form::choice_room`] made into `room` on first use.
+    /// Measures check box and radio labels at the last draw's scale, in a [`Form::choice_room`]
+    /// made into `room` on first use.
     pub(super) fn choice_text<'a>(
         &self,
         text: &'a TextRenderer,
@@ -563,14 +540,12 @@ impl Form {
         }
     }
 
-    /// The rect item `id` was last drawn in, on the surface: its rect grown with the text and
-    /// moved to the form's origin and by its indent. For a host that draws over an item.
+    /// The surface rect item `id` was last drawn in, for a host that draws over it.
     pub fn rect(&self, id: &str) -> Option<Rect> {
         self.item(id).map(|it| self.at(it))
     }
 
-    /// The lines note `id` draws in `width` px at `px` through `text`: a host laying out what sits
-    /// under a note that rewraps asks this.
+    /// The number of lines note `id` draws in `width` px, for a host laying out what sits under it.
     pub fn note_rows(&self, id: &str, text: &TextRenderer, width: i32, px: u32) -> Option<usize> {
         let it = self.item(id)?;
         let (Control::Lines(lines) | Control::GreyedLines(lines)) = &it.control else {
@@ -580,7 +555,6 @@ impl Form {
         Some(shown_note(text, it, lines, width, px).len())
     }
 
-    /// The layout icon list `id` was last drawn with.
     pub(crate) fn icon_list_layout(&self, id: &str) -> Option<iconlist::Layout> {
         let it = self.item(id)?;
         let Control::IconList(l) = &it.control else {
@@ -595,7 +569,7 @@ impl Form {
     }
 }
 
-/// An icon list's layout in `r`, its cells grown with the text when its item [`Item::grows`].
+/// The cells grow with the text when the item [`Item::grows`].
 pub(super) fn icon_list_layout(
     flow: iconlist::Flow,
     grows: bool,
@@ -606,12 +580,9 @@ pub(super) fn icon_list_layout(
     iconlist::layout_grown(flow, r, cm, u)
 }
 
-/// Where `it` draws and takes the pointer, on the surface: its 100% `rect` grown by `u` and moved
-/// to `origin`, then by its [`Indent`]. Pictures and controls with fixed art keep their size and
-/// only move; a separator and a rule keep their thickness, and an icon list, whose rows of fixed
-/// icons fill its height, keeps its height but for its grown scrollbar (a grid of fixed icons
-/// keeps its size). Indents keep their px, but one past a check box steps past the box grown
-/// with the text. A shielded link is at least as tall as its shield.
+/// Where `it` is on the surface: its 100% `rect` grown by `u`, moved to `origin`, then by its
+/// [`Indent`]. Pictures and controls with fixed art keep their size, a separator and a rule their
+/// thickness, and an icon list its height but for its grown scrollbar.
 pub(super) fn place(
     it: &Item,
     rect: Rect,
@@ -679,8 +650,7 @@ pub(super) fn place(
     }
 }
 
-/// The lines a note draws in `width` device px at `px` through `text`, the note's
-/// [`item_text`]: its own, or its text rewrapped to the width when a line is wider.
+/// A note's own lines, or its text rewrapped to `width` device px when a line is wider.
 pub(super) fn note_lines<'a>(
     text: &TextRenderer,
     lines: &'a [String],
@@ -695,8 +665,8 @@ pub(super) fn note_lines<'a>(
     }
 }
 
-/// The lines note `it`, holding `lines`, draws in `width` device px at `px`: [`note_lines`] of
-/// its own text, or of its [`Item::short`] wording when its own needs more rows than its rect.
+/// [`note_lines`] of the note's own text, or of its [`Item::short`] wording when its own text needs
+/// more rows than its rect.
 pub(super) fn shown_note<'a>(
     text: &TextRenderer,
     it: &'a Item,
@@ -713,8 +683,8 @@ pub(super) fn shown_note<'a>(
     }
 }
 
-/// `text` measuring and drawing label or note `it`: in its [`Item::lang`] when set, else a label
-/// in its own text's language and a note in its first kana's or Hangul's, every line alike.
+/// `text` in the item's [`Item::lang`] when set, else in a label's own language or that of a note's
+/// first kana or Hangul, so every line draws alike.
 pub(super) fn item_text<'r>(text: &'r TextRenderer, it: &Item) -> &'r TextRenderer {
     match (&it.control, it.lang) {
         (_, Some(lang)) => text.pinned(Some(lang)),
@@ -726,14 +696,13 @@ pub(super) fn item_text<'r>(text: &'r TextRenderer, it: &Item) -> &'r TextRender
     }
 }
 
-/// How far down its placed rect a check box's or radio's glyph sits beyond where it does at
-/// 100%: half the row's growth, so the glyph stays centred on its label's line. A glyph grown
-/// with the text ([`grown_dy`]) rises by half its own growth.
+/// How far a check box's or radio's glyph moves down so that it stays centred on its label's line
+/// as the row grows.
 pub(super) fn glyph_dy(it: &Item, placed: Rect) -> i32 {
     (placed.height - it.rect.height) / 2
 }
 
-/// Half of what a glyph `side` px at `cm`'s text grew by past its 100% size.
+/// Half of what a glyph `side` px grew by past its 100% size.
 fn grown_dy(side: i32, cm: &ControlMetrics) -> i32 {
     cm.glyph_growth(side) / 2
 }
@@ -743,10 +712,7 @@ pub(super) fn check_box(r: Rect, cm: &ControlMetrics, dy: i32) -> Rect {
     Rect::new(r.x, y, cm.check, cm.check)
 }
 
-/// Line `line` of a check box label of `lines` lines (split at `\n`), `w` wide and as tall as
-/// the item rect: the first `cm.check_label` right of the item rect's left edge, the rest one
-/// text line apart under it at `cm.check_wrap`. A label of more than one line sits
-/// `cm.check_wrap_dy` lower.
+/// Line `line` of a check box label of `lines` lines, `w` wide.
 pub(super) fn check_label_rect(
     r: Rect,
     line: usize,
@@ -764,7 +730,7 @@ pub(super) fn check_label_rect(
     Rect::new(r.x + x, y, w, r.height)
 }
 
-/// What check box label `label`'s lines cover, a line starting at x `from` `w(from, line)` wide.
+/// What the label's lines cover, a line starting at x `from` being `w(from, line)` wide.
 pub(super) fn check_label_area(
     r: Rect,
     label: &str,
@@ -783,17 +749,13 @@ pub(super) fn check_label_area(
     lines.fold(start, |area, (k, l)| area.union(&line(k, l)))
 }
 
-/// A radio button's circle: `cm.radio` px square at its item rect's top,
-/// `cm.radio_x` right of its left edge.
 pub(super) fn radio_box(r: Rect, cm: &ControlMetrics, dy: i32) -> Rect {
     let y = r.y + dy - grown_dy(cm.radio, cm);
     Rect::new(r.x + cm.radio_x, y, cm.radio, cm.radio)
 }
 
-/// A radio button's label: `cm.radio_label` right of its item rect's left
-/// edge, `w` wide, as tall as the item rect or the circle, whichever is
-/// taller, so a 13 px circle's label sits on the same row as a check box's.
-/// Grown text gets at least a grown line.
+/// As tall as the item rect or the circle, whichever is taller, so that the label sits on the same
+/// row as a check box's.
 pub(super) fn radio_label_rect(r: Rect, cm: &ControlMetrics, w: i32) -> Rect {
     let line = if cm.text.is_one() {
         0
@@ -808,9 +770,8 @@ pub(super) fn radio_label_rect(r: Rect, cm: &ControlMetrics, w: i32) -> Rect {
     )
 }
 
-/// How check box and radio labels measure for the pointer, the reader and the label tip, as
-/// drawing measures them: at device text size `px` on a scale `s` canvas, and cut where drawing
-/// cuts them ([`ChoiceRoom::cut`]).
+/// Measures check box and radio labels for the pointer, the reader and the label tip as drawing
+/// does, cut where drawing cuts them.
 pub(super) struct ChoiceText<'a> {
     pub text: &'a TextRenderer,
     pub px: u32,
@@ -819,8 +780,8 @@ pub(super) struct ChoiceText<'a> {
 }
 
 impl ChoiceText<'_> {
-    /// The logical px item `i`'s label line `line` starting at `from` covers: its text and 2 px
-    /// past its end for the focus ring, up to where drawing cuts it.
+    /// The logical px label line `line` covers from `from`, with 2 px past its end for the focus
+    /// ring, up to where drawing cuts it.
     fn width(&self, i: usize, from: i32, line: &str) -> i32 {
         let s = self.s.max(1);
         let plain = crate::text::split_mnemonic(line).0;
@@ -830,8 +791,7 @@ impl ChoiceText<'_> {
     }
 }
 
-/// Check box `it`, item `i`, placed at `r`: its box and what its label lines cover
-/// ([`ChoiceText::width`]). The pointer and a reader's node take [`choice_area`].
+/// The box and what the label's lines cover, for item `i` placed at `r`.
 pub(super) fn check_parts(
     it: &Item,
     i: usize,
@@ -846,7 +806,7 @@ pub(super) fn check_parts(
     ]
 }
 
-/// Radio `it`, item `i`, placed at `r`: its circle and label, as [`check_parts`].
+/// The circle and the label, as [`check_parts`].
 pub(super) fn radio_parts(
     it: &Item,
     i: usize,
@@ -862,13 +822,12 @@ pub(super) fn radio_parts(
     ]
 }
 
-/// The smallest rect holding a check box's or radio's [`check_parts`] or [`radio_parts`]: the
-/// mark, the label and the gap between them, nothing past the label's end.
+/// The mark, the label and the gap between them, nothing past the label's end.
 pub(super) fn choice_area([mark, label]: [Rect; 2]) -> Rect {
     mark.join(&label)
 }
 
-/// The rects and fit kinds a check box's or radio's label is bounded by, as laid out.
+/// What bounds a check box's or radio's label, as laid out.
 pub(super) struct ChoiceRoom {
     rects: Vec<Rect>,
     /// Built wider than its box at 100%: a grown box-sized rect is no edge for its label.
@@ -889,16 +848,15 @@ impl ChoiceRoom {
         }
     }
 
-    /// Where item `i`'s label starting at `from` may run to for [`Form::overflows`]: where
-    /// drawing cuts it ([`ChoiceRoom::cut`], the view `clip`), else the form's right edge.
+    /// The nearest of [`ChoiceRoom::cut`], the view `clip` and the form's right edge.
     fn edge(&self, i: usize, from: i32, clip: Option<Rect>) -> i32 {
         let form = fit::limit(&self.rects, &self.kinds, self.scroll(), i, from, self.pad);
         let drawn = self.cut(i, from).into_iter().chain(clip.map(|v| v.right()));
         drawn.fold(form, i32::min)
     }
 
-    /// Where item `i`'s label starting at `from` is cut: the next control on its row, its group
-    /// box's frame, or the item's own right edge when it was built wider than the box.
+    /// Where the label is cut: the next control on its row, its group box's frame, or the item's
+    /// own right edge when it was built wider than the box.
     fn cut(&self, i: usize, from: i32) -> Option<i32> {
         let own = Some(self.rects[i].right()).filter(|&r| self.wide[i] && r > from);
         let stop = fit::stop(&self.rects, &self.kinds, self.scroll(), i, from, self.pad);
@@ -906,8 +864,8 @@ impl ChoiceRoom {
     }
 }
 
-/// The device px item `i`'s check box or radio label starting at `from` (logical px) has before
-/// [`ChoiceRoom::cut`] or the edge of the window or clip `clip`.
+/// The device px the label has from `from` (logical px) to its cut or the edge of the window or
+/// `clip`.
 pub(super) fn choice_label_room(
     room: Option<&ChoiceRoom>,
     i: usize,

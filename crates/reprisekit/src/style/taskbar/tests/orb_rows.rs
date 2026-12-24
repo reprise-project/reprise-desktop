@@ -6,7 +6,6 @@ use crate::style::taskbar::start::draw_orb;
 use crate::taskbar::{Bands, BarSpan, ClockText};
 use crate::theme::Theme;
 
-/// Glass and Onyx, each also with small icons.
 fn orb_bars() -> Vec<(&'static str, Theme)> {
     let onyx = glass::Settings {
         style: glass::Style::Onyx,
@@ -33,8 +32,7 @@ fn orb_bars() -> Vec<(&'static str, Theme)> {
         .collect()
 }
 
-/// `theme`'s orb in `state` alone on a clear bottom bar `rows` rows deep at scale `s`, and the
-/// bar's layout.
+/// The orb alone on a clear bottom bar `rows` rows deep.
 fn orb_in(theme: &Theme, rows: i32, s: i32, state: &TaskbarState) -> (Canvas, TaskbarLayout) {
     let span = BarSpan {
         edge: Edge::Bottom,

@@ -105,15 +105,14 @@ fn band(s: &Scheme, faces: [&Face; 2], h: i32, radius: Option<f64>, d: i32) -> P
         .at_scale(d)
 }
 
-/// Sizing margins along an axis `n` px long that keep a part whole at `n` px and leave out its
-/// pixel `drop` at `n - 1`: the nine-grid shrinks them to `drop` and `n - 1 - drop`.
+/// Sizing margins along an axis `n` px long that leave out pixel `drop` at `n - 1` px: the
+/// nine-grid shrinks them to `drop` and `n - 1 - drop`.
 fn dropping(drop: usize, n: i32) -> (i32, i32) {
     (drop as i32 + 1, n - 1 - drop as i32)
 }
 
-/// The caption band of a restored window, 30 rows at `d`: its top corners rounded over the scheme's
-/// caption radius, a 1 px rim, the band's rows shaded darker (or lined lighter) toward both ends.
-/// A dialog's 29-row caption leaves out the row the scheme's dialog drop names.
+/// The caption band of a restored window. A dialog's caption is a row shorter and leaves out the
+/// row the scheme's dialog drop names.
 pub fn caption(s: &Scheme, d: i32) -> PartImage {
     let m = s.metrics;
     let h = m.caption_height;
@@ -131,8 +130,7 @@ pub fn caption(s: &Scheme, d: i32) -> PartImage {
     )
 }
 
-/// A maximized window's caption band, 26 rows at `d`, square to the screen's edges: the band's rows
-/// and shaded ends, no rim.
+/// Square to the screen's edges: the band's rows and shaded ends, no rim.
 pub fn max_caption(s: &Scheme, d: i32) -> PartImage {
     band(
         s,
@@ -165,7 +163,6 @@ fn side(faces: [&Face; 2], n: i32, inward: bool, drop: usize, d: i32) -> PartIma
         .at_scale(d)
 }
 
-/// The window's left border, 4 px at `d`: flat columns, the dark rim outermost.
 pub fn frame_left(s: &Scheme, d: i32) -> PartImage {
     let f = &s.frame_left;
     let m = s.metrics;
@@ -190,9 +187,8 @@ pub fn frame_right(s: &Scheme, d: i32) -> PartImage {
     )
 }
 
-/// The window's bottom border, 4 rows at `d`: flat rows of the face's `down` colours between two
-/// corner blocks where the side borders' columns turn into the bottom rows, mitred on the diagonal
-/// from the outer corner. A dialog's 3-row border leaves out the dialog drop's row, corners and all.
+/// The side borders' columns turn into the bottom rows, mitred on the diagonal from the outer
+/// corner. A dialog's border leaves out the dialog drop's row, corners and all.
 pub fn frame_bottom(s: &Scheme, d: i32) -> PartImage {
     let m = s.metrics;
     let (n, corner) = (m.frame, m.bottom_corner);
@@ -315,9 +311,8 @@ mod tests {
         }
     }
 
-    /// The caption's top corners are clear outside the curve, opaque inside it, and at 2 the curve
-    /// is anti-aliased: partial alpha on it, and no edge pixel darker than both the rim and every
-    /// opaque pixel around it (a rim counted twice would be).
+    /// No edge pixel is darker than both the rim and every opaque pixel around it (a rim counted
+    /// twice would be).
     #[test]
     fn caption_corners_are_round_and_smooth_at_2() {
         let lit = |p: u32| {

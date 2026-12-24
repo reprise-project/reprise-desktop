@@ -1,8 +1,7 @@
-//! The fixed templates the shell's own prompts are built on (Run, delete confirmations, key aid
-//! prompts, desktop notices): a width, icon margins, text wrap and a button row. [`layout`] works
-//! in whole-dialog coordinates under a [`FRAME`] px frame and [`CAPTION_H`] caption, for 100%
-//! text; [`Layout::grown`] puts it at the text size. A program whose frame the compositor draws
-//! takes [`Layout::client`] and [`form`], which grows with the form.
+//! The fixed templates of the shell's own prompts (Run, delete confirmations, key aid prompts,
+//! desktop notices). [`layout`] works in whole-dialog coordinates at 100% text, under a [`FRAME`]
+//! px frame and [`CAPTION_H`] caption; [`Layout::grown`] puts it at the text size. A program, whose
+//! frame the compositor draws, takes [`Layout::client`] and [`form`].
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H, ROW_H};
 use crate::controls::combo::Combo;
@@ -15,9 +14,9 @@ use crate::theme::TextUnits;
 pub const FRAME: i32 = 3;
 pub const CAPTION_H: i32 = 18;
 pub const ICON_PX: i32 = 32;
-/// Confirm Folder Delete's text box height, however short the question.
+/// Confirm Folder Delete's, however short the question.
 pub const FOLDER_TEXT_H: i32 = 51;
-/// The 100% room each side of a button's label: it clears the focus ring 4 px inside the edge.
+/// Each side of the label at 100%, clear of the focus ring 4 px inside the edge.
 const BUTTON_LABEL_PAD: i32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,8 +29,7 @@ pub enum Template {
 }
 
 struct Metrics {
-    /// The whole dialog's width at 100%, or `None` for the text's own width: its client then
-    /// wraps the text at [`msgbox::WRAP_W`] at the text size.
+    /// The whole dialog's at 100%; `None` for the text's own width, wrapped at [`msgbox::WRAP_W`].
     width: Option<i32>,
     left: i32,
     top: i32,
@@ -50,17 +48,14 @@ struct Metrics {
 }
 
 impl Metrics {
-    /// The height of `rows` rows of buttons, as far apart as the buttons in one.
     fn button_rows_h(&self, rows: i32) -> i32 {
         BUTTON_H + (rows - 1) * (BUTTON_H + self.button_pitch)
     }
 
-    /// The width of `n` buttons `button_w` wide side by side.
     fn button_row_w(&self, n: i32, button_w: i32) -> i32 {
         n * button_w + (n - 1).max(0) * self.button_pitch
     }
 
-    /// Where a row of buttons `row_w` wide starts in a dialog `w` wide.
     fn button_x(&self, w: i32, row_w: i32) -> i32 {
         match self.centered {
             true => (w - row_w) / 2,
@@ -173,8 +168,8 @@ pub struct Fields<'a> {
     /// The button labels, `&` before an access key; every button takes the widest one's width.
     /// Those too wide side by side for the box go in two rows.
     pub buttons: &'a [String],
-    /// The height the text's room takes at least; a text that fills it gets a line more, so
-    /// its last line keeps a blank line under it.
+    /// The least height of the text's room; a text that fills it gets a line more, so a blank line
+    /// stays under it.
     pub text_h: Option<i32>,
     /// The widest client width as drawn that the screen leaves, 0 for no limit: a template wider
     /// than it narrows, and its text wraps there.
@@ -185,8 +180,7 @@ pub struct Fields<'a> {
 }
 
 impl Fields<'_> {
-    /// The most rows of text a box on `cm` with `button_rows` rows of buttons, no taller than
-    /// [`Fields::max_h`], holds, at least one.
+    /// The most text rows a box no taller than [`Fields::max_h`] holds, at least one.
     fn most_rows(&self, cm: &Metrics, button_rows: i32, u: TextUnits) -> usize {
         if self.max_h == 0 {
             return usize::MAX;
@@ -226,16 +220,15 @@ impl Layout {
         self
     }
 
-    /// How far right of the icon's left edge the text starts, when it keeps that at every text
-    /// size: beside an icon with no field below. The icon and its gap keep their px; only the
-    /// text column grows.
+    /// How far right of the icon's left edge the text starts when that stays the same at every text
+    /// size: beside an icon with no field below.
     fn beside_icon(&self) -> Option<i32> {
         let icon = self.icon.filter(|_| self.field.is_none())?;
         self.lines.first().map(|(r, _)| r.x - icon.x)
     }
 
-    /// This whole-dialog layout at the text size `u`: the client area and every rect in it grow
-    /// from the client's corner; the frame and caption keep theirs.
+    /// At the text size `u`: the client area grows from its corner; the frame and caption keep
+    /// theirs.
     pub fn grown(mut self, u: TextUnits) -> Layout {
         let beside = self.beside_icon();
         let (ox, oy) = (FRAME, FRAME + CAPTION_H);
@@ -265,9 +258,8 @@ impl Layout {
     }
 }
 
-/// `template` laid out at 100% for text set at `px`, which grows by `u`: the text wraps at the
-/// width its column grows to, and a column sized to its text reserves the 100% width that grows
-/// to fit it. For a host that draws on a canvas at the output's scale, as a program does.
+/// The 100% layout for text set at `px`, its size already grown by `u`: the text wraps at the width
+/// its column grows to. For a host that draws on a canvas at the output's scale, as a program does.
 pub fn layout(
     template: Template,
     text: &TextRenderer,
@@ -278,8 +270,8 @@ pub fn layout(
     layout_at(template, text, px, f, u, 1)
 }
 
-/// [`layout`] for a host that draws `scale * px` glyphs on a canvas of device pixels with `text`:
-/// the text is measured at that size and rounded up to logical pixels.
+/// For a host that draws `scale * px` glyphs on a canvas of device pixels: the text is measured at
+/// that size and rounded up to logical pixels.
 pub fn layout_at(
     template: Template,
     text: &TextRenderer,
@@ -318,7 +310,7 @@ pub fn layout_at(
     } else {
         left
     };
-    // Where the text starts at the text size: see `Layout::beside_icon`.
+    // See `Layout::beside_icon`.
     let start = if f.icon && !f.field {
         u.len(left) + ICON_PX + cm.icon_gap
     } else {
@@ -421,7 +413,7 @@ pub fn delete_default(erase: bool) -> String {
     if erase { no() } else { yes() }
 }
 
-/// Where [`delete_default`]'s button sits in `buttons`; the first when it is not among them.
+/// The first when [`delete_default`]'s button is not among `buttons`.
 pub fn delete_default_index(buttons: &[impl AsRef<str>], erase: bool) -> usize {
     let label = delete_default(erase);
     buttons
@@ -430,25 +422,23 @@ pub fn delete_default_index(buttons: &[impl AsRef<str>], erase: bool) -> usize {
         .unwrap_or(0)
 }
 
-/// A template's field: its label, `&` before the access key, and the editable combo it labels.
+/// `label` has `&` before its access key.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     pub label: String,
     pub combo: Combo,
 }
 
-/// The ids of a field's label and combo in [`field_form`].
 pub const FIELD_IDS: [&str; 2] = ["label", "field"];
 
-/// A form over a client-side `lay` with no field: the icon, top-aligned text with each line where
-/// `lay` puts it ([`Item::tops`]) and `buttons` left to right, the `default`-th ringed and
-/// focused, the buttons on the band ([`Form::band`]). Panics past four buttons.
+/// Over a client-side `lay` with no field. The `default`-th button is ringed and focused. Panics
+/// past four buttons.
 pub fn form(lay: &Layout, icon: Option<Canvas>, buttons: &[String], default: usize) -> Form {
     build(lay, icon, None, buttons, default)
 }
 
-/// [`form`] with `field` at `lay.field`, its label at `lay.field_label`: the field has the focus
-/// and the `default`-th button the ring.
+/// [`form`] with `field` at `lay.field`: the field has the focus and the `default`-th button the
+/// ring.
 pub fn field_form(
     lay: &Layout,
     icon: Option<Canvas>,
@@ -589,8 +579,6 @@ mod tests {
         assert!(lay.buttons[0].x >= 0, "the row stays inside the dialog");
     }
 
-    /// A grown Run-like template keeps its frame and caption and grows the client: its lines
-    /// sit a grown pitch apart and wrap to the grown column, the field and buttons grow.
     #[test]
     fn a_grown_template_grows_the_client_inside_the_frame() {
         let (text, _) = rend();
@@ -625,9 +613,6 @@ mod tests {
         assert!(last.right() <= big.size.0 - FRAME && last.bottom() <= big.size.1 - FRAME);
     }
 
-    /// A message box keeps its 32 px icon and the 16 px gap to its text at every text size, drawn
-    /// by the compositor (whole-dialog layout) or by a program (the form); only the text column
-    /// grows, and its lines still fit it.
     #[test]
     fn a_grown_message_box_keeps_its_icon_and_its_gap() {
         const EXPECTED_GAP: i32 = 16;
@@ -748,9 +733,6 @@ mod tests {
         assert!(wide.buttons.iter().all(|r| r.y == wide.buttons[0].y));
     }
 
-    /// Laid out for a scale 2 output, every template's lines and button labels fit their rects
-    /// at twice the size, as a host drawing on device pixels sets them; at scale 1 `layout_at`
-    /// is `layout`.
     #[test]
     fn a_template_laid_out_at_scale_2_fits_its_text_at_twice_the_size() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -799,8 +781,6 @@ mod tests {
         }
     }
 
-    /// A shell notice takes its text's own width up to the message box cap at the text size: a
-    /// short one keeps its width, a long line wraps at the cap and its lines fit their column.
     #[test]
     fn a_shell_notice_wraps_at_the_message_box_cap() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -843,9 +823,6 @@ mod tests {
         }
     }
 
-    /// Under Glass, light and dark, a delete prompt on either template holds Yes and No on a face
-    /// band under a rule [`BAND_ABOVE`] over them, its icon and text on the window colour;
-    /// Classic and Blue keep one face.
     #[test]
     fn under_glass_a_delete_prompt_holds_its_buttons_on_a_band() {
         use crate::glass::{Mode, Settings};
@@ -887,7 +864,7 @@ mod tests {
                 };
                 let lay = layout(template, &text, px, &f, TextUnits::ONE).client();
                 let (w, h) = lay.size;
-                // A 32 px icon with a clear 4 px rim, which shows the content under it.
+                // A clear 4 px rim shows the content under it.
                 let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
                 icon.fill_rect(
                     Rect::new(4, 4, 24, 24),

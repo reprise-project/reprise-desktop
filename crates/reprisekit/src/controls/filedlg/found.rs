@@ -1,31 +1,27 @@
-//! Enter in the search asks the host for a search below the folder shown ([`Event::Search`]).
-//! What it finds takes the view's place ([`FileDlg::set_found`]) in Details, whose columns gain
-//! In Folder, each result's folder, until the search's text changes, Esc empties it or another
-//! folder opens, or Files of type or hidden items move, when the folder's own listing, view,
-//! columns and sort come back. A view picked while results show stays. Only the latest
-//! Enter's answer is taken. A pick names a result by its full path ([`found_path`]); Rename,
-//! Delete and Pin leave results alone.
+//! A search below the folder shown ([`Event::Search`]). Its results take the view's place in
+//! Details, with an In Folder column, until the search or the listing changes; then the folder's
+//! own listing, view, columns and sort come back. Only the latest search's answer is taken. A pick
+//! names a result by its full path; Rename, Delete and Pin leave results alone.
 
 use super::{Event, FileDlg, FolderId};
 use crate::controls::listview;
 use crate::controls::shellview::{self, Entry, Field, Mode};
 use crate::textedit::TextEdit;
 
-/// The searches the dialog asked for, and the folder's columns behind results shown.
+/// The searches asked for, and the folder's view behind results shown.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Found {
-    /// Searches asked so far, which numbers each.
+    /// Numbers the searches.
     asked: u64,
-    /// The search the dialog waits for.
+    /// The search waited for.
     running: Option<u64>,
     behind: Option<Behind>,
-    /// The search a look without the search field set aside ([`FileDlg::set_search_aside`]).
+    /// See [`FileDlg::set_search_aside`].
     aside: Option<Aside>,
-    /// Enter's search came back with a look and waits to be asked again ([`FileDlg::take_rerun`]).
+    /// See [`FileDlg::take_rerun`].
     rerun: bool,
 }
 
-/// A search set aside: the folder it was in, the field, and whether Enter's search was asked.
 #[derive(Clone, Debug, PartialEq)]
 struct Aside {
     folder: Option<FolderId>,
@@ -41,7 +37,7 @@ struct Behind {
     sort: Option<(usize, bool)>,
 }
 
-/// The text a pick names a result by: its In Folder text and its name joined.
+/// A result's full path.
 pub fn found_path(folder: &str, name: &str) -> String {
     match folder.ends_with('/') {
         true => format!("{folder}{name}"),
@@ -50,7 +46,6 @@ pub fn found_path(folder: &str, name: &str) -> String {
 }
 
 impl FileDlg {
-    /// Enter in the search with `text` in it.
     pub(super) fn deep_search(&mut self, text: &str) -> Event {
         let f = &mut self.chrome.found;
         f.asked += 1;
@@ -61,8 +56,7 @@ impl FileDlg {
         }
     }
 
-    /// A look without the search field takes over: the field and whether Enter's search was
-    /// asked wait for the next look with it.
+    /// Keeps the search for the next look with a search field.
     pub(super) fn set_search_aside(&mut self) {
         let deep = self.chrome.found.running.is_some() || self.found_shown();
         self.chrome.found.aside = Some(Aside {
@@ -72,8 +66,8 @@ impl FileDlg {
         });
     }
 
-    /// A look with the search field again: the search set aside comes back while its folder still
-    /// shows, narrowing the view, and Enter's search is due again ([`FileDlg::take_rerun`]).
+    /// Restores the search set aside while its folder still shows; Enter's search is due again
+    /// ([`FileDlg::take_rerun`]).
     pub(super) fn bring_search_back(&mut self) {
         let Some(aside) = self.chrome.found.aside.take() else {
             return;
@@ -86,8 +80,8 @@ impl FileDlg {
         self.chrome.found.rerun = aside.deep;
     }
 
-    /// Enter's search a look switch brought back, asked again as Enter asks it: its serial and
-    /// text, for the host to run as an [`Event::Search`].
+    /// A search a look switch brought back: its serial and text, for the host to run as an
+    /// [`Event::Search`].
     pub fn take_rerun(&mut self) -> Option<(u64, String)> {
         if !std::mem::take(&mut self.chrome.found.rerun) {
             return None;
@@ -99,18 +93,18 @@ impl FileDlg {
         }
     }
 
-    /// The search the dialog waits for, by the serial its [`Event::Search`] carried.
+    /// The serial of the search the dialog waits for.
     pub fn searching(&self) -> Option<u64> {
         self.chrome.found.running
     }
 
-    /// The host stopped the search under way, or cannot run it: the dialog no longer waits.
+    /// The host stopped the search, or cannot run it.
     pub fn stop_search(&mut self) {
         self.chrome.found.running = None;
     }
 
-    /// What search `serial` found, each entry's `folder` its In Folder text, taken only while
-    /// the dialog waits for that search: true then. The view shows them, nothing selected.
+    /// Shows what search `serial` found, each entry's `folder` its In Folder text. False when the
+    /// dialog no longer waits for that search.
     pub fn set_found(&mut self, serial: u64, entries: Vec<Entry>) -> bool {
         let f = &mut self.chrome.found;
         if f.running != Some(serial) {
@@ -144,13 +138,11 @@ impl FileDlg {
         true
     }
 
-    /// Whether search results take the view's place.
     pub fn found_shown(&self) -> bool {
         self.chrome.found.behind.is_some()
     }
 
-    /// The fields and sort the folder's own view has, behind any results shown and a listing by
-    /// last use.
+    /// The folder's own fields and sort, behind results shown and a listing by last use.
     pub(super) fn folder_sort(&self) -> (&[Field], Option<(usize, bool)>) {
         let (fields, sort) = match &self.chrome.found.behind {
             Some(b) => (&b.fields[..], b.sort),
@@ -159,7 +151,7 @@ impl FileDlg {
         (fields, sort.or(self.used_aside))
     }
 
-    /// The folder's own view: the one results replaced with Details, or one picked over them.
+    /// The folder's own view, behind results shown.
     pub(super) fn folder_mode(&self) -> Mode {
         match &self.chrome.found.behind {
             Some(b) => b.mode,
@@ -167,7 +159,7 @@ impl FileDlg {
         }
     }
 
-    /// A view picked from Views: it shows now and stays once results give way.
+    /// The view stays once results give way.
     pub(super) fn pick_view(&mut self, mode: Mode) {
         self.shell.set_mode(mode);
         if let Some(b) = &mut self.chrome.found.behind {
@@ -175,8 +167,8 @@ impl FileDlg {
         }
     }
 
-    /// A search under way stops, and results shown give way to the folder's whole listing, its
-    /// view, columns and sort. True when results were shown.
+    /// Stops a search and puts the folder's whole listing, view, columns and sort back. True when
+    /// results were shown.
     pub(super) fn end_found(&mut self) -> bool {
         self.chrome.found.running = None;
         let mode = self.folder_mode();
@@ -191,9 +183,8 @@ impl FileDlg {
         true
     }
 
-    /// Files of type or hidden items moved: a search under way stops, and results shown, read
-    /// under the old filter, give way to the folder narrowed by the search's text, as typing
-    /// does, before the host relists it.
+    /// Files of type or hidden items moved: results read under the old filter give way to the
+    /// folder, narrowed by the search's text, before the host relists it.
     pub(super) fn end_found_for_relist(&mut self) {
         self.chrome.found.running = None;
         if self.found_shown() {
@@ -201,7 +192,6 @@ impl FileDlg {
         }
     }
 
-    /// The name a pick gives entry `e`: a result's full path.
     pub(super) fn pick_name(&self, e: &Entry) -> String {
         match self.found_shown() {
             true => found_path(&e.folder, &e.name),
@@ -209,8 +199,8 @@ impl FileDlg {
         }
     }
 
-    /// File name's `names` as a pick gives them: a name a selected result holds names that
-    /// result, each result once, so two selected results of one name name both.
+    /// File name's `names` with each selected result's name swapped for its path, once each, so two
+    /// results of one name give both.
     pub(super) fn pick_names(&self, names: Vec<String>) -> Vec<String> {
         if !self.found_shown() {
             return names;

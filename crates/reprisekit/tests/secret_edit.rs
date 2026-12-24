@@ -9,8 +9,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The first bytes of the typed secret. Every copy the edit could leave
-/// behind (a clone, an undo snapshot, a buffer outgrown) starts with them.
+/// Every copy the edit could leave behind (a clone, an undo op, a buffer outgrown) starts with it.
 const NEEDLE: &[u8] = b"qZ7";
 
 static LEAKED: AtomicBool = AtomicBool::new(false);

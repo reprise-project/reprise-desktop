@@ -23,7 +23,6 @@ fn sized(t: Theme) -> Theme {
     t.with_text_size(TEXT_SIZE.get())
 }
 
-/// Classic's theme, `Theme::default()` at the gallery's text size.
 pub fn classic() -> Theme {
     sized(Theme::default())
 }
@@ -57,8 +56,7 @@ pub fn blue_theme_in(v: blue::Variant, dark: bool) -> Theme {
     sized(reprisekit::interfaces::blue_theme_in(v, dark))
 }
 
-/// `art` as `theme`'s interface draws it in the notification area, `px` square; the pages' task
-/// buttons and tray rows wear these.
+/// `art` as `theme`'s interface draws it in the notification area, `px` square.
 pub fn tray_cell(theme: &Theme, art: TrayArt, px: i32) -> Canvas {
     tray_art(interface_of(theme), art, px)
 }

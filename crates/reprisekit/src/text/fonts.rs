@@ -41,8 +41,7 @@ fn find_face(
     Some((id, path, index, family, info.style))
 }
 
-/// The face of `families` closest to `weight` and `style`; a face that does not open is passed
-/// over for the next closest.
+/// The face closest to `weight` and `style`; one that does not open is passed over.
 fn load_face(
     lib: &Library,
     db: &Database,
@@ -84,10 +83,9 @@ fn load_face(
 }
 
 /// Sets variable `face`, opened at `index`, to its named instance nearest `weight` and `style`.
-/// Returns the face index that opens the file at that instance (`index | n << 16`, n counting
-/// from 1 as FreeType and fontconfig number them), with whether the instance is italic. `None`,
-/// and the face left as it was, for a static face, a face opened at an instance already, or when
-/// the nearest is the default instance.
+/// Returns the index that opens the file there (`index | n << 16`, n from 1 as FreeType and
+/// fontconfig number them) and whether it is italic. `None`, the face left as it was, for a static
+/// face, one already at an instance, or when the nearest is the default.
 fn set_named_instance(
     lib: &Library,
     face: &mut Face,
@@ -140,7 +138,6 @@ fn set_named_instance(
     Some((index | n << 16, italic))
 }
 
-/// A variation axis of a variable font: its OpenType tag and its default value.
 struct Axis {
     tag: u32,
     default: f64,
@@ -150,10 +147,9 @@ const WGHT: u32 = u32::from_be_bytes(*b"wght");
 const ITAL: u32 = u32::from_be_bytes(*b"ital");
 const SLNT: u32 = u32::from_be_bytes(*b"slnt");
 
-/// Of `instances` (each the coordinates on `axes`), the one whose slant agrees with `style`, then
-/// whose other axes (width, optical size...) sit at their defaults, then whose weight is nearest
-/// `weight`, the lighter on a tie; with whether it is italic. `None` when that one sits at every
-/// axis's default.
+/// The instance whose slant agrees with `style`, then whose other axes sit at their defaults, then
+/// whose weight is nearest, the lighter on a tie; with whether it is italic. `None` when that one
+/// sits at every axis's default.
 fn nearest_instance(
     axes: &[Axis],
     instances: &[Vec<f64>],
@@ -190,8 +186,7 @@ fn nearest_instance(
     (!default).then(|| (n, italic(coords)))
 }
 
-/// Face `index` of the font file at `path`, opened from its [`font_bytes`]; logged when it does
-/// not open.
+/// Opened from its [`font_bytes`]; logged when it does not open.
 pub(super) fn open_face(lib: &Library, path: &Path, index: u32) -> Result<Face, Unread> {
     let bytes = font_bytes(path)?;
     match lib.new_memory_face2(bytes.clone(), index as isize) {
@@ -203,9 +198,8 @@ pub(super) fn open_face(lib: &Library, path: &Path, index: u32) -> Result<Face, 
     }
 }
 
-/// The bytes of the font file at `path` that its faces draw and its runs shape with: mapped for a
-/// file a package manager owns ([`mapped`]), else read whole on the fonts worker, so glyph reads
-/// never wait on home and a file rewritten in place cannot fault.
+/// Mapped for a file a package manager owns ([`mapped`]), else read whole on the fonts worker, so
+/// glyph reads never wait on home and a file rewritten in place cannot fault.
 pub(crate) fn font_bytes(path: &Path) -> Result<FontBytes, Unread> {
     match mapped(path) {
         true => crate::fontcache::map_font(path),
@@ -222,9 +216,8 @@ const PACKAGE_ROOTS: [&str; 5] = [
     "/run/host/fonts",
 ];
 
-/// Whether the font file at `path` is mapped: its canonical path lies under [`PACKAGE_ROOTS`], or
-/// it is in the `REPRISE_TEST_FONTS` set, which pins draw with and which must not miss a wait
-/// under load. A path under home is not resolved, as home may not answer.
+/// Under [`PACKAGE_ROOTS`], or in the `REPRISE_TEST_FONTS` set, which pins draw with and must not
+/// miss a wait under load. A path under home is not resolved, as home may not answer.
 fn mapped(path: &Path) -> bool {
     if test_fonts_dir().is_some_and(|dir| in_dir(path, &dir)) {
         return true;
@@ -235,7 +228,7 @@ fn mapped(path: &Path) -> bool {
             .is_ok_and(|p| PACKAGE_ROOTS.iter().any(|root| p.starts_with(root)))
 }
 
-/// The (regular, bold) faces of `families`; the regular face again as bold when there is none.
+/// (regular, bold); the regular face again when there is no bold one.
 pub(super) fn load_faces(
     lib: &Library,
     db: &Database,
@@ -249,8 +242,7 @@ pub(super) fn load_faces(
     (regular, bold)
 }
 
-/// Switch `lib`'s TrueType hinter to full mode (stems fit across as well as down in antialiased
-/// text); per-renderer library.
+/// Stems fit across as well as down in antialiased text. `lib` is per renderer.
 pub(super) fn full_hinting(lib: &Library) {
     let version: u32 = 35;
     // SAFETY: `lib.raw()` is a live library for the call; the module and
@@ -269,8 +261,8 @@ pub(super) fn full_hinting(lib: &Library) {
     }
 }
 
-/// The system font database, shared by every renderer and cached on disk ([`crate::fontcache`]);
-/// read again when it lacks the preferred family and a font directory changed since.
+/// Shared by every renderer and cached on disk ([`crate::fontcache`]); read again when it lacks the
+/// preferred family and a font directory changed since.
 pub(crate) fn system_fonts(families: &[String]) -> Arc<Database> {
     if WITHOUT_TAHOMA.get() {
         return without_tahoma(families);
@@ -278,7 +270,7 @@ pub(crate) fn system_fonts(families: &[String]) -> Arc<Database> {
     installed_fonts(families)
 }
 
-/// [`system_fonts`] with every face, whatever [`hide_tahoma`] hid from this thread.
+/// Whatever [`hide_tahoma`] hid from this thread.
 fn installed_fonts(families: &[String]) -> Arc<Database> {
     static FONTS: Mutex<Option<(Arc<Database>, Stamp)>> = Mutex::new(None);
     let mut fonts = lock(&FONTS);
@@ -300,9 +292,9 @@ thread_local! {
     static FILTERED: RefCell<Option<Arc<Database>>> = const { RefCell::new(None) };
 }
 
-/// Loads this thread's fonts from here on as on a machine with no Tahoma and only DejaVu's
-/// regular widths (Debian's and Ubuntu's fonts-dejavu-core): the default family's text falls
-/// back to DejaVu Sans Book, its widest face. For [`crate::pins::without_tahoma`].
+/// This thread loads fonts from here on as on a machine with no Tahoma and only DejaVu's regular
+/// widths: the default family falls back to DejaVu Sans Book, its widest face. For
+/// [`crate::pins::without_tahoma`].
 pub(crate) fn hide_tahoma() {
     WITHOUT_TAHOMA.set(true);
 }
@@ -328,19 +320,18 @@ fn without_tahoma(families: &[String]) -> Arc<Database> {
     db
 }
 
-/// The family names of the fonts installed, sorted, each once; a family whose name starts with a
-/// dot is the system's own and left out.
+/// Installed families, sorted, each once; a name that starts with a dot is the system's own and
+/// left out.
 pub fn families() -> Vec<String> {
     listed(|_| true)
 }
 
-/// [`families`] with a fixed-pitch face.
 pub fn monospace_families() -> Vec<String> {
     listed(|f| f.monospaced)
 }
 
-/// The installed family other than `but` with the most of `chars`, the first by name of equals, and
-/// how many it has; None when none has any. Opens every font, so it runs on a thread.
+/// The family other than `but` with the most of `chars` (ties go to the first by name), and how
+/// many it has. Opens every font, so it runs on a thread.
 pub fn family_with_most(chars: &[char], but: &str) -> Option<(String, usize)> {
     let lib = Library::init().ok()?;
     let db = system_fonts(&[]);
@@ -378,8 +369,8 @@ fn listed(keep: impl Fn(&fontdb::FaceInfo) -> bool) -> Vec<String> {
     out
 }
 
-/// The directory `REPRISE_TEST_FONTS` names (filled by `scripts/test-fonts.sh`), whose faces
-/// replace the system's faces of the same family so pixel tests render alike on every machine.
+/// Filled by `scripts/test-fonts.sh`; its faces replace the system's of the same family, so pixel
+/// tests render alike on every machine.
 pub(super) fn test_fonts_dir() -> Option<PathBuf> {
     std::env::var_os("REPRISE_TEST_FONTS")
         .filter(|v| !v.is_empty())
@@ -411,8 +402,8 @@ pub(super) fn needs_scan(db: &Database, families: &[String]) -> bool {
     })
 }
 
-/// The `REPRISE_TEST_FONTS` directory when the default UI face is its Tahoma, which the pixel
-/// pins are drawn with ([`crate::pins::fonts`]); else `Err` with the directory set, if any. Cached.
+/// The `REPRISE_TEST_FONTS` directory when the default UI face is its Tahoma, as the pixel pins
+/// need; else `Err` with the directory set, if any. Cached.
 pub(crate) fn test_fonts() -> Result<PathBuf, Option<PathBuf>> {
     static FOUND: OnceLock<Result<PathBuf, Option<PathBuf>>> = OnceLock::new();
     FOUND
@@ -430,14 +421,14 @@ pub(crate) fn test_fonts() -> Result<PathBuf, Option<PathBuf>> {
         .clone()
 }
 
-/// Whether `path` lies in `dir` as given or resolved. `path` is never resolved, so a font under a
-/// home that stopped answering does not hold the caller; fontdb resolves only symlinked files.
+/// `dir` as given or resolved, as fontdb resolves only symlinked files. `path` is never resolved,
+/// so a font under a home that stopped answering does not hold the caller.
 fn in_dir(path: &Path, dir: &Path) -> bool {
     path.starts_with(dir) || dir.canonicalize().is_ok_and(|dir| path.starts_with(dir))
 }
 
-/// Under `REPRISE_TEST_FONTS`, a note naming `family` at `path` and what asked for it when the
-/// face is outside the test set: that directory and DejaVu, CI's one system font.
+/// Names `family` and what asked for it when `path` is outside the test set: `REPRISE_TEST_FONTS`
+/// and DejaVu, CI's one system font.
 pub(crate) fn stray_note(
     path: &Path,
     family: &str,
@@ -450,8 +441,8 @@ pub(crate) fn stray_note(
     Some(format!("{family} ({}) for {}", path.display(), requested()).into())
 }
 
-/// The second dialog font `spec` names, a family (exact match) or an absolute font file path;
-/// `None` with a warning if not found.
+/// `spec` is a family (exact match) or an absolute font file path; `None` with a warning if not
+/// found.
 pub(super) fn load_shell_dlg(spec: &str, cfg: &FontConfig) -> Option<TextRenderer> {
     let lib = Library::init().ok()?;
     if cfg.full_hinting {
@@ -488,8 +479,8 @@ pub(super) fn load_shell_dlg(spec: &str, cfg: &FontConfig) -> Option<TextRendere
     Some(TextRenderer::with_faces(regular, bold, cfg.antialias))
 }
 
-/// Select `face`'s first charmap when FreeType picked none, as for a `.fon` bitmap font indexed by
-/// code page; ASCII agrees, anything else may fall to notdef.
+/// For a face FreeType picked no charmap for, as a `.fon` bitmap font indexed by code page; ASCII
+/// agrees, anything else may fall to notdef.
 fn select_any_charmap(face: &Face) {
     if face.raw().charmap.is_null()
         && face.num_charmaps() > 0
@@ -503,7 +494,7 @@ fn select_any_charmap(face: &Face) {
 mod tests {
     use super::*;
 
-    /// A copy of the test set's Tahoma in the test session's own font folder, under home.
+    /// In the test session's own font folder, under home.
     fn tahoma_under_home(name: &str) -> PathBuf {
         let fonts = reprisexdg::data_home().expect("a data home").join("fonts");
         std::fs::create_dir_all(&fonts).expect("mkdir");
@@ -603,8 +594,8 @@ mod tests {
         assert_eq!(face.expect("the next family").family, "Noto Sans");
     }
 
-    /// Cantarell's variable font cut to the outlines of "Café ő", its named instances Thin,
-    /// Light, Regular (the default), Bold and Extra Bold.
+    /// Cut to the outlines of "Café ő"; named instances Thin, Light, Regular (the default), Bold
+    /// and Extra Bold.
     fn cantarell() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fonts/Cantarell-VF-test.otf")
     }

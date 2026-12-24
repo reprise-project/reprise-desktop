@@ -10,7 +10,8 @@ use reprisekit::theme::{Color, FontConfig};
 use reprisekit::trayart::TrayArt;
 use reprisekit::wallpaper::{self, Position};
 
-/// One picture composed at every position on the monitor and spanned over two, then the Appearance sample of `sample_theme` per interface, Glass's on its own wallpaper in Ruby.
+/// One picture at every position on the monitor and spanned over two, then the Appearance sample
+/// per interface.
 pub fn render_backgrounds() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::classic());
@@ -117,7 +118,7 @@ pub fn render_backgrounds() -> Canvas {
     c
 }
 
-/// The Screen Saver and Lock page's monitor with each saver at seed 7 after a second.
+/// The Screen Saver and Lock page's monitor with each saver, after a second.
 pub fn render_savers() -> Canvas {
     use reprisekit::saver::{Kind, Options, Saver};
     let text = TextRenderer::load(&FontConfig::default());
@@ -157,7 +158,7 @@ pub fn render_savers() -> Canvas {
     c
 }
 
-/// The right end of a 320 px bar with the Show desktop strip in each look, at rest and under the pointer.
+/// The Show desktop strip in each look, at rest and under the pointer.
 pub fn render_show_desktop() -> Canvas {
     use reprisekit::taskbar::{TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
@@ -234,7 +235,7 @@ pub fn render_show_desktop() -> Canvas {
     c
 }
 
-/// The file preview's picture, text and card, a row per interface.
+/// The preview's picture, text and card, a row per interface.
 pub fn render_file_preview(scale: i32) -> Canvas {
     use reprisekit::controls::filepreview::{self, Body, Facts, FilePreview};
     use reprisekit::controls::multiedit::{Metrics, MultiEdit};
@@ -360,9 +361,8 @@ pub fn render_image_view(scale: i32) -> Canvas {
     out
 }
 
-/// A terminal screen: a prompt, the 16 colours, attributes, box frames, blocks, wide chars and
-/// emoji sequences, beside its scrollback bar in each interface: scrolled back with the thumb at
-/// rest, hot and held, then with no scrollback.
+/// A screen of colours, attributes, box frames, blocks and wide chars beside its scrollback bar's
+/// states.
 pub fn render_termgrid(scale: i32) -> Canvas {
     use reprisekit::classic::widgets::ScrollHit;
     use reprisekit::controls::termgrid::{self, CursorShape, Flags, Scrollback, Snapshot};
@@ -543,10 +543,7 @@ pub fn render_termgrid(scale: i32) -> Canvas {
     out
 }
 
-/// A 640 px bar along the top in Classic, Blue, Glass and Glass's small bar over the stripes; the orb's buffer goes over each Glass bar.
-/// A taskbar per look with a copy running, one paused and one without progress.
-/// A Tiles and a Thumbnails drag of three entries pressed near the second's left edge, each image
-/// over the view's window colour.
+/// A Tiles and a Thumbnails drag of three entries, pressed near the second's left edge.
 pub fn render_grid_drag(scale: i32) -> Canvas {
     let theme = cued(interfaces::classic()).scaled(scale);
     let text = TextRenderer::load(&theme.fonts);
@@ -584,8 +581,7 @@ pub fn render_grid_drag(scale: i32) -> Canvas {
     c
 }
 
-/// Computer's drives in Tiles over Details, then Details with a band dragged up onto the header,
-/// a column per interface.
+/// Tiles over Details, then Details with a band dragged up onto the header, a column per interface.
 pub fn render_drives(scale: i32) -> Canvas {
     let (w, h) = (520, 200);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -619,8 +615,7 @@ pub fn render_drives(scale: i32) -> Canvas {
     out
 }
 
-/// A folder shown in groups: Details, Icons, Tiles and List down, then List scrolled sideways, a
-/// column per interface.
+/// Details, Icons, Tiles and List, then List scrolled sideways, a column per interface.
 pub fn render_grouped_views(scale: i32) -> Canvas {
     let (w, h) = (420, 240);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -656,8 +651,7 @@ pub fn render_grouped_views(scale: i32) -> Canvas {
     out
 }
 
-/// A compressed folder's password note in List over Details, then a search miss's note with two
-/// buttons, a column per interface.
+/// A compressed folder's password note, then a search miss's note with two buttons.
 pub fn render_view_note(scale: i32) -> Canvas {
     let (w, h) = (360, 120);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -708,8 +702,7 @@ pub fn render_view_note(scale: i32) -> Canvas {
     out
 }
 
-/// The pointer's rings at five steps of their animation, a row per interface, each step over a
-/// light and a dark tile.
+/// Five steps of the rings' animation, over a light and a dark tile, a row per interface.
 pub fn render_locate_rings(scale: i32) -> Canvas {
     use reprisekit::locate::{SIZE, rings};
     let themes = [

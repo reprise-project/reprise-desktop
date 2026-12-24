@@ -14,8 +14,7 @@ use super::glass::{GlassKey, SheetGlass};
 use super::layout::open_layout;
 use super::{SheetLayout, notify_look};
 
-/// A sheet `t` (0..1) of the way from `collapsed` to `expanded`, drawn once; see
-/// [`SheetOpening::draw`].
+/// [`SheetOpening::draw`] for one frame alone.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_sheet_opening(
     theme: &Theme,
@@ -57,21 +56,21 @@ pub struct SheetOpening {
     failed: Option<OpeningKey>,
 }
 
-/// What [`build_warm`] needs to warm a [`SheetOpening`], owned, so it can go to a worker thread.
+/// Owned, so it can go to a worker thread.
 pub struct WarmJob {
     theme: Theme,
     key: OpeningKey,
     lit: bool,
 }
 
-/// What [`build_warm`] painted, for [`SheetOpening::install`].
+/// For [`SheetOpening::install`].
 pub struct WarmLayers {
     layers: Layers,
     glass: Vec<(GlassKey, Canvas)>,
     lit: bool,
 }
 
-/// Paints `job`'s layers with `text`, a renderer loaded from `job`'s fonts ([`WarmJob::fonts`]).
+/// `text` is loaded from the job's fonts ([`WarmJob::fonts`]).
 pub fn build_warm(job: WarmJob, text: &TextRenderer) -> WarmLayers {
     let WarmJob { theme, key, lit } = job;
     let look = notify_look(&theme).expect("a job is only made under a look with sheets");
@@ -144,7 +143,6 @@ impl OpeningKey {
         }
     }
 
-    /// The collapsed and expanded glass under the rim `lit`.
     fn ends(&self, lit: bool) -> [GlassKey; 2] {
         [&self.collapsed, &self.expanded]
             .map(|lay| GlassKey::new(lay, self.tint, lit, self.scale, self.dark))
@@ -278,8 +276,7 @@ impl SheetOpening {
         self.asked = None;
     }
 
-    /// The layers were painted in fonts no longer drawn: the next [`SheetOpening::warm`] or
-    /// [`SheetOpening::warm_job`] paints them again. Content whose job panicked stays failed.
+    /// For a font change: the layers are painted again. Content whose job panicked stays failed.
     pub fn forget_layers(&mut self) {
         self.layers = None;
         self.asked = None;
@@ -290,7 +287,7 @@ impl SheetOpening {
         self.failed = self.asked.take().map(|(k, _)| k);
     }
 
-    /// How many times these layers were painted on the caller's thread.
+    /// Paints on the caller's thread.
     pub fn builds(&self) -> u32 {
         self.builds
     }
@@ -562,12 +559,10 @@ fn blend_opening(
     out
 }
 
-/// The collapsed ink is gone by `SHUT_BY`, before the expanded ink, in from `OPEN_FROM`, is half
-/// in; the two never add past one. Parts both layers draw alike stay solid throughout.
+/// The collapsed ink is gone before the expanded ink is half in; the two never add past one.
 const SHUT_BY: f64 = 0.4;
 const OPEN_FROM: f64 = 0.2;
 
-/// Whether a sheet `t` (0..1) of the way open draws its close button.
 pub fn opening_shows_close(t: f64) -> bool {
     opening_fades(t.clamp(0.0, 1.0)).1 > 0.0
 }

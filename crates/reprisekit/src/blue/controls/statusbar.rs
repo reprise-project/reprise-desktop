@@ -1,18 +1,8 @@
-//! A status bar's parts: [`Part::StatusBar`] and [`Part::StatusPane`],
-//! drawn from the scheme's colours at the style's scale.
+//! A status bar's parts. The bar shades down by the scheme's `status_bar.down`; across, its ends
+//! differ by `status_bar.across`, and one column between them stretches.
 //!
-//! The bar is 23 rows: a dark top line, a few rows fading into the face,
-//! a flat run, then rows shading down to a slightly lighter last row
-//! (the scheme's `status_bar.down`). Across, its left 50 columns fade in
-//! from a paler face and its right 17 columns ease into the right end's
-//! colour (`status_bar.across`); one column between them stretches.
-//!
-//! A pane is its divider down rows 4 to 20 in the last two columns of the
-//! pane's rect, with nothing elsewhere, so the bar shows through. The
-//! divider is a shadow line, translucent black, so it follows the bar's
-//! own shading; where the scheme gives a second colour across (navy,
-//! olive green, silver) a white line sits after it, else the bar shows
-//! through that column.
+//! A pane is its divider alone: a translucent black shadow line, so it follows the bar's own
+//! shading, and a white line after it where the scheme gives a second colour across.
 
 use crate::blue::Tone;
 use crate::blue::scheme::{Face, stops};
@@ -26,28 +16,23 @@ const LEFT: i32 = 50;
 const RIGHT: i32 = 17;
 const BAR_W: i32 = LEFT + 1 + RIGHT;
 const BAR_H: i32 = 23;
-/// The rows at the top and bottom that keep their own shading; the flat
-/// run between them stretches for a bar of another height.
+/// The rows that keep their own shading; the flat run between them stretches for a bar of another
+/// height.
 const TOP: i32 = 5;
 const BOTTOM: i32 = 9;
-/// Where the face's flat run is sampled, as a share of the bar's height:
-/// the left and right ends' colours are offsets from it.
+/// Where the face's flat run is read, as a share of the bar's height: the ends' colours are offsets
+/// from it.
 const FLAT_AT: f64 = 0.5;
 /// A pane's frame: one clear column and its divider's two columns.
 const PANE_W: i32 = 3;
 const DIVIDER: i32 = 2;
-/// The divider's first and last rows.
 const DIVIDER_TOP: i32 = 4;
 const DIVIDER_BOTTOM: i32 = 20;
-/// Where a pane's icon and text box starts, under the bar's top: two rows
-/// lower than on Classic's bar.
+/// From the bar's top to a pane's icon and text box: two rows lower than on Classic's bar.
 const CONTENT_TOP: i32 = 4;
-/// Where a pane's icon box ends, over the bar's bottom: on a 23 px bar the
-/// box is the 16 px icon's own rows, so the icon starts on the content top.
+/// From the bar's bottom to a pane's icon box, which on a 23 px bar is the 16 px icon's own rows.
 const CONTENT_BOTTOM: i32 = 3;
 
-/// This surface's parts in `v`'s colours, painted at `d` device pixels
-/// per design pixel.
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
     let bar = PartImage::new(
@@ -76,10 +61,9 @@ fn shift(a: Px, from: Px, to: Px, k: f64) -> Px {
     )
 }
 
-/// The bar, 68 x 23 design px at `d`. Each device row takes the face's
-/// colour down the bar at its own middle, the top line and the last row
-/// held as whole design rows so they stay crisp; the left and right ends
-/// shift that colour by how far the face's ends differ from its flat run.
+/// Each device row takes the face's colour at its own middle, the top line and the last row held as
+/// whole design rows so they stay crisp; the ends shift that colour by how far they differ from the
+/// flat run.
 fn bar(f: &Face, d: i32) -> Canvas {
     let down = stops(f.down);
     let across = stops(f.across);
@@ -111,16 +95,13 @@ fn bar(f: &Face, d: i32) -> Canvas {
     })
 }
 
-/// How dark the divider's shadow line is: the alpha of black that turns
-/// the bar's flat face into the scheme's shadow colour.
+/// The alpha of black that turns the bar's flat face into the scheme's shadow colour.
 fn shadow_alpha(shadow: Color, face: Px) -> f64 {
     let luma = |c: [f64; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
     let s = premul(shadow, 255).1;
     (255.0 * (1.0 - luma(s) / luma(face.1))).clamp(0.0, 255.0)
 }
 
-/// A pane, 3 x 23 design px at `d`: the divider in its last two columns,
-/// rows 4 to 20, clear elsewhere.
 fn pane(p: &Face, bar: &Face, d: i32) -> Canvas {
     let face = Stops(&stops(bar.down)).at(FLAT_AT);
     let shadow = (shadow_alpha(p.across[0].1, face), [0.0; 3]);
@@ -152,7 +133,6 @@ mod tests {
         parts(v, d).into_iter().find(|(q, _)| *q == p).unwrap().1
     }
 
-    /// Navy, olive green and silver draw a white line after the shadow.
     fn lit(v: Tone) -> bool {
         matches!(
             v.variant,
@@ -160,7 +140,6 @@ mod tests {
         )
     }
 
-    /// Each scheme's bar and pane at scale 1 and 2, as FNV-1a hashes of (width, height, pixels).
     #[test]
     fn status_parts_pin_at_scale_1_and_2() {
         let mut got = Vec::new();
@@ -174,8 +153,6 @@ mod tests {
         crate::pins::check("blue/status_bar", &got);
     }
 
-    /// At `d` both parts are `d` times their design size, their nine-grid
-    /// and content insets still in design pixels.
     #[test]
     fn status_parts_are_painted_at_the_style_scale() {
         for v in Tone::ALL {
@@ -200,9 +177,8 @@ mod tests {
         }
     }
 
-    /// The bar is opaque; its top line is the darkest row and keeps whole
-    /// design rows at scale 2, as does the last row, while the shading and
-    /// the left end's fade are worked out per device pixel, not doubled.
+    /// Its top line is the darkest row; that and the last row keep whole design rows, while the
+    /// shading and the left end's fade are worked out per device pixel.
     #[test]
     fn the_bar_is_redrawn_at_scale_2() {
         let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
@@ -236,10 +212,6 @@ mod tests {
         }
     }
 
-    /// A pane is clear but for its divider down rows 4 to 20: a
-    /// translucent black shadow line in the middle column, then a white
-    /// line in navy, olive green and silver, the bar showing through that
-    /// column in the other schemes. Whole design pixels at every scale.
     #[test]
     fn the_pane_is_its_divider() {
         for v in Variant::ALL.map(Tone::from) {

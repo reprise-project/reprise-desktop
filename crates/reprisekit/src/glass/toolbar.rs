@@ -1,5 +1,5 @@
-//! Glass's toolbar and rebar parts: flat buttons on a flat light band, drawn from named colours.
-//! A button draws nothing at rest or greyed; a split button's drop part overlaps its main part by three columns.
+//! Glass's toolbar and rebar parts. A split button's drop part overlaps its main part by three
+//! columns.
 
 use crate::raster::{Canvas, Fill, Insets, Rect};
 use crate::shape::{Px, Stops, centre, draw, ringed};
@@ -15,16 +15,14 @@ const STATES: [State; 6] = [
     State::CheckedHot,
 ];
 
-/// Every frame's height, and the rows of it that keep their height at
-/// the top and the bottom.
+/// Every frame's height, and its fixed rows at the top and the bottom.
 const H: i32 = 24;
 const TOP: i32 = 12;
 const BOTTOM: i32 = 3;
 
 const END: i32 = 3;
 
-/// How far into its main part a drop part's frame starts: the main
-/// part's face column, its inner column and the split line.
+/// The main part's face column, its inner column and the split line.
 const DROP_INTO_MAIN: i32 = 3;
 
 const BUTTON_W: i32 = 2 * END + 1;
@@ -32,8 +30,8 @@ const DROP_W: i32 = DROP_INTO_MAIN + 2 + END;
 const DROP_MAIN_INNER: i32 = 1;
 const DROP_SPLIT: i32 = 2;
 const DROP_INNER: i32 = 3;
-/// How far left of the drop frame the box it is cut from starts, so the
-/// box's rounded left end and its held left shade fall outside the frame.
+/// How far left of the drop frame its box starts, so the box's rounded left end and its held left
+/// shade fall outside.
 const DROP_BOX_LEFT: i32 = 6;
 
 const RADIUS: f64 = 3.0;
@@ -136,12 +134,9 @@ fn frames(kind: Kind, d: i32) -> Canvas {
     a
 }
 
-/// One lit or `held` frame of `kind` at `d`, row by row in device px.
-///
-/// A button is a whole rounded box. A drop part is the right end of a
-/// box starting [`DROP_BOX_LEFT`] columns left of it, with the main
-/// part's inner column, the split line and its own inner column painted
-/// across it.
+/// One lit or `held` frame, row by row in device px. A drop part is the right end of a box starting
+/// [`DROP_BOX_LEFT`] columns left of it, with the main part's inner column, the split line and its
+/// own inner column painted across it.
 fn frame(kind: Kind, held: bool, d: i32) -> Vec<Px> {
     let w = kind.width();
     let left = if kind == Kind::Drop { DROP_BOX_LEFT } else { 0 };
@@ -220,13 +215,11 @@ fn separator() -> PartImage {
     ))
 }
 
-/// The separator's lines over the frame's glass: translucent, so they etch whatever glass lies
-/// behind in either mode.
+/// Translucent, so the separator etches whatever glass lies behind in either mode.
 const GLASS_SEP_DARK: u32 = 0x3300_0000;
 const GLASS_SEP_LIGHT: u32 = 0x8080_8080;
 
-/// [`separator`] over the frame's glass, painted at `d`: its dark line and light line
-/// [`GLASS_SEP_DARK`] and [`GLASS_SEP_LIGHT`].
+/// [`separator`] over the frame's glass.
 pub fn glass_separator(d: i32) -> PartImage {
     let h = 2 * SEP_INSET + 1;
     let mut a = Canvas::new((SEP_W * d) as u32, (h * d) as u32);
@@ -295,8 +288,7 @@ mod tests {
         c
     }
 
-    /// A corner pixel the rounded outline only grazes: the band, give or
-    /// take a few levels.
+    /// A corner pixel the rounded outline only grazes.
     #[track_caller]
     fn corner(c: &Canvas, x: i32, y: i32, what: &str) {
         let v = c.get(x, y) & 0xFF;

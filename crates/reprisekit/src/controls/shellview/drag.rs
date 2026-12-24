@@ -8,19 +8,16 @@ use crate::look::widgets::item::Mark;
 use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 
-/// One dragged entry: its index and the icon its mode draws (a thumbnail's picture) at the image's
-/// scale.
+/// An entry's index and the icon its mode draws, at the image's scale.
 pub struct DragRow<'a> {
     pub index: usize,
     pub icon: Option<&'a Canvas>,
 }
 
-/// The image a List, Details, Tiles or Thumbnails drag of `rows` carries, faded 1:2. A List or
-/// Details row is painted as an unselected List row where it sits in the view, keeping only the
-/// rows the body shows; Details rows take the Name column's width, from its icon. A tile or
-/// thumbnail is painted unselected in its cell, cut as [`grid_drag_cut`] cuts. Returns the
-/// image at `theme.scale` and the point of it under `pointer`, in view coordinates; None in Icons,
-/// which draws through [`iconview::drag_image`].
+/// The image a drag of `rows` carries, faded 1:2, at `theme.scale`, and the point of it under
+/// `pointer` in view coordinates. A Details row is painted as a List row as wide as the Name
+/// column; tiles and thumbnails are cut as [`grid_drag_cut`] cuts. None in Icons, which draws
+/// through [`iconview::drag_image`].
 pub fn drag_image(
     theme: &crate::theme::Theme,
     text: &TextRenderer,
@@ -94,10 +91,9 @@ pub fn drag_image(
     Some((c, (pointer.0 - bounds.x, pointer.1 - bounds.y)))
 }
 
-/// The tiles or thumbnails a drag of `cells` shows: those held whole by a square
-/// [`iconview::DRAG_IMAGE_MAX`] 100% px across, grown by the text size, centred on the cell under
-/// `pointer`, so the pressed cell always shows whole. Cuts as [`iconview::drag_cut`] when the
-/// pointer is on none of them.
+/// The cells held whole by a square [`iconview::DRAG_IMAGE_MAX`] 100% px across, centred on the
+/// cell under `pointer`, so the pressed one always shows whole. Off every cell it cuts as
+/// [`iconview::drag_cut`].
 fn grid_drag_cut(
     u: crate::theme::TextUnits,
     cells: &[Rect],

@@ -1,6 +1,5 @@
-//! How much of a device pixel a shape covers, 0..1. Every function takes the pixel's top-left corner
-//! (`x`, `y`) and the shape, in device pixels, and counts an 8x8 grid of points in the pixel where an
-//! edge crosses it (a pixel wholly inside or outside answers at once).
+//! How much of a device px a shape covers, 0..1. Each function takes the px's top-left corner (`x`,
+//! `y`) and the shape in device px, and counts an 8x8 grid of points where an edge crosses the px.
 
 use std::ops::Range;
 
@@ -8,7 +7,7 @@ use super::{Px, centre};
 
 const GRID: i32 = 8;
 
-/// The share of the 8x8 points in the pixel at (`x`, `y`) that `inside` holds.
+/// The share of the px's points that `inside` holds.
 fn grid_share(x: f64, y: f64, inside: impl Fn(f64, f64) -> bool) -> f64 {
     let n = GRID;
     let hits = (0..n * n)
@@ -21,12 +20,11 @@ fn grid_share(x: f64, y: f64, inside: impl Fn(f64, f64) -> bool) -> f64 {
     hits as f64 / f64::from(n * n)
 }
 
-/// Whether the pixel at (`x`, `y`) lies wholly outside the box from (`x0`, `y0`) to (`x1`, `y1`).
 fn outside(x: f64, y: f64, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
     x + 1.0 <= x0 || y + 1.0 <= y0 || x >= x1 || y >= y1
 }
 
-/// How much of the pixel at (`x`, `y`) a `w` x `h` rect at the origin with corners rounded over `r` covers.
+/// A `w` x `h` rect at the origin, corners rounded over `r`.
 pub fn rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
     if !(w > 0.0 && h > 0.0) || x + 1.0 <= 0.0 || y + 1.0 <= 0.0 || x >= w || y >= h {
         return 0.0;
@@ -48,14 +46,14 @@ pub fn rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
     })
 }
 
-/// How much of the pixel at (`x`, `y`) the band of a [`rounded`] rect from `from` to `to` in from
-/// its edge covers, its corner radius `r` tightening with the inset as [`ringed`]'s rings do.
+/// The band of a [`rounded`] rect from `from` to `to` in from its edge; `r` tightens with the
+/// inset, as [`ringed`]'s rings do.
 pub fn ring(x: f64, y: f64, (w, h): (f64, f64), r: f64, (from, to): (f64, f64)) -> f64 {
     let inset = |i: f64| rounded(x - i, y - i, w - 2.0 * i, h - 2.0 * i, (r - i).max(0.0));
     (inset(from) - inset(to)).max(0.0)
 }
 
-/// [`rounded`] with each corner its own radius: top left, top right, bottom right, bottom left. Each is held to half the shorter side.
+/// Radii top left, top right, bottom right, bottom left, each held to half the shorter side.
 pub fn rounded4(x: f64, y: f64, w: f64, h: f64, r: [f64; 4]) -> f64 {
     if !(w > 0.0 && h > 0.0) || outside(x, y, (0.0, 0.0, w, h)) {
         return 0.0;
@@ -101,7 +99,7 @@ pub fn rounded4(x: f64, y: f64, w: f64, h: f64, r: [f64; 4]) -> f64 {
     })
 }
 
-/// How much of the pixel at (`x`, `y`) the ellipse round (`cx`, `cy`) with radii `rx`, `ry` covers; a disc when equal.
+/// Round (`cx`, `cy`) with radii `rx` and `ry`.
 pub fn ellipse(x: f64, y: f64, cx: f64, cy: f64, rx: f64, ry: f64) -> f64 {
     if rx <= 0.0 || ry <= 0.0 || outside(x, y, (cx - rx, cy - ry, cx + rx, cy + ry)) {
         return 0.0;
@@ -114,7 +112,7 @@ pub fn ellipse(x: f64, y: f64, cx: f64, cy: f64, rx: f64, ry: f64) -> f64 {
     grid_share(x, y, inside)
 }
 
-/// Whether (`px`, `py`) lies inside the polygon through `pts`, by the even-odd rule.
+/// By the even-odd rule.
 fn in_polygon(px: f64, py: f64, pts: &[(f64, f64)]) -> bool {
     let mut inside = false;
     let mut j = pts.len() - 1;
@@ -135,7 +133,6 @@ fn bounds(pts: &[(f64, f64)], m: f64) -> (f64, f64, f64, f64) {
     )
 }
 
-/// The square of how far (`px`, `py`) lies from the segment from `a` to `b`.
 fn segment_distance2(px: f64, py: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len2 = dx * dx + dy * dy;
@@ -147,10 +144,10 @@ fn segment_distance2(px: f64, py: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
     (px - (a.0 + t * dx)).powi(2) + (py - (a.1 + t * dy)).powi(2)
 }
 
-/// A point this far from a pixel's middle lies outside the pixel: half its diagonal and a margin.
+/// A point this far from a px's middle lies outside it: half its diagonal and a margin.
 const CLEAR_OF: f64 = 0.75;
 
-/// How much of the pixel at (`x`, `y`) the polygon through `pts` (closed back to the first point) covers, by the even-odd rule.
+/// `pts` close back to the first point; even-odd rule.
 pub fn polygon(x: f64, y: f64, pts: &[(f64, f64)]) -> f64 {
     if pts.len() < 3 || outside(x, y, bounds(pts, 0.0)) {
         return 0.0;
@@ -158,7 +155,7 @@ pub fn polygon(x: f64, y: f64, pts: &[(f64, f64)]) -> f64 {
     let (cx, cy) = (x + 0.5, y + 0.5);
     let mut edges = pts.iter().zip(pts.iter().cycle().skip(1));
     if edges.all(|(&a, &b)| segment_distance2(cx, cy, a, b) > CLEAR_OF * CLEAR_OF) {
-        // No edge crosses the pixel, so every grid point is on its middle's side.
+        // No edge crosses the px.
         return if in_polygon(cx, cy, pts) { 1.0 } else { 0.0 };
     }
     polygon_share(x, y, pts)
@@ -190,7 +187,7 @@ fn polygon_share(x: f64, y: f64, pts: &[(f64, f64)]) -> f64 {
     hits as f64 / f64::from(n * n)
 }
 
-/// Whether (`px`, `py`) lies within `half` of the segment from `a` to `b`, its ends cut square.
+/// Within `half` of the segment, its ends cut square.
 fn on_segment(px: f64, py: f64, a: (f64, f64), b: (f64, f64), half: f64) -> bool {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len2 = dx * dx + dy * dy;
@@ -207,7 +204,7 @@ fn on_segment(px: f64, py: f64, a: (f64, f64), b: (f64, f64), half: f64) -> bool
 
 pub(super) type Segment = ((f64, f64), (f64, f64), f64);
 
-/// How much of the pixel at (`x`, `y`) the segments cover, each cut square at its ends, with a disc of `radius` at each `(point, radius)` join.
+/// Segments cut square at their ends, with a disc at each `(point, radius)` join.
 pub(super) fn segments<S, J>(x: f64, y: f64, segs: S, joins: J) -> f64
 where
     S: Iterator<Item = Segment> + Clone,
@@ -237,8 +234,7 @@ where
     })
 }
 
-/// How much of the pixel at (`x`, `y`) a line `width` wide along the polyline through `pts` covers:
-/// ends cut square, each bend rounded (a disc `width` across at every inner point).
+/// A line `width` wide through `pts`: ends cut square, bends rounded.
 pub fn stroke(x: f64, y: f64, pts: &[(f64, f64)], width: f64) -> f64 {
     if pts.len() < 2 || width <= 0.0 {
         return 0.0;
@@ -248,11 +244,9 @@ pub fn stroke(x: f64, y: f64, pts: &[(f64, f64)], width: f64) -> f64 {
     segments(x, y, segs, joins)
 }
 
-/// A `w` x `h` (design) box painted at `d` pixels per design pixel, corners rounded over `r`, as `n`
-/// rings of 1 px (outermost first, each rounded 1 px tighter) round a fill, every length `d` times
-/// over: each pixel's ring and fill coverage, unrounded, `(w * d) * (h * d)` of them, row by row.
-/// `paint(x, y, i)` gives ring `i` at the pixel's middle (`x`, `y`) in design pixels ([`centre`]),
-/// `paint(x, y, n)` the fill.
+/// A `w` x `h` design px box at `d`, corners rounded over `r`: `n` rings of 1 px, outermost first,
+/// round a fill. `paint(x, y, i)` gives ring `i`, and `i` = `n` the fill, at the px's middle in
+/// design px ([`centre`]).
 pub fn ringed(
     w: i32,
     h: i32,
@@ -266,8 +260,7 @@ pub fn ringed(
     out
 }
 
-/// [`ringed`] handing each device pixel (`x`, `y`) to `put(x, y, px)` row by row, but for the
-/// columns `skip(y)` leaves out of row `y`.
+/// [`ringed`] handing each device px to `put(x, y, px)` row by row, without the columns `skip(y)`.
 #[allow(clippy::too_many_arguments)]
 pub fn ringed_each(
     w: i32,
@@ -419,7 +412,7 @@ mod tests {
         let sq = [(2.0, 2.0), (6.0, 2.0), (6.0, 6.0), (2.0, 6.0)];
         assert_eq!(polygon(3.0, 3.0, &sq), 1.0);
         assert_eq!(polygon(1.0, 3.0, &sq), 0.0);
-        // A triangle half covers the pixel its hypotenuse cuts corner to corner.
+        // The hypotenuse cuts this px corner to corner.
         let tri = [(0.0, 0.0), (4.0, 0.0), (0.0, 4.0)];
         let k = polygon(1.0, 2.0, &tri);
         assert!((k - 0.5).abs() < 0.07, "{k}");
@@ -427,7 +420,6 @@ mod tests {
 
     #[test]
     fn a_polygon_ring_is_even_odd() {
-        // An outer square traced on into an inner one leaves the inner one empty.
         let ring = [
             (0.0, 0.0),
             (8.0, 0.0),

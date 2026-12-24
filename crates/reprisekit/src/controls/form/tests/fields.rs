@@ -107,8 +107,6 @@ fn a_paste_asked_before_a_rebuild_lands_in_the_rebuilt_field() {
     assert_eq!(f.edit_text("find"), "late");
 }
 
-/// Alt+letter is an access key even while a field has the focus
-/// (Alt+B on Run presses Browse...), so it never types into it.
 #[test]
 fn an_access_key_skips_a_focused_edit() {
     let mut f = edit_form();
@@ -170,8 +168,6 @@ fn edit_keys_reach_the_field_and_dialog_keys_still_do_not() {
     assert_eq!(f.focus, Some(1));
 }
 
-/// A tree's thumb arms a drag, and the sweep scrolls the tree by
-/// where the thumb lands, the way a list box's does.
 #[test]
 fn a_trees_thumb_drags() {
     use crate::controls::treeview::{self, Node, TreeView};
@@ -253,8 +249,6 @@ fn clicking_an_edit_places_the_caret_and_dragging_extends_it() {
         panic!("the fixture's second item is the edit")
     };
     *edit = TextEdit::new("Hello world", false);
-    // The pen starts FIELD_PAD inside the frame, so 30 px along the
-    // text area lands somewhere in the middle of the value.
     let x = 80 + crate::classic::widgets::FIELD_PAD + 30;
     let h = f.hit(x, 15, &t, PX).expect("the edit is hit");
     assert_eq!(h.item, 1);
@@ -380,7 +374,6 @@ fn a_masked_or_greyed_field_takes_no_drop() {
     assert!(!f.drag_leave());
 }
 
-/// `edit_form` with its field read-only and holding `text`.
 fn read_only_form(text: &str) -> Form {
     let mut f = edit_form();
     f.items[1] = Item::edit("find", f.items[1].rect, text, true).read_only();
@@ -416,7 +409,6 @@ fn a_read_only_field_takes_the_focus_and_copies_but_no_typing_paste_or_drop() {
     assert!(node.is_read_only());
 }
 
-/// A read-only field draws as a writable one does, on the window colour with its text black.
 #[test]
 fn a_read_only_field_pixels() {
     crate::pins::fonts();
@@ -517,9 +509,6 @@ fn the_drop_caret_is_a_bar_where_the_text_would_land() {
     assert!(changed.len() >= 8, "a line tall");
 }
 
-/// `first` is the field's scroll offset and `draw` owns it: typing
-/// past the right edge has to bring the caret back into view on the
-/// next frame, with no host bookkeeping in between.
 #[test]
 fn typing_past_the_right_edge_scrolls_the_value_into_view() {
     let t = tr();
@@ -586,8 +575,6 @@ fn a_field_without_the_focus_shows_the_start_of_a_long_value() {
     assert_eq!(first(&f), 0, "leaving the field shows its start again");
 }
 
-/// A focused password field shows no preedit and hands an input
-/// method no text, only that it is secret.
 #[test]
 fn a_masked_field_reports_a_secret_spot_and_shows_no_preedit() {
     let t = tr();
@@ -613,9 +600,6 @@ fn a_masked_field_reports_a_secret_spot_and_shows_no_preedit() {
     assert_eq!(spot.surrounding, None);
 }
 
-/// A masked field draws bullets instead of its value: two values of
-/// the same length draw the same pixels, and masking one of them
-/// changes what it draws.
 #[test]
 fn masked_edit_draws_bullets() {
     crate::pins::fonts();
@@ -660,8 +644,6 @@ fn masked_edit_draws_bullets() {
     assert!(ink > 20, "three bullets' worth of ink, not {ink} px");
 }
 
-/// A shown secret draws its value as a plain field does, and clicks place the caret in it; it
-/// still refuses Copy, keeps no undo and reads out only bullets.
 #[test]
 fn a_shown_secret_draws_its_value_and_stays_secret() {
     crate::pins::fonts();
@@ -737,8 +719,6 @@ fn showing_a_secret_scrolls_its_field_back_to_the_left() {
     assert_eq!(first.get(), 0, "the offset counted in bullets");
 }
 
-/// An empty field with a cue draws it in grey text; typing replaces it,
-/// and a masked field shows its cue rather than bullets.
 #[test]
 fn an_empty_edit_draws_its_cue_in_grey() {
     crate::pins::fonts();
@@ -807,8 +787,6 @@ fn a_disabled_edit_is_skipped_by_tab() {
     assert_eq!(f.focus, Some(2), "OK is the only stop");
 }
 
-/// `hit` must not report `Part::Edit` for a disabled field, nor measure text for it;
-/// Replace greys both its fields until it has a query.
 #[test]
 fn a_disabled_edit_hits_as_body() {
     let t = tr();

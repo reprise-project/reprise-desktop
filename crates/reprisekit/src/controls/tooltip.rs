@@ -1,7 +1,6 @@
-//! Tooltips: the plain yellow tip, the multi-line infotip under a menu row, the
-//! balloon tip with its stem and the tray's notification balloon, with the
-//! placement rules that keep them on screen. The host decides when to show one
-//! (a [`SHOW_MS`] rest, 5 s autopop).
+//! Tooltips: the plain tip, the infotip under a menu row, the balloon tip with its stem and the
+//! tray's notification balloon, with the placement that keeps them on screen. The host decides when
+//! to show one.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, FIELD_PAD, edit_first_visible};
 use crate::look::styled;
@@ -16,17 +15,14 @@ use crate::text::{Align, Cut, TextRenderer, wrap, wrap_capped};
 use crate::textedit::{Caret, EditKey, Preedit, TextEdit, field_index_at};
 use crate::theme::Theme;
 
-/// The pitch of a tip's lines in device px: [`INFO_LINE_H`], grown as the text outgrows its
-/// 100% line ([`Theme::line_growth`]).
+/// In device px; [`INFO_LINE_H`] grown as the text outgrows its 100% line.
 pub(crate) fn line_pitch(theme: &Theme) -> i32 {
     (INFO_LINE_H + theme.line_growth()) * theme.scale.max(1)
 }
 
-/// Where a box's text goes: how far inside each edge (design px) and the first
-/// line's text box height (device px). A look with its own box
-/// ([`tooltip::insets`]) sets the insets and boxes every line at [`line_pitch`];
-/// Classic's is `pad` inside the 1 px border, the first line `line_h` tall at 100% text and
-/// [`line_pitch`] tall once the text grows.
+/// How far inside each edge a box's text goes (design px) and the first line's box height (device
+/// px). A look's own insets box every line at [`line_pitch`]; Classic's first line is `line_h` tall
+/// until the text grows.
 fn text_frame(theme: &Theme, pad: i32, line_h: i32) -> (Insets, i32) {
     let classic = Insets::new(pad + 1, pad + 1, pad + 1, pad + 1);
     match tooltip::insets(&theme.paint()) {
@@ -36,10 +32,8 @@ fn text_frame(theme: &Theme, pad: i32, line_h: i32) -> (Insets, i32) {
     }
 }
 
-/// Size of the box holding `lines`, in `theme`'s units: the widest line plus the
-/// insets, one text box per line at [`line_pitch`], the first as tall as
-/// [`text_frame`] says. The plain tip, the menu's infotip and Explorer's are this
-/// box. A look's shadow lies outside it.
+/// In `theme`'s units: the widest line plus the insets, one text box per line at [`line_pitch`]. A
+/// look's shadow lies outside it.
 pub(crate) fn box_size(
     text: &TextRenderer,
     theme: &Theme,
@@ -62,11 +56,8 @@ pub(crate) fn box_size(
     )
 }
 
-/// Draw that box into a canvas at `canvas_scale`: the look's box
-/// ([`tooltip::draw_box`]; Classic's a 1 px `info_text` frame round `info_bk`).
-/// Classic's plain tip text box is the font size, so its ink sits a pixel lower
-/// than centred (3 above, 1 below). The canvas reaches past the box by the
-/// look's shadow, right and down; the box keeps its top-left.
+/// Classic's plain tip boxes its text at the font size, so its ink sits a pixel lower than centred.
+/// The canvas reaches past the box by the look's shadow, right and down.
 pub(crate) fn draw_box(
     theme: &Theme,
     text: &TextRenderer,
@@ -101,23 +92,18 @@ pub(crate) fn draw_box(
     c
 }
 
-/// Padding around the text inside the border, and the gap between the tip's
-/// bottom edge and the pointer hotspot (logical px).
+/// Logical px: the pad inside the border, and the tip's bottom above the pointer hotspot.
 const PAD: i32 = 2;
 const ABOVE_POINTER: i32 = 8;
 
-/// The rest under the pointer before a host shows a tip, in ms.
+/// The pointer's rest before a host shows a tip.
 pub const SHOW_MS: u32 = 500;
 
-/// A plain tip draws at most `TIP_LINES` lines of `TIP_CHARS` chars, so a peer's
-/// text cannot grow its canvas without bound.
+/// So a peer's text cannot grow a plain tip's canvas without bound.
 pub const TIP_LINES: usize = 8;
 pub const TIP_CHARS: usize = 255;
 
-/// The balloon tip's metrics: text 3 px inside the border, the title 10 px down,
-/// the body 40 px down, 15 px lines wrapped at `BALLOON_TEXT_W`, a 16 px stem
-/// whose apex is 16 px from the left border and 20 px below (2 right of) the
-/// hotspot.
+/// The balloon tip, logical px. The stem's apex stands [`STEM_BELOW_POINTER`] from the hotspot.
 const BALLOON_PAD_X: i32 = 3;
 const BALLOON_TITLE_Y: i32 = 10;
 const BALLOON_BODY_Y: i32 = 40;
@@ -130,16 +116,14 @@ const STEM_W: i32 = 19;
 const STEM_X: i32 = 16;
 pub const STEM_BELOW_POINTER: (i32, i32) = (2, 20);
 
-/// Infotips wrap at 300 px and sit 3 px under the row, 57 px into it.
 const INFO_TEXT_W: i32 = 296;
 const INFO_PAD: i32 = 2;
 pub(crate) const INFO_LINE_H: i32 = 13;
 pub const INFO_BELOW_ROW: (i32, i32) = (57, 3);
 pub const INFO_BELOW_POINTER: i32 = 21;
 
-/// The full title of a task button `button_w` wide, only if the button had to cut
-/// it short. Uses `draw_taskbar`'s label box (28 px of icon and padding) and
-/// weight (bold when pressed).
+/// The full title, only if the task button had to cut it short. Uses `draw_taskbar`'s label box (28
+/// px of icon and padding) and weight (bold when pressed).
 pub fn task_tip(
     text: &TextRenderer,
     size_px: u32,
@@ -155,9 +139,6 @@ pub fn task_tip(
     }
 }
 
-/// The lines a plain tip draws for `label`: split on `
-/// `, cut to [`TIP_LINES`]
-/// lines of [`TIP_CHARS`] chars.
 fn tip_lines<'t>(text: &TextRenderer, label: &'t str) -> Vec<Cut<'t>> {
     let lang = text.lang_for(label);
     (label.split('\n').take(TIP_LINES))
@@ -168,8 +149,6 @@ fn tip_lines<'t>(text: &TextRenderer, label: &'t str) -> Vec<Cut<'t>> {
         .collect()
 }
 
-/// Size of the tip for `label`: the widest line plus padding and the 1 px
-/// border, each line after the first adding [`INFO_LINE_H`].
 pub fn tip_size(text: &TextRenderer, theme: &Theme, label: &str) -> (i32, i32) {
     box_size(
         text,
@@ -194,10 +173,8 @@ pub fn draw_tip_at(theme: &Theme, text: &TextRenderer, label: &str, canvas_scale
     )
 }
 
-/// Where a tip of `size` goes for a pointer at `cursor`: its left edge at the
-/// pointer, its bottom `ABOVE_POINTER` px above the hotspot (or with `below`,
-/// its top `INFO_BELOW_POINTER` px under it); pushed left to stay one pixel clear
-/// of `screen`'s right edge, and never off the top or bottom.
+/// Above the pointer, or under it with `below`; kept on `screen`, one pixel clear of its right
+/// edge.
 pub fn place(cursor: (i32, i32), size: (i32, i32), screen: Rect, below: bool) -> (i32, i32) {
     let (w, h) = size;
     let x = (cursor.0 - 1).min(screen.right() - 1 - w).max(screen.x);
@@ -209,8 +186,8 @@ pub fn place(cursor: (i32, i32), size: (i32, i32), screen: Rect, below: bool) ->
     (x, y.max(screen.y))
 }
 
-/// `screen` less the reach of `theme`'s box shadow on its right and bottom: the room a box tip
-/// ([`draw_tip`], [`draw_info_tip`], the infotip) is placed in so its shadow stays on `screen`.
+/// `screen` less the reach of `theme`'s box shadow, so a tip placed in it keeps its shadow on
+/// `screen`.
 pub fn shadow_room(theme: &Theme, screen: Rect) -> Rect {
     let s = theme.scale.max(1);
     let o = tooltip::insets(&theme.paint()).map_or(Insets::ZERO, |(_, o)| o.scaled(s));
@@ -222,10 +199,8 @@ pub fn shadow_room(theme: &Theme, screen: Rect) -> Rect {
     )
 }
 
-/// Where a tip of `size` goes for a pointer at `cursor` on a side bar whose
-/// facing edge is at x `edge`: 2 px off it, right of a left bar (`right`) and
-/// left of a right one, level with the pointer, kept inside `screen` as [`place`]
-/// does.
+/// For a side bar whose facing edge is at x `edge`: right of a left bar (`right`), left of a right
+/// one, level with the pointer.
 pub fn place_beside(
     cursor: (i32, i32),
     edge: i32,
@@ -238,7 +213,7 @@ pub fn place_beside(
     keep_in(screen, (x, cursor.1 - h / 2), size)
 }
 
-/// `at` moved so a box of `size` stays inside `screen`, a pixel clear of its right edge.
+/// A pixel clear of `screen`'s right edge.
 fn keep_in(screen: Rect, at: (i32, i32), (w, h): (i32, i32)) -> (i32, i32) {
     (
         at.0.min(screen.right() - 1 - w).max(screen.x),
@@ -246,7 +221,7 @@ fn keep_in(screen: Rect, at: (i32, i32), (w, h): (i32, i32)) -> (i32, i32) {
     )
 }
 
-/// `body` wrapped at `width` design px.
+/// `width` is in design px.
 fn wrap_at(text: &TextRenderer, theme: &Theme, body: &str, width: i32) -> Vec<Cut<'static>> {
     let s = theme.scale.max(1);
     wrap(text, body, width * s, theme.fonts.size_px)
@@ -286,10 +261,7 @@ fn balloon_lines(text: &TextRenderer, theme: &Theme, body: &str) -> Vec<Cut<'sta
     wrap_at(text, theme, body, BALLOON_TEXT_W)
 }
 
-/// Size of a balloon tip in `theme`'s units: the stem, then a bubble as wide as
-/// its widest line plus padding and border, tall enough for the title, the gap
-/// and the body. A look with its own balloon ([`BalloonLook`]) adds its shadow
-/// right and below.
+/// In `theme`'s units, the stem and a look's shadow included.
 pub fn balloon_size(text: &TextRenderer, theme: &Theme, title: &str, body: &str) -> (i32, i32) {
     let s = theme.scale.max(1);
     let size = theme.fonts.size_px;
@@ -320,7 +292,7 @@ pub fn balloon_size(text: &TextRenderer, theme: &Theme, title: &str, body: &str)
     }
 }
 
-/// Which way a balloon tip's stem points: up at a box above the balloon, or down at one below it.
+/// Up at a box above the balloon, or down at one below it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stem {
     #[default]
@@ -328,17 +300,13 @@ pub enum Stem {
     Down,
 }
 
-/// Draw the balloon tip into a canvas of `balloon_size`: the bubble below the
-/// stem (left side vertical, right side sloping down), the title and the body.
-/// Classic's bubble is tooltip yellow with a bold title; a look with its own
-/// balloon draws as [`BalloonLook`] says, the text from the icon's left edge.
+/// On a canvas of [`balloon_size`], the stem up.
 pub fn draw_balloon_tip(theme: &Theme, text: &TextRenderer, title: &str, body: &str) -> Canvas {
     draw_balloon_tip_at(theme, text, title, body, 1, Stem::Up)
 }
 
 /// [`draw_balloon_tip`] on a canvas of `canvas_scale` device px per unit, as a program's window
-/// draws at a theme of scale 1. With [`Stem::Down`] the bubble sits over a stem that hangs from
-/// its bottom border.
+/// draws at a theme of scale 1.
 pub fn draw_balloon_tip_at(
     theme: &Theme,
     text: &TextRenderer,
@@ -396,8 +364,7 @@ pub fn draw_balloon_tip_at(
     let bubble = Rect::new(0, top, w, h - stem_h);
     rounded_fill(&mut c, bubble, BALLOON_RADIUS * s, bg);
     rounded_border(&mut c, bubble, BALLOON_RADIUS * s, ink, s);
-    // The stem: row r from the apex spans from the vertical left side to
-    // a right edge that reaches STEM_W at the bubble's border.
+    // The stem widens from its apex to STEM_W at the bubble, its left side vertical.
     let x0 = STEM_X * s;
     for r in 0..stem_h {
         let width = (STEM_W * s * (r + 1) / stem_h).max(s);
@@ -428,8 +395,7 @@ pub fn draw_balloon_tip_at(
     c
 }
 
-/// Where a balloon tip of `size` pointing at `anchor` goes in a window `room` big: under the
-/// anchor with its stem up, else over it with its stem down when the window ends first.
+/// Under the anchor with its stem up, else over it with its stem down when the window ends first.
 pub fn place_at_box(anchor: Rect, size: (i32, i32), room: (i32, i32)) -> (Rect, Stem) {
     let (w, h) = size;
     let x = anchor.x.min(room.0 - w).max(0);
@@ -439,8 +405,7 @@ pub fn place_at_box(anchor: Rect, size: (i32, i32), room: (i32, i32)) -> (Rect, 
     }
 }
 
-/// A balloon tip's `access` part at `r`: a polite live alert reading "title. body", announced
-/// when added under a new `key` or when its text changes.
+/// A polite live alert, announced when added under a new `key` or when its text changes.
 pub fn access_balloon_tip(
     key: impl std::hash::Hash,
     r: Rect,
@@ -470,44 +435,31 @@ pub fn place_balloon(cursor: (i32, i32), size: (i32, i32), screen: Rect) -> (i32
     keep_in(screen, (cursor.0 + dx - STEM_X, cursor.1 + dy), size)
 }
 
-/// The notification balloon's metrics (logical px): as wide as its text, between 200 and
-/// 300 px at 100% text, 10 px padding, an 18x12 tail under the body's right end and 6 px
-/// corners.
+/// The notification balloon, logical px at 100% text.
 const NOTIFY_MIN_W: i32 = 200;
 const NOTIFY_W: i32 = 300;
 const NOTIFY_PAD: i32 = 10;
 const NOTIFY_TAIL_W: i32 = 18;
 const NOTIFY_TAIL_H: i32 = 12;
 const NOTIFY_RADIUS: i32 = 6;
-/// Body lines the notification balloon shows at most, so a body of bare newlines
-/// cannot size the canvas.
+/// So a body of bare newlines cannot size the canvas.
 pub const NOTIFY_BODY_LINES: usize = 10;
-/// Title lines a notification shows at most, the last kept ending in "...".
 pub const NOTIFY_TITLE_LINES: usize = 3;
-/// Action buttons the balloon shows at most; past them a "..." button holds the
-/// rest.
+/// Past them a "..." button holds the rest.
 pub const NOTIFY_BUTTONS: usize = 3;
-/// The button row: 8 px under the body's last line, each label 8 px
-/// inside its button, the "..." button square. Buttons and the reply field
-/// grow with the text.
 const NOTIFY_ROW_GAP: i32 = 8;
 const NOTIFY_LABEL_PAD: i32 = 8;
 const NOTIFY_MORE_W: i32 = BUTTON_H;
 pub(crate) const NOTIFY_MORE: &str = "...";
-/// The reply row's field: as tall as a dialog's edit box (21 px), centred
-/// on the row a button's height tall.
+/// As tall as a dialog's edit box.
 const NOTIFY_FIELD_H: i32 = 21;
-/// The grey hint's inset from the field's text box, where the caret
-/// stands before any text.
+/// The grey hint stands where the caret does before any text.
 const NOTIFY_HINT_X: i32 = 1;
-/// A notice's picture: 8 px under the body, at most the text column wide and 96 px tall (grown
-/// with the text), framed 1 px outside.
+/// A notice's picture, framed 1 px outside; its height grows with the text.
 const NOTIFY_PICTURE_H: i32 = 96;
 const NOTIFY_PICTURE_GAP: i32 = 8;
 
-/// The reply row an expanded balloon shows in place of its buttons: a
-/// one-line field with a grey `placeholder` while it is empty, and a
-/// push button labelled `send` at the row's right end.
+/// The reply row an expanded balloon shows in place of its buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotifyReply<'a> {
     pub placeholder: &'a str,
@@ -517,34 +469,30 @@ pub struct NotifyReply<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotifyLayout {
     pub width: i32,
-    /// The canvas: the bubble, the tail under (or over) it and the
-    /// shadow under both.
+    /// The canvas's: bubble, tail and shadow.
     pub height: i32,
     pub bubble_w: i32,
     pub bubble_h: i32,
-    /// The bubble's top: 0 with the tail under it, the tail's height with
-    /// the tail rising over it ([`NotifyLayout::on_edge`]).
+    /// 0 with the tail under the bubble, the tail's height with it over
+    /// ([`NotifyLayout::on_edge`]).
     pub bubble_y: i32,
-    /// The close cross's hit box (the look's close box, when it has one).
     pub close: Rect,
     pub buttons: Vec<Rect>,
     /// Each button's label; None shows its action's icon.
     labels: Vec<Option<Cut<'static>>>,
     pub more: Option<Rect>,
-    /// The reply row's field and send button, when it is expanded
-    /// ([`NotifyReply`]); then there are no other buttons.
+    /// Set while the reply row is expanded; then there are no other buttons.
     pub field: Option<Rect>,
     pub send: Option<Rect>,
-    /// Where the notice's picture goes ([`NotifyLayout::with_picture`]), framed just outside.
+    /// Framed just outside ([`NotifyLayout::with_picture`]).
     pub picture: Option<Rect>,
-    /// The icon's side, device px.
+    /// Device px.
     pub icon_px: i32,
     placeholder: String,
     send_label: String,
     lines: Vec<Cut<'static>>,
     title: Vec<Cut<'static>>,
-    /// The icon's top-left, the title's first line box and size, the body's
-    /// first line box's top, all from the bubble's top-left.
+    /// From the bubble's top-left, as `title_box` (the title's first line only) and `body_y` are.
     icon_at: (i32, i32),
     title_box: Rect,
     title_px: u32,
@@ -567,7 +515,6 @@ pub enum NotifyHit {
     Body,
 }
 
-/// The look's own balloon, its title and lines grown with `theme`'s text size.
 fn balloon_look(theme: &Theme) -> Option<BalloonLook> {
     let b = theme.look.style().and_then(|st| st.balloon)?;
     let title = theme.text.px(b.title_px) - b.title_px;
@@ -579,7 +526,7 @@ fn balloon_look(theme: &Theme) -> Option<BalloonLook> {
     })
 }
 
-/// A notification's title wrapped to `width`; an empty title keeps its one line.
+/// An empty title keeps its one line.
 pub(crate) fn title_lines(
     text: &TextRenderer,
     title: &str,
@@ -594,8 +541,7 @@ pub(crate) fn title_lines(
     lines
 }
 
-/// The close box of a bubble `w` wide: the look's, or Classic's 11x11 round a 7x7 cross, at the
-/// bubble's top right. It and its cross grow with the text like the other small controls.
+/// The look's, or Classic's 11x11 round a 7x7 cross; both grow with the text.
 fn close_box(look: Option<&BalloonLook>, w: i32, theme: &Theme) -> Rect {
     let s = theme.scale.max(1);
     let u = s * theme.text.small();
@@ -611,7 +557,7 @@ fn close_box(look: Option<&BalloonLook>, w: i32, theme: &Theme) -> Rect {
     }
 }
 
-/// Where the title ends: 4 px short of the look's `close` box, or of Classic's cross in it.
+/// 4 px short of the look's `close` box, or of Classic's cross in it.
 fn title_end(look: Option<&BalloonLook>, close: Rect, theme: &Theme) -> i32 {
     let s = theme.scale.max(1);
     let inset = match look {
@@ -621,18 +567,10 @@ fn title_end(look: Option<&BalloonLook>, close: Rect, theme: &Theme) -> i32 {
     close.x + inset - 4 * s
 }
 
-/// Lay out the balloon for `title`, `body` and the action labels `actions`
-/// (every one but the body's own action). The first [`NOTIFY_BUTTONS`] get a
-/// button each, right-aligned under the body; more put a "..." button at the
-/// end. An action `icons` marks shows its icon in an icon button in place of
-/// its label. Buttons that overrun the row wrap onto rows under it
-/// ([`flow_buttons`]). With `reply` the first row holds the reply field and
-/// send button instead, the balloon keeping the rows' height so expanding the
-/// reply leaves the size alone. A look with its own balloon ([`BalloonLook`])
-/// places the icon, text and close box and sizes the tail. The balloon is as wide as its title,
-/// body or buttons need, from [`NOTIFY_MIN_W`] to [`NOTIFY_W`] grown with the text size; a title
-/// or body line too long for that wraps. A `wide` notice (one with a picture or an inline reply)
-/// takes the most, so the picture and the reply field keep their room.
+/// `actions` are all but the body's own; one that `icons` marks shows its icon in place of its
+/// label. With `reply` the first row holds the reply field and send button instead, and the balloon
+/// keeps the rows' height, so expanding the reply leaves the size alone. A `wide` notice (with a
+/// picture or an inline reply) takes the most width, so the picture and the field keep their room.
 #[expect(clippy::too_many_arguments)]
 pub fn notify_layout(
     theme: &Theme,
@@ -671,9 +609,6 @@ pub fn notify_layout(
     } else {
         notify_width(theme, text, look.as_ref(), title, body, &widths)
     };
-    // The icon, the text's left edge and width, the title's box and
-    // size, the body's first line and pitch, the room under the body,
-    // the close box, the tail's length and the shadow's reach.
     let close = close_box(look.as_ref(), w, theme);
     let (icon_at, text_x, text_w, title_px, line_h, tail_h, shadow) = match &look {
         Some(b) => (
@@ -711,7 +646,6 @@ pub fn notify_layout(
     let more_title = (title.len() as i32 - 1) * title_box.height;
     let (body_y, end_pad) = match &look {
         Some(b) => (b.body_y * s + more_title, b.bottom * s),
-        // Padding, the title lines and a 4 px gap, the body lines.
         None => (pad + line_h + more_title + 4 * s, pad),
     };
     let text_bottom = body_y + n * line_h;
@@ -783,8 +717,7 @@ pub fn notify_layout(
     }
 }
 
-/// The bubble's width for `title`, `body` and buttons `widths` wide on one row, between
-/// [`NOTIFY_MIN_W`] and [`NOTIFY_W`] grown with the text size, device px.
+/// Device px, the buttons (`widths`) on one row.
 fn notify_width(
     theme: &Theme,
     text: &TextRenderer,
@@ -800,7 +733,6 @@ fn notify_width(
         theme.text.len(NOTIFY_W) * s,
         theme.text.len(NOTIFY_MIN_W) * s,
     );
-    // The text's left edge, its right margin and the title's face.
     let (text_x, right, title_px, bold) = match look {
         Some(b) => (b.text_x * s, b.right * s, b.title_px * s as u32, false),
         None => (pad + theme.icon_size() + pad, pad, size, true),
@@ -823,7 +755,7 @@ fn notify_width(
     .clamp(least, most)
 }
 
-/// One button of a [`flow_buttons`] row: its left from the room's left, width and row.
+/// `x` is from the room's left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Flowed {
     pub x: i32,
@@ -831,9 +763,8 @@ pub(crate) struct Flowed {
     pub row: i32,
 }
 
-/// Lays buttons of `widths` out in order, right-aligned in `room` and `gap` apart, starting a
-/// new row under the last whenever the next would overrun it, so no label is cut. A button
-/// wider than `room` on its own is cut to it.
+/// Right-aligned in `room`, on a new row whenever the next button would overrun it, so no label is
+/// cut. A button wider than `room` on its own is cut to it.
 pub(crate) fn flow_buttons(widths: &[i32], room: i32, gap: i32) -> Vec<Flowed> {
     let mut rows: Vec<std::ops::Range<usize>> = Vec::new();
     let mut used = 0;
@@ -865,13 +796,11 @@ pub(crate) fn flow_buttons(widths: &[i32], room: i32, gap: i32) -> Vec<Flowed> {
     out
 }
 
-/// How many rows [`flow_buttons`] laid out.
 pub(crate) fn flow_rows(flow: &[Flowed]) -> i32 {
     flow.last().map_or(0, |f| f.row + 1)
 }
 
-/// The rects a notification's pointer and access parts use, from its canvas's top-left.
-/// `bubble` is the box under the pointer, `body` the wrapped lines' box.
+/// From the canvas's top-left; `body` is the wrapped lines' box.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotifyParts {
     pub bubble: Rect,
@@ -929,11 +858,8 @@ impl NotifyLayout {
         }
     }
 
-    /// This balloon for a bar along `edge`: over a Bottom bar, and beside
-    /// a side bar, where it sits in a foot corner by the tray, its tail
-    /// hangs under the bubble; under a Top bar it rises over the bubble,
-    /// pointing up at the tray, and the bubble and all on it sit the
-    /// tail's height lower.
+    /// Under a Top bar the tail rises over the bubble, pointing up at the tray, and the bubble sits
+    /// the tail's height lower.
     pub fn on_edge(self, edge: Edge) -> NotifyLayout {
         let to = match edge {
             Edge::Bottom | Edge::Left | Edge::Right => 0,
@@ -959,8 +885,8 @@ impl NotifyLayout {
         }
     }
 
-    /// This balloon with a picture `size` px at scale 1 under its body, its shape kept and never
-    /// enlarged past that size; the buttons or reply row move down under it.
+    /// `size` is in px at scale 1. The picture keeps its shape, is never enlarged past it, and
+    /// moves the buttons or reply row down.
     pub fn with_picture(self, theme: &Theme, size: (u32, u32)) -> NotifyLayout {
         let s = theme.scale.max(1) as i64;
         let (w, h) = (i64::from(size.0.max(1)), i64::from(size.1.max(1)));
@@ -994,7 +920,6 @@ pub fn notify_hit(lay: &NotifyLayout, x: i32, y: i32) -> NotifyHit {
     parts_hit(&lay.parts(), x, y)
 }
 
-/// What a notification's parts are under (`x`, `y`): the close box first, the body last.
 pub fn parts_hit(p: &NotifyParts, x: i32, y: i32) -> NotifyHit {
     if p.close.contains(x, y) {
         return NotifyHit::Close;
@@ -1014,13 +939,9 @@ pub fn parts_hit(p: &NotifyParts, x: i32, y: i32) -> NotifyHit {
     NotifyHit::Body
 }
 
-/// Draw the notification balloon laid out as `lay`: a rounded bubble with a
-/// tail near its right end (under it, or over it after [`NotifyLayout::on_edge`]),
-/// `icon`, title, close cross, wrapped body and action buttons, `pushed` held
-/// down and `hot` under the pointer. A button laid out for an icon shows its
-/// `actions` icon (device px). An expanded reply row draws `reply`'s text
-/// with its caret and the input method's preedit, the grey hint while both are
-/// empty; send greys with nothing to send. A focused field reports its spot.
+/// `pushed` is held down and `hot` under the pointer. A button laid out for an icon shows its
+/// `actions` icon (device px). The grey hint shows while text and preedit are both empty, and send
+/// greys with nothing to send.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_notify_balloon(
     theme: &Theme,
@@ -1044,7 +965,6 @@ pub fn draw_notify_balloon(
     let bubble = Rect::new(0, top, w, body_h);
     let (title_ink, ink) = match (&look, style) {
         (Some(b), Some(st)) => {
-            // The tail's straight side stands in from the bubble's right.
             let tail = styled::balloon::Tail {
                 x: w - s - b.tail.0 * s,
                 right: false,
@@ -1060,9 +980,7 @@ pub fn draw_notify_balloon(
             let (bg, ink) = (cs.info_bk, cs.info_text);
             rounded_fill(&mut c, bubble, NOTIFY_RADIUS * s, bg);
             rounded_border(&mut c, bubble, NOTIFY_RADIUS * s, ink, s);
-            // The tail: row r away from the body narrows from
-            // NOTIFY_TAIL_W to a point under (or, rising, over) its left
-            // edge, outlined in ink.
+            // The tail narrows away from the body to a point at its left edge.
             let (x0, tail_w, tail_h) = (
                 w - pad - NOTIFY_TAIL_W * s,
                 NOTIFY_TAIL_W * s,
@@ -1198,8 +1116,8 @@ pub fn draw_notify_balloon(
     c
 }
 
-/// Draws `picture` into the area [`NotifyLayout::with_picture`] kept on `c`, a balloon
-/// [`draw_notify_balloon`] drew for `lay`, resampled to it when its size differs.
+/// Into the area [`NotifyLayout::with_picture`] kept on `c`, a balloon [`draw_notify_balloon`]
+/// drew.
 pub fn draw_notify_picture(theme: &Theme, lay: &NotifyLayout, c: &mut Canvas, picture: &Canvas) {
     let Some(r) = lay.picture else {
         return;
@@ -1220,8 +1138,7 @@ pub fn draw_notify_picture(theme: &Theme, lay: &NotifyLayout, c: &mut Canvas, pi
     }
 }
 
-/// An expanded reply row's state: what is typed and whether the field has the
-/// keyboard. The balloon gets it only from a click ([`ReplyField::click`]).
+/// The field takes the keyboard only from a click ([`ReplyField::click`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReplyField {
     pub edit: TextEdit,
@@ -1244,15 +1161,12 @@ pub enum ReplyEvent {
 }
 
 impl ReplyField {
-    /// The reply Send would send: the text without its outer blanks,
-    /// None while that is empty.
+    /// Without its outer blanks; None while that is empty.
     pub fn to_send(&self) -> Option<String> {
         let t = self.edit.text().trim();
         (!t.is_empty()).then(|| t.to_string())
     }
 
-    /// Enter sends (nothing with nothing typed), Escape collapses, and
-    /// an editing key edits.
     pub fn key(&mut self, key: ReplyKey) -> ReplyEvent {
         match key {
             ReplyKey::Enter => self.to_send().map_or(ReplyEvent::None, ReplyEvent::Send),
@@ -1264,18 +1178,16 @@ impl ReplyField {
         }
     }
 
-    /// Text from the clipboard: its first line goes in at the caret.
+    /// Only the first line goes in, at the caret.
     pub fn paste(&mut self, text: &str) -> bool {
         self.edit.paste(text, &[])
     }
 
-    /// A press on the field of `lay` at device x `x`: the field takes the
-    /// keyboard and the caret goes to the nearest character boundary.
+    /// `x` is in device px; the caret goes to the nearest character boundary.
     pub fn click(&mut self, theme: &Theme, text: &TextRenderer, lay: &NotifyLayout, x: i32) {
         self.click_in(theme, text, lay.field, x);
     }
 
-    /// [`ReplyField::click`] on a `field` laid out by any notification.
     pub fn click_in(&mut self, theme: &Theme, text: &TextRenderer, field: Option<Rect>, x: i32) {
         let s = theme.scale.max(1);
         let inner = field.map(|f| {
@@ -1289,8 +1201,8 @@ impl ReplyField {
         self.click_text(text, inner, theme.fonts.size_px, x);
     }
 
-    /// A right press ahead of the edit menu: `press` places the caret as a left press would
-    /// ([`ReplyField::click_in`], `sheet_click`), and a press inside the selection keeps it.
+    /// A right press ahead of the edit menu: `press` places the caret as a left press would, and a
+    /// press inside the selection keeps it.
     pub fn press_for_menu(&mut self, press: impl FnOnce(&mut ReplyField)) {
         let (sel, caret) = (self.edit.selection(), self.edit.caret());
         let anchor = if caret == sel.start {
@@ -1304,7 +1216,7 @@ impl ReplyField {
         self.edit.press_for_menu(at);
     }
 
-    /// A press at device x `x` on a field whose text box is `inner`, its text at `px`.
+    /// `inner` is the field's text box; `x` is in device px.
     pub fn click_text(&mut self, text: &TextRenderer, inner: Option<Rect>, px: u32, x: i32) {
         self.focused = true;
         let Some(inner) = inner else {
@@ -1316,12 +1228,8 @@ impl ReplyField {
     }
 }
 
-/// Where a notification balloon laid out as `lay` at `scale` goes: in the
-/// corner of `usable` (the output less the taskbar) nearest the tray, 8 px
-/// in from its side and 2 px from its foot or top: bottom-right over a
-/// Bottom bar and beside a Right one, bottom-left beside a Left bar,
-/// top-right under a Top bar. Kept inside it. Its footprint is the
-/// layout over `scale`.
+/// In the corner of `usable` (the output less the taskbar) nearest the tray, and kept inside it.
+/// The footprint is the layout over `scale`.
 pub fn place_notify(usable: Rect, lay: &NotifyLayout, scale: i32, edge: Edge) -> (i32, i32) {
     let s = scale.max(1);
     let (w, h) = (lay.width / s, lay.height / s);
@@ -1333,9 +1241,8 @@ pub fn place_notify(usable: Rect, lay: &NotifyLayout, scale: i32, edge: Edge) ->
     (x.min(usable.right() - w).max(usable.x), y.max(usable.y))
 }
 
-/// What a balloon says to a screen reader, in full where the drawing wraps or cuts it. `opens`:
-/// a click on the body runs something; `urgent`: the alert interrupts; `answer_key`: the chord
-/// that opens the history on it, said last.
+/// In full where the drawing wraps or cuts it. `opens`: a click on the body runs something;
+/// `urgent`: the alert interrupts; `answer_key`: the chord that opens the history on it, said last.
 #[derive(Clone, Copy, Debug)]
 pub struct NotifySays<'a> {
     pub app: &'a str,
@@ -1348,8 +1255,7 @@ pub struct NotifySays<'a> {
 }
 
 impl NotifySays<'_> {
-    /// The alert's name, announced when it appears or changes: "App: title. body", then "Answer
-    /// with" `answer_key`.
+    /// "App: title. body", then "Answer with" `answer_key`.
     pub fn spoken(&self) -> String {
         let text: Vec<&str> = [self.shown_title(), self.body]
             .into_iter()
@@ -1372,7 +1278,7 @@ impl NotifySays<'_> {
         }
     }
 
-    /// The title, or nothing when it only repeats the app's name.
+    /// Empty when the title only repeats the app's name.
     fn shown_title(&self) -> &str {
         let title = self.title.trim();
         if title == self.app.trim() { "" } else { title }
@@ -1383,8 +1289,8 @@ fn notify_more_name() -> String {
     tr!("tooltip-notify-more-name")
 }
 
-/// The balloon's `access` part for `lay` at scale 1: a live alert, announced when added under a
-/// new `key` or renamed. Returns the reply field while it has the keyboard, else the alert.
+/// `lay` is at scale 1. A live alert, announced when added under a new `key` or renamed. Returns
+/// the reply field while it has the keyboard, else the alert.
 #[allow(clippy::too_many_arguments)]
 pub fn access_notify(
     key: impl std::hash::Hash,
@@ -1399,7 +1305,6 @@ pub fn access_notify(
     access_parts(key, &lay.parts(), says, reply, text, px, tree, parent)
 }
 
-/// [`access_notify`] over any notification's parts `p`.
 #[allow(clippy::too_many_arguments)]
 pub fn access_parts(
     key: impl std::hash::Hash,

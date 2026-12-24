@@ -1,8 +1,6 @@
-//! The Font dialog: a family, a style and a size, each typed into its field or picked from the
-//! list under it, and a sample in the pick. The host lists the families ([`crate::text::families`])
-//! and loads the sample's renderer for each pick; [`follow`] keeps the fields and lists agreeing.
-//! [`family_form`] is the same dialog with the family alone, [`size_form`] with the family and
-//! the size.
+//! The Font dialog: a family, a style and a size, each typed or picked from a list, and a sample.
+//! [`size_form`] leaves out the style, [`family_form`] the size too. The host lists the families
+//! ([`crate::text::families`]) and loads the sample's renderer for each pick.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -25,7 +23,7 @@ pub const CANCEL: &str = "cancel";
 
 pub const CLIENT: (i32, i32) = (503, 252);
 
-/// The sizes listed, in points.
+/// In points.
 pub const SIZES: [u32; 16] = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 /// The largest size a typed number may ask for, in points.
 pub const MAX_PT: u32 = 400;
@@ -38,7 +36,7 @@ const EDIT_H: i32 = 20;
 const LIST_Y: i32 = EDIT_Y + EDIT_H;
 const LIST_H: i32 = 112;
 const GAP: i32 = 10;
-/// Wide enough for a family's variant names ("... Nerd Font Mono", "... Nerd Font Propo") to show whole.
+/// Shows a family's variant names ("... Nerd Font Propo") whole.
 const FAMILY_W: i32 = 200;
 const STYLE_X: i32 = MARGIN + FAMILY_W + GAP;
 const STYLE_W: i32 = 112;
@@ -52,7 +50,6 @@ const GROUP: Rect = Rect::new(
     SIZE_X + SIZE_W - MARGIN,
     CLIENT.1 - MARGIN - GROUP_Y,
 );
-/// The sample's room inside the group: under its title, clear of its frame.
 const SAMPLE_INSET: (i32, i32, i32, i32) = (8, 16, 8, 8);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -90,16 +87,15 @@ impl Style {
     }
 }
 
-/// A font as the dialog picks it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pick {
     pub family: String,
     pub style: Style,
-    /// Points; [`px`] gives the pixels.
+    /// In points.
     pub size: u32,
 }
 
-/// `pt` points in pixels at 96 dpi, rounded.
+/// At 96 dpi, rounded.
 pub fn px(pt: u32) -> u32 {
     (pt * 96 + 36) / 72
 }
@@ -115,14 +111,13 @@ fn list(id: &'static str, x: i32, w: i32, items: Vec<String>, at: Option<usize>)
     )
 }
 
-/// The dialog on `pick`, the families listed from `families` (sorted, as
-/// [`crate::text::families`] gives them). Font has the keyboard with its text selected.
+/// `families` is sorted, as [`crate::text::families`] gives them. Font has the keyboard with its
+/// text selected.
 pub fn form(families: &[String], pick: &Pick) -> Form {
     build(families, pick, Fields::All)
 }
 
-/// The dialog for a host that wants a family and nothing else: no style or size fields, the
-/// family list across their room, and [`family`] reads the pick.
+/// The family alone, read back with [`family`].
 pub fn family_form(families: &[String], family: &str) -> Form {
     let pick = Pick {
         family: family.to_string(),
@@ -132,8 +127,7 @@ pub fn family_form(families: &[String], family: &str) -> Form {
     build(families, &pick, Fields::Family)
 }
 
-/// The dialog for a host that sets no style: the family list across the style's room, and
-/// [`pick`] reads the style as Regular.
+/// Without a style, which [`pick`] then reads as Regular.
 pub fn size_form(families: &[String], family: &str, size: u32) -> Form {
     let pick = Pick {
         family: family.to_string(),
@@ -215,7 +209,7 @@ fn build(families: &[String], pick: &Pick, fields: Fields) -> Form {
     f
 }
 
-/// The family row picked, whatever the style and size fields hold.
+/// The family row picked, whatever the other fields hold.
 pub fn family(f: &Form) -> Option<String> {
     row_text(f, FAMILY_LIST)
 }
@@ -236,7 +230,7 @@ fn row_text(f: &Form, id: &str) -> Option<String> {
     }
 }
 
-/// The first row of list `id` that `typed` starts, case folded; an exact name wins.
+/// The first row that `typed` starts, case folded; an exact name wins.
 fn row_for(f: &Form, id: &str, typed: &str) -> Option<usize> {
     let Some(Control::ListBox { list, .. }) = f.item(id).map(|i| &i.control) else {
         return None;
@@ -251,9 +245,8 @@ fn row_for(f: &Form, id: &str, typed: &str) -> Option<usize> {
         .or_else(|| names().position(|n| n.starts_with(&typed)))
 }
 
-/// Keeps a field and its list agreeing after the form gave out `ev`: a row picked (in the list,
-/// or by Up and Down in the field) writes its text into the field, text typed picks the list's
-/// first row it starts.
+/// Keeps a field and its list agreeing after `ev`: a row picked fills the field, typed text picks
+/// the first row it starts.
 pub fn follow(f: &mut Form, ev: &form::Event) {
     match *ev {
         form::Event::Changed(id @ (FAMILY_LIST | STYLE_LIST | SIZE_LIST)) => {
@@ -288,7 +281,6 @@ pub fn follow(f: &mut Form, ev: &form::Event) {
     }
 }
 
-/// The font the dialog holds: the family and style rows picked, the size typed (or picked).
 /// None while no family is picked or the size is not a whole number in `1..=MAX_PT`.
 pub fn pick(f: &Form) -> Option<Pick> {
     let family = row_text(f, FAMILY_LIST)?;
@@ -301,21 +293,19 @@ pub fn pick(f: &Form) -> Option<Pick> {
     })
 }
 
-/// The size field's whole number of points, None when it is not one in `1..=MAX_PT`.
+/// None when the field holds no whole number in `1..=MAX_PT`.
 pub fn size(f: &Form) -> Option<u32> {
     let typed = f.edit_text(SIZE).trim().parse::<u32>().ok();
     typed.filter(|s| (1..=MAX_PT).contains(s))
 }
 
-/// Puts the keyboard back in the size field with its text selected, after the host said why
-/// [`size`] refused it.
+/// Puts the keyboard back in the size field after the host said why [`size`] refused it.
 pub fn retype_size(f: &mut Form) {
     f.focus_id(SIZE);
     f.select_edit_text(SIZE);
 }
 
-/// The sample's renderer and its size in device pixels; `text` is already the italic face for
-/// an italic pick.
+/// The sample's renderer, already the italic face for an italic pick, and its size in device px.
 pub struct Sample<'a> {
     pub text: &'a TextRenderer,
     pub bold: bool,
@@ -333,7 +323,7 @@ fn sample_rect(f: &Form) -> Option<Rect> {
     ))
 }
 
-/// The form, then [`SAMPLE_TEXT`] in `sample` centred in the Sample group, cut to it.
+/// The form, then [`SAMPLE_TEXT`] in `sample`, cut to the Sample group.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, px: u32, sample: &Sample) {
     form::draw(c, text, p, f, true, px);
     let Some(r) = sample_rect(f).map(|r| r.scaled(p.s)) else {
@@ -351,8 +341,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, px: u32, s
     );
 }
 
-/// The form's nodes and the sample as an image titled with its text; the focused node, as
-/// [`Form::access`] gives it.
+/// Returns the focused node, as [`Form::access`] does.
 pub fn access(
     f: &Form,
     tree: &mut Tree,

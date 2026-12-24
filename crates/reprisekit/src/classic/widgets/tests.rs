@@ -164,7 +164,6 @@ fn focus_rings_treat_scale_zero_as_one() {
     assert_eq!(plain(1).get(0, 0), ink.argb());
 }
 
-/// The dots follow the screen's parity, not the canvas's.
 #[test]
 fn screen_ring_dots_follow_the_screen_parity() {
     let ink = Color::rgb(197, 145, 90);
@@ -1155,8 +1154,7 @@ fn a_scrolled_multibyte_value_stays_on_char_boundaries() {
     crate::pins::fonts();
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
-    // 2-byte Latin-1 accents and 3-byte punctuation well past the field, so `first` lands inside
-    // a multi-byte run.
+    // Accents and punctuation of 2 and 3 bytes, so `first` lands inside a multi-byte run.
     let mut e = TextEdit::new("áéíóú€…‰€…‰€áéíóú".repeat(4), false);
     e.set_selection(e.text().len(), e.text().len());
     let first = edit_first_visible(&text, &e, 40, px, 0);
@@ -1184,8 +1182,7 @@ fn a_scrolled_multibyte_value_stays_on_char_boundaries() {
     let _visible = &e.text()[home..];
 }
 
-/// The A's foot inks the pen's column: the caret stands in the free column left of it, black on
-/// the white, and the A keeps its ink.
+/// The A's foot inks the pen's column, so the caret stands in the free column left of it.
 #[test]
 fn the_caret_stands_off_a_stem_on_its_pen() {
     let (theme, text) = setup();
@@ -1234,7 +1231,6 @@ fn the_caret_stands_off_a_stem_on_its_pen() {
     }
 }
 
-/// The A's foot inks the pen's column: the drop point stands in the free column left of it.
 #[test]
 fn the_drop_point_stands_off_a_stem_on_its_pen() {
     let (theme, text) = setup();
@@ -1258,11 +1254,9 @@ fn the_drop_point_stands_off_a_stem_on_its_pen() {
     );
 }
 
-/// At scale 2 a field's selection recolours its text without moving any of it: drawn in mono,
-/// the selected field with its highlight read as the window and its white as ink is the field
-/// drawn unselected, whatever char ends the selection. The highlight reaches a pixel past the
-/// rows and the columns the selected glyphs ink, and past it that holds in the device columns
-/// they ink, drawn alone, where only their own ink is white.
+/// In mono, with the highlight read as the window and its white as ink, the selected field is the
+/// unselected one. The highlight reaches a pixel past the glyphs' ink; past it only the columns
+/// they ink are compared.
 #[test]
 fn a_field_selection_at_scale_2_recolours_its_text_in_place() {
     crate::pins::fonts();
@@ -1347,8 +1341,8 @@ fn a_field_selection_at_scale_2_recolours_its_text_in_place() {
     assert!(moved.is_empty(), "{}", moved.join("\n"));
 }
 
-/// At scale 2 a field's first glyph draws where it draws behind a space: the field's 1 px inside
-/// its frame is room for its ink, so typing in front of it moves it by whole advances.
+/// The field's 1 px inside its frame is room for the ink, so typing in front of a glyph moves it by
+/// whole advances.
 #[test]
 fn a_fields_first_glyph_at_scale_2_draws_where_it_draws_with_a_char_before_it() {
     crate::pins::fonts();
@@ -1429,8 +1423,6 @@ fn a_field_selection_at_scale_2_lights_its_glyph_whole_and_leaves_its_neighbour(
     );
 }
 
-/// A field's selection holds the selected glyphs' ink, descenders and `|` included, in its
-/// highlight and changes nothing off it, at scale 1 and 2.
 #[test]
 fn a_field_selection_holds_its_descenders_in_the_highlight() {
     crate::pins::fonts();
@@ -1506,9 +1498,6 @@ fn a_selected_descender_field_pins_at_scale_1_and_2() {
     crate::pins::check("controls/edit_selected_descenders", &got);
 }
 
-/// A field's caret before, between or after the glyphs of [`crate::paint::CARET_CASES`], with no
-/// selection or at either end of a one-char selection, flips none of their ink and stands off a
-/// selected glyph's lit ink, at scale 1 and 2.
 #[test]
 fn a_caret_beside_glyphs_leaves_their_ink_as_it_was() {
     crate::pins::fonts();
@@ -1572,8 +1561,8 @@ fn a_caret_beside_glyphs_leaves_their_ink_as_it_was() {
     );
 }
 
-/// A Classic combo drop button 16 x `h` grown for text size `pct`, at scale `d`, and the width
-/// and height of its arrow's ink in device px.
+/// A drop button 16 x `h` grown for text size `pct` at scale `d`, and its arrow's ink size in
+/// device px.
 fn drop_button(pct: u32, d: i32, h: i32) -> (Canvas, (i32, i32)) {
     let t = Theme::default().with_text_size(pct).scaled(d);
     let p = t.paint();
@@ -1861,8 +1850,7 @@ fn greyed_text_and_arrows_are_solid_grey_text_on_a_dark_face_and_etched_on_a_lig
     }
 }
 
-/// The sides of `r` whose first `depth` pixels in from the edge, at the side's middle, all show
-/// `face`.
+/// The sides of `r` whose first `depth` pixels in at the middle all show `face`.
 fn sides_lost_in(
     c: &Canvas,
     r: Rect,
@@ -1886,12 +1874,10 @@ fn sides_lost_in(
     .collect()
 }
 
-/// A drawn part's name, rect and the sides of it that must show.
+/// Name, rect, and the sides of it that must show.
 type Sides = (&'static str, Rect, &'static [&'static str]);
 
-/// The check box, greyed check box, radio, greyed radio, field, drop button, push button, group
-/// box, page, scrollbar, slider channel and slider thumb drawn at scale `s` on the face, each with its rect
-/// and the sides that must show.
+/// Every Classic control with an edge, drawn on the face, with the sides that must show.
 fn high_contrast_sheet(cs: &ColorScheme, text: &TextRenderer, s: i32) -> (Canvas, Vec<Sides>) {
     const ALL: &[&str] = &["top", "bottom", "left", "right"];
     let p = classic_paint(cs, s);

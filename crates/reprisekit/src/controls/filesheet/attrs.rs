@@ -70,13 +70,9 @@ const ADV_CHECK_X: i32 = 21;
 const ADV_DETAILS_X: i32 = 285;
 const ADV_OK_X: i32 = 213;
 
-/// The archive and index boxes stand for whether backups and search
-/// indexers take the file (`robots`, in that order: the freedesktop
-/// `user.xdg.robots.backup` and `.index` attributes), live, and
-/// three-state where a set's items differ. With `robots` None, the file
-/// system keeps no such attributes and both are greyed and unticked.
-/// Compress and encrypt have no file-system bit here that Reprise reads
-/// or writes, so they are always greyed and unticked.
+/// `robots` holds the `user.xdg.robots.backup` and `.index` attributes, in that order: None where
+/// the file system keeps none, which greys both boxes. Compress and encrypt have no bit here, so
+/// they are always greyed.
 pub fn advanced_form(
     subject: Subject,
     icon: Option<Canvas>,
@@ -122,9 +118,8 @@ pub fn advanced_form(
         ),
     ];
     for (((id, gap, title_id), title), y) in titles.into_iter().zip(grid.groups) {
-        // The title sits a pixel further left than `Control::Group` puts
-        // its own, so the frame goes in untitled and the title over the
-        // gap it punches.
+        // `Control::Group` would put the title a pixel further right, so the frame goes in untitled
+        // and the title over the gap it leaves.
         let tw = u.design(text.measure(title, false, px));
         let tx = ADV_GROUP_X + ADV_TITLE_DX;
         items.push(Item::group(

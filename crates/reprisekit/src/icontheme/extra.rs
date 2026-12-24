@@ -2,18 +2,17 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-/// Extensions looked for in an extra folder: those [`super::decode`] reads.
 const EXTENSIONS: [&str; 2] = ["png", "svg"];
 
-/// The most folders one tree lists; past it a folder shows no entries.
+/// Per tree; past it a folder shows no entries.
 pub const EXTRA_MAX_FOLDERS: usize = 64;
-/// The most entry names one listing keeps.
+/// Entry names one listing keeps.
 pub const EXTRA_MAX_ENTRIES: usize = 1024;
-/// The most files one [`ExtraTree::files`] returns.
+/// Files one [`ExtraTree::files`] returns.
 pub const EXTRA_MAX_FILES: usize = 32;
 
-/// An extra icon folder (a tray item's `IconThemePath`), searched as the base of a `hicolor`
-/// tree and then flat. `list(dir, max)` gives at most `max` entry names, once per folder.
+/// A tray item's `IconThemePath`, searched as the base of a `hicolor` tree and then flat. `list`
+/// gives at most the asked number of a folder's entry names, once per folder.
 pub struct ExtraTree<F> {
     base: PathBuf,
     list: F,
@@ -21,7 +20,7 @@ pub struct ExtraTree<F> {
     unlisted: HashSet<OsString>,
 }
 
-/// A `hicolor` size folder: its device px (`NxN@S` is N*S), or None for `scalable`.
+/// A size folder's device px (`NxN@S` is N*S), or None for `scalable`.
 type SizeDir = (OsString, Option<i32>);
 
 impl<F: FnMut(&Path, usize) -> HashSet<OsString>> ExtraTree<F> {
@@ -44,8 +43,8 @@ impl<F: FnMut(&Path, usize) -> HashSet<OsString>> ExtraTree<F> {
             .or_insert_with(|| list(dir, EXTRA_MAX_ENTRIES))
     }
 
-    /// Up to [`EXTRA_MAX_FILES`] files `name` (no extension) may be for `px`, best first:
-    /// `hicolor/<size>/<context>/` exact, `scalable`, closest bigger, closest smaller; then flat.
+    /// Files `name` (no extension) may be for `px`, best first: `hicolor/<size>/<context>/` exact,
+    /// `scalable`, closest bigger, closest smaller; then flat.
     pub fn files(&mut self, name: &str, px: i32) -> Vec<PathBuf> {
         let files = EXTENSIONS.map(|ext| OsString::from(format!("{name}.{ext}")));
         let base = self.base.clone();
@@ -55,7 +54,7 @@ impl<F: FnMut(&Path, usize) -> HashSet<OsString>> ExtraTree<F> {
                 .map(|f| dir.join(f))
                 .collect()
         };
-        // Listed first so the tree's folders can't use up the listings before it.
+        // First, so the tree's folders can't use up the listings.
         let flat = found_in(self, &base);
         let hicolor = base.join("hicolor");
         let mut sizes: Vec<SizeDir> = (self.entries(&hicolor).iter())
@@ -80,7 +79,7 @@ impl<F: FnMut(&Path, usize) -> HashSet<OsString>> ExtraTree<F> {
     }
 }
 
-/// `Some(Some(px))` for `NxN` or `NxN@S`, `Some(None)` for `scalable`, None for anything else.
+/// `Some(None)` for `scalable`, None for a folder that names no size.
 fn size_of_dir(dir: &OsStr) -> Option<Option<i32>> {
     let dir = dir.to_str()?;
     if dir == "scalable" {
@@ -95,7 +94,7 @@ fn size_of_dir(dir: &OsStr) -> Option<Option<i32>> {
         .map(Some)
 }
 
-/// Where a size folder of `size` device px (None: scalable) goes in the search for `px`.
+/// The size folder's place in the search for `px`, lowest first.
 fn rank(size: Option<i32>, px: i32) -> (u8, i32) {
     match size {
         Some(s) if s == px => (0, 0),

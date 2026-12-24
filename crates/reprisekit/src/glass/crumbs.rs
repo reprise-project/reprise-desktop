@@ -1,22 +1,22 @@
-//! Glass's breadcrumb address parts: the field's frame, translucent on the frame's glass and
-//! white while editing, and the box a segment, chevron or field button lights in.
+//! Glass's breadcrumb address parts: the field's frame, and the box a segment, chevron or field
+//! button lights in.
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, centre, draw, premul};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-/// The field's frame states, in atlas order.
+/// In atlas order.
 const FIELD_STATES: [State; 3] = [State::Normal, State::Hot, State::Focused];
-/// A box's states: lit, pressed or its menu open, and the grey of a lit box's partner.
+/// Lit, pressed or its menu open, and the grey of a lit box's partner.
 const BOX_STATES: [State; 3] = [State::Hot, State::Pressed, State::Checked];
 
 const FIELD_W: i32 = 7;
 const FIELD_H: i32 = 22;
 const BOX_W: i32 = 7;
-/// A box fills the field inside its frame's top and bottom lines.
+/// Inside the field frame's top and bottom lines.
 const BOX_H: i32 = FIELD_H - 2;
-/// Rows a box keeps at its top and bottom when it stretches: the gloss's split stays put.
+/// Rows kept when a box stretches, so the gloss's split stays put.
 const BOX_TOP: i32 = 11;
 const BOX_BOTTOM: i32 = 2;
 
@@ -29,14 +29,13 @@ pub(super) const fn rgb(r: u8, g: u8, b: u8) -> Px {
 const FIELD_EDGE: [(f64, Px); 2] = [(0.0, rgb(0x31, 0x3E, 0x4B)), (21.0, rgb(0x64, 0x7E, 0x99))];
 const FIELD_EDGE_FOCUSED: [(f64, Px); 2] =
     [(0.0, rgb(0x3D, 0x7B, 0xAD)), (21.0, rgb(0xB7, 0xD9, 0xED))];
-/// White over the glass: the face, its 1 px inner line, at rest and lit. Editing is opaque.
+/// White over the glass, at rest and lit. Editing is opaque.
 const FIELD_FACE_ALPHA: u8 = 150;
 const FIELD_FACE_HOT_ALPHA: u8 = 217;
 const FIELD_LINE_ALPHA: u8 = 215;
 const FIELD_LINE_HOT_ALPHA: u8 = 235;
 
-/// The field's edge at rest and while editing, and the white of its face and inner line at
-/// rest and lit.
+/// `face` and `line` are the white's alpha at rest and lit.
 pub(super) struct FieldInks {
     pub edge: [(f64, Px); 2],
     pub edge_focused: [(f64, Px); 2],
@@ -53,11 +52,11 @@ const FIELD: FieldInks = FieldInks {
 
 struct BoxInks {
     edge: Px,
-    /// The 1 px line inside the edge, down the box.
+    /// Inside the edge, down the box.
     line: [(f64, Px); 2],
-    /// The gloss, its two halves split at [`SPLIT`].
+    /// The gloss, split at [`SPLIT`].
     face: [(f64, Px); 4],
-    /// A pressed box's shade down its top and left: the two lines inside the edge.
+    /// Down a pressed box's top and left: the two lines inside the edge.
     shade: Option<[Px; 2]>,
 }
 
@@ -99,7 +98,7 @@ const PARTNER: BoxInks = BoxInks {
     shade: None,
 };
 
-/// The parts and their painters, each painted the first time it is drawn.
+/// Painted the first time its part is drawn.
 type Paint = fn(i32) -> PartImage;
 
 pub fn painters() -> [(Part, Paint); 2] {
@@ -133,7 +132,6 @@ pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
     .at_scale(d)
 }
 
-/// The field: a 1 px edge darker at the top, a light line inside it and a white face.
 fn field_frame(inks: &FieldInks, state: State, d: i32) -> Canvas {
     let (edge, face, line) = match state {
         State::Focused => (inks.edge_focused, 255, 255),
@@ -162,8 +160,7 @@ fn box_part(d: i32) -> PartImage {
     .at_scale(d)
 }
 
-/// A box: an edge down each side only (the field's own lines close it at the top and bottom),
-/// a light line inside, and a gloss split across the middle.
+/// An edge down each side only: the field's own lines close it at the top and bottom.
 fn box_frame(inks: &BoxInks, d: i32) -> Canvas {
     draw(BOX_W, BOX_H, d, |x, y| {
         let (col, row) = (x as i32 / d, y as i32 / d);
@@ -185,7 +182,7 @@ fn box_frame(inks: &BoxInks, d: i32) -> Canvas {
     })
 }
 
-/// How many whole px (`col`, `row`) lies in from the edge of a `w` x `h` rect.
+/// Whole px in from the edge of a `w` x `h` rect.
 fn ring_of(col: i32, row: i32, w: i32, h: i32) -> i32 {
     col.min(row).min(w - 1 - col).min(h - 1 - row)
 }

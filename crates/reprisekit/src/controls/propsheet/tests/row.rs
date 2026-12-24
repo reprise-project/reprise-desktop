@@ -35,7 +35,6 @@ fn trail(s: &mut PropSheet) {
     );
 }
 
-/// [`link_sheet`] with the row on under Glass light, laid out at 100%.
 fn row_sheet(theme: &Theme) -> PropSheet {
     let mut s = link_sheet();
     s.drawn_with(&theme.paint());
@@ -108,7 +107,6 @@ fn a_tab_sheet_takes_no_row() {
     assert_eq!(s.row_height(), 0);
 }
 
-/// Without the row a sheet keeps no history: the side buttons and Alt+Left leave the tab open.
 #[test]
 fn a_sheet_without_the_row_keeps_no_history() {
     let mut s = sheet(&["General", "Advanced"], (398, 424));
@@ -340,7 +338,6 @@ fn alt_d_and_f4_stay_the_pages_where_it_uses_them() {
     );
 }
 
-/// Tab runs the address, the search field, the list, the page and its buttons, and back.
 #[test]
 fn tab_runs_address_search_list_page() {
     let theme = glass_theme(glass::Mode::Light);
@@ -384,8 +381,6 @@ fn esc_in_the_address_hands_the_keyboard_to_the_page() {
     assert_eq!(focused(&s), Some("check"));
 }
 
-/// With a link row picked, Esc and Shift+Tab out of the address land on the cleared page's
-/// buttons, never on the hidden page's controls.
 #[test]
 fn esc_in_the_address_under_a_picked_link_hands_the_keyboard_to_ok() {
     let theme = glass_theme(glass::Mode::Light);
@@ -463,8 +458,6 @@ fn draw_glass(s: &PropSheet, theme: &Theme, k: i32) -> Canvas {
     c
 }
 
-/// The row over the glass at rest, with a crumb hot, with Back live and with the search typed,
-/// Glass light and dark at scale 1 and 2, and narrow, the crumbs folded into «.
 #[test]
 fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
     crate::pins::fonts();

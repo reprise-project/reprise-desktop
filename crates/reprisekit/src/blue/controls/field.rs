@@ -1,10 +1,7 @@
-//! The field frame's [`Part::EditBorder`] atlas: a 1 px line with square corners
-//! around edit boxes, combo fields, list boxes and list and tree views. Two 5x5
-//! frames stacked, Normal then Disabled, each a 2 px border (the line, then a
-//! ring just inside it). Normal's ring is clear so the caller's fill runs up to
-//! the line; Disabled is a greyed combo box's. Focus shows as the caret alone.
-//! A scheme with a `list_border` (silver, steel) gives list boxes, views and combo
-//! boxes [`Part::ListBorder`] instead.
+//! The field frame's [`Part::EditBorder`] atlas: a 1 px line with square corners, then a ring
+//! inside it, clear in Normal so the caller's fill runs up to the line. Focus shows as the caret
+//! alone. A scheme with a `list_border` (silver, steel) gives list boxes, views and combo boxes
+//! [`Part::ListBorder`] instead.
 
 use crate::blue::Tone;
 use crate::blue::scheme::Face;

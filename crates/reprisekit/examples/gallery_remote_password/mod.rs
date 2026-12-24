@@ -1,6 +1,4 @@
-//! The Remote Desktop password section of an account's Password page in each state, in
-//! Classic, Blue and Glass light and dark, written to
-//! `target/reprisekit-gallery-remote-password@<scale>.png`.
+//! The Remote Desktop password section of an account's Password page in each state.
 
 use crate::interfaces;
 use reprisekit::controls::form::{self, Form};

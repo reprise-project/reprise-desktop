@@ -36,7 +36,7 @@ pub struct SpotFit {
 }
 
 impl SpotFit {
-    /// The light over a `w` x `h` frame, in design px.
+    /// `w` x `h` in design px.
     pub fn in_colour(&self, glow: Option<Color>, w: f32, h: f32) -> SpotLight {
         SpotLight {
             layers: [self.halo, self.core].map(|l| LitLayer::new(&l, glow, w, h)),
@@ -50,7 +50,7 @@ pub struct SpotLight {
 }
 
 impl SpotLight {
-    /// `under` lit through gain `g`, `x` design px right of the spot's centre and `y` below the frame's top.
+    /// `x` is design px right of the spot's centre, `y` below the frame's top.
     #[inline]
     pub fn light(&self, under: u32, g: f32, x: f32, y: f32) -> u32 {
         if g == 0.0 {
@@ -90,7 +90,7 @@ impl LitLayer {
         }
     }
 
-    /// The share of the pixel under left through gain `g`, `(1 - alpha)^g`.
+    /// The share of the pixel under left: `(1 - alpha)^g`.
     #[inline(always)]
     fn unlit(&self, g: f64, x: f64, y: f64) -> f64 {
         let (dx, dy) = (x * self.rx, (y - self.foot) * self.ry);

@@ -1,5 +1,3 @@
-//! The taskbar drawn in the Classic look.
-
 use crate::art::logo;
 use crate::icon;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -9,8 +7,7 @@ use crate::theme::{ColorScheme, Theme};
 
 use super::widgets::draw_focus_ring;
 
-/// Whether Start shows its label: a side bar too narrow for the whole button and its label leaves
-/// the picture alone, centred.
+/// On a side bar too narrow for the whole button, Start shows its picture alone, centred.
 fn start_labelled(theme: &Theme, text: &TextRenderer, layout: &TaskbarLayout) -> bool {
     let room = layout.start.width - 21 * theme.scale.max(1);
     layout.start.width >= theme.metrics.start_button_width
@@ -44,8 +41,8 @@ pub(crate) fn start_ring(
     )
 }
 
-/// Draw into `canvas` sized to `layout` (already scaled to `theme.scale`). The
-/// hilight line and ^ are turned to `layout.edge`; the rest draws upright at the layout's rects.
+/// `canvas` is sized to `layout`, already scaled to `theme.scale`. The hilight line and ^ turn to
+/// `layout.edge`; the rest draws upright.
 pub fn draw_taskbar(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -385,8 +382,8 @@ pub fn draw_taskbar(
     }
 }
 
-/// Task slot `slot` as the button in front and, for a `stack` of two or more windows, the button
-/// behind it, showing [`TaskbarShape::stack_room`] px past the front one.
+/// The button in front and, for a `stack` of two or more, the one behind it,
+/// [`TaskbarShape::stack_room`] px past the front one.
 fn stacked(slot: Rect, stack: u8, s: i32) -> (Rect, Option<Rect>) {
     if stack < 2 {
         return (slot, None);
@@ -399,8 +396,7 @@ fn stacked(slot: Rect, stack: u8, s: i32) -> (Rect, Option<Rect>) {
     )
 }
 
-/// A thin quick-launch or tray cell: sunken when `down`, else raised when `hot`. Returns how far
-/// its content moves right and down.
+/// A quick-launch or tray cell; returns how far its content moves right and down.
 fn thin_cell(c: &mut Canvas, cs: &ColorScheme, r: Rect, down: bool, hot: bool, s: i32) -> i32 {
     if down {
         c.edge_t(r, EdgeStyle::ThinSunken, cs, s);

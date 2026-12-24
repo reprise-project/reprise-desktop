@@ -490,7 +490,6 @@ render_elements! {
 
 const PROFILES: [Profile; 4] = [Profile::Ink, Profile::Glow, Profile::Sparks, Profile::Neon];
 
-/// A `w` x `h` opaque texture, `f` giving each pixel.
 fn picture(r: &mut GlesRenderer, w: i32, h: i32, f: impl Fn(i32, i32) -> [u8; 3]) -> GlesTexture {
     let mut bytes = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
@@ -503,7 +502,6 @@ fn picture(r: &mut GlesRenderer, w: i32, h: i32, f: impl Fn(i32, i32) -> [u8; 3]
         .unwrap()
 }
 
-/// Draws `el` on a `w` x `h` output and reads it back RGB, row by row.
 fn shoot(r: &mut GlesRenderer, el: FluidElement, w: i32, h: i32) -> Vec<[u8; 3]> {
     let mut target: GlesTexture = r.create_buffer(Fourcc::Abgr8888, (w, h).into()).unwrap();
     let mut tracker = OutputDamageTracker::new((w, h), 1.0, Transform::Normal);
@@ -527,7 +525,6 @@ fn shoot(r: &mut GlesRenderer, el: FluidElement, w: i32, h: i32) -> Vec<[u8; 3]>
         .collect()
 }
 
-/// Shades `p` as `profile` and draws it over `wall` at `level`.
 fn render(
     r: &mut GlesRenderer,
     fx: &FluidFx,
@@ -705,13 +702,13 @@ fn glow_is_brighter_on_edges_than_inside() {
     );
 }
 
-/// The share of the dye grid holding at least `dye` in some channel.
+/// The share of the dye grid holding at least `least` in some channel.
 fn covered(dye: &[[f32; 4]], least: f32) -> f32 {
     dye.iter().filter(|t| max_channel(**t) >= least).count() as f32 / dye.len() as f32
 }
 
-/// Three fingers circling twice in `secs` on a 1920x1080 output, 120 Hz events and 60 Hz
-/// frames, then `drift` seconds with no input; the dye at the end.
+/// Three fingers circling twice in `secs`, 120 Hz events and 60 Hz frames, then `drift` seconds
+/// with no input; the dye at the end.
 fn stir_three(
     r: &mut GlesRenderer,
     fx: &FluidFx,
@@ -822,7 +819,6 @@ fn chroma(c: [u8; 3]) -> f32 {
     (c.iter().max().unwrap() - c.iter().min().unwrap()) as f32
 }
 
-/// Share of `px` for which `f` holds.
 fn share(px: &[[u8; 3]], f: impl Fn(&[u8; 3]) -> bool) -> f32 {
     px.iter().filter(|c| f(c)).count() as f32 / px.len() as f32
 }

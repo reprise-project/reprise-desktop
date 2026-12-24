@@ -39,8 +39,7 @@ fn white(from: [f32; 2], to: [f32; 2], width: f32) -> Stroke {
     }
 }
 
-/// Draw `strokes` at `at` on a `W` x `H` output turned by `t` over black, read back upright: the red
-/// channel per pixel, row by row.
+/// Read back upright: the red channel per pixel, row by row.
 fn shoot(
     r: &mut GlesRenderer,
     fx: &StrokeFx,

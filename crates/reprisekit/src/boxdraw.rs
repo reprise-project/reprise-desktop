@@ -1,22 +1,19 @@
-//! Box-drawing and block-element characters (U+2500..U+259F) drawn from geometry as coverage
-//! masks filling a whole cell, so lines in neighbouring cells meet without a gap.
+//! Box-drawing and block-element characters (U+2500..U+259F) as coverage masks that fill a whole
+//! cell, so lines in neighbouring cells meet.
 
 use crate::shape;
 
-/// Whether [`mask`] draws `ch`.
 pub fn covers(ch: char) -> bool {
     ('\u{2500}'..='\u{259F}').contains(&ch)
 }
 
-/// A light line's width in device px for a cell `h` device px tall at `scale`: whole design
-/// pixels, so scale 2 doubles it.
+/// A light line's width in device px, whole design pixels, for a cell `h` device px tall.
 pub fn light(h: i32, scale: i32) -> i32 {
     let s = scale.max(1);
     s * (h / s / 16).max(1)
 }
 
-/// `ch`'s coverage (0..=255) over a `w` x `h` device-pixel cell at `scale`, row by row; `None`
-/// outside U+2500..U+259F.
+/// `ch`'s coverage, row by row, over a `w` x `h` device px cell; `None` outside U+2500..U+259F.
 pub fn mask(ch: char, w: i32, h: i32, scale: i32) -> Option<Vec<u8>> {
     if !covers(ch) || w <= 0 || h <= 0 {
         return None;
@@ -45,7 +42,6 @@ struct Mask {
 }
 
 impl Mask {
-    /// Cover x0..x1 by y0..y1 fully, cut to the cell.
     fn fill(&mut self, (x0, x1): (i32, i32), (y0, y1): (i32, i32), cov: u8) {
         let (x0, x1) = (x0.clamp(0, self.w), x1.clamp(0, self.w));
         for y in y0.clamp(0, self.h)..y1.clamp(0, self.h) {
@@ -65,7 +61,6 @@ impl Mask {
     }
 }
 
-/// An arm's weight.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum W {
     None,
@@ -74,8 +69,8 @@ enum W {
     Double,
 }
 
-/// Up, right, down and left arm weights for U+2500..U+257F, `0` none, `1` light, `2` heavy,
-/// `3` double; `----` is drawn some other way (dashes, arcs, diagonals).
+/// Up, right, down and left arm weights for U+2500..U+257F: `0` none, `1` light, `2` heavy, `3`
+/// double; `----` is drawn some other way.
 const ARMS: &str = concat!(
     "0101,0202,1010,2020,----,----,----,----,",
     "----,----,----,----,0110,0210,0120,0220,",
@@ -111,14 +106,13 @@ fn arms(c: u32) -> Option<[W; 4]> {
     Some(out)
 }
 
-/// The `t`-wide span centred in `len`.
 fn span(len: i32, t: i32) -> (i32, i32) {
     let s = (len - t) / 2;
     (s, s + t)
 }
 
-/// Lines from the cell's middle to its edges; a double arm is two light strokes a light stroke
-/// apart, whose inner strokes stop at another double arm's near stroke and outer ones at its far.
+/// A double arm is two light strokes a light stroke apart; its inner strokes stop at another double
+/// arm's near stroke, its outer ones at the far one.
 fn lines(m: &mut Mask, [up, right, down, left]: [W; 4], lt: i32) {
     let ht = lt * 2;
     let thick = |a: W| match a {
@@ -184,7 +178,7 @@ fn lines(m: &mut Mask, [up, right, down, left]: [W; 4], lt: i32) {
     }
 }
 
-/// Dashed lines: U+2504..U+250B (three and four dashes) and U+254C..U+254F (two).
+/// U+2504..U+250B (three and four dashes) and U+254C..U+254F (two).
 fn dashes(m: &mut Mask, c: u32, lt: i32) {
     let (n, i) = match c {
         0x2504..=0x2507 => (3, c - 0x2504),
@@ -206,7 +200,7 @@ fn dashes(m: &mut Mask, c: u32, lt: i32) {
     }
 }
 
-/// Rounded corners U+256D..U+2570: a quarter circle joining the light arms.
+/// Rounded corners U+256D..U+2570.
 fn arc(m: &mut Mask, c: u32, lt: i32) {
     let (sx, sy) = match c {
         0x256D => (1.0, 1.0),
@@ -221,7 +215,7 @@ fn arc(m: &mut Mask, c: u32, lt: i32) {
     let rx = if sx > 0.0 { w - cx } else { cx };
     let ry = if sy > 0.0 { h - cy } else { cy };
     let lt = f64::from(lt);
-    // Short of the edge so the arm leaves the cell straight and meets its neighbour's line.
+    // Short of the edge, so the arm leaves the cell straight.
     let r = (rx.min(ry) - lt).max(1.0);
     let (ox, oy) = (cx + sx * r, cy + sy * r);
     let edge_y = if sy > 0.0 { h + 1.0 } else { -1.0 };
@@ -235,7 +229,7 @@ fn arc(m: &mut Mask, c: u32, lt: i32) {
     m.paint(|x, y| shape::stroke(x, y, &pts, lt));
 }
 
-/// Diagonals U+2571..U+2573, corner to corner.
+/// U+2571..U+2573.
 fn diagonal(m: &mut Mask, c: u32, lt: i32) {
     let (w, h) = (f64::from(m.w), f64::from(m.h));
     let lt = f64::from(lt);
@@ -254,7 +248,7 @@ fn diagonal(m: &mut Mask, c: u32, lt: i32) {
     });
 }
 
-/// Block elements U+2580..U+259F: eighths, halves, quadrants and shades.
+/// U+2580..U+259F.
 fn block(m: &mut Mask, c: u32) {
     let (w, h) = (m.w, m.h);
     let eighth = |len: i32, k: i32| (len * k + 4) / 8;

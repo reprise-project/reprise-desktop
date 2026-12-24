@@ -1,7 +1,6 @@
 use super::*;
 
-/// A closed combo still lists its rows with the picked one selected,
-/// which is where a reader takes the combo's value from.
+/// A reader takes the combo's value from its selected row.
 #[test]
 fn a_closed_combo_lists_its_rows_with_the_pick_selected() {
     use crate::access::{ROOT, Tree};
@@ -21,8 +20,6 @@ fn a_closed_combo_lists_its_rows_with_the_pick_selected() {
     assert_eq!(picked, ["gles2"]);
 }
 
-/// A notch over a focused closed combo picks the next item down or up;
-/// past either end, or without the focus, it does nothing.
 #[test]
 fn the_wheel_over_a_focused_closed_combo_steps_its_pick() {
     let items = ["a", "b", "c", "d"];
@@ -77,8 +74,6 @@ fn the_rows_of_a_notch_over_one_combo_do_not_count_over_another() {
     assert_eq!(f.wheel(on, 2), Event::Changed("two"));
 }
 
-/// With the list open the wheel scrolls it, wherever the pointer is,
-/// and leaves the pick alone.
 #[test]
 fn a_hosted_combo_list_draws_alone_as_in_the_form_and_is_hit_where_it_was_put() {
     use crate::controls::hosted::{Anchor, Hosted};
@@ -174,7 +169,6 @@ fn a_hosted_colour_popup_draws_alone_as_in_the_form_and_is_hit_where_it_was_put(
             "{look:?}: the form leaves the popup out"
         );
         f.place(0, (300, 400));
-        // The second swatch: 5 + 23 px in, 5 px down from the popup's top.
         f.click(at(&f, 300 + 5 + 23 + 9, 400 + 5 + 9));
         let Control::Color(b) = &f.items[0].control else {
             unreachable!()
@@ -204,8 +198,6 @@ fn the_wheel_scrolls_an_open_combo_list() {
     assert!(f.popup_open(), "the list stays open");
 }
 
-/// An open combo's highlight follows the pointer down its list, past
-/// a greyed row, and the pick stays until a click.
 #[test]
 fn an_open_combo_highlight_follows_the_pointer() {
     let mut item = Item::combo("c", 10, 10, 120, &["a", "b", "c", "d"], 4);
@@ -371,8 +363,6 @@ fn an_open_list_alone_lights_under_the_pointer() {
     assert_eq!(f.label_tip().as_deref(), Some(LONG), "with the list closed");
 }
 
-/// An open form combo's list is as wide as its longest row, at scale 1 and 2: drawn, hit and
-/// hosted alike, and moved left to stay inside the canvas when the field sits near its edge.
 #[test]
 fn an_open_form_combo_list_takes_its_longest_row_inside_the_canvas() {
     use crate::controls::hosted::Hosted;

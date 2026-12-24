@@ -1,6 +1,5 @@
 //! The pages a list sheet showed this session, for Back, Forward and the recent places drop.
 
-/// The most pages Back reaches; an older one leaves the history.
 const DEPTH: usize = 16;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,7 +33,6 @@ impl History {
         }
     }
 
-    /// Start over at `open`, nothing behind or ahead.
     pub fn forget(&mut self, open: usize) {
         *self = History {
             at: open,
@@ -67,8 +65,7 @@ impl History {
         Some(self.at)
     }
 
-    /// The recent places drop's rows, the farthest ahead first and the farthest behind last, each
-    /// with the [`History::step`] that reaches it; the open page's step is 0.
+    /// The recent places drop's rows, farthest ahead first, each with its [`History::step`].
     pub fn rows(&self) -> Vec<(usize, isize)> {
         let ahead =
             (self.ahead.iter().enumerate()).map(|(i, &p)| (p, (self.ahead.len() - i) as isize));

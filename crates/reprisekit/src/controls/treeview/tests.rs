@@ -21,7 +21,6 @@ fn tree() -> TreeView {
     }
 }
 
-/// The rows are built once per tree shape and shared until a node opens or closes.
 #[test]
 fn visible_rows_are_shared_until_the_shape_changes() {
     let mut tv = tree();
@@ -39,7 +38,6 @@ fn visible_rows_are_shared_until_the_shape_changes() {
     assert!(tv.visible().len() == c.len() + 1, "a new sibling rebuilds");
 }
 
-/// Rows cached for another shape of the same size are rebuilt.
 #[test]
 fn visible_rebuilds_rows_left_from_another_shape() {
     let tv = tree();
@@ -150,7 +148,6 @@ fn collapsing_a_grandparent_selects_it() {
     );
 }
 
-/// The Open With style: 18 px rows, no expander, the icon 3 px into its level.
 #[test]
 fn plain_style_has_18_px_rows_and_no_expanders() {
     let mut tv = tree();
@@ -258,9 +255,6 @@ fn draws_boxes_lines_and_the_selection() {
     assert_eq!(c.get(tx - 1, b.y + 2 * ROW_H + 8), cs.hilight.argb());
 }
 
-/// At a grown text size the rows grow with the text and the expander box grows by the text's
-/// whole multiple (9 px, 18 at 200%), centred on the taller row and on its column; hit and the
-/// selection band follow the grown pitch.
 #[test]
 fn grown_text_grows_the_rows_and_the_box() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -306,7 +300,6 @@ fn grown_text_grows_the_rows_and_the_box() {
     }
 }
 
-/// An expanded node blits `open_icon`, a collapsed one `icon`, as different pixels.
 #[test]
 fn an_expanded_node_blits_its_open_icon() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -368,7 +361,6 @@ fn a_drop_hilight_draws_an_unselected_row_selected() {
     assert_ne!(c.get(tx - 2, b.y + 2 * ROW_H), cs.hilight_text.argb());
 }
 
-/// A tree that lacks the focus shows its pick in the face colour with no ring.
 #[test]
 fn an_inactive_selection_draws_in_the_face_colour() {
     let (theme, text) = (Theme::default(), TextRenderer::load(&FontConfig::default()));
@@ -378,7 +370,7 @@ fn an_inactive_selection_draws_in_the_face_colour() {
     tv.focus_ring = true;
     let r = Rect::new(0, 0, 200, 60);
     let lay = layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC);
-    // (fill, ring): fill is inside the highlight past "Desktop"'s glyphs; ring is the highlight's top-left corner, always a dot of `draw_focus_ring`'s pattern.
+    // `ring` is the highlight's top-left corner, always a dot of `draw_focus_ring`'s pattern.
     let probe = |tv: &TreeView| {
         let mut c = Canvas::new(200, 60);
         draw(&mut c, &text, &classic_paint(cs, 1), tv, &lay, None, 11);
@@ -413,9 +405,6 @@ fn an_inactive_selection_draws_in_the_face_colour() {
     );
 }
 
-/// Labels wider than the body bring the horizontal scrollbar, which hits
-/// and scrolls like `listview`'s; `layout` measures labels once and reuses
-/// the width until a label, the size or the rows change.
 #[test]
 fn layout_reuses_the_measured_width_until_a_label_changes() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -445,7 +434,6 @@ fn layout_reuses_the_measured_width_until_a_label_changes() {
     );
 }
 
-/// A look with a 17 px scrollbar lays both bars out 17 px thick, and the body gives up 17 px to each.
 #[test]
 fn a_17_px_scrollbar_takes_17_px_off_the_body_each_way() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -465,9 +453,6 @@ fn a_17_px_scrollbar_takes_17_px_off_the_body_each_way() {
     assert_eq!(hb, Rect::new(2, 41, 129, 17));
 }
 
-/// A tree whose widest row collapses away or whose pane widens, scrolled
-/// to the far end, draws and hits as if scrolled to its new far end (0
-/// once the rows fit), with no blank past it.
 #[test]
 fn a_narrower_tree_holds_its_sideways_scroll_to_the_widest_row() {
     let theme = Theme::default();
@@ -592,8 +577,6 @@ fn wide_labels_bring_the_horizontal_scrollbar() {
     assert_eq!(tv.hit(&lay, bx + INDENT, y), Hit::Row(2));
 }
 
-/// A tree that scrolls sideways draws a long label whole, clipped at the body's edge: the narrow
-/// tree's rows match a roomy tree's across the narrow body, with no "..." at the edge.
 #[test]
 fn a_sideways_scrolling_tree_clips_a_long_label_instead_of_cutting_it() {
     let theme = Theme::default();
@@ -626,7 +609,7 @@ fn a_sideways_scrolling_tree_clips_a_long_label_instead_of_cutting_it() {
     }
 }
 
-/// A folder icon and its open twin, as solid blocks so a test can find their columns.
+/// Solid blocks, so a test can find their columns.
 fn icons() -> (Canvas, Canvas) {
     let mut shut = Canvas::new(ICON_PX as u32, ICON_PX as u32);
     shut.fill_rect(Rect::new(0, 0, ICON_PX, ICON_PX), Color::rgb(255, 224, 123));
@@ -635,7 +618,6 @@ fn icons() -> (Canvas, Canvas) {
     (shut, open)
 }
 
-/// The Folders tree is flat: no sunken edge, its whole rect white, rows from the rect's top. The connector-line tree keeps its 2 px edge.
 #[test]
 fn the_explorer_style_draws_no_edge() {
     let theme = Theme::default();
@@ -659,11 +641,6 @@ fn the_explorer_style_draws_no_edge() {
     assert_eq!((lay.body.x, lay.body.y), (0, 0));
 }
 
-/// `Style::Explorer`'s pixels, client-local: the white body starts at x 1.
-/// "Desktop" inks its icon at x 5..20 with nothing left of it and its label
-/// from x 26. The selected "My Documents" at depth 1 has the 9 px box at
-/// x 9..17, its icon at x 24..39 and its band from x 43. "Downloads"
-/// (depth 2) inks its icon at x 43..58 and its label from x 64.
 #[test]
 fn explorer_style_lands_on_its_pixels() {
     const BODY_X: i32 = 1;
@@ -781,9 +758,6 @@ fn explorer_style_lands_on_its_pixels() {
     );
 }
 
-/// `Style::Picker`'s pixels, body-relative: "Desktop" inks its icon from x
-/// 3 with no box and its label from x 24; "My Documents" at depth 1 has
-/// its 9 px box at x 7..15, icon from x 22, band from x 41, label from 43.
 #[test]
 fn picker_style_lands_on_its_pixels() {
     crate::pins::fonts();
@@ -855,7 +829,6 @@ fn picker_style_lands_on_its_pixels() {
     );
 }
 
-/// A picked "My Documents" at depth 1: the band covers the 17 px row from 2 px before the label to 5 px past its text, capitals 5 px below the top, in `Plain`'s 18 px row as in 17 px ones.
 #[test]
 fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
     let theme = Theme::default();
@@ -912,7 +885,6 @@ fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
     }
 }
 
-/// `Style::Classic` keeps its lines and root expander column; the `Style::Explorer` geometry is opt-in.
 #[test]
 fn the_classic_style_keeps_its_lines_and_root_box() {
     let theme = Theme::default();
@@ -1042,7 +1014,6 @@ fn an_outline_without_icons_starts_each_label_where_its_icon_would() {
     );
 }
 
-/// A click in the shell's trees selects and opens a row, closing the old selection and its ancestors up to the first the new row sits under, and asks for a never-opened row's children. A connector-line tree only selects.
 #[test]
 fn a_click_opens_the_row_and_closes_the_old_branch() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -1089,7 +1060,6 @@ fn a_click_opens_the_row_and_closes_the_old_branch() {
     assert!(open(&classic, &[0, 1]), "nor the old one close");
 }
 
-/// A click that closes a long branch above the view scrolls back so the view ends at the last row.
 #[test]
 fn a_click_that_closes_a_long_branch_keeps_the_view_full() {
     let mut b = Node::new("B", true);
@@ -1112,8 +1082,6 @@ fn a_click_that_closes_a_long_branch_keeps_the_view_full() {
     assert_eq!(tv.top, 0, "A, B and C all show");
 }
 
-/// The pointer on a row's icon or label makes it hot, and under a boxing look the tree tracks the
-/// row it is over; past the label, off the rows or in a non-tracking tree, nothing is hot.
 #[test]
 fn the_icon_or_label_under_the_pointer_is_hot() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -1154,7 +1122,6 @@ fn the_icon_or_label_under_the_pointer_is_hot() {
     assert_eq!(tv.hot, None, "a connector-line tree does not track");
 }
 
-/// A scroll with the pointer at rest takes the hot row away: nothing is hot until it moves.
 #[test]
 fn a_scroll_leaves_no_row_hot() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -1202,8 +1169,6 @@ fn a_revealed_row_scrolls_in_as_the_last_row_and_stays_unpicked() {
     assert!(!tv.reveal(31, &lay), "past the last row");
 }
 
-/// A tree lifted past its end keeps its top for a click or a reveal on a row it shows and for a
-/// scroll down, and scrolls up from where it is.
 #[test]
 fn a_lifted_tree_stays_past_its_end_until_it_scrolls_up() {
     let mut b = Node::new("B", true);
@@ -1326,7 +1291,6 @@ fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
     );
 }
 
-/// A hot label is drawn in `hot_light` and underlined 2 px below its ink's lowest row, as wide as its text; on the selection's band the underline takes the band's ink.
 #[test]
 fn a_hot_label_is_underlined_in_the_hot_colour() {
     let theme = Theme::default();
@@ -1379,10 +1343,6 @@ fn a_hot_label_is_underlined_in_the_hot_colour() {
     assert_eq!(c.get(label, ul), cs.hilight_text.argb(), "on the band");
 }
 
-/// The rename box over "Programs" (picker style, depth 2, label at
-/// body.x + 62): a 1 px black ring the row's 17 px tall from 5 px left of the
-/// label, the name on the highlight's 13 rows from the box's third, the
-/// caret after it and 15 px of white to the right edge.
 #[test]
 fn the_rename_box_rings_the_row_and_keeps_the_labels_place() {
     let theme = Theme::default();
@@ -1435,7 +1395,6 @@ fn the_rename_box_rings_the_row_and_keeps_the_labels_place() {
     );
 }
 
-/// Scrolled to "Programs", the first row still carries "Local Disk"'s line down to "Recycle Bin", 27 px into the body.
 #[test]
 fn a_scrolled_classic_tree_keeps_its_ancestors_lines() {
     let theme = Theme::default();
@@ -1468,7 +1427,6 @@ fn a_scrolled_classic_tree_keeps_its_ancestors_lines() {
     );
 }
 
-/// Writes target/treeview-preview.png: `Style::Explorer` left, `Style::Classic` right.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_treeview() {
@@ -1536,11 +1494,6 @@ fn a_blue_trees_lit_bar_part_draws_hot() {
     );
 }
 
-/// Draws a tree whose nodes carry icons in each style and look at 100-200% text, scale 1 and 2:
-/// the icon column grows with the text, each icon stands whole in its row where the layout puts
-/// it, a label starts its style's gap past the grown icon with no ink of its own before it, a
-/// child's expander sits under its parent's icon's middle, and no line's ink is cut. A tree
-/// without icons keeps the 100% column. Hashes each tree at 200%.
 #[test]
 fn icons_grow_with_the_text_and_labels_clear_them() {
     use crate::interface::Interface;
@@ -1865,7 +1818,7 @@ fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
     crate::pins::check("controls/treeview_glass_greyed_on_selection", &got);
 }
 
-/// A chain of `depth` folders under one root, each named long, the deepest selected.
+/// `depth` long-named folders under one root, the deepest selected.
 fn deep(depth: usize, style: Style) -> TreeView {
     let mut node = Node::new("a_rather_long_directory_name_number_20", false);
     for n in (0..depth).rev() {
@@ -1879,8 +1832,7 @@ fn deep(depth: usize, style: Style) -> TreeView {
     tv
 }
 
-/// A follow with the selection where the last follow left it (a relist of the same folder) keeps
-/// the sideways scroll the user put the tree at; a moved selection scrolls sideways to its row.
+/// A relist of the same folder keeps the sideways scroll the user put the tree at.
 #[test]
 fn follow_keeps_the_sideways_scroll_until_the_selection_moves() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -1939,8 +1891,6 @@ fn follow_scrolls_sideways_to_a_deep_selected_folder() {
     }
 }
 
-/// A tree without the focus greys its pick to the face colour, unless the scheme's face is its
-/// window colour: there the pick keeps the highlight.
 #[test]
 fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
     let text = TextRenderer::load(&FontConfig::default());

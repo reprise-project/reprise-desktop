@@ -1,9 +1,6 @@
-//! Case- and accent-insensitive subsequence matching ([`fold`]) with a score,
-//! for the launcher's rows. Every query char must appear in order; a name
-//! prefix scores above a word-boundary start, above a consecutive run, above
-//! scattered chars. A shorter candidate wins a tie. `score` keeps the better
-//! of two scans. File names match word by word ([`score_words`]), as a name
-//! search finds them.
+//! Case- and accent-insensitive subsequence matching ([`fold`]) with a score, for the launcher's
+//! rows. A name prefix scores above a word-boundary start, above a consecutive run, above scattered
+//! chars; a shorter candidate wins a tie. File names match word by word ([`score_words`]).
 
 use crate::names::{fold, fold_char, whole_letters};
 
@@ -12,8 +9,8 @@ const WORD_START: u32 = 4;
 const RUN: u32 = 2;
 const SCATTERED: u32 = 1;
 
-/// Whether `cand[i]` starts a word: follows a char that is no letter, digit or apostrophe, or
-/// a case step (`MyApp` splits as `My|App`, `KCalc` as `K|Calc`).
+/// After a char that is no letter, digit or apostrophe, or at a case step (`MyApp` splits as
+/// `My|App`, `KCalc` as `K|Calc`).
 pub fn is_word_start(cand: &[char], i: usize) -> bool {
     let Some(prev) = i.checked_sub(1) else {
         return true;
@@ -26,8 +23,7 @@ pub fn is_word_start(cand: &[char], i: usize) -> bool {
             && cand.get(i + 1).is_some_and(|n| n.is_lowercase()))
 }
 
-/// A candidate [`fold`]ed a letter at a time, each folded char with whether it starts a word of
-/// the name ([`is_word_start`]), and the name's length in letters.
+/// Each folded char with whether it starts a word, and the name's length in letters.
 struct Folded {
     chars: Vec<(char, bool)>,
     len: usize,
@@ -82,8 +78,7 @@ pub fn score(query: &str, candidate: &str) -> Option<u32> {
     score_lowered(&lower(query), candidate)
 }
 
-/// How well `query` matches `candidate` without the length tie-break, to weigh
-/// matches against names of different lengths.
+/// Without the length tie-break, to weigh matches against names of different lengths.
 pub fn tier(query: &str, candidate: &str) -> Option<u32> {
     score(query, candidate).map(|s| s / 1024)
 }
@@ -112,9 +107,8 @@ fn with_length(total: u32, len: usize) -> u32 {
     total * 1024 + 1000u32.saturating_sub(len as u32)
 }
 
-/// Whether a word of `candidate` starts with the first letter of `query` and the rest follows in
-/// order, in that word or later ones: initials ("tm" for Task Manager) and short forms ("ff" for
-/// Firefox).
+/// A word of `candidate` starts with `query`'s first letter and the rest follows in order: initials
+/// ("tm" for Task Manager) and short forms ("ff" for Firefox).
 pub fn from_word_start(query: &str, candidate: &str) -> bool {
     let (query, cand) = (lower(query.trim()), folded(candidate).chars);
     let Some((first, rest)) = query.split_first() else {
@@ -127,9 +121,9 @@ pub fn from_word_start(query: &str, candidate: &str) -> bool {
     rest.iter().all(|want| after.any(|(c, _)| c == want))
 }
 
-/// How well `query` matches `candidate` when its words may come in any order: None unless each
-/// word matches. Words found in typed order rank above any other order; other orders score
-/// the sum of each word's own match. A single word ranks as [`score`] has it.
+/// Words may come in any order, but each must match. Words found in typed order rank above any
+/// other order, which scores the sum of each word's own match. A single word ranks as [`score`] has
+/// it.
 pub fn score_words(query: &str, candidate: &str) -> Option<u64> {
     score_words_lowered(&words(query), candidate)
 }
@@ -156,8 +150,8 @@ pub fn rank<'a>(query: &str, names: impl Iterator<Item = &'a str>) -> Vec<usize>
     rank_any(query, names.map(std::iter::once))
 }
 
-/// [`rank`] over items with several names each (a program's translated and plain name), each
-/// scored by its best match.
+/// [`rank`] over items with several names (a program's translated and plain name), each scored by
+/// its best match.
 pub fn rank_any<'a, N: IntoIterator<Item = &'a str>>(
     query: &str,
     items: impl Iterator<Item = N>,
@@ -174,8 +168,7 @@ pub fn rank_any<'a, N: IntoIterator<Item = &'a str>>(
     hits.into_iter().map(|(_, i)| i).collect()
 }
 
-/// Matching indices, best first, scored by [`score_words`] on the file name alone; ties put
-/// the shorter path first, then keep input order.
+/// As [`rank`], by [`score_words`] on the file name alone; ties put the shorter path first.
 pub fn rank_paths(query: &str, paths: &[std::path::PathBuf]) -> Vec<usize> {
     let words = words(query);
     let mut hits: Vec<(u64, usize)> = (paths.iter().enumerate())
@@ -281,8 +274,7 @@ mod tests {
 
     #[test]
     fn rank_orders_best_first_and_keeps_input_order_on_ties() {
-        // Gnome Terminal has a consecutive run and beats Sunroof's scattered match;
-        // differing lengths keep Notion and Notepad from tying.
+        // Gnome Terminal's consecutive run beats Sunroof's scattered match.
         let names = ["Notion", "Gnome Terminal", "Notepad", "Sunroof", "Files"];
         assert_eq!(rank("no", names.iter().copied()), vec![0, 2, 1, 3]);
         assert_eq!(rank("zzz", names.iter().copied()), Vec::<usize>::new());

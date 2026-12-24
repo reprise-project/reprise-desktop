@@ -1,5 +1,5 @@
-//! Glass's notification-area pictures: a near-white body with a crisp dark outline, lit from the
-//! top. `scripts/glass-tray/build.py` draws the strips under `art/icons/glass/`.
+//! Glass's notification-area pictures. `scripts/glass-tray/build.py` draws the strips under
+//! `art/icons/glass/`.
 
 use crate::raster::Canvas;
 use crate::trayart::TrayArt;
@@ -10,7 +10,6 @@ const LEFT: i32 = -6;
 
 pub(crate) static SET: TraySet = tray_set!("../art/icons/glass/", lock_aside: (LEFT, 0));
 
-/// `art` in a `px` square.
 pub fn draw(art: TrayArt, px: i32) -> Canvas {
     SET.draw(art, px)
 }

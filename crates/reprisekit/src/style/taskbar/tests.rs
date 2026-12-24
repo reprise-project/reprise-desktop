@@ -182,7 +182,6 @@ fn same_columns(a: &Canvas, b: &Canvas, xs: std::ops::Range<i32>) -> Result<(), 
     Ok(())
 }
 
-/// The device pixels of `r` that `hot` draws in `ink` and `idle` does not.
 fn newly_inked(hot: &Canvas, idle: &Canvas, r: Rect, ink: u32) -> i32 {
     (r.y..r.bottom())
         .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -234,7 +233,7 @@ fn pager_bar(
     pager_bar_asking(theme, mark, hot, &[])
 }
 
-/// Four pager cells, the second current, at scale 1; the cells in `asks` want attention.
+/// The second cell is current; the cells in `asks` want attention.
 fn pager_bar_asking(
     theme: &Theme,
     mark: crate::taskbar::PagerMark,
@@ -244,7 +243,6 @@ fn pager_bar_asking(
     pager_bar_with(theme, mark, asks, |st| st.pager_hot = hot)
 }
 
-/// [`pager_bar_asking`] with the state set by `set`.
 fn pager_bar_with(
     theme: &Theme,
     mark: crate::taskbar::PagerMark,

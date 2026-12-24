@@ -1,14 +1,10 @@
-//! A list header: columns at rest, under the pointer and held, the sort
-//! arrow rising and falling, the strip past the last column, and Size held
-//! and dragged over Type, its drop mark at Type's far edge. Each row is a
-//! list view with no rows of its own.
+//! A list header in each state. Each row is a list view with no rows of its own.
 
 use reprisekit::controls::listview::{self, Column, ListView};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 
-/// One list view per row.
 const ROW: i32 = 26;
 const ROWS: i32 = 4;
 

@@ -4,7 +4,7 @@ use crate::interface::Interface;
 use crate::interfaces::{small_bar, theme_for, theme_with};
 use crate::theme::Theme;
 
-/// Classic (28 px rows) on `edge`, `rows` rows of an 800 px bar, locked, with a 30 px clock.
+/// Locked, on an 800 px bar with a 30 px clock.
 fn classic_rows(edge: Edge, rows: i32, c: TaskbarCounts) -> TaskbarLayout {
     let m = Metrics::default();
     let span = BarSpan {
@@ -24,8 +24,7 @@ fn classic_rows(edge: Edge, rows: i32, c: TaskbarCounts) -> TaskbarLayout {
     )
 }
 
-/// Every interface's theme with the label its tests name it by: Glass and Onyx also with small
-/// icons.
+/// Glass and Onyx also with small icons.
 pub(super) fn every_bar() -> Vec<(&'static str, Theme)> {
     let onyx = glass::Settings {
         style: glass::Style::Onyx,
@@ -46,7 +45,6 @@ pub(super) fn every_bar() -> Vec<(&'static str, Theme)> {
     ]
 }
 
-/// `theme`'s bar `rows` rows deep along a 900 px Bottom edge.
 pub(super) fn bar_of(theme: &Theme, rows: i32, c: TaskbarCounts, locked: bool) -> TaskbarLayout {
     let span = BarSpan {
         edge: Edge::Bottom,
@@ -496,8 +494,6 @@ fn every_interface_spans_its_rows_with_its_bands_show_desktop_and_start() {
     }
 }
 
-/// `theme`'s locked bar of `rows` rows at scale `s`: three Quick Launch cells, eight titled task
-/// buttons, four tray cells, the clock and Show desktop.
 fn drawn_rows(theme: &Theme, rows: i32, s: i32) -> crate::raster::Canvas {
     use crate::text::TextRenderer;
     let c = TaskbarCounts {
@@ -529,7 +525,6 @@ fn drawn_rows(theme: &Theme, rows: i32, s: i32) -> crate::raster::Canvas {
     canvas
 }
 
-/// The clock text the host gives `l`'s clock lines.
 fn clock_for(l: &TaskbarLayout) -> String {
     match l.clock_lines {
         Some(c) if c.weekday.is_some() => "10:58\nTuesday\n12/8/2026".into(),

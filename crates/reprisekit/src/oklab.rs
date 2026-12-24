@@ -1,31 +1,27 @@
-//! OKLab colour maths for the dark and High Contrast looks: sRGB channels in 0..=1 to `[L, a, b]`
-//! and back, premultiplied pixels to channels and back, and the lightness curves and blends the
-//! dark mappings are built from.
+//! OKLab colour maths for the dark and High Contrast looks. Channels run 0 to 1; a lab value is
+//! `[L, a, b]`.
 
 use crate::theme::Color;
 
-/// `c`'s sRGB channels in 0..=1.
 pub(crate) fn channels(c: Color) -> [f32; 3] {
     [c.r, c.g, c.b].map(|v| f32::from(v) / 255.0)
 }
 
-/// The opaque colour of sRGB channels in 0..=1, rounded to the nearest step.
 pub(crate) fn color(c: [f32; 3]) -> Color {
     let [r, g, b] = c.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
     Color::rgb(r, g, b)
 }
 
-/// `c`'s OKLab `[L, a, b]`.
 pub(crate) fn lab_of(c: Color) -> [f32; 3] {
     lab(channels(c))
 }
 
-/// The colour nearest OKLab `lab`, clipped into sRGB.
+/// The nearest colour, clipped into sRGB.
 pub(crate) fn color_of(lab: [f32; 3]) -> Color {
     color(srgb(lab))
 }
 
-/// `y` at `l` on a curve linear between `knots`, ordered by `x`; held flat past either end.
+/// Linear between `knots`, ordered by `x`; flat past either end.
 pub(crate) fn curve(knots: &[(f32, f32)], l: f32) -> f32 {
     let l = l.clamp(0.0, 1.0);
     for w in knots.windows(2) {
@@ -58,7 +54,6 @@ fn to_srgb(c: f32) -> f32 {
     }
 }
 
-/// sRGB channels in 0..=1 to OKLab.
 pub(crate) fn lab(c: [f32; 3]) -> [f32; 3] {
     let [r, g, b] = c.map(to_linear);
     let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
@@ -71,7 +66,7 @@ pub(crate) fn lab(c: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-/// OKLab to sRGB channels in 0..=1, each clipped.
+/// Each channel is clipped.
 pub(crate) fn srgb(lab: [f32; 3]) -> [f32; 3] {
     let [l0, a, b] = lab;
     let l = (l0 + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
@@ -85,13 +80,11 @@ pub(crate) fn srgb(lab: [f32; 3]) -> [f32; 3] {
     .map(|c| to_srgb(c.clamp(0.0, 1.0)))
 }
 
-/// A premultiplied ARGB pixel's colour, its channels 0 to 1.
 pub(crate) fn unpremultiply(px: u32) -> [f32; 3] {
     let a = (px >> 24) as f32;
     [16, 8, 0].map(|sh| (((px >> sh) & 0xFF) as f32 / a).min(1.0))
 }
 
-/// `c` (channels 0 to 1) as a premultiplied ARGB pixel of alpha `a`.
 pub(crate) fn premultiply(c: [f32; 3], a: u32) -> u32 {
     let ch = |v: f32| ((v.clamp(0.0, 1.0) * a as f32).round() as u32).min(a);
     a << 24 | ch(c[0]) << 16 | ch(c[1]) << 8 | ch(c[2])

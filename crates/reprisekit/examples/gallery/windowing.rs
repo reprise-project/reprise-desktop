@@ -8,8 +8,8 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig};
 
-/// The snap layouts panel in Classic, Blue and Glass over a 1920x1050 work area, Settings' small
-/// preview of three own layouts, the display switcher (Extend lit, Only 1 hot, Only 2 greyed), then snap assist in the right half of a half-screen desktop. Glass's panels lie on mid-grey so the translucent sheet shows.
+/// The snap layouts panel, Settings' small preview, the display switcher and snap assist. Glass's
+/// panels lie on mid-grey so the translucent sheet shows.
 pub fn render_snap_layouts() -> Canvas {
     use reprisekit::controls::projector::{Projector, ProjectorLayout};
     use reprisekit::overview::{self, OverviewLayout};
@@ -125,7 +125,8 @@ pub fn render_snap_layouts() -> Canvas {
     c
 }
 
-/// The window overview over a dimmed desktop in each look: the desktops row (the first desktop over its wallpaper, the second current with its top window a live picture, the third hot, the fourth ringed for the keys, outlines carrying their icons) over five windows, the second selected, the fourth hot, the third without a picture.
+/// Over a dimmed desktop: the desktops row in every state over five windows, one of them without a
+/// picture.
 pub fn render_overview() -> Canvas {
     use reprisekit::overview::{self, OverviewLayout};
     let (w, h) = (960, 540);
@@ -232,7 +233,7 @@ pub fn render_overview() -> Canvas {
     c
 }
 
-/// Tab groups' captions in Classic, navy and silver Blue, and light and dark Glass over the stripes; the last row is Classic at scale 2.
+/// In each look over the stripes; the last row is Classic at scale 2.
 pub fn render_caption_tabs(pct: u32) -> Canvas {
     use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry, TabHit};
     let dark = reprisekit::glass::Settings {

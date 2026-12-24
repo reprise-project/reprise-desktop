@@ -1,7 +1,6 @@
-//! The glow an orb throws from the icon on it ([`crate::style::Style::start_bloom`]): a look paints it
-//! from the icon as drawn, in Start's state, and `style::taskbar` screens it over the orb and the bar
-//! round it. Each bloom is painted once per icon, scale, state and strength and kept here. It sits in
-//! `style` because core cannot reach the looks that paint it.
+//! The glow an orb throws from the icon on it ([`crate::style::Style::start_bloom`]), painted once
+//! per icon, scale, state and strength and kept here. It sits in `style` because core cannot reach
+//! the looks that paint it.
 
 use crate::mutex::lock;
 use std::sync::{Arc, Mutex};
@@ -9,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use crate::raster::Canvas;
 use crate::style::State;
 
-/// One state's glow, premultiplied at canvas scale 1 (device px), with its top-left `(x, y)` device px from the icon's top-left.
+/// Premultiplied, at canvas scale 1 (device px); `(x, y)` is its top-left from the icon's.
 #[derive(Clone)]
 pub(crate) struct Bloom {
     pub(crate) canvas: Canvas,
@@ -17,7 +16,7 @@ pub(crate) struct Bloom {
     pub(crate) y: i32,
 }
 
-/// Paints the glow of `icon` (device px, premultiplied) in `state` at scale `d`, at `strength` percent of the look's own glow.
+/// `icon` is premultiplied device px; `strength` is percent of the look's own glow.
 pub(crate) type BloomPainter = fn(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +37,7 @@ impl IconKey {
 
 type Key = (IconKey, i32, State, u8);
 
-/// How many blooms a style keeps: three states of the icon in use and of the one before it.
+/// Three states of the icon in use and of the one before it.
 const KEPT: usize = 6;
 
 pub(crate) struct StartBloom {
@@ -60,7 +59,7 @@ impl StartBloom {
         }
     }
 
-    /// The bloom of the icon `key` names in `state` at scale `d` and `strength` percent, painted from `icon()` only when not kept.
+    /// `strength` is percent; `icon()` runs only when the bloom is not kept.
     pub(crate) fn get(
         &self,
         key: IconKey,
@@ -85,7 +84,6 @@ impl StartBloom {
         b
     }
 
-    /// The state and strength of each kept bloom, of any icon at any scale.
     pub(crate) fn states(&self) -> Vec<(State, u8)> {
         let kept = lock(&self.kept);
         (kept.iter())
@@ -93,7 +91,6 @@ impl StartBloom {
             .collect()
     }
 
-    /// Whether the bloom of `key` at scale `d` in `state` at `strength` is kept.
     pub(crate) fn keeps(&self, key: IconKey, d: i32, state: State, strength: u8) -> bool {
         let kept = lock(&self.kept);
         kept.iter().any(|(k, _)| *k == (key, d, state, strength))

@@ -1,5 +1,5 @@
-//! The task button's preview panel as a model: cell layout on a look's [`Grid`], pointer hit tests, keys and picture fit.
-//! `controls::taskpreview` draws Classic's panel and `glass::preview` Glass's.
+//! The task button's preview panel as a model: cell layout on a look's [`Grid`], hit tests, keys
+//! and picture fit.
 
 use crate::raster::{Canvas, Insets, Rect};
 use crate::taskbar::Edge;
@@ -11,15 +11,13 @@ pub(crate) const TITLE_GAP: i32 = 4;
 pub(crate) const WELL_H: i32 = 110;
 pub const CELL_H: i32 = TITLE_H + TITLE_GAP + WELL_H;
 pub(crate) const WELL_EDGE: i32 = 2;
-/// The media row under a cell's well, for a window with a media player.
+/// Under a cell's well, for a window with a media player.
 const MEDIA_GAP: i32 = 4;
 const MEDIA_H: i32 = 24;
 
-/// A look's preview panel geometry, at scale 1: the cell's size, the panel's
-/// padding and gap, and in a cell its well (the picture fits inside its 2 px
-/// edge, see [`fit`]; the title row ends `TITLE_GAP` above it), the hot cell's close button and,
-/// from [`Grid::with_media`], the row of media buttons. `shadow` is how far the canvas reaches past the panel; `corner` cuts the
-/// panel's corners as `backdrop::rounded_rects` does.
+/// At scale 1. The picture fits inside the well's 2 px edge ([`fit`]); the title row ends
+/// `TITLE_GAP` above it. [`Grid::with_media`] sets the row of media buttons. `shadow` is how far
+/// the canvas reaches past the panel; `corner` cuts its corners as `backdrop::rounded_rects` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grid {
     pub cell: (i32, i32),
@@ -33,7 +31,7 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// The grid with a media row under each well, the cells that much taller.
+    /// The cells grow by the row.
     pub fn with_media(self) -> Grid {
         let w = self.well;
         Grid {
@@ -43,11 +41,9 @@ impl Grid {
         }
     }
 
-    /// The grid with its title row `g` px taller, for text past 100% ([`Theme::line_growth`]):
-    /// the cells grow by `g`, the well and media row move down by it and the close button stays
-    /// centred in the row.
-    ///
-    /// [`Theme::line_growth`]: crate::theme::Theme::line_growth
+    /// The title row and the cells grow by `g` px, for text past 100%
+    /// ([`Theme::line_growth`](crate::theme::Theme::line_growth)); the close button stays centred
+    /// in the row.
     pub fn grown(self, g: i32) -> Grid {
         let down = |r: Rect, d: i32| Rect::new(r.x, r.y + d, r.width, r.height);
         Grid {
@@ -60,26 +56,22 @@ impl Grid {
     }
 }
 
-/// The panel's rect and its task button's (in the coordinates of the `bounds` it was laid out
-/// in) and each cell relative to the panel's top-left, laid out on `grid`.
+/// `rect` and `button` are in the coordinates of the `bounds` it was laid out in, the cells
+/// relative to the panel's top-left.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskPreviewLayout {
     pub rect: Rect,
     pub button: Rect,
     pub cells: Vec<Rect>,
-    /// Device pixels per logical pixel: 1 from `compute`, `n` from
-    /// `scaled(n)`.
+    /// Device pixels per logical pixel.
     pub scale: i32,
     pub grid: Grid,
     pub edge: Edge,
 }
 
 impl TaskPreviewLayout {
-    /// Lay out `n` cells of `grid` from `button` on a bar along `edge`: as
-    /// many to a row as fit `bounds`, the panel centred on the button and
-    /// pushed back inside `bounds` (shadow and all). It sits against the bar
-    /// with its shadow's bottom (or top) on `bounds`' edge, and beside a side
-    /// bar is centred on the button down the screen.
+    /// As many cells to a row as fit `bounds`, the panel centred on the button and pushed back
+    /// inside `bounds`, shadow and all. It sits against the bar with its shadow on `bounds`' edge.
     pub fn compute(
         grid: Grid,
         n: usize,
@@ -146,13 +138,12 @@ impl TaskPreviewLayout {
         self.in_cell(i, self.grid.well)
     }
 
-    /// Cell `i`'s close button, relative to the panel: shown while the
-    /// cell is hot.
+    /// Relative to the panel; shown while the cell is hot.
     pub fn close(&self, i: usize) -> Option<Rect> {
         self.in_cell(i, self.grid.close)
     }
 
-    /// Cell `i`'s media row, relative to the panel; None on a grid without one.
+    /// Relative to the panel; None on a grid without one.
     pub fn media(&self, i: usize) -> Option<Rect> {
         self.in_cell(i, self.grid.media?)
     }
@@ -162,8 +153,7 @@ impl TaskPreviewLayout {
         self.in_cell(i, Rect::new(0, 0, self.grid.cell.0, h))
     }
 
-    /// What the panel's canvas covers, relative to the panel: the panel
-    /// and its shadow.
+    /// The panel and its shadow, relative to the panel.
     pub fn canvas(&self) -> Rect {
         let (s, m) = (self.scale, self.grid.shadow);
         Rect::new(
@@ -174,10 +164,8 @@ impl TaskPreviewLayout {
         )
     }
 
-    /// Where the panel takes the pointer, relative to its canvas: the panel
-    /// and the shadow's strip between it and the bar, so the pointer crosses
-    /// from the button to the panel without leaving both. The rest of the
-    /// shadow lets the pointer through.
+    /// Relative to the canvas: the panel and the shadow's strip between it and the bar, so the
+    /// pointer crosses from the button to the panel without leaving both.
     pub fn input_area(&self) -> Rect {
         let (s, m) = (self.scale, self.grid.shadow);
         match self.edge {
@@ -208,8 +196,8 @@ impl TaskPreviewLayout {
         }
     }
 
-    /// Whether (x, y), in `rect`'s coordinates, is on the bar between the button and the panel, over
-    /// the span of both: the pointer crosses it on its way to the panel, which stays open there.
+    /// Whether (x, y), in `rect`'s coordinates, is on the bar between the button and the panel: the
+    /// panel stays open while the pointer crosses there.
     pub fn bridges(&self, x: i32, y: i32) -> bool {
         let (b, r) = (self.button, self.rect);
         let (x0, x1) = (b.x.min(r.x), b.right().max(r.right()));
@@ -236,7 +224,6 @@ impl TaskPreviewLayout {
     }
 }
 
-/// What a key does on the panel while it has the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelKey {
     /// Make cell `n` hot.
@@ -251,10 +238,7 @@ pub enum PanelKey {
     },
 }
 
-/// Key `sym` on the panel with cell `at` hot: Left and Right step through the cells and wrap,
-/// Up and Down move a row, Home and End go to the ends, Enter and Space bring the hot cell's
-/// window up, Delete closes it, Escape goes back to the button, Tab and Shift+Tab step through the
-/// hot cell's media buttons.
+/// Key `sym` on the panel with cell `at` hot.
 pub fn key(layout: &TaskPreviewLayout, at: usize, sym: u32) -> Option<PanelKey> {
     use keysym::*;
     let n = layout.cells.len();
@@ -292,8 +276,7 @@ pub fn close_hit(layout: &TaskPreviewLayout, hot: Option<usize>, x: i32, y: i32)
     hot.filter(|&i| layout.close(i).is_some_and(|r| r.contains(x, y)))
 }
 
-/// Where a `src_w` x `src_h` picture goes in `well`: inside its sunken
-/// edge, aspect kept, never enlarged, centred. Empty for an empty source.
+/// Inside the well's sunken edge, aspect kept, never enlarged, centred. Empty for an empty source.
 pub fn fit(src_w: i32, src_h: i32, well: Rect, scale: i32) -> Rect {
     let inner = well.inset(WELL_EDGE * scale.max(1));
     if src_w <= 0 || src_h <= 0 || inner.is_empty() {
@@ -314,9 +297,7 @@ pub fn fit(src_w: i32, src_h: i32, well: Rect, scale: i32) -> Rect {
     )
 }
 
-/// One window's cell: its title and 16 px icon, whether it is the active
-/// window (bold title), and the icon to centre in the well when there is
-/// no live picture.
+/// `active` draws the title bold; the icon stands in the well when there is no `picture`.
 pub struct Cell<'a> {
     pub title: &'a str,
     pub icon: Option<&'a Canvas>,

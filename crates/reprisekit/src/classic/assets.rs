@@ -1,5 +1,4 @@
-//! The display preview bitmaps: the monitor in the scheme's face colour (its screen transparent so
-//! a preview shows through), the desktop painted in it, and the colour spectrum bar at any scale.
+//! The display preview's monitor, its desktop and the colour spectrum bar.
 
 use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::theme::{Color, ColorScheme};
@@ -9,8 +8,7 @@ pub const MONITOR_SIZE: (i32, i32) = (191, 168);
 pub const MONITOR_SCREEN: (i32, i32, i32, i32) = (25, 24, 152, 112);
 pub const SPECTRUM_SIZE: (i32, i32) = (153, 13);
 
-/// The monitor at scale `s` in `cs`'s face and edge colours, handed to `f`. The last one drawn
-/// is kept for the next call.
+/// The last monitor drawn is kept for the next call.
 pub fn with_monitor<R>(cs: &ColorScheme, s: i32, f: impl FnOnce(&Canvas) -> R) -> R {
     thread_local! {
         static LAST: RefCell<Option<(ColorScheme, i32, Canvas)>> = const { RefCell::new(None) };
@@ -28,7 +26,6 @@ pub fn with_monitor<R>(cs: &ColorScheme, s: i32, f: impl FnOnce(&Canvas) -> R) -
     })
 }
 
-/// The spectrum bar at scale `s`: a hue sweep across its `153 * s` columns, red at the left edge.
 pub fn spectrum(s: i32) -> Canvas {
     let (w, h) = (SPECTRUM_SIZE.0 * s, SPECTRUM_SIZE.1 * s);
     let mut c = Canvas::new(w as u32, h as u32);
@@ -38,7 +35,6 @@ pub fn spectrum(s: i32) -> Canvas {
     c
 }
 
-/// The desktop the Settings tab paints in the monitor: the scheme's background with a taskbar strip along the bottom.
 pub fn screen_settings(cs: &ColorScheme) -> Canvas {
     let (_, _, w, h) = MONITOR_SCREEN;
     let mut c = Canvas::new(w as u32, h as u32);

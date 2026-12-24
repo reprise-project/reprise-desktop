@@ -580,9 +580,6 @@ fn inked(c: &Canvas, r: Rect, ink: u32) -> usize {
         .count()
 }
 
-/// At 150% and 200% the columns, their text rows, the channels, the check box and the Advanced
-/// button grow with the text, and the thumbs and the speakers by their whole multiple; the slots
-/// keep their size, and every label is inked inside its grown row.
 #[test]
 fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
     for (pct, px) in [(150, 17), (200, 22)] {
@@ -747,8 +744,7 @@ fn the_focus_ring_shows_once_keys_are_used() {
     assert!(top(&c) > 0, "the dotted ring is drawn");
 }
 
-/// A 16 px speaker for the tests: its left half dark, its right half
-/// light, so a mirrored one shows.
+/// Its left half dark and its right half light, so a mirrored one shows.
 fn speaker() -> Canvas {
     use crate::theme::Color;
     let mut i = Canvas::new(16, 16);
@@ -793,12 +789,6 @@ fn speakers_face_out_from_the_balance_ends_and_fade_with_it() {
     }
 }
 
-/// Writes target/mixer-preview.png, one body under another: the
-/// output device and three programs in Classic, the device's volume
-/// at 22 and the rest at the top; the same with Advanced Controls on
-/// and the second balance focused; the recording lines with one
-/// greyed; then the playback lines in Blue and in Glass; then the
-/// programs with their output combos in each look, the first's list open.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_mixer() {
@@ -867,7 +857,7 @@ fn routed(picked: Option<usize>) -> Option<Route> {
     })
 }
 
-/// The output device and two programs with their output combos, mpv on the headphones.
+/// [`lines`] with output combos, mpv on the headphones.
 fn routed_lines() -> Vec<Line> {
     let mut v = lines();
     v[1].output = routed(None);
@@ -1016,8 +1006,6 @@ fn a_reader_finds_each_output_combo_in_its_column() {
 
 use crate::pins::fnv;
 
-/// The routed lines with the second combo focused, then with the first's list open on its
-/// last row, in each look at 100% and 200% text.
 #[test]
 fn the_output_combos_are_pinned_in_each_look() {
     crate::pins::fonts();
@@ -1057,9 +1045,7 @@ fn ink_box(c: &Canvas, r: Rect, face: u32) -> Option<Rect> {
     })
 }
 
-/// At 200% text each column's check box is laid out at twice its 100% size, draws in that
-/// rect left of its label and takes the pointer there, in every look at scale 1 and 2. Glass
-/// mutes with buttons, so it draws the Recording view's Select boxes.
+/// Glass mutes with buttons, so it draws the Recording view's Select boxes.
 #[test]
 fn at_200_percent_the_check_boxes_draw_where_they_are_laid_out_and_hit() {
     crate::pins::fonts();
@@ -1112,7 +1098,6 @@ fn at_200_percent_the_check_boxes_draw_where_they_are_laid_out_and_hit() {
     crate::pins::check("controls/mixer_checks_200", &got);
 }
 
-/// Each line's title keeps every descender at 100%, 125%, 150% and 200% text.
 #[test]
 fn the_titles_keep_their_descenders_at_every_text_size() {
     crate::pins::fonts();
@@ -1132,8 +1117,6 @@ fn the_titles_keep_their_descenders_at_every_text_size() {
     assert_eq!(cut, Vec::new(), "(text size, line, ink rows cut)");
 }
 
-/// A reader's Click reaches every row of an open output combo at the row's own middle in
-/// columns that scroll, and a press there picks the row.
 #[test]
 fn a_readers_click_picks_each_row_of_an_open_output_combo() {
     use crate::access::{Act, Request, Route};
@@ -1312,7 +1295,6 @@ fn at_200_percent_the_glass_mute_buttons_speaker_grows_with_the_button() {
     );
 }
 
-/// A Glass column's icon is 32 px at 100% text and 64 px at 200%, centred over its title.
 #[test]
 fn at_200_percent_the_glass_column_icons_grow_with_the_text() {
     const EXPECTED: [(u32, i32); 2] = [(100, 32), (200, 64)];
@@ -1391,7 +1373,7 @@ fn twins() -> Mixer {
     Mixer::new(&lines, false)
 }
 
-/// Column `i`'s title row as drawn, its pixels from the row's left edge.
+/// The title row as drawn.
 fn title_pixels(c: &Canvas, l: &Layout, i: usize) -> Vec<u32> {
     let r = col(l, i).title;
     (r.y..r.bottom())
@@ -1451,7 +1433,6 @@ fn a_title_keeps_its_cut_as_its_twin_scrolls_out_of_view() {
     }
 }
 
-/// [`twins`], with the second's whole title in its tip, in Classic and Blue at scale 1 and 2.
 #[test]
 fn one_row_titles_cut_apart_and_their_tip_are_pinned() {
     crate::pins::fonts();

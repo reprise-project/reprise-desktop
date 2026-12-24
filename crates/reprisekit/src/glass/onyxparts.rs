@@ -1,10 +1,7 @@
-//! Onyx's faces for the parts programs draw ([`super::Style::Onyx`]): item boxes in pale cyan
-//! with a deeper cyan outline (a greyed box when the list loses the focus), a settings page's
-//! side pane shading from blue at its top to green at its foot under white task links with a
-//! bullet before the open page, and a silver menu bar whose titles light in the item boxes' cyan.
+//! Onyx's faces for the parts programs draw ([`super::Style::Onyx`]).
 //!
-//! Dark mode keeps the pane's hues, deeper, takes cyan boxes of its own and remaps the menu bar
-//! as dark Glass remaps its control art ([`dark`]).
+//! Dark mode deepens the pane, takes cyan boxes of its own and remaps the menu bar as dark Glass
+//! does its control art ([`dark`]).
 
 use super::items::{self, Boxes};
 use super::menus::{self, BarInks, Title};
@@ -32,14 +29,11 @@ const FOCUS: LightBox = LightBox {
     fade: Fade::Ring,
 };
 
-/// Dark mode's boxes: a lit row a little lighter than the places', each selection deeper cyan
-/// than the last.
 const DARK_HOT: LightBox = items::opaque(0x4A7487, (0x3E474D, 0x373F45), (0x394248, 0x333B41));
 const DARK_ROW_HOT: LightBox = items::opaque(0x52798C, (0x485157, 0x41494F), (0x414A50, 0x3B444A));
 const DARK_SELECTED: LightBox = items::opaque(0x2F9AC9, (0x25506A, 0x1F465D), (0x214B63, 0x1A3F55));
 const DARK_SELECTED_HOT: LightBox =
     items::opaque(0x52B8E6, (0x2F6383, 0x285875), (0x2A5D7C, 0x23516D));
-/// The focus alone: [`DARK_SELECTED_HOT`]'s outline round a faint line, nothing inside.
 const DARK_FOCUS: LightBox = LightBox {
     outline: (Color::rgb(0x52, 0xB8, 0xE6), 255),
     line: Some((
@@ -78,14 +72,14 @@ fn boxes(mode: Mode) -> &'static Boxes {
     }
 }
 
-/// The side pane's ground at [`crate::style::PANE_AT`]: blue at its top, green at its foot.
+/// At [`crate::style::PANE_AT`], top to foot.
 const PANE: [Color; 4] = [
     Color::rgb(0x41, 0x6F, 0xA5),
     Color::rgb(0x47, 0x7A, 0x9D),
     Color::rgb(0x5A, 0x9A, 0x84),
     Color::rgb(0x6B, 0xB8, 0x6E),
 ];
-/// Dark mode's pane: the same hues at this share of black.
+/// The share of black over [`PANE`].
 const DARK_PANE_SHADE: f64 = 0.45;
 const TASK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const PANE_TEXT: PaneText = PaneText {
@@ -101,7 +95,6 @@ fn shaded(c: Color, k: f64) -> Color {
     Color::rgb(f(c.r), f(c.g), f(c.b))
 }
 
-/// Onyx's page inks: Glass's for the content but its detail, and a deep pane of its own.
 pub fn page_inks(mode: Mode) -> PageInks {
     let glass = super::page::inks(mode);
     let (pane, detail) = match mode {
@@ -120,7 +113,6 @@ pub fn page_inks(mode: Mode) -> PageInks {
     }
 }
 
-/// The menu bar: silver, a white upper half stepping to a grey lower one.
 const BAR: BarInks = BarInks {
     face: [
         (0.0, 0xFFFFFF),
@@ -135,7 +127,6 @@ const BAR: BarInks = BarInks {
     under: 0xF0F0F0,
 };
 
-/// A title under the pointer stands in [`HOT`]'s colours, an open one in [`PRESSED`]'s.
 const TITLE_HOT: Title = Title {
     outline: [
         (0.0, 0xB3E4F9),
@@ -193,7 +184,6 @@ fn menu_bar(mode: Mode, d: i32) -> [(Part, PartImage); 2] {
     })
 }
 
-/// `st` with Onyx's item boxes, page inks and menu bar, painted at `d`.
 pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::style::Style {
     let mode = s.mode;
     let [bar, title] = [0, 1].map(|i| move || menu_bar(mode, d)[i].1.clone());
@@ -315,7 +305,6 @@ mod tests {
         }
     }
 
-    /// Dark mode's focus alone is a cyan outline well lighter than a dark list's face.
     #[test]
     fn the_dark_focus_outline_is_light_cyan() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();

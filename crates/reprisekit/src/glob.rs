@@ -9,8 +9,8 @@ pub fn matches(pattern: &str, name: &str) -> bool {
 }
 
 /// Whether `name` is a hit for a search's `text`: a whole-name glob with literal brackets when it
-/// holds `*` or `?`, else a name holding each of its words in any order. Unless `case_sensitive`,
-/// case-blind, and words also accent-blind ([`names::fold`]).
+/// holds `*` or `?`, else a name holding each of its words in any order. Case-blind unless
+/// `case_sensitive`, and words then also accent-blind ([`names::fold`]).
 pub fn name_matches(text: &str, name: &str, case_sensitive: bool) -> bool {
     if !is_name_glob(text) {
         let mut words = text.split_whitespace();
@@ -31,13 +31,12 @@ pub fn name_matches(text: &str, name: &str, case_sensitive: bool) -> bool {
     match_at(&chars(&text), &chars(&name), false)
 }
 
-/// Whether a name search's text is a glob ([`name_matches`]).
 pub fn is_name_glob(text: &str) -> bool {
     text.contains(['*', '?'])
 }
 
-/// Backtracking over the last `*`: linear for the usual one-star
-/// patterns, never exponential. `[` opens a class only with `classes`.
+/// Backtracks over the last `*` only, so it is never exponential. `[` opens a class only with
+/// `classes`.
 fn match_at(p: &[char], n: &[char], classes: bool) -> bool {
     let (mut pi, mut ni) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
@@ -87,9 +86,8 @@ fn match_at(p: &[char], n: &[char], classes: bool) -> bool {
     p[pi..].iter().all(|&c| c == '*')
 }
 
-/// The class at the start of `p` (which begins with `[`) tested against
-/// `c`: whether it matched, and how many pattern chars it spans. None
-/// when the class never closes.
+/// Tests the class `p` starts with against `c`: whether it matched and how many pattern chars it
+/// spans. None when it never closes.
 fn class(p: &[char], c: char) -> Option<(bool, usize)> {
     let mut i = 1;
     let negate = matches!(p.get(i), Some('!') | Some('^'));

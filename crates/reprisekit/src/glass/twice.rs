@@ -1,24 +1,19 @@
-//! The check every drawn part painted at scale 2 is held to: its scale-1 design twice over.
+//! The check on every part painted at scale 2: its scale-1 design twice over.
 
 use crate::raster::Canvas;
 use crate::shape::centre;
 
-/// What a design pixel of a part is, across and down: two pixels of one
-/// kind along an axis (the same band, say) shade into each other, two of
-/// different kinds (a line and the body beside it) meet at a step.
+/// What a design pixel of a part is, across and down: neighbours of one kind shade into each other,
+/// of different kinds meet at a step.
 pub(super) type Kind<'a> = &'a dyn Fn(i32, i32) -> (i32, i32);
 
 pub(super) const ONE_KIND: Kind<'static> = &|_, _| (0, 0);
 
-/// Pixel (`x`, `y`) of `big`, a `w` x `h` (design px) frame at scale 2 whose
-/// top left lies at `(0, top2)`, beside the scale-1 pixels round its
-/// middle's place in `one` (its frame from `(0, top1)`): its own design
-/// pixel and, along each axis, the next one its middle lies towards when
-/// that is of its `kind`. Within their range, a level either side for
-/// rounding, and with `exact`, where those pixels are one colour, exactly
-/// it. Where the next one lies past the frame's end or is of another kind,
-/// the range reaches on past its own pixel by half the step from the pixel
-/// on its other side, when that one is of its kind.
+/// Checks pixel (`x`, `y`) of `big`, a `w` x `h` (design px) frame at scale 2 from `(0, top2)`,
+/// against `one`'s frame from `(0, top1)`: within the range of its own design pixel and, along each
+/// axis, the next one its middle lies towards when that is of its `kind`, a level either side; with
+/// `exact`, exactly their colour where they are one. Past the frame's end or a change of kind the
+/// range reaches on by half the step from the pixel on its other side.
 #[track_caller]
 pub(super) fn twice_over(
     (one, top1): (&Canvas, i32),
@@ -30,8 +25,8 @@ pub(super) fn twice_over(
 ) {
     let (ox, oy) = (x / 2, y / 2);
     let own = kind(ox, oy);
-    // Along one axis: the design pixels to range over and, for a pixel
-    // past the last of its kind, the one inside it.
+    // Along one axis: the design pixels to range over and, past the last of its kind, the one
+    // inside it.
     let axis = |v: i32, len: i32, same: &dyn Fn(i32) -> bool| {
         let o = v / 2;
         let next = if centre(v, 2) < f64::from(o) {

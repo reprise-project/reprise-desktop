@@ -11,7 +11,6 @@ use crate::text::TextRenderer;
 use accesskit::NodeId;
 
 impl FileDlg {
-    /// The dialog's `access` part, laid out in `r` like [`FileDlg::draw`].
     pub fn access(&self, tree: &mut Tree, r: Rect, text: &TextRenderer, px: u32) {
         let root = access::ROOT;
         let lay = self.layout(text, px, r, &self.drawn.0.get());

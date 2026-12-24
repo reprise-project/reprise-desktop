@@ -49,11 +49,9 @@ impl Tree {
         NodeId(h.finish())
     }
 
-    /// Add `node` as the last child of `parent` and return its id. A
-    /// second child under the same key gets an id of its own derived from
-    /// the first, so ids stay unique even when a caller repeats a key.
-    /// A row or tab carrying a selected state, placed and not greyed itself or under a
-    /// greyed node, offers Focus and Click. Panics if `parent` is not in the tree.
+    /// Add `node` as the last child of `parent`; a repeated key gets an id of its own, derived from
+    /// the first. A row or tab carrying a selected state, placed and not greyed, offers Focus and
+    /// Click. Panics if `parent` is not in the tree.
     pub fn push(&mut self, parent: NodeId, key: impl Hash, mut node: Node) -> NodeId {
         let greyed = node.is_disabled() || self.greyed.contains(&parent);
         if !greyed && node.bounds().is_some() {
@@ -73,16 +71,15 @@ impl Tree {
         id
     }
 
-    /// How many nodes the tree holds, the root included: where [`Tree::clip`] starts for the
-    /// nodes pushed next.
+    /// The nodes held, the root included: where [`Tree::clip`] starts for those pushed next.
     pub fn pushed(&self) -> usize {
         self.nodes.len()
     }
 
-    /// Cut the bounds of the nodes pushed from `from` on to `r` where they cross it, for nodes a
-    /// view shows in part. A node wholly outside keeps its bounds, by which a scroll view around
-    /// it reveals it. A group box keeps its bounds too, so it still holds the controls in it. An
-    /// open combo's drop list ([`drops`]) shows over the view and keeps its own.
+    /// Cut the bounds of the nodes pushed from `from` on to `r` where they cross it. A node wholly
+    /// outside keeps its bounds, by which a scroll view around it reveals it; so do a group box,
+    /// which holds the controls in it, and an open combo's drop list ([`drops`]), which shows over
+    /// the view.
     pub fn clip(&mut self, from: usize, r: Rect) {
         let r = bounds(r);
         // A node's children are pushed after it.
@@ -115,12 +112,9 @@ impl Tree {
         self.focus
     }
 
-    /// Where the focused node lies in the space the root is placed in:
-    /// its bounds through every transform from the root down to it, a
-    /// row's cut to the part in its list, or the list's when the row is
-    /// wholly out of it. None when it
-    /// has no bounds or hangs nowhere under the root. The magnifier pans
-    /// to it.
+    /// Where the focused node lies in the space the root is placed in, for the magnifier: a row's
+    /// part in its list, or the list's bounds when the row is wholly out of it. None without
+    /// bounds, or when it hangs nowhere under the root.
     pub fn focus_bounds(&self) -> Option<accesskit::Rect> {
         fn down(
             t: &Tree,
@@ -214,10 +208,9 @@ impl Tree {
         (!said.is_empty()).then(|| said.join(" "))
     }
 
-    /// The controls and headings without a name of their own (a label, or a label naming them),
-    /// enabled or not, and the Labels whose text sits in their label, which AT-SPI never reads;
-    /// then each name two controls under one parent share, other than a field named by the check
-    /// box on its row: what a page's test asserts empty.
+    /// Controls and headings without a name, Labels whose text sits in their label (AT-SPI never
+    /// reads it), then each name two controls under one parent share, other than a field named by
+    /// the check box on its row. A page's test asserts it empty.
     pub fn unnamed(&self) -> Vec<String> {
         let at = |n: &Node| {
             let b = n.bounds().unwrap_or_default();
@@ -326,11 +319,8 @@ pub struct Published {
 }
 
 impl Published {
-    /// The update that brings an adapter holding what was published last
-    /// to `tree`: the new and changed nodes (a parent whose children
-    /// changed is one of them, which is how a removed node leaves), and
-    /// always the focus. Each NUL in a node's text goes out as a space
-    /// ([`without_nul`]).
+    /// The update that brings an adapter holding what was published last to `tree`: the new and
+    /// changed nodes, and always the focus. A removed node leaves by its parent's changed children.
     pub fn update(&mut self, tree: Tree) -> accesskit::TreeUpdate {
         let first = !self.is_live();
         self.anew.store(false, Relaxed);
@@ -360,10 +350,9 @@ impl Published {
         }
     }
 
-    /// Node `id` as last published, aimed at the middle of its part inside its list ([`in_view`])
-    /// and placed by the root's transform. Only a root carries a transform here; the nodes under
-    /// it lay out in its space. None for a node not in the last tree, without bounds or scrolled
-    /// out of its list or of a list around that.
+    /// Node `id` as last published, aimed at the middle of its part inside its list ([`in_view`]).
+    /// Only a root carries a transform; the nodes under it lay out in its space. None without
+    /// bounds, or when it or a list around it is scrolled out.
     pub fn target(&self, id: NodeId) -> Option<Target> {
         let n = self.nodes.get(&id)?;
         if self.out_of_view(id) {
@@ -382,12 +371,10 @@ impl Published {
         })
     }
 
-    /// What a reader's ScrollIntoView on node `id` scrolls: a row lying outside its list's
-    /// bounds ([`Published::scrolled_out`]), counted by its row index or else its position in
-    /// set when it has one (a list publishing only the rows near its view; a tree's position
-    /// counts among siblings, so it carries the row index), else among the list's rows; in a
-    /// scroll view, the row is its child holding the node. A list that is itself out of the list
-    /// around it comes in first. None for a row in view, or a node that is not a row of a list.
+    /// What a reader's ScrollIntoView on node `id` scrolls: a row out of its list's bounds
+    /// ([`Published::scrolled_out`]), counted by its row index, else its position in set (which in a
+    /// tree counts among siblings), else its place among the list's rows; in a scroll view, the
+    /// child holding the node. A list itself out of the list around it comes in first.
     pub fn reveal(&self, id: NodeId) -> Option<Reveal> {
         self.reveal_in(id, id)
     }
@@ -442,13 +429,10 @@ impl Published {
         None
     }
 
-    /// How a host carries out `req`. ScrollIntoView on a row out of view scrolls its list; so
-    /// does any other action, and `then` asks the host to publish again and route `req` again
-    /// while that scrolls, so one Focus or Click lands on the row scrolled in. A row in view is
-    /// acted on at its [`Target`], or at the first node it controls when it offers no such
-    /// action itself. Expand and Collapse act on the node's disclosure triangle, revealed first
-    /// when it is out of view, and only on a node offering them. The root and a scroll view are
-    /// not acted on.
+    /// How a host carries out `req`. A row out of view is scrolled in first: `then` asks the host
+    /// to publish again and route `req` again, so one Focus or Click lands on it. A node that does
+    /// not offer the action passes it to the first node it controls; Expand and Collapse act on its
+    /// disclosure triangle.
     pub fn route(&self, req: Request) -> Route {
         if let Some(reveal) = self.reveal(req.node) {
             return Route::Reveal {
@@ -488,7 +472,6 @@ impl Published {
         out_of(b, self.nodes.get(&list)?.bounds()?).then_some(list)
     }
 
-    /// Whether node `id` or a list around it lies out of the list it is in.
     fn out_of_view(&self, id: NodeId) -> bool {
         self.scrolled_out(id).is_some() || self.list_of(id).is_some_and(|l| self.out_of_view(l))
     }
@@ -610,9 +593,8 @@ pub struct Target {
     pub at: (f64, f64),
 }
 
-/// A list to scroll so its row `row` (counted in the order the list's rows are published, a
-/// tree's in its visible order, a scroll view's by its children) shows whole, without picking
-/// it; `at` is the list's middle.
+/// A list to scroll so its row `row` shows whole, without picking it. `row` counts in published
+/// order (a tree's visible order, a scroll view's children); `at` is the list's middle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reveal {
     pub at: (f64, f64),
@@ -623,7 +605,6 @@ pub struct Reveal {
     pub view: bool,
 }
 
-/// What [`Published::route`] makes of a reader's request.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Route {
     Reveal { reveal: Reveal, then: bool },
@@ -640,14 +621,10 @@ pub enum Gesture {
     Focus((f64, f64)),
 }
 
-/// How a host carries out `act` on `target`: a click for Click, Expand and
-/// Collapse (routed to the node's disclosure triangle), a right click for
-/// ContextMenu. Focus is a click where a click does no more
-/// than Tab or the arrows would (a field, a list row, a tab) and a hover
-/// on a menu row; on anything else (a button, a check box) a click would
-/// act, so the host moves the keyboard there instead ([`Gesture::Focus`]).
-/// ScrollIntoView is no gesture: the host scrolls the list
-/// [`Published::reveal`] names.
+/// Expand and Collapse click the node's disclosure triangle, where [`Published::route`] aims them.
+/// Focus is a click where a click does no more than Tab or the arrows would (a field, a list row, a
+/// tab), a hover on a menu row, and elsewhere moves the keyboard alone, as a click would act.
+/// None for ScrollIntoView: the host scrolls what [`Published::reveal`] names.
 pub fn gesture(act: Act, target: Target) -> Option<Gesture> {
     let at = target.at;
     match act {
@@ -674,7 +651,6 @@ pub fn gesture(act: Act, target: Target) -> Option<Gesture> {
     }
 }
 
-/// Made by [`Published::handler`].
 pub struct Handler<K, P> {
     key: K,
     post: P,
@@ -730,9 +706,9 @@ fn drops(parent: &Node, child: &Node) -> bool {
         && child.role() == Role::ListBox
 }
 
-/// A row with bounds `b` lies out of its list's bounds `f`: partly above or below them, or
-/// wholly beside them (a row cut by a side edge, as a deep tree row is, stays in). A node taller
-/// than the list, as a group box in a scrolled page can be, is in while any of it shows.
+/// Partly above or below the list, or wholly beside it: a row cut by a side edge, as a deep tree
+/// row is, stays in. A node taller than the list, as a group box can be, is in while any of it
+/// shows.
 fn out_of(b: accesskit::Rect, f: accesskit::Rect) -> bool {
     let rows_out = match b.height() > f.height() {
         true => b.y1 <= f.y0 || b.y0 >= f.y1,
@@ -760,10 +736,9 @@ pub fn bounds(r: Rect) -> accesskit::Rect {
     }
 }
 
-/// The bounds of `row` in a list whose rows show in `view`: the row itself while any of it
-/// shows, else a row of its size just past the edge it went out by. Every row out on one side
-/// shares that place, so a scroll changes only the rows crossing the edge, and
-/// [`Published::reveal`] still finds each outside the list.
+/// The row itself while any of it shows, else a row of its size just past the edge it went out by.
+/// Every row out on one side shares that place, so a scroll changes only the rows crossing the
+/// edge.
 pub fn row_bounds(view: Rect, row: Rect) -> accesskit::Rect {
     let r = if row.bottom() <= view.y {
         Rect::new(row.x, view.y - row.height, row.width, row.height)
@@ -810,10 +785,8 @@ pub fn expander(name: &str, open: bool, b: accesskit::Rect) -> Node {
     t
 }
 
-/// A control the keyboard can reach: offering `Focus` is what makes a
-/// node focusable to an assistive tool, and `Click` gives it the AT-SPI
-/// action a reader runs (the host clicks it, see [`gesture`]). A greyed
-/// one is marked disabled instead.
+/// Offering `Focus` makes a node focusable to an assistive tool, and `Click` gives it the AT-SPI
+/// action a reader runs ([`gesture`]). A greyed one is marked disabled instead.
 pub fn focusable(n: &mut Node, enabled: bool) {
     if enabled {
         n.add_action(Action::Focus);
@@ -885,10 +858,8 @@ pub fn range(role: Role, r: Rect, value: f64, min: f64, max: f64, enabled: bool)
     n
 }
 
-/// One line of an edit's text as drawn: `text` starts at byte `start` of
-/// the value and is drawn with its left edge at `rect.x`. `hard_break`
-/// says a newline ends it in the value; the run then carries that `\n` as
-/// its last character, as AccessKit wants.
+/// One line of an edit's text as drawn. `start` is its byte offset in the value; with `hard_break`
+/// a newline ends it there, which its run carries as its last character, as AccessKit wants.
 #[derive(Clone, Copy, Debug)]
 pub struct Line<'a> {
     pub text: &'a str,
@@ -917,9 +888,8 @@ pub fn text_runs(
     placed_runs(tree, parent, &placed, anchor, caret);
 }
 
-/// Each of `s`'s [`characters`] where `text` draws it, bold when `bold`: its x from the pen and
-/// its width, px. In bidi text it takes its caret span ([`TextRenderer::cluster_spans`]): a
-/// ligature's characters share its width.
+/// Each of `s`'s [`characters`] as its x from the pen and its width, px. In bidi text it takes its
+/// caret span ([`TextRenderer::cluster_spans`]): a ligature's characters share its width.
 pub fn places(text: &TextRenderer, s: &str, bold: bool, px: u32) -> Vec<(f32, f32)> {
     let text = text.lang_of(s);
     if !text.bidi(s) {
@@ -941,11 +911,10 @@ pub fn places(text: &TextRenderer, s: &str, bold: bool, px: u32) -> Vec<(f32, f3
         .collect()
 }
 
-/// A line of text whose characters are already placed: `places` holds the position and width
-/// of each of its characters (grapheme clusters) along `line.rect` from its left, px, in reading
-/// order, stepping right or left; a line whose places turn gets a run per way. With `down` they
-/// are from its top: the line is a column and its run reads top to bottom. Its runs go under
-/// `parent`.
+/// A line whose characters (grapheme clusters) are already placed: `places` holds each one's
+/// position and width along `line.rect` from its left, px, in reading order, stepping right or
+/// left; a line whose places turn gets a run per way. With `down` the line is a column, placed from
+/// its top.
 #[derive(Clone, Debug)]
 pub struct Placed<'a> {
     pub parent: NodeId,
@@ -1052,9 +1021,8 @@ pub fn run_count(line: &Placed) -> usize {
     run_bounds(line, &starts).len() - 1
 }
 
-/// The characters of `line` (whose characters start at bytes `starts`) where its runs start,
-/// then its end: a run per way its places step ([`turns`]), of at most [`RUN_CHARS`]
-/// characters, a longer one cut after its last space when it has one.
+/// The characters of `line` where its runs start, then its end: a run per way its places step
+/// ([`turns`]), one longer than [`RUN_CHARS`] cut after its last space when it has one.
 fn run_bounds(line: &Placed, starts: &[usize]) -> Vec<usize> {
     let text = line.line.text;
     let n = starts.len().min(line.places.len());
@@ -1082,9 +1050,8 @@ fn run_bounds(line: &Placed, starts: &[usize]) -> Vec<usize> {
     bounds
 }
 
-/// Push `line` onto `out` as its runs ([`run_bounds`]). The pieces join by soft wraps; only the
-/// last keeps the line's break. Each piece spans its characters' places along the line; the
-/// piece holding the line's first (last) place reaches to the line's start (end).
+/// The pieces of `line` ([`run_bounds`]) join by soft wraps; only the last keeps the line's break.
+/// The piece holding the line's first (last) place reaches to the line's start (end).
 fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
     let text = line.line.text;
     let starts: Vec<usize> = character_starts(text).collect();
@@ -1155,9 +1122,9 @@ fn leftwards(a: (f32, f32), b: (f32, f32)) -> Option<bool> {
     (ma != mb).then_some(mb < ma)
 }
 
-/// The characters of a line across the page where its places turn from stepping one way to the
-/// other (a number in a right-to-left line): each starts a run. A character between two ways
-/// goes with the neighbour it touches; a step between shared middles keeps the way before it.
+/// Where the places turn from stepping one way to the other (a number in a right-to-left line). A
+/// character between two ways goes with the neighbour it touches; a step between shared middles
+/// keeps the way before it.
 fn turns(places: &[(f32, f32)]) -> Vec<usize> {
     let mut left = Vec::with_capacity(places.len());
     for w in places.windows(2) {
@@ -1202,10 +1169,9 @@ pub fn value_run(
     text_runs(tree, id, &[line], text, px, selected.start, selected.end);
 }
 
-/// The run and character a byte offset of the value falls on. The end of
-/// a line is its line break when it has one; at a soft wrap it is the
-/// start of the next line. An offset in lines left out is the start of the
-/// run after them, one past every line the end of the last.
+/// The end of a line is its line break when it has one; at a soft wrap it is the start of the next
+/// line. An offset in lines left out is the start of the run after them, one past every line the
+/// end of the last.
 fn position(lines: &[Line], ids: &[NodeId], b: usize) -> TextPosition {
     for (k, line) in lines.iter().enumerate() {
         if b < line.start {
@@ -1239,7 +1205,6 @@ pub fn characters(s: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// The byte offset in `s` of each of its [`characters`].
 fn character_starts(s: &str) -> impl Iterator<Item = usize> + '_ {
     characters(s).map(move |c| c.as_ptr() as usize - s.as_ptr() as usize)
 }
@@ -2294,8 +2259,6 @@ mod tests {
         assert_eq!(hit(43.0, 45.0), 8);
     }
 
-    /// An emoji sequence draws one glyph on one advance: the run reports it as one character
-    /// spanning its bytes, and the caret after it lands on the next.
     #[test]
     fn an_emoji_sequence_is_one_character_of_its_run() {
         crate::pins::fonts();

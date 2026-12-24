@@ -1,11 +1,8 @@
-//! The GLSL ES 1.00 programs, as Smithay custom texture shaders: the blur's
-//! Gaussian pass, the glass that lays the blurred backdrop into its shape and
-//! lifts it for the chrome's glass, the 3D switcher's tilted card, the colour
-//! filter and desktop water's step, normals and draw.
+//! The GLSL ES 1.00 programs, as Smithay custom texture shaders.
 //!
-//! Smithay replaces the `//_DEFINES_` line with its variant defines
-//! (`EXTERNAL`, `NO_ALPHA`, `DEBUG_FLAGS`) and every variant must compile, so
-//! each shader declares the sampler and uniforms those defines expect.
+//! Smithay replaces the `//_DEFINES_` line with its variant defines (`EXTERNAL`, `NO_ALPHA`,
+//! `DEBUG_FLAGS`) and every variant must compile, so each shader declares the sampler and uniforms
+//! those defines expect.
 
 use reprisekit::glass::streak::ROW_STEPS;
 use smithay::backend::renderer::gles::{
@@ -61,29 +58,20 @@ void main() {
 }
 "#;
 
-/// The glass over one shape: the blurred backdrop B (streaks already in it)
-/// lifted per pixel for the chrome's glass laid over it
-/// (`reprisekit::backdrop::Lift`):
+/// The glass over one shape: the blurred backdrop B (streaks already in it) lifted per pixel for
+/// the chrome's glass laid over it (`reprisekit::backdrop::Lift`):
 ///
 /// ```text
 /// out = B + gain·(C·luma(B) - mean·B - (C - mean)/2)
 /// out = transmit·out·(1 + boost·luma(transmit·out))
 /// ```
 ///
-/// each clamped, then dimmed past its knee (`reprisekit::backdrop::Dim`),
-/// inside the shape's rounded rectangle (anti-aliased over one pixel by its
-/// distance field), nothing outside. The caller cuts holes by leaving them out
-/// of the drawn damage.
+/// each clamped, then dimmed past its knee (`reprisekit::backdrop::Dim`), inside the shape's
+/// rounded rectangle. The caller cuts holes by leaving them out of the drawn damage.
 ///
-/// A lookup within `2·keep_reach` of the kept box (the window's own client in the blurred
-/// backdrop) first moves out from it, from `keep_reach` at its edge easing to none, so the blur
-/// reads what lies behind the window rather than the window.
-///
-/// Molten then moves the lookup out along the lens box's normal by
-/// `strength · (1 - smoothstep(0, band, depth))²`, red a little farther and
-/// blue less, and saturates what it reads. After the lift the edge darkens a
-/// little just inside and the highlight (rim and glow, brightest where the
-/// edge faces the light) screens over it (`crate::lens`).
+/// A lookup near the kept box (the window's own client in the blurred backdrop) first moves out
+/// from it, so the blur reads what lies behind the window. Molten then bends the lookup and lights
+/// the edge (`crate::lens`).
 const GLASS_SRC: &str = r#"#version 100
 //_DEFINES_
 #if defined(EXTERNAL)
@@ -292,16 +280,12 @@ fn glass_frag() -> String {
     })
 }
 
-/// A picture laid on a plane in perspective. The quad drawn is the card's
-/// bounds on screen; each pixel maps back to the picture through the inverse
-/// homography (rows `hx`, `hy`, `hw`, output pixels to texels) and shows
-/// nothing off the picture. The edge is anti-aliased over one screen pixel.
-/// A texel the picture leaves partly clear (a frame's glass, drawn without
-/// its backdrop) fades toward clear: of alpha `a` it keeps `mix(glass, 1, a)`
-/// of itself. The card's outermost screen pixel all round is a black outline
-/// at `rim`, at any size (a frame's own outline doesn't survive minifying).
-/// The picture is read before any pixel is discarded, so its mipmaps get the
-/// derivatives of whole pixel quads.
+/// A picture laid on a plane in perspective. The quad drawn is the card's bounds on screen; each
+/// pixel maps back to the picture through the inverse homography (rows `hx`, `hy`, `hw`, output
+/// pixels to texels).
+///
+/// The outline is drawn here, as a frame's own does not survive minifying. The picture is read
+/// before any pixel is discarded, so its mipmaps get the derivatives of whole pixel quads.
 const FLIP_FRAG: &str = r#"#version 100
 //_DEFINES_
 #if defined(EXTERNAL)
@@ -357,9 +341,8 @@ void main() {
 }
 "#;
 
-/// The packed field's helpers: a height in -1..1 as 16 bits in two 8-bit
-/// channels (high, low) and back. `pack_dithered` rounds up with probability
-/// equal to the fraction cut off (`r` uniform in 0..1), so a height too small
+/// A height in -1..1 as 16 bits in two 8-bit channels (high, low) and back. `pack_dithered` rounds
+/// up with probability equal to the fraction cut off (`r` uniform in 0..1), so a height too small
 /// to change by half a step still falls on average.
 const WATER_PACK: &str = r#"
 vec2 pack_bits(float u) {
@@ -381,20 +364,16 @@ float unpack(vec2 c) {
 }
 "#;
 
-/// Desktop water's step: each texel's next height from its eight neighbours
-/// and previous height, damped, plus up to four capsule splashes (`seg*` ends
-/// in texels, `radius` and `depth` one lane each; depth 0 is no splash).
-/// Writes (next, current): next rounded with a dither from the texel and
-/// `seed` (new each step), current as read, plus the splashes.
+/// Desktop water's step: each texel's next height from its eight neighbours and previous height,
+/// damped, plus up to four capsule splashes (`seg*` ends in texels; depth 0 is no splash). Writes
+/// (next, current).
 ///
-/// `next = d * (2h + c2 * lap) - d^2 * prev`, with `c2` the wave speed squared
-/// (`reprisekit::water::Step`) and `lap` a sixth of four times the edge
-/// neighbours' sum plus the corner ones' less 20h: weighed so, a ring keeps
-/// one height and speed all round. The edge neighbours alone carry short waves
-/// better along the diagonals, which squares the ring off. `prev` is damped too, so every wave's
-/// height falls by `damping` per step (`reprisekit::water::Energy` takes
-/// `damping` squared). A splash goes into both lanes: it lifts the water at
-/// rest rather than pushing it, so the mean height doesn't drift from 0.
+/// `next = d * (2h + c2 * lap) - d^2 * prev`, `lap` a sixth of four times the edge neighbours' sum
+/// plus the corner ones' less 20h: weighed so, a ring keeps one height and speed all round, where
+/// the edge neighbours alone square it off. `prev` is damped too, so every wave's height falls by
+/// `damping` per step (`reprisekit::water::Energy` takes `damping` squared). A splash goes into
+/// both lanes: it lifts the water at rest rather than pushing it, so the mean height doesn't drift
+/// from 0.
 const WATER_STEP_FRAG: &str = r#"#version 100
 //_DEFINES_
 #if defined(EXTERNAL)
@@ -571,9 +550,8 @@ pub(crate) fn compile_water(
     Ok((step, normals, draw))
 }
 
-/// The screen through a colour filter: each texel's straight colour through
-/// the affine map whose rows are `row_r`, `row_g`, `row_b` (fourth column the
-/// offset), clamped, alpha kept; in linear light while `linear_light` is 1
+/// Each texel's straight colour through the affine map `row_r`, `row_g`, `row_b` (fourth column the
+/// offset), clamped, in linear light while `linear_light` is 1
 /// (`reprisekit::colorfilter::Matrix::apply`).
 const COLOR_FRAG: &str = r#"#version 100
 //_DEFINES_

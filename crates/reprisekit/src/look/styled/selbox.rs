@@ -3,8 +3,8 @@
 use crate::raster::{Canvas, Rect};
 use crate::style::Style;
 
-/// The style's selection box over `r` (device px), its line `s` px wide, the fill laid over what
-/// `c` holds. False when the style has none, so the caller keeps the dotted marquee.
+/// The box over `r` (device px), its fill laid over what `c` holds. False when the style has none,
+/// so the caller keeps the dotted marquee.
 pub fn draw_marquee(st: &Style, c: &mut Canvas, r: Rect, s: i32) -> bool {
     let Some(b) = st.selection_box else {
         return false;

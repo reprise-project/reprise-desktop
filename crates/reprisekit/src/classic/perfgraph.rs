@@ -1,5 +1,4 @@
-//! The performance graphs as a lit monitor: green lines over a dark green grid on black, and a
-//! meter of green segments, dark where unlit.
+//! The performance graphs as a lit monitor.
 
 use crate::perfart::{self, Graph, GraphInk, PerfLook};
 use crate::raster::Canvas;
@@ -12,7 +11,7 @@ const LINE: Color = Color::rgb(0x00, 0xFF, 0x00);
 const SECOND: Color = Color::rgb(0xFF, 0xFF, 0x00);
 const UNLIT: Color = Color::rgb(0x00, 0x60, 0x30);
 
-/// A meter segment's height and the gap under it, and the margin around the two columns.
+/// A meter segment's height and the gap under it.
 const SEGMENT: i32 = 2;
 const SEGMENT_GAP: i32 = 1;
 const MARGIN: i32 = 4;
@@ -39,7 +38,7 @@ pub fn graph(g: &Graph, _cs: &ColorScheme, w: i32, h: i32, d: i32) -> Canvas {
     perfart::paint_graph(g, &ink, w, h, d)
 }
 
-/// Two columns of segments rising from the foot, over the label band.
+/// Over the label band `label_h` tall.
 pub fn meter(fraction: f64, _cs: &ColorScheme, w: i32, h: i32, label_h: i32, d: i32) -> Canvas {
     let (dw, dh) = (w.max(1) * d, h.max(1) * d);
     let mut c = Canvas::new(dw as u32, dh as u32);

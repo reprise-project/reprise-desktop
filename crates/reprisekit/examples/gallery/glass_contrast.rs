@@ -17,8 +17,6 @@ use reprisekit::theme::{FontConfig, Theme};
 const W: i32 = 640;
 const LIT_W: i32 = 820;
 
-/// Glass, then Onyx, in each High Contrast scheme at scale `n`: a focused and an unfocused frame,
-/// the close box lit, and the taskbar with a lit, an open and a flashing button.
 pub fn render_glass_contrast(n: i32) -> Canvas {
     let rows: Vec<Canvas> = [Style::Glass, Style::Onyx]
         .into_iter()
@@ -27,7 +25,6 @@ pub fn render_glass_contrast(n: i32) -> Canvas {
     stack(&rows, n)
 }
 
-/// [`render_glass_contrast`]'s Glass rows of controls, menus and fields in each scheme.
 pub fn render_glass_contrast_controls() -> Canvas {
     let rows: Vec<Canvas> = Contrast::ALL
         .into_iter()
@@ -47,7 +44,7 @@ pub fn render_glass_contrast_controls() -> Canvas {
     stack(&rows, 1)
 }
 
-/// Each part that fills when held, hovered over held, then a hovered tab beside the open one.
+/// Each part that fills when held, hovered over held, then two tabs.
 fn held_parts(theme: &Theme) -> Canvas {
     use reprisekit::raster::Rect;
     use reprisekit::style::{Part, State};
@@ -79,9 +76,7 @@ fn held_parts(theme: &Theme) -> Canvas {
     row
 }
 
-/// Glass, then Onyx, in each High Contrast scheme at scale `n`: a push button at rest, hovered,
-/// as the default, focused and held, then a scroll arrow, a spin arrow, a calculator key, a tab, a
-/// command box and a header item each at rest and hovered.
+/// Each control at rest, then lit.
 pub fn render_glass_contrast_lit(n: i32) -> Canvas {
     let rows: Vec<Canvas> = [Style::Glass, Style::Onyx]
         .into_iter()

@@ -1,6 +1,4 @@
-//! The Rename dialog for several items: find and replace, a text in front of every name, a numbered
-//! base name, the date a photo was taken or any file was changed, the extensions kept or not, and a
-//! preview of every old and new name. The host plans the names from [`fields`] and hands the rows
+//! The Rename dialog for several items. The host plans the names from [`fields`] and hands the rows
 //! back through [`set_preview`], or says why there are none yet through [`set_status`].
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -26,7 +24,7 @@ pub const CHANGED: &str = "changed";
 pub const KEEP_EXT: &str = "keepext";
 pub const PREVIEW: &str = "preview";
 pub const STATUS: &str = "status";
-/// The lines of notes under the status.
+/// The notes under the status.
 const MORE: [&str; 3] = ["along", "left", "loading"];
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
@@ -41,7 +39,6 @@ const FIELD_X: i32 = 108;
 const FIELD_W: i32 = CLIENT.0 - MARGIN - FIELD_X;
 const EDIT_H: i32 = 20;
 const FRONT_Y: i32 = 104;
-/// The text beside its radio button.
 const FRONT_X: i32 = 172;
 const NUMBER_Y: i32 = 130;
 const DATE_Y: i32 = 198;
@@ -58,7 +55,6 @@ const BUTTON_GAP: i32 = 6;
 
 const ARROW: &str = "  \u{2192}  ";
 
-/// Where the new names come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scheme {
     Replace,
@@ -70,7 +66,6 @@ pub enum Scheme {
     Changed,
 }
 
-/// What the dialog's controls hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fields {
     pub scheme: Scheme,
@@ -83,8 +78,8 @@ pub struct Fields {
     pub keep_ext: bool,
 }
 
-/// One preview line; `problem` says why the new name cannot be used, `note` what else there is to
-/// say of the item, and `undated` that it keeps its old one for want of a date.
+/// `problem` says why the new name cannot be used, `note` what else there is to say, `undated` that
+/// the item keeps its name for want of a date.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub old: String,
@@ -101,7 +96,7 @@ fn field(label_id: &'static str, label: &str, id: &'static str, y: i32, text: &s
     ]
 }
 
-/// The dialog as `f` sets it, its preview empty and OK greyed until [`set_preview`].
+/// The preview is empty and OK greyed until [`set_preview`].
 pub fn form(f: &Fields) -> Form {
     let right = CLIENT.0 - MARGIN;
     let mut items = vec![
@@ -224,8 +219,8 @@ pub fn fit() -> FormScroll {
         .notes(PREVIEW, &[STATUS, MORE[0], MORE[1], MORE[2]])
 }
 
-/// Lays the form out for `room`, its right edge `room`'s as far as a scroll bar takes, and returns
-/// the size it has then.
+/// The right edge follows `room`'s as far as a scroll bar takes. Returns the size the form has
+/// then.
 fn lay(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     let narrow = (CLIENT.0 - room.0).clamp(0, NARROW_MOST);
     let right = CLIENT.0 - MARGIN - narrow;
@@ -268,7 +263,7 @@ pub fn fields(form: &Form) -> Fields {
     }
 }
 
-/// Greys the fields the picked scheme does not use. A date always keeps the extension.
+/// A date always keeps the extension.
 pub fn follow(form: &mut Form) {
     let scheme = scheme(form);
     for id in ["findlabel", FIND, "withlabel", WITH, IGNORE_CASE] {
@@ -281,9 +276,9 @@ pub fn follow(form: &mut Form) {
     form.set_enabled(KEEP_EXT, !matches!(scheme, Scheme::Date | Scheme::Changed));
 }
 
-/// Lists `rows` as `old -> new`, each problem or note in a column at the right and the first problem
-/// picked and in view; the line under the list counts the problems, or else the undated rows. A
-/// row with either tips its whole names and what the column says. OK is live only with `ok`.
+/// Problems and notes stand in a column at the right, the first problem picked and in view; the
+/// line under the list counts the problems, or else the undated rows. A row with either tips its
+/// whole names and what the column says.
 pub fn set_preview(form: &mut Form, rows: &[Row], ok: bool) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(PREVIEW).map(|i| &mut i.control) {
         list.items = rows
@@ -332,14 +327,13 @@ pub fn add_note(form: &mut Form, text: &str) {
     }
 }
 
-/// Whether the line `id` under the list says anything.
 fn says(form: &Form, id: &str) -> bool {
     let line = form.item(id).map(|i| &i.control);
     matches!(line, Some(Control::Label { text, .. }) if !text.is_empty())
 }
 
-/// Counts the files in the preview that go `along` with another, those named after another that keep
-/// their names and the downloads that are not finished, each on a line of its own ([`add_note`]).
+/// One line each for the files that go `along` with another, those named after another that keep
+/// their names (`left`) and unfinished downloads (`loading`).
 pub fn set_files(form: &mut Form, along: usize, left: usize, loading: usize) {
     if along > 0 {
         add_note(form, &tr!("sortphotos-go-along", count = along as i64));
@@ -405,7 +399,6 @@ mod tests {
         ]
     }
 
-    /// Photos named by date, the second without one.
     fn dated_rows() -> Vec<Row> {
         vec![
             Row {
@@ -522,8 +515,6 @@ mod tests {
         assert!(ok(&f));
     }
 
-    /// Names of one stem differ at their end, so a row too long for the list cuts each name in its
-    /// middle and leaves the reason whole beside them; the row's tip has all of it.
     #[test]
     fn a_long_row_keeps_the_end_of_both_names_and_tips_them_whole_with_the_reason() {
         let (old, new) = (

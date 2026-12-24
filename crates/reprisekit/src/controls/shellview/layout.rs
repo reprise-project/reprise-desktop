@@ -15,8 +15,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Each List column's widest name for a number of rows down a column, given where each run of
-/// columns starts ([`run_starts`]).
+/// Each column's widest name for a number of rows and [`run_starts`].
 type Widest<'a> = &'a dyn Fn(usize, &[usize]) -> Rc<[i32]>;
 
 /// What List's columns are fitted to: [`Widest`], and each group title's width in bold.
@@ -26,8 +25,8 @@ struct Fitted<'a> {
     titles: &'a [i32],
 }
 
-/// Where List starts a new column: entry 0, then each group's first entry. Run `k` covers
-/// `starts[k]` up to the next start; group `k` heads run `k + 1`.
+/// Where List starts a new column: entry 0, then each group's first entry, so group `k` heads run
+/// `k + 1`.
 fn run_starts(sv: &ShellView) -> Vec<usize> {
     let n = sv.entries.len();
     std::iter::once(0)
@@ -35,14 +34,12 @@ fn run_starts(sv: &ShellView) -> Vec<usize> {
         .collect()
 }
 
-/// Each run's entries as a range, `n` entries in all.
 fn runs(starts: &[usize], n: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
     let ends = starts.iter().skip(1).copied().chain([n]);
     starts.iter().zip(ends).map(|(&a, b)| a..b.max(a))
 }
 
-/// The widest of `widths` (the entries' name widths in order) in each column of `rows`, each run
-/// of `starts` starting a new column.
+/// The widest of `widths` in each column of `rows`; each run of `starts` starts a new column.
 fn column_widest(widths: &[i32], rows: usize, starts: &[usize]) -> Rc<[i32]> {
     (runs(starts, widths.len()))
         .flat_map(|run| widths[run].chunks(rows))
@@ -50,8 +47,7 @@ fn column_widest(widths: &[i32], rows: usize, starts: &[usize]) -> Rc<[i32]> {
         .collect()
 }
 
-/// List's flow in a body: where the rows go, the rows down a column there, each column's width,
-/// and each run's first column (one more, closing the last).
+/// Each column's width, and each run's first column (one more, closing the last).
 struct ListFlow {
     area: Rect,
     rows: usize,
@@ -60,8 +56,7 @@ struct ListFlow {
     first_cols: Vec<usize>,
 }
 
-/// List's flow in `body`: each group starts a column under the [`listview::GROUP_H`] heading band,
-/// and a group's last column widens until its title fits (the module header has the widths).
+/// Each group's last column widens until its title fits.
 fn list_flow(sv: &ShellView, body: Rect, u: TextUnits, fitted: Option<Fitted>) -> ListFlow {
     let head = match sv.groups.is_empty() {
         true => LIST_TOP,
@@ -109,9 +104,7 @@ fn list_flow(sv: &ShellView, body: Rect, u: TextUnits, fitted: Option<Fitted>) -
     }
 }
 
-/// Entry `i`'s label rect, for the rename box and click tests against the
-/// label rather than the cell. Each mode's is what `draw` fills with the
-/// highlight: the name's ink padded as that mode pads it. Measured on demand:
+/// What `draw` fills with the highlight, for the rename box and click tests. Measured on demand:
 /// measuring every label per layout made a pointer move O(folder).
 pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, px: u32) -> Rect {
     if matches!(sv.mode, Mode::Details) {
@@ -199,19 +192,16 @@ pub fn name_cut(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, px:
     text.ellipsize(&e.name, w, false, px) != e.name.as_str()
 }
 
-/// `sv`'s layout in `r` with List's names unmeasured, every column [`COL_W`] wide; a host's
-/// [`LayoutCache`] fits them to the names.
+/// With List's names unmeasured, every column [`COL_W`] wide; a [`LayoutCache`] fits them.
 pub fn layout(sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Layout {
     layout_in(sv, r, cm, None)
 }
 
-/// [`layout`] with List's columns fitted to `names`, the entries' name widths in order.
 #[cfg(test)]
 pub(crate) fn layout_with(sv: &ShellView, r: Rect, cm: &ControlMetrics, names: &[i32]) -> Layout {
     layout_titled(sv, r, cm, names, &[])
 }
 
-/// [`layout_with`] with each group title `titles` wide.
 #[cfg(test)]
 pub(crate) fn layout_titled(
     sv: &ShellView,
@@ -232,16 +222,9 @@ pub(crate) fn layout_titled(
     )
 }
 
-/// `sv`'s layout in `r`, List's columns fitted to `fitted`. Measures nothing:
-/// the other modes' cells are a fixed pitch at the text size, and label rects come from
-/// `label_rect` on demand.
-/// List: a sunken field (`FIELD_PAD` inset, matching the frame `draw` puts
-/// round it) holding the columns, with a horizontal scrollbar along
-/// the bottom once they overflow, never a vertical one; a group's header spans the top of its
-/// columns, cut at `body`'s left edge so its title stays in view while any of them shows. The three icon modes flow `grid` in the same field and take a vertical scrollbar
-/// once the content overruns it, never a horizontal one. Details delegates to
-/// `listview::layout` and reports its rows as `cells`; `body` spans the header
-/// and rows together, so a cell's `y` sits the header height below `body.y`.
+/// Measures nothing: `label_rect` does, on demand. A List group's header is cut at `body`'s left
+/// edge, so its title stays in view while any of its columns shows. In Details `body` spans the
+/// header and rows, so a cell's `y` sits the header height below `body.y`.
 fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted>) -> Layout {
     #[cfg(test)]
     LAYOUTS.set(LAYOUTS.get() + 1);
@@ -261,7 +244,7 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted
             } else {
                 (sunken, None)
             };
-            // The bar's height comes off the rows, which can push entries into another column: the range is the columns `body` holds.
+            // The bar's height comes off the rows, which can push entries into another column.
             let flow = list_flow(sv, body, cm.text, fitted);
             let content_w = flow.widths.iter().sum();
             let left = scrollbar::held(sv.left, body.width, content_w);
@@ -304,7 +287,6 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted
         Mode::Details => {
             let lv = details_listview(sv);
             let lv_lay = listview::layout(&lv, frame, cm);
-            // One rect per entry: a row scrolled out of view keeps its place above or below the body.
             let (cells, headers) = lv.slot_rects(&lv_lay);
             let body = Rect::new(
                 lv_lay.header.x,
@@ -328,8 +310,7 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted
             let sunken = frame.inset(FIELD_PAD);
             let grid = shellgrid::Grid::of(sv.mode, cm.text);
             let cell = grid.cell;
-            // Reserving the bar narrows the body, which can need one more row: two
-            // rounds reach the fixed point, as `listview::layout` does.
+            // Reserving the bar narrows the body, which can need one more row: two rounds do.
             let mut vbar = false;
             let mut body = sunken;
             let mut content_h = 0;
@@ -365,7 +346,6 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted
 
 #[cfg(test)]
 thread_local! {
-    /// Calls to [`layout`] on this thread.
     pub(crate) static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -373,21 +353,18 @@ thread_local! {
 thread_local! {
     /// Calls to [`cell_parts`] on this thread.
     pub(crate) static PARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Names [`LayoutCache::measure`] measured on this thread.
     pub(crate) static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The last `layout` a host asked for, handed out again while nothing it
-/// reads has changed, so layout on every pointer motion and paint builds the cells once per change.
-/// It fits List's columns to its names under the face [`LayoutCache::measure`] last gave it.
+/// Hands the last layout out again while nothing it reads has changed, and fits List's columns to
+/// its names under the face [`LayoutCache::measure`] last gave it.
 #[derive(Clone, Debug, Default)]
 pub struct LayoutCache {
     last: RefCell<Option<(LayoutKey, Rc<Layout>)>>,
     fit: RefCell<Fit>,
 }
 
-/// List's measured names: each name's width under one face and text size, and the entries'
-/// widths in order for the [`NamesRound`] they were last lined up with.
+/// Each name's width under one face and text size, and the entries' widths in order.
 #[derive(Clone, Debug, Default)]
 struct Fit {
     face: Option<(FaceStamp, u32)>,
@@ -398,14 +375,13 @@ struct Fit {
     order: Vec<i32>,
     /// Moves on with `order`, for the layout key.
     serial: u64,
-    /// [`column_widest`] of `order` for the last two rows per column and run starts asked: a
-    /// layout asks for the field's rows and, under a scrollbar, one fewer.
+    /// [`column_widest`] of `order` for the last two keys: a layout asks for the field's rows and,
+    /// under a scrollbar, one fewer.
     widest: RefCell<Vec<(WidestKey, Rc<[i32]>)>>,
-    /// [`Fit::titles`]' last answer: the group titles and their bold widths.
     titled: RefCell<Option<Titled>>,
 }
 
-/// The rows per column and run starts a [`Fit::widest`] answer was asked for.
+/// Rows per column and run starts.
 type WidestKey = (usize, Vec<usize>);
 /// Group titles and their widths in bold.
 type Titled = (Vec<String>, Rc<[i32]>);
@@ -424,8 +400,7 @@ impl Fit {
         self.round == Some(sv.names) && self.order.len() == sv.entries.len()
     }
 
-    /// Lines `order` up with `sv`'s names, measuring only those not in `known`; nothing before a
-    /// face is set or while `sv`'s [`NamesRound`] holds.
+    /// Measures only the names not in `known`; nothing while `sv`'s [`NamesRound`] holds.
     fn line_up(&mut self, sv: &ShellView) {
         let (Some((_, px)), Some(Measurer(text))) = (&self.face, &self.measurer) else {
             return;
@@ -474,7 +449,7 @@ impl Fit {
         w
     }
 
-    /// Each of `groups`' titles measured in bold under the face, or none before a face is set.
+    /// None before a face is set.
     fn titles(&self, groups: &[Group]) -> Rc<[i32]> {
         let (Some((_, px)), Some(Measurer(text))) = (&self.face, &self.measurer) else {
             return Rc::from([]);
@@ -494,7 +469,7 @@ impl Fit {
     }
 }
 
-/// Everything `layout` reads: rect, the look's sizes, mode, entry count, both scroll offsets, groups, Details columns and List's name widths.
+/// Everything `layout` reads.
 #[derive(Clone, Debug)]
 struct LayoutKey {
     r: Rect,
@@ -537,8 +512,8 @@ impl LayoutKey {
 }
 
 impl LayoutCache {
-    /// Takes `text`'s face at `px` for List's names, measuring each once per face and size.
-    /// A host calls it before each [`LayoutCache::get`] it has a renderer for.
+    /// Takes `text`'s face at `px` for List's names. A host calls it before each
+    /// [`LayoutCache::get`] it has a renderer for.
     pub fn measure(&self, sv: &ShellView, text: &TextRenderer, px: u32) {
         if sv.mode != Mode::List {
             return;
@@ -556,8 +531,7 @@ impl LayoutCache {
         fit.line_up(sv);
     }
 
-    /// The offset `sv` was last shown at: `sv.top` held to the layout last handed out, or
-    /// `sv.top` when that layout was for another mode or listing.
+    /// `sv.top` held to the layout last handed out, unless that was for another mode or listing.
     pub fn shown_top(&self, sv: &ShellView) -> usize {
         match self.last.borrow().as_ref() {
             Some((key, lay)) if key.mode == sv.mode && key.len == sv.entries.len() => {
@@ -567,8 +541,7 @@ impl LayoutCache {
         }
     }
 
-    /// `sv`'s layout in `r`, List's columns fitted to the face the last
-    /// [`LayoutCache::measure`] gave, or [`COL_W`] wide before any.
+    /// List's columns are [`COL_W`] wide until the first [`LayoutCache::measure`].
     pub fn get(&self, sv: &ShellView, r: Rect, cm: &ControlMetrics) -> Rc<Layout> {
         if sv.mode == Mode::List {
             self.fit.borrow_mut().line_up(sv);

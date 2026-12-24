@@ -1,9 +1,6 @@
-//! reprisekit's prod code reaches only down its layers.
-//!
-//! Layers are the top-level modules of `src`. The test parses every prod
-//! file (skipping `#[cfg(test)]` items), resolves `crate::`, `super::` and
-//! `self::` paths (in `use` trees, types, expressions, patterns and macro
-//! tokens) to their top-level module, and fails on a reference that points up.
+//! reprisekit's prod code reaches only down its layers. The test resolves every `crate::`,
+//! `super::` and `self::` path outside `#[cfg(test)]` to its top-level module and fails on one that
+//! points up.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -15,10 +12,8 @@ use syn::buffer::{Cursor, TokenBuffer};
 use syn::visit_mut::{self, VisitMut};
 use syn::{Attribute, Meta, UseTree};
 
-/// The layers above core: (layer, its top-level modules, the layers below it).
-/// A layer may reference itself and those below; modules missing here are core.
-/// `lib` is items defined in lib.rs; `interfaces` builds each theme, so it sits
-/// on top. Classic, Blue and Glass are siblings that may not reach each other.
+/// (layer, its top-level modules, the layers below it); modules missing here are core. `lib` is
+/// items defined in lib.rs. Classic, Blue and Glass are siblings that may not reach each other.
 /// `toolkit` sits with `look`: its GTK3 theme takes Classic's edges from Classic's painters.
 #[rustfmt::skip]
 const LAYERS: &[(&str, &[&str], &[&str])] = &[
@@ -30,8 +25,8 @@ const LAYERS: &[(&str, &[&str], &[&str])] = &[
     ("facade", &["lib", "interfaces"], &["core", "classic", "blue", "glass", "look", "controls"]),
 ];
 
-/// Upward references let through: (file under `src`, resolved path). Empty today.
-/// An entry needs a comment saying why it cannot move; the test fails once it no longer occurs.
+/// (file under `src`, resolved path). An entry needs a comment saying why it cannot move; the test
+/// fails once it no longer occurs.
 #[rustfmt::skip]
 const ALLOWED_UP: &[(&str, &str)] = &[];
 

@@ -1,17 +1,12 @@
-//! The performance graphs on the window's paper: lines in the selection colour over a faint grid,
-//! shaded below, and a meter as such a graph holding its level across its width. A peak meter's
-//! inside is green rising from the foot, deeper at the foot, with a sheen down its middle. Under
-//! a High Contrast scheme ([`CONTRAST`]) the lines are solid in the window text on the window
-//! colour, over a grid in the grey text colour.
+//! The performance graphs and meters. A meter is a graph holding its level across its width.
 
 use crate::perfart::{self, Graph, GraphInk, Peak, PerfLook};
 use crate::raster::Canvas;
 use crate::shape::{self, Stops, centre, mix, premul};
 use crate::theme::{Color, ColorScheme};
 
-/// The second line (swap) beside the selection colour.
+/// The swap line.
 const SECOND: Color = Color::rgb(0x8E, 0x44, 0xAD);
-/// A peak meter's green at its foot and at its top, and how much white its sheen adds.
 const PEAK_LOW: Color = Color::rgb(0x1F, 0x8E, 0x2E);
 const PEAK_HIGH: Color = Color::rgb(0x6C, 0xD8, 0x4A);
 const PEAK_SHEEN: f64 = 0.35;
@@ -22,7 +17,6 @@ pub const LOOK: PerfLook = PerfLook {
     meter_ink,
 };
 
-/// The graphs under a High Contrast scheme.
 pub const CONTRAST: PerfLook = PerfLook {
     graph: contrast_graph,
     meter: contrast_meter,
@@ -33,7 +27,6 @@ fn meter_ink(cs: &ColorScheme) -> Color {
     cs.window_text
 }
 
-/// The graphs' paper, faint grid, selection-colour line and the shade under it.
 fn ink(cs: &ColorScheme) -> GraphInk {
     let paper = premul(cs.window, 255);
     let text = premul(cs.window_text, 255);
@@ -46,9 +39,8 @@ fn ink(cs: &ColorScheme) -> GraphInk {
     }
 }
 
-/// The graphs' ink under a High Contrast scheme: nothing shaded, each line 2 px wide so a whole
-/// pixel of it is solid wherever it falls. The swap line takes the hot-track colour, or the menu
-/// band's gradient end where the hot-track colour is the text's.
+/// Each line is 2 px wide, so a whole pixel of it is solid wherever it falls. The swap line takes
+/// the menu band's gradient end where the hot-track colour is the text's.
 fn contrast_ink(cs: &ColorScheme) -> GraphInk {
     let second = match cs.hot_light == cs.window_text {
         true => cs.gradient_menu_band,
@@ -79,8 +71,7 @@ fn contrast_meter(fraction: f64, cs: &ColorScheme, w: i32, h: i32, label_h: i32,
     level_meter(&contrast_ink(cs), fraction, cs, (w, h, label_h), d)
 }
 
-/// A graph in `ink` holding `fraction` across its width above the value's band, on the graphs'
-/// paper.
+/// A graph in `ink` holding `fraction` across its width, above the value's band.
 fn level_meter(
     ink: &GraphInk,
     fraction: f64,
@@ -102,8 +93,7 @@ fn level_meter(
     c
 }
 
-/// The inside of a peak meter: a faint well, lit from the foot to its level, its hold a lit row
-/// above; grey when not enabled.
+/// The inside of a peak meter; grey when not enabled.
 pub fn peak(pk: &Peak, cs: &ColorScheme, w: i32, h: i32, d: i32) -> Canvas {
     let (dw, dh) = (w.max(1) * d, h.max(1) * d);
     let paper = premul(cs.window, 255);

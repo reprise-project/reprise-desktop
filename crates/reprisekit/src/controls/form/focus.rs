@@ -18,9 +18,9 @@ impl Form {
         })
     }
 
-    /// Whether push button `i` wears the default ring, which Enter presses: the focused push
-    /// button, else the default one while Enter reaches it. A consent form's Enter presses its
-    /// default wherever the focus is, so the ring stays there.
+    /// Whether push button `i` wears the default ring: the focused push button, else the default
+    /// one while Enter reaches it. On a consent form the ring stays on the default, which Enter
+    /// always presses.
     pub(crate) fn ringed(&self, i: usize) -> bool {
         let on_button = |f: usize| matches!(self.items[f].control, Control::Button { .. });
         match self.focus.filter(|&f| !self.consent && on_button(f)) {
@@ -32,8 +32,7 @@ impl Form {
         }
     }
 
-    /// Whether Enter on the focused control reaches the default button, which then draws its
-    /// ring: not from a memo whose Enter breaks the line ([`super::Memo::enter_breaks`]).
+    /// False on a memo whose Enter breaks the line.
     pub fn enter_presses_default(&self) -> bool {
         !self
             .focus
@@ -49,8 +48,8 @@ impl Form {
         self.focus.is_none() && self.parked.is_some()
     }
 
-    /// Moves a focus that greying parked ([`Form::set_enabled`]) to the tab stop after the
-    /// control it left, else the one before; false when none was parked or no stop is live.
+    /// Moves a parked focus to the tab stop after the control it left, else the one before; false
+    /// when none was parked or no stop is live.
     pub fn hand_on_parked(&mut self) -> bool {
         let Some(from) = (self.parked)
             .filter(|_| self.focus.is_none())
@@ -64,9 +63,8 @@ impl Form {
         next.inspect(|&i| self.focus_by_key(i)).is_some()
     }
 
-    /// Move the focus to item `to`, or off the form with `None`, as the keyboard does: a spinner
-    /// being left shows its clamped value, one arriving selects its number, and a time field
-    /// left or arriving forgets a half-typed part. `click` goes through here.
+    /// Moves the focus, `None` for off the form: a spinner left shows its clamped value, one
+    /// arriving selects its number, and a time field forgets a half-typed part.
     pub fn set_focus(&mut self, to: Option<usize>) {
         self.parked = None;
         if to == self.focus {
@@ -93,8 +91,7 @@ impl Form {
         }
     }
 
-    /// Focus item `i` as Tab or an access key does: an edit arriving selects all of its text,
-    /// so typing replaces it.
+    /// As Tab or an access key does: an edit arriving selects all of its text.
     pub(super) fn focus_by_key(&mut self, i: usize) {
         self.set_focus(Some(i));
         if let Some(Control::Edit { edit, .. }) = self.items.get_mut(i).map(|it| &mut it.control) {
@@ -119,8 +116,7 @@ impl Form {
         self.set_focus(to);
     }
 
-    /// [`Form::focus_id`] as a key does: an edit arriving selects all of its text. Whether `id`
-    /// took the focus.
+    /// [`Form::focus_id`] as a key does it, selecting an edit's text. Whether `id` took the focus.
     pub fn focus_id_by_key(&mut self, id: &str) -> bool {
         let to = self.index_of(id).filter(|&i| self.items[i].focusable());
         to.inspect(|&i| self.focus_by_key(i)).is_some()
@@ -137,9 +133,8 @@ impl Form {
         self.open_combo().is_some()
     }
 
-    /// The combo whose open list closed on a row picked from it (a click, or Enter), the row
-    /// already picked too, since the last call. Steps on the closed combo and Escape are no
-    /// choice.
+    /// The combo whose open list closed on a row picked by a click or Enter, the row already picked
+    /// included, since the last call.
     pub fn take_chosen(&mut self) -> Option<&'static str> {
         self.items.iter_mut().find_map(|it| match &mut it.control {
             Control::Combo(c) => std::mem::take(&mut c.chosen).then_some(it.id),
@@ -185,8 +180,8 @@ impl Form {
         Event::None
     }
 
-    /// Tab without `move_focus`'s wrap: `false` when the focus is already at that end, where a
-    /// property sheet takes it onto its own OK / Cancel / Apply.
+    /// `false` at that end of the form, where a property sheet takes the focus onto its own
+    /// buttons.
     pub fn tab_no_wrap(&mut self, back: bool) -> bool {
         match self.focus {
             Some(start) => self.step_no_wrap(start, back),
@@ -194,8 +189,8 @@ impl Form {
         }
     }
 
-    /// [`Form::tab_no_wrap`] from the control a greying parked the focus on, as if it still
-    /// held it: `false` when none was parked or no live stop lies that way.
+    /// [`Form::tab_no_wrap`] from the control greying took the focus from: `false` when there is
+    /// none or no live stop lies that way.
     pub fn tab_from_parked(&mut self, back: bool) -> bool {
         match (self.parked)
             .filter(|_| self.focus.is_none())
@@ -206,9 +201,8 @@ impl Form {
         }
     }
 
-    /// Tab (`back` for Shift+Tab) in a window whose list holds the keyboard while the form has
-    /// no focus: from the list to the first stop (Shift+Tab the last), and past either end back
-    /// to the list. `false` when the keyboard ends on the list.
+    /// Tab in a window whose list has the keyboard while the form has no focus: past either end the
+    /// keyboard goes back to the list, and this is `false`.
     pub fn tab_beside_list(&mut self, back: bool) -> bool {
         let moved = match self.focus {
             Some(_) => self.tab_no_wrap(back),
@@ -221,8 +215,7 @@ impl Form {
         moved
     }
 
-    /// [`Form::tab_no_wrap`] over only the stops `keep` takes, from the first or last of them
-    /// while the form holds no focus: for a page cleared to its buttons. `false` past either end.
+    /// [`Form::tab_no_wrap`] over only the stops `keep` takes, for a page cleared to its buttons.
     pub fn tab_among(&mut self, back: bool, keep: impl Fn(&Item) -> bool) -> bool {
         let n = self.items.len();
         let stop = |i: &usize| self.tab_stop(*i) && keep(&self.items[*i]);
@@ -250,15 +243,14 @@ impl Form {
         }
     }
 
-    /// The form opens on `id` rather than on its first Tab stop; Tab still runs in item order.
+    /// Opens the form on `id`; Tab still runs in item order.
     pub fn opening_on(mut self, id: &'static str) -> Form {
         self.start = Some(id);
         self.focus_start();
         self
     }
 
-    /// Focus the stop the form opens on: its [`Form::opening_on`] control while it takes Tab,
-    /// else its first stop. Whether any took the focus.
+    /// Focuses the [`Form::opening_on`] control, else the first stop. Whether any took the focus.
     pub fn focus_start(&mut self) -> bool {
         match self.start.and_then(|id| self.index_of(id)) {
             Some(i) if self.tab_stop(i) => {
@@ -269,7 +261,7 @@ impl Form {
         }
     }
 
-    /// Focus the form's first or last tab stop, for a host handing focus back. `false` if there is none.
+    /// For a host handing the focus back. `false` without a tab stop.
     pub fn focus_edge(&mut self, last: bool) -> bool {
         let n = self.items.len();
         let found = if last {
@@ -326,8 +318,7 @@ impl Form {
         changed
     }
 
-    /// Whether Tab stops here. A radio group is one stop: the checked
-    /// radio, or the first enabled one when none is checked.
+    /// A radio group is one stop: the checked radio, or the first enabled one when none is checked.
     pub(super) fn tab_stop(&self, i: usize) -> bool {
         if !self.items[i].focusable() {
             return false;
@@ -356,8 +347,7 @@ impl Form {
         first == Some(i)
     }
 
-    /// The next enabled radio in `from`'s group, in item order, without wrapping and excluding
-    /// `from` itself; `None` at the group's ends.
+    /// The next enabled radio in `from`'s group, without wrapping.
     pub(super) fn next_radio(&self, from: usize, back: bool) -> Option<usize> {
         let Control::Radio { group, .. } = &self.items[from].control else {
             return None;
@@ -379,14 +369,13 @@ impl Form {
         }
     }
 
-    /// Whether item `i` is a push button the arrows go to: the round Back button is not.
+    /// The arrows skip the round Back button.
     fn arrow_button(&self, i: usize) -> bool {
         let it = &self.items[i];
         !it.nav_back && matches!(it.control, Control::Button { enabled: true, .. })
     }
 
-    /// Left or Right on the push button at `from`: focus goes to the previous or next enabled
-    /// push button, stopping at the row's ends.
+    /// Stops at the row's ends.
     pub(super) fn next_button(&mut self, from: usize, back: bool) -> Event {
         let to = if back {
             (0..from).rev().find(|&i| self.arrow_button(i))
@@ -396,8 +385,8 @@ impl Form {
         self.focus_button(to)
     }
 
-    /// The push buttons laid out as one group with the one at `i`: the run of them around it, all
-    /// on the button band or off it, and all in the page that scrolls or outside it.
+    /// The run of push buttons around `i`, all on the button band or off it, and all in the page
+    /// that scrolls or outside it.
     fn button_group(&self, i: usize) -> Range<usize> {
         let place = |i: usize| {
             let it = &self.items[i];
@@ -411,9 +400,8 @@ impl Form {
         start..i + (i..self.items.len()).take_while(with).count()
     }
 
-    /// Up or Down on the push button at `from`: focus goes to the nearest enabled one in the row
-    /// above or below of its [`Form::button_group`], less than a button away, and stays in the
-    /// last row. Beside no other row they are Left and Right.
+    /// Up or Down moves to the nearest enabled button in the row above or below, less than a button
+    /// away. Without another row they are Left and Right.
     pub(super) fn button_in_row(&mut self, from: usize, up: bool) -> Event {
         let r = self.items[from].rect;
         let rows: Vec<(bool, i32, i32, usize)> = (self.button_group(from))

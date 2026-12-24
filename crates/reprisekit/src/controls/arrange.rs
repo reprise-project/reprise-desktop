@@ -9,17 +9,17 @@ use crate::theme::Theme;
 use accesskit::{NodeId, Role};
 
 const FILL: f64 = 0.75;
-/// Well px within which a dragged tile's edge lines up with a neighbour's.
+/// Well px.
 const SNAP_PX: f64 = 8.0;
 pub const BADGE: i32 = 200;
-/// Px kept clear each side of a badge's label.
+/// Each side of a badge's label.
 const BADGE_PAD: i32 = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tile {
     pub number: u32,
     pub name: String,
-    /// Place and logical size in the compositor's layout.
+    /// In the compositor's layout, logical px.
     pub pos: (i32, i32),
     pub size: (i32, i32),
 }
@@ -41,10 +41,10 @@ pub struct Fit {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Held {
     tile: usize,
-    /// Where the press landed, in form coordinates.
+    /// In form coordinates.
     from: (i32, i32),
     start: (i32, i32),
-    /// The press's fit, kept so the well does not zoom while a tile moves.
+    /// Kept so the well does not zoom while a tile moves.
     fit: Fit,
 }
 
@@ -108,8 +108,7 @@ fn align(v: i32, to: &[i32], snap: i32) -> i32 {
         .unwrap_or(v)
 }
 
-/// Left of, right of, above and below `o` for a tile of `size`: `y` places the
-/// first two, `x` the last two.
+/// The places left of, right of, above and below `o`: `y` places the first two, `x` the last two.
 fn beside(o: Rect, (w, h): (i32, i32), x: i32, y: i32) -> [(i32, i32); 4] {
     [(o.x - w, y), (o.right(), y), (x, o.y - h), (x, o.bottom())]
 }
@@ -122,9 +121,8 @@ pub enum Dir {
     Down,
 }
 
-/// The next place in `dir` for a tile of `size` at `from` among `others`: against an
-/// edge, lined up with it or keeping `from`'s offset, overlapping none. A place
-/// straight along `dir` comes first, then the least sideways shift, then the nearest.
+/// The next place in `dir` against an edge of `others`, overlapping none. One straight along `dir`
+/// comes first, then the least sideways shift, then the nearest.
 pub fn shove(others: &[Rect], size: (i32, i32), from: (i32, i32), dir: Dir) -> Option<(i32, i32)> {
     let (w, h) = size;
     let mut best: Option<((i32, i32), (i32, i32))> = None;
@@ -199,12 +197,11 @@ fn line_up(child: (i32, i32), was: (i32, i32), now: (i32, i32), len: i32) -> i32
     }
 }
 
-/// `r` with its axes swapped, so one solver serves both.
+/// Axes swapped, so one solver serves both.
 fn turned(r: Rect) -> Rect {
     Rect::new(r.y, r.x, r.height, r.width)
 }
 
-/// Whether the spans `a` and `b` share a stretch.
 fn spans_meet(a: (i32, i32), b: (i32, i32)) -> bool {
     a.0 < b.1 && b.0 < a.1
 }
@@ -607,8 +604,7 @@ impl Arrange {
         moved
     }
 
-    /// Lets go of the held tile, settling the layout if it moved. True either way: the
-    /// press picked a tile.
+    /// Settles the layout if the held tile moved. True either way: the press picked a tile.
     pub fn drop_held(&mut self) -> bool {
         let Some(h) = self.held.take() else {
             return false;
@@ -626,8 +622,8 @@ impl Arrange {
         }
     }
 
-    /// Move the picked tile and its copies to their next place in `dir` ([`shove`]),
-    /// settling the rest around them as a drop does. False when nothing lies that way.
+    /// Moves the picked tile and its copies to their next place in `dir`, settling the rest as a
+    /// drop does. False when nothing lies that way.
     pub fn shove(&mut self, dir: Dir) -> bool {
         let k = self.selected;
         if self.held.is_some() || k >= self.tiles.len() {
@@ -643,7 +639,7 @@ impl Arrange {
         true
     }
 
-    /// Tile `k` and every tile at its top-left, which move as one.
+    /// `k` included: they move as one.
     fn copies_of(&self, k: usize) -> Vec<usize> {
         let at = self.tiles[k].pos;
         (0..self.tiles.len())
@@ -664,8 +660,8 @@ impl Arrange {
         (others, size)
     }
 
-    /// Whether one of `copies` at `at` touches one of `others`. Copies of different sizes snap
-    /// as their bounding box, whose corner may touch a tile no copy covers.
+    /// Copies of different sizes snap as their bounding box, whose corner may touch a tile no copy
+    /// covers.
     fn reaches(&self, copies: &[usize], others: &[Rect], at: (i32, i32)) -> bool {
         copies.iter().any(|&i| {
             let (w, h) = self.tiles[i].size;
@@ -679,8 +675,8 @@ impl Arrange {
         }
     }
 
-    /// The tiles grouped by top-left, in tile order: tiles at one top-left are copies showing
-    /// one desktop, drawn as one tile.
+    /// Grouped by top-left, in tile order: tiles at one top-left show one desktop and draw as one
+    /// tile.
     pub fn copies(&self) -> Vec<Vec<usize>> {
         let mut groups: Vec<Vec<usize>> = Vec::new();
         for (k, t) in self.tiles.iter().enumerate() {
@@ -692,7 +688,7 @@ impl Arrange {
         groups
     }
 
-    /// The rect group `g` of [`Arrange::copies`] is drawn in: the union of its tiles.
+    /// The union of group `g`'s tiles.
     fn group_rect(&self, lay: &Layout, g: &[usize]) -> Rect {
         (g.iter().map(|&k| self.tile_rect(lay, k)))
             .reduce(|a, b| a.union(&b))
@@ -803,9 +799,8 @@ pub fn access(
     id
 }
 
-/// Identify's number for an output, or the numbers of copies showing one box joined as the well
-/// joins them: a raised box, or under glass a glass panel whose canvas reaches
-/// [`panel::margin`] past the badge. A label too wide for the badge is drawn smaller.
+/// Identify's number for an output, or its copies' numbers joined as the well joins them. Under
+/// glass the canvas reaches [`panel::margin`] past the badge.
 pub fn draw_badge(theme: &Theme, text: &TextRenderer, numbers: &[u32]) -> Canvas {
     let p = theme.paint();
     let (cs, s) = (p.cs, p.s);
@@ -859,8 +854,6 @@ mod tests {
         tiles.iter().map(Tile::rect).collect()
     }
 
-    /// A tile dragged near a neighbour lands against its nearest edge,
-    /// its top lined up when within the snap distance, and never inside.
     #[test]
     fn a_dragged_tile_snaps_to_the_nearest_edge_and_lines_up() {
         let a = [Rect::new(0, 0, 1920, 1080)];
@@ -885,7 +878,6 @@ mod tests {
         assert_eq!(snap(&[], (10, 10), (0, 0), 0), None);
     }
 
-    /// With two neighbours a tile never lands overlapping either.
     #[test]
     fn a_snapped_place_overlaps_no_other_tile() {
         let others = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1920, 1080)];
@@ -939,7 +931,7 @@ mod tests {
         assert!(whole(&[]) && whole(&apart[..1]));
     }
 
-    /// `before` resized to `sizes` around `anchor`: the places, checked whole.
+    /// `before` resized to `sizes` around `anchor`, checked whole.
     fn resized(before: &[Tile], sizes: &[(i32, i32)], anchor: usize) -> Vec<(i32, i32)> {
         let mut t = before.to_vec();
         for (t, s) in t.iter_mut().zip(sizes) {
@@ -1093,8 +1085,6 @@ mod tests {
         );
     }
 
-    /// Every pair that lay side by side or one above the other in `before` keeps that order in
-    /// `after`.
     fn sides_kept(before: &[Tile], after: &[(i32, i32)], sizes: &[(i32, i32)]) {
         let now: Vec<Rect> = (after.iter().zip(sizes))
             .map(|(p, s)| Rect::new(p.0, p.1, s.0, s.1))
@@ -1112,8 +1102,7 @@ mod tests {
         }
     }
 
-    /// `before` with each output in turn at half, four thirds and turned, every result whole
-    /// with the order kept, and unchanged around each anchor, every place kept.
+    /// Each output in turn at half, four thirds and turned.
     fn resizes_keep_order(before: &[Tile]) {
         let places: Vec<_> = before.iter().map(|t| t.pos).collect();
         for anchor in 0..before.len() {
@@ -1129,7 +1118,7 @@ mod tests {
         }
     }
 
-    /// `before` with every pair of outputs changed at once, as turning every panel does.
+    /// Every pair of outputs changed at once, as turning every panel does.
     fn pair_resizes_keep_order(before: &[Tile]) {
         let changes = |(w, h): (i32, i32)| [(w / 2, h / 2), (w * 4 / 3, h * 4 / 3), (h, w)];
         for a in 0..before.len() {
@@ -1148,7 +1137,6 @@ mod tests {
         }
     }
 
-    /// Every order of `0..n`.
     fn orders(n: usize) -> Vec<Vec<usize>> {
         if n == 0 {
             return vec![Vec::new()];
@@ -1193,8 +1181,8 @@ mod tests {
         );
     }
 
-    /// Every layout of up to four outputs built by putting each new one against a side of one
-    /// already there, start, end or 300 px along, at one of three sizes.
+    /// Every layout of `n` outputs that puts each new one against a side of an earlier one, at one
+    /// of three sizes.
     fn built(n: usize) -> Vec<Vec<Tile>> {
         let sizes = [(1920, 1080), (1280, 1024), (2560, 1440)];
         let mut layouts = vec![vec![tile(1, (0, 0), sizes[0])]];
@@ -1442,7 +1430,6 @@ mod tests {
         }
     }
 
-    /// Presses and releases tile `k` of `a` with no motion in between.
     fn clicked(a: &mut Arrange, k: usize) -> bool {
         let lay = layout(Rect::new(0, 0, 358, 108), a);
         let r = a.tile_rect(&lay, k);
@@ -1475,7 +1462,6 @@ mod tests {
         assert_eq!(a.tiles, before);
     }
 
-    /// Displays 1 and 2 copied at (0, 0), display 3 right of them.
     fn copied_and_beside() -> Arrange {
         Arrange::new(
             vec![
@@ -1674,7 +1660,6 @@ mod tests {
         c
     }
 
-    /// A 1920x1080 copy of a 1280x1024 display at its top-left, and display 2 shown alone.
     fn copied_and_alone() -> [(&'static str, Arrange); 2] {
         let copied = Arrange::new(
             vec![tile(1, (0, 0), (1920, 1080)), tile(2, (0, 0), (1280, 1024))],

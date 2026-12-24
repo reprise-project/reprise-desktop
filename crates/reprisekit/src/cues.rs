@@ -1,9 +1,7 @@
-//! Keyboard cues: the dotted focus rectangles and the access keys'
-//! underlines. A window opened with the pointer hides both and one opened
-//! from the keyboard shows both. Any key brings out the rectangles; Alt,
-//! alone or held with a key, brings out the underlines too. The rectangles
-//! stay for the window's life, the underlines until it loses the keyboard.
-//! A host hands `keys` to the draw as [`crate::theme::Theme::access_keys`].
+//! Keyboard cues: the dotted focus rectangles and the access keys' underlines. A window opened with
+//! the pointer hides both, one opened from the keyboard shows both. Any key brings out the
+//! rectangles, for the window's life; Alt, alone or held, brings out the underlines too, until the
+//! window loses the keyboard.
 
 use std::borrow::Cow;
 
@@ -29,14 +27,13 @@ impl Cues {
         if by_key { Cues::ALL } else { Cues::NONE }
     }
 
-    /// The window was asked to open while already open: from the keyboard it
-    /// shows both cues, as a fresh keyboard open does. Whether a cue came out.
+    /// Asked to open while already open: from the keyboard it shows both cues. Whether a cue came
+    /// out.
     pub fn reopen(&mut self, by_key: bool) -> bool {
         by_key && self.key(true)
     }
 
-    /// A key went down; `alt` when it is Alt or Alt is held with it.
-    /// Whether a cue came out.
+    /// `alt` when it is Alt or Alt is held with it. Whether a cue came out.
     pub fn key(&mut self, alt: bool) -> bool {
         let before = *self;
         self.focus = true;
@@ -44,13 +41,12 @@ impl Cues {
         *self != before
     }
 
-    /// The window lost the keyboard: the underlines hide. Whether they were out.
+    /// The window lost the keyboard. Whether the underlines were out.
     pub fn blur(&mut self) -> bool {
         std::mem::take(&mut self.keys)
     }
 
-    /// `label` as drawn: without its access key's marker while the
-    /// underlines hide (`&&` stays a literal ampersand).
+    /// Without its access key's marker while the underlines hide; `&&` stays a literal ampersand.
     pub fn label<'a>(&self, label: &'a str) -> Cow<'a, str> {
         if self.keys || !label.contains('&') {
             Cow::Borrowed(label)

@@ -4,7 +4,6 @@ use super::*;
 
 const RETURN: u32 = 0xff0d;
 
-/// A prompt's controls: Remember, then Allow and Deny with the focus and the default on Deny.
 fn prompt() -> Form {
     let mut f = Form::new(vec![
         Item::new(

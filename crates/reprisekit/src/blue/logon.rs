@@ -1,7 +1,6 @@
 //! Blue's welcome screen: dark bands, the Reprise mark left of a middle rule and the user tiles
-//! right of it, Ease of Access at the bottom band's right end when the host offers it. The lock
-//! opens its one tile, puts Switch User at that end instead and its now-playing strip, in a
-//! rimmed box, in the band's middle.
+//! right of it. The lock opens its one tile and puts its now-playing strip in the bottom band's
+//! middle.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -86,7 +85,6 @@ const OPEN_MS: u32 = 180;
 const ENTER_MS: u32 = 240;
 const MESSAGE_MS: u32 = 160;
 
-/// The output's bands and middle, and the middle rule's column.
 struct Frame {
     middle: Rect,
     bottom: Rect,
@@ -102,7 +100,6 @@ fn frame(o: Rect) -> Frame {
     }
 }
 
-/// The text column's lines at the theme's text size.
 #[derive(Clone, Copy)]
 struct Lines {
     name: i32,
@@ -125,14 +122,13 @@ fn noted(m: &Logon, i: usize) -> bool {
     m.users.get(i).and_then(|u| u.note).is_some()
 }
 
-/// How tall a tile stands open: its name and note, the cue, the field and `rows` of message.
+/// How tall a tile stands open with `rows` of message.
 fn open_height(noted: bool, k: Lines, rows: usize) -> i32 {
     let note = if noted { k.line } else { 0 };
     let text = k.name + note + k.line + k.field + ROW_GAP + rows as i32 * k.line;
     TILE_H.max(2 * TILE_PAD + text)
 }
 
-/// The field row's parts from `field`: the field, the arrow beside it and the badge after that.
 fn field_row(m: &Logon, field: Rect, parts: &mut Vec<(Part, Rect)>) {
     let go = Rect::new(
         field.right() + GO_GAP,
@@ -153,14 +149,13 @@ fn field_row(m: &Logon, field: Rect, parts: &mut Vec<(Part, Rect)>) {
     }
 }
 
-/// A field `FIELD_W` wide at `(x, y)`, narrowed so its arrow still fits before `right`.
+/// `FIELD_W` wide, or narrowed so its arrow still fits before `right`.
 fn field_at(x: i32, y: i32, right: i32, k: Lines) -> Rect {
     let w = FIELD_W.min(right - x - GO_GAP - GO).max(0);
     Rect::new(x, y, w, k.field)
 }
 
-/// How many tiles fit in the middle with room left for one of them, noted, to stand open over
-/// `rows` of message.
+/// How many tiles fit with room left for one of them, noted, to stand open over `rows` of message.
 fn fit(f: &Frame, k: Lines, rows: usize) -> usize {
     let room = f.middle.height - 2 * SIDE_GAP - (open_height(true, k, rows) - TILE_H);
     ((room + TILE_GAP) / (TILE_H + TILE_GAP)).max(1) as usize
@@ -171,8 +166,8 @@ pub fn column(theme: &Theme, output: Rect) -> usize {
     fit(&frame(output), lines(theme.text), MESSAGE_LINES)
 }
 
-/// The message lines an open tile `w` wide keeps: two, or a text shown whole under the Caps Lock
-/// notice's line, so neither cuts the other.
+/// The message lines an open tile keeps: two, or a text shown whole under the Caps Lock notice's
+/// line, so neither cuts the other.
 fn tile_rows(m: &Logon, theme: &Theme, text: &TextRenderer, w: i32) -> usize {
     let s = theme.scale.max(1);
     let width = (w - TILE_PAD - FRAMED - TEXT_GAP) * s;
@@ -239,8 +234,6 @@ fn tile_parts(
     }
 }
 
-/// The typed screen's block: the name's label and field, the password's label, field and arrow,
-/// and the message under them.
 fn typed_parts(m: &Logon, f: &Frame, k: Lines, x: i32, w: i32, parts: &mut Vec<(Part, Rect)>) {
     let block = 2 * (k.line + k.field) + 2 * ROW_GAP + MESSAGE_LINES as i32 * k.line;
     let top = f.middle.y + (f.middle.height - block) / 2;
@@ -325,7 +318,7 @@ fn words_w(text: &TextRenderer, theme: &Theme, words: &str) -> i32 {
     (w + s - 1) / s
 }
 
-/// Switch User without its access-key marker: the screen draws no underlines.
+/// Without its access-key marker: the screen draws no underlines.
 fn switch_label() -> String {
     split_mnemonic(&strings::switch_user()).0
 }
@@ -339,8 +332,7 @@ fn faded<const N: usize>(c: Color, stops: [(f64, u8); N]) -> [(f64, Px); N] {
     stops.map(|(t, a)| (t, premul(c, a)))
 }
 
-/// The screen without its text and parts, `w` x `h` design px at `d`: the bands, their lit
-/// rules (the bottom one in the scheme's accent), the field with its glow and the middle rule.
+/// The screen without its text and parts, `w` x `h` design px at `d`.
 pub fn backdrop(sc: &Scheme, w: i32, h: i32, d: i32) -> Canvas {
     drawn_backdrop(sc, w, h, d, true)
 }
@@ -390,8 +382,7 @@ fn drawn_backdrop(sc: &Scheme, w: i32, h: i32, d: i32, field: bool) -> Canvas {
     })
 }
 
-/// How many backdrops [`cached_backdrop`] keeps, for the schemes and output sizes a screen moves
-/// between.
+/// Room for the schemes and output sizes a screen moves between.
 const KEPT_BACKDROPS: usize = 4;
 
 /// A kept canvas's scheme, by address: a light scheme and its dark twin share a name.
@@ -404,20 +395,17 @@ thread_local! {
     static BAND: RefCell<KeptBand> = const { RefCell::new(None) };
 }
 
-/// Drops the backdrops and band kept for repaints: a whole-output canvas each.
 pub fn forget_art() {
     BACKDROPS.take();
     BAND.take();
 }
 
-/// How many canvases [`forget_art`] would drop.
 #[cfg(test)]
 pub fn kept_art() -> usize {
     BACKDROPS.with_borrow(Vec::len) + BAND.with_borrow(|b| usize::from(b.is_some()))
 }
 
-/// [`backdrop`] for the last few schemes and sizes asked, kept since typing repaints the whole
-/// screen.
+/// Kept since typing repaints the whole screen.
 fn cached_backdrop(sc: &Scheme, w: i32, h: i32, d: i32, field: bool) -> Rc<Canvas> {
     let key = (std::ptr::from_ref(sc), w, h, d, field);
     BACKDROPS.with_borrow_mut(|kept| {
@@ -433,8 +421,7 @@ fn cached_backdrop(sc: &Scheme, w: i32, h: i32, d: i32, field: bool) -> Rc<Canva
     })
 }
 
-/// [`band`] for the last scheme and size asked, kept since a key repaints the open tile's band
-/// under the password field.
+/// Kept since a key repaints the open tile's band under the password field.
 fn cached_band(sc: &Scheme, w: i32, h: i32, d: i32) -> Rc<Canvas> {
     let key = (std::ptr::from_ref(sc), w, h, d);
     BAND.with_borrow_mut(|kept| match kept {
@@ -443,8 +430,7 @@ fn cached_band(sc: &Scheme, w: i32, h: i32, d: i32) -> Rc<Canvas> {
     })
 }
 
-/// A hot or open tile's band, `w` x `h` design px at `d`: rounded on the left, fading out to the
-/// right.
+/// `w` x `h` design px at `d`: rounded on the left, fading out to the right.
 pub fn band(sc: &Scheme, w: i32, h: i32, d: i32) -> Canvas {
     let fade = faded(sc.welcome_tile_hot, BAND_FADE);
     let k = f64::from(d);
@@ -487,7 +473,7 @@ pub fn framed(picture: &Canvas, frame: Color, d: i32) -> Canvas {
     })
 }
 
-/// The round green arrow that submits, `GO` design px across at `d`.
+/// The arrow that submits, `GO` design px across at `d`.
 pub fn go(state: TileState, d: i32) -> Canvas {
     let Glaze {
         down,
@@ -517,7 +503,6 @@ pub fn go(state: TileState, d: i32) -> Canvas {
     })
 }
 
-/// A field `w` x `h` design px at `d`: `fill` inside a 1 px `rim` with rounded corners.
 fn field_box(fill: Color, rim: Color, w: i32, h: i32, d: i32) -> Canvas {
     let k = f64::from(d);
     let (fw, fh) = (f64::from(w) * k, f64::from(h) * k);
@@ -534,8 +519,7 @@ fn field_box(fill: Color, rim: Color, w: i32, h: i32, d: i32) -> Canvas {
     })
 }
 
-/// A clear box `w` x `h` design px at `d` inside a 1 px `rim` with rounded corners: the frame
-/// that marks the now-playing strip's text as the player's.
+/// A clear box inside a `rim`: marks the now-playing strip's text as the player's.
 fn rim_box(rim: Color, w: i32, h: i32, d: i32) -> Canvas {
     let k = f64::from(d);
     let (fw, fh) = (f64::from(w) * k, f64::from(h) * k);
@@ -552,7 +536,6 @@ fn rim_box(rim: Color, w: i32, h: i32, d: i32) -> Canvas {
     })
 }
 
-/// The layout badge's box at `d`: `fill`, and while focused a 1 px `ring` inside its edge.
 fn badge_box(fill: Color, ring: Option<Color>, d: i32) -> Canvas {
     let k = f64::from(d);
     let n = f64::from(BADGE) * k;
@@ -578,7 +561,6 @@ fn state_of(m: &Logon, part: Part, live: bool) -> TileState {
     }
 }
 
-/// Whether tile `i` wears its band: open, under the pointer, or focused on the tiles.
 fn banded(m: &Logon, i: usize) -> bool {
     let part = Part::Tile(i);
     m.screen == Screen::Tile(i)
@@ -586,7 +568,6 @@ fn banded(m: &Logon, i: usize) -> bool {
         || (m.screen == Screen::Tiles && m.focus == part)
 }
 
-/// What draws the screen: the canvas' scale, the output's corner, the text and its sizes.
 struct Pen<'a> {
     s: i32,
     u: TextUnits,
@@ -603,7 +584,6 @@ impl Pen<'_> {
         Rect::new(r.x - self.o.x, r.y - self.o.y, r.width, r.height).scaled(self.s)
     }
 
-    /// One line of `text` in design rect `r`, cut to fit.
     fn line(&self, c: &mut Canvas, r: Rect, text: &str, bold: bool, px: u32, align: Align) {
         let r = self.at(r);
         let shown = self.text.ellipsize(text, r.width, bold, px);
@@ -618,8 +598,7 @@ impl Pen<'_> {
         );
     }
 
-    /// `label` in design rect `r`, cut to fit on its words, its access key underlined while
-    /// `keys`.
+    /// Cut to fit on its words, its access key underlined while `keys`.
     fn label(&self, c: &mut Canvas, r: Rect, label: &str, keys: bool) {
         let r = self.at(r);
         let (with, marked) = fitted_label(self.text, label, r.width, self.px);
@@ -627,7 +606,6 @@ impl Pen<'_> {
         with.draw_marked(c, r, &marked, false, self.ink, Align::Left, self.px, self.s);
     }
 
-    /// `text` in `with` in device rect `r`.
     #[expect(clippy::too_many_arguments)]
     fn put(
         &self,
@@ -642,12 +620,10 @@ impl Pen<'_> {
         with.draw(c, r, text, bold, self.ink, align, px);
     }
 
-    /// `msg` wrapped to design width `w`, cut to `room` lines.
     fn wrapped(&self, msg: &str, w: i32, room: usize) -> Vec<Cut<'static>> {
         message_lines(self.text, msg, w * self.s, self.px, room)
     }
 
-    /// `lines` one under another from design `(x, y)`, `w` wide.
     fn lines(
         &self,
         c: &mut Canvas,
@@ -671,7 +647,7 @@ impl Pen<'_> {
     }
 }
 
-/// How `change` plays on Blue: crossfades only; the busy text changes at once.
+/// Crossfades only; the busy text changes at once.
 pub fn plan(change: Change) -> Option<Plan> {
     let fade = |out: bool, ms: u32| Plan {
         out: out.then_some(Window::new(0, ms)),
@@ -776,7 +752,6 @@ fn draw_titled(
     }
 }
 
-/// The tiles, the typed fields, the password row and Switch User.
 fn draw_column(
     c: &mut Canvas,
     m: &Logon,
@@ -807,8 +782,6 @@ fn draw_column(
     }
 }
 
-/// Turn off computer, Switch User or Ease of Access at design `r`: the coloured tile and its
-/// words beside it.
 fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
     let (hue, mark, words) = match part {
         Part::Power => (Hue::Red, Mark::Off, strings::turn_off()),
@@ -822,8 +795,6 @@ fn draw_button(c: &mut Canvas, m: &Logon, part: Part, r: Rect, pen: &Pen) {
     }
 }
 
-/// The dotted focus rectangle round a tile button at design `r`, its tile and `words`, for a
-/// button that wears no band.
 fn draw_tile_focus(c: &mut Canvas, words: &str, r: Rect, pen: &Pen) {
     let at = pen.at(r);
     let s = pen.s;
@@ -834,8 +805,7 @@ fn draw_tile_focus(c: &mut Canvas, words: &str, r: Rect, pen: &Pen) {
     paint::draw_focus_ring(c, ring, s, pen.ink);
 }
 
-/// A tile of `hue` with `mark` in `state` at `r`'s left, `words` beside it. With `keys` the
-/// words carry an access key's marker, underlined while `keys` holds true.
+/// With `keys` the words carry an access key's marker, underlined while it holds true.
 fn draw_tile_button(
     c: &mut Canvas,
     (hue, mark, state): (Hue, Mark, TileState),
@@ -860,9 +830,7 @@ fn draw_tile_button(
     }
 }
 
-/// The logo and wordmark right-aligned against the middle rule, with "To begin" under them
-/// and, on the tiles, the message under that.
-/// Only the logo and wordmark unless `whole`.
+/// "To begin" and, on the tiles, the message go under the logo and wordmark when `whole`.
 fn draw_mark(c: &mut Canvas, m: &Logon, f: &Frame, k: Lines, pen: &Pen, whole: bool) {
     draw_logo(c, f, k, pen);
     let begin = begin_line(f, k);
@@ -884,7 +852,6 @@ fn draw_mark(c: &mut Canvas, m: &Logon, f: &Frame, k: Lines, pen: &Pen, whole: b
     }
 }
 
-/// The logo and wordmark right-aligned against the middle rule, over the "To begin" line.
 fn draw_logo(c: &mut Canvas, f: &Frame, k: Lines, pen: &Pen) {
     let s = pen.s;
     let right = f.split - SIDE_GAP;
@@ -903,7 +870,6 @@ fn draw_logo(c: &mut Canvas, f: &Frame, k: Lines, pen: &Pen) {
     logo::draw_any(c, logo_x, logo_y, LOGO * s, pen.ink);
 }
 
-/// The "To begin" line under the logo and wordmark.
 fn begin_line(f: &Frame, k: Lines) -> Rect {
     let (left, right) = (f.middle.x + SIDE_GAP, f.split - SIDE_GAP);
     let block = k.mark + BEGIN_GAP + k.line;
@@ -911,7 +877,6 @@ fn begin_line(f: &Frame, k: Lines) -> Rect {
     Rect::new(left, top + k.mark + BEGIN_GAP, right - left, k.line)
 }
 
-/// Where the tiles' message goes, under "To begin".
 fn tiles_said(f: &Frame, k: Lines) -> Rect {
     let begin = begin_line(f, k);
     let h = MESSAGE_LINES as i32 * k.line;
@@ -939,7 +904,6 @@ fn said_under(m: &Logon, l: &LogonLayout, field: Rect, k: Lines) -> (Rect, usize
     (Rect::new(field.x, top, w, room as i32 * k.line), room)
 }
 
-/// The notes under the password field, or on the tiles under "To begin", and the badge on `l`.
 pub fn notes(m: &Logon, l: &LogonLayout, theme: &Theme) -> Notes {
     let k = lines(theme.text);
     let said = match (m.screen, l.rect(Part::Password)) {
@@ -953,8 +917,7 @@ pub fn notes(m: &Logon, l: &LogonLayout, theme: &Theme) -> Notes {
     }
 }
 
-/// Where `draw` paints from the model: the lines under the mark, the column of tiles and fields
-/// with their labels and notes, Switch User and the power button.
+/// Where `draw` paints from the model.
 pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     let (f, k) = (frame(l.output), lines(theme.text));
     let mark = begin_line(&f, k).union(&tiles_said(&f, k));
@@ -1057,8 +1020,7 @@ fn draw_tile(c: &mut Canvas, m: &Logon, sc: &Scheme, i: usize, r: Rect, k: Lines
     }
 }
 
-/// The password field, the arrow and the badge beside it, and Caps Lock and the message under
-/// them; on the typed screen the prompt or "Password:" labels the field.
+/// On the typed screen the prompt or "Password:" labels the field.
 #[expect(clippy::too_many_arguments)]
 fn draw_password_row(
     c: &mut Canvas,
@@ -1107,8 +1069,7 @@ fn draw_password_row(
     pen.lines(c, &lines, (r.x, r.y, r.width), k, Align::Left);
 }
 
-/// The lines under the password `field`, wrapped by `text` at `px` and scale `s`: the Caps Lock
-/// notice, then the message in the lines left.
+/// The Caps Lock notice, then the message in the lines left.
 fn said_lines(
     m: &Logon,
     l: &LogonLayout,
@@ -1136,8 +1097,7 @@ fn said_lines(
     lines
 }
 
-/// A white field showing `part`'s edit, from its start without the focus; a read-only one keeps
-/// the face colour.
+/// Shows `part`'s edit, from its start without the focus; a read-only field keeps the face colour.
 fn draw_field(
     c: &mut Canvas,
     m: &Logon,

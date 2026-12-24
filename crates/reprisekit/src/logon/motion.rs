@@ -1,12 +1,11 @@
-//! The screen's changes as the host animates them: what changed and what the screen showed
-//! before. No clock: the host times each change.
+//! What changed on the screen and what it showed before. No clock: the host times each change.
 
 use super::{Logon, Part, Screen};
 use crate::interface::Interface;
 use crate::textedit::{EditKey, TextEdit};
 
-/// How much the screen may move. The host sets it from `[effects] logon_animation` and whether
-/// the screen is seen from another computer; Classic never moves.
+/// Set by the host from `[effects] logon_animation`, and off for a screen seen from another
+/// computer; Classic never moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Moves {
     Full,
@@ -14,17 +13,17 @@ pub enum Moves {
     Off,
 }
 
-/// What changed the screen. `Pick` and `Back` name the picture frame that moves.
+/// `Pick` and `Back` name the picture frame that moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// From the tiles to one user's screen.
+    /// From the tiles to one user.
     Pick(Part),
-    /// From one user's screen back to the tiles.
+    /// From one user to the tiles.
     Back(Part),
-    /// The screen came forward: the greeter starting or its seat coming back, the lock engaging.
+    /// The greeter starts or its seat comes back, or the lock engages.
     Enter,
     Busy,
-    /// The busy text changed: the session is starting, or the computer going down.
+    /// The busy text changed.
     Status,
     Fail,
     Ask,
@@ -34,12 +33,11 @@ pub enum Change {
     Idle,
 }
 
-/// The screen as it was when a change began, its typed text left out: a secret field holds as
-/// many stand-ins as it had characters, an echoed answer none.
+/// The screen when a change began, without its typed text: a secret field holds as many stand-ins
+/// as it had characters, an echoed answer none.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Was(Box<Logon>);
 
-/// The stand-in a secret field of a [`Was`] holds per character; drawn masked like any other.
 const STAND_IN: char = '*';
 
 impl Was {
@@ -60,14 +58,14 @@ impl Was {
     }
 }
 
-/// A change the host has not taken yet, with what the screen showed before it.
+/// A change the host has not taken yet.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Motion {
     pub change: Change,
     pub was: Was,
 }
 
-/// A stretch of a change, ms from its start.
+/// Ms from the change's start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
     pub from: u32,
@@ -83,7 +81,7 @@ impl Window {
         self.from + self.len
     }
 
-    /// How far through the window `at` ms into the change is, 0 to 1.
+    /// Progress 0 to 1, `at` ms into the change.
     pub fn at(self, at: u32) -> f32 {
         match self.len {
             0 if at >= self.from => 1.0,
@@ -93,8 +91,8 @@ impl Window {
     }
 }
 
-/// A slice of the screen after a change: the device columns it holds (all of them when None),
-/// when it fades in, and how far below its place it starts, device px.
+/// A part of the new screen. `columns` are device px, all of them when None; `rise` is how far
+/// below its place it starts, device px.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slice {
     pub columns: Option<(i32, i32)>,
@@ -102,8 +100,8 @@ pub struct Slice {
     pub rise: i32,
 }
 
-/// How a change plays: when the screen before fades out (None: it starts from the chrome alone),
-/// the screen after in slices, and the picture frame that flies with how long it takes.
+/// `out` fades the old screen out (None: the chrome alone is under the new one); `carried` is the
+/// picture frame that flies and its ms.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub out: Option<Window>,
@@ -112,7 +110,6 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// How long the change takes, ms.
     pub fn ms(&self) -> u32 {
         let into = self.into.iter().map(|s| s.window.end());
         let rest = [self.out.map(Window::end), self.carried.map(|c| c.1)];
@@ -121,8 +118,8 @@ impl Plan {
 }
 
 impl Logon {
-    /// Note `change` before the screen changes, unless nothing may move. A change the host has
-    /// not taken yet keeps the screen it began from.
+    /// Call before the screen changes. A change the host has not taken yet keeps the screen it
+    /// began from.
     pub(super) fn note(&mut self, change: Change) {
         if self.moves == Moves::Off || self.interface == Interface::Classic {
             return;
@@ -136,7 +133,7 @@ impl Logon {
         }
     }
 
-    /// The change [`Logon::open`] makes going from the current screen to `to`.
+    /// The change that [`Logon::open`] to `to` makes.
     pub(super) fn opening(&self, to: Screen) -> Option<Change> {
         let frame = |s: Screen| match s {
             Screen::Tile(i) => Some(Part::Tile(i)),
@@ -152,12 +149,10 @@ impl Logon {
         }
     }
 
-    /// The screen comes forward: as the greeter starts or its seat comes back, or the lock engages.
     pub fn enter(&mut self) {
         self.note(Change::Enter);
     }
 
-    /// The password was sent: it is wiped and the screen is busy.
     pub fn sent(&mut self) {
         self.note(Change::Busy);
         self.wipe_password();
@@ -165,14 +160,13 @@ impl Logon {
         self.starting = false;
     }
 
-    /// The password was right and the session is starting or resuming: the busy text welcomes.
+    /// The password was right; the busy text welcomes.
     pub fn starting(&mut self) {
         self.note(Change::Status);
         self.starting = true;
         self.busy = true;
     }
 
-    /// The change the host should animate next, taken.
     pub fn take_motion(&mut self) -> Option<Motion> {
         self.motion.take()
     }

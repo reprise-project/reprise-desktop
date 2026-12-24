@@ -14,16 +14,13 @@ use super::nav::{StripKey, nav_click, nav_key, page_clicked};
 use super::{APPLY, CANCEL, Event, Hit, Nav, OK, PasteTo, PropSheet};
 
 impl PropSheet {
-    /// Scroll the open page's row fully into view in list mode. Opening a page
-    /// through the sheet does this itself, [`PropSheet::set_open`] too. True when the rows moved.
+    /// Opening a page through the sheet does this itself. True when the rows moved.
     pub fn reveal_open(&mut self) -> bool {
         let open = self.tabs.open;
         self.on_list(|list, lay| list.reveal(Pick::Page(open), lay))
     }
 
-    /// Open page `i` from the host, leaving the focus to the host: the old page lets go of the
-    /// pointer, the new one starts scrolled home, the list drops its link and shows the row. The
-    /// history takes the page.
+    /// Open page `i` from the host, which keeps the focus; the history takes the page.
     pub fn set_open(&mut self, i: usize) {
         self.turn_to(i);
         self.visited();
@@ -41,8 +38,7 @@ impl PropSheet {
         self.reveal_open();
     }
 
-    /// Take the keyboard from the page, the list and the search field, for a host part beside
-    /// the page that takes it.
+    /// Takes the keyboard from the whole sheet, for a host part beside the page.
     pub fn blur(&mut self) {
         self.open_mut().set_focus(None);
         self.tabs.focused = false;
@@ -51,9 +47,8 @@ impl PropSheet {
         self.leave_address();
     }
 
-    /// Give the page list the keyboard from a host part beside the page, as Shift+Tab off the
-    /// page's first stop does; with the open row hidden it opens the first shown page. A list
-    /// that shows no row passes the keyboard on to the search field.
+    /// Gives the page list the keyboard, as Shift+Tab off the page's first stop does. A list that
+    /// shows no row passes it on to the search field.
     pub fn focus_list(&mut self) {
         if self.list_shows_nothing() {
             self.tab_to_search();
@@ -66,8 +61,7 @@ impl PropSheet {
         self.rest_on_shown();
     }
 
-    /// Give the keyboard to control `id` on the open page, taking it from the page strip, and
-    /// scroll the control into view. False, changing nothing, when no live control has the id.
+    /// False, changing nothing, when no live control on the open page has the id.
     pub fn focus_control(&mut self, id: &str) -> bool {
         if !self.open().can_focus(id) {
             return false;
@@ -81,9 +75,7 @@ impl PropSheet {
         true
     }
 
-    /// The link the page list's keyboard rests on. The sheet then shows that link's name over a
-    /// page cleared to OK, Cancel and Apply; the pointer and the wheel pass the cleared controls by, and a
-    /// key the page takes shows it again first.
+    /// The link the page list's keyboard rests on; the page is then cleared to its kept buttons.
     pub fn resting_link(&self) -> Option<usize> {
         match &self.nav {
             Nav::List(list) => list.cursor,
@@ -91,10 +83,8 @@ impl PropSheet {
         }
     }
 
-    /// The line under a resting link's heading saying Enter starts its program, or that it
-    /// started once a press or Enter opened it: its rect, a line under the heading row `title`
-    /// and in where the page's groups start, and its lines wrapped at the canvas scale `s` with
-    /// `px` the text size there.
+    /// The line under a resting link's heading, saying Enter starts its program or that it started:
+    /// its rect, and its text wrapped at the canvas scale `s`.
     pub(super) fn link_hint(
         &self,
         text: &TextRenderer,
@@ -121,7 +111,6 @@ impl PropSheet {
         (r, lines)
     }
 
-    /// Let go of the list's cursor. True when there was one.
     pub(super) fn drop_cursor(&mut self) -> bool {
         match &mut self.nav {
             Nav::List(list) => list.cursor.take().is_some(),
@@ -129,8 +118,7 @@ impl PropSheet {
         }
     }
 
-    /// The cursor holds while the keyboard is on the list, the search field, the address or the
-    /// buttons the page it clears keeps; anywhere else the page shows again.
+    /// The cursor holds only while the keyboard is on the list, a field or the kept buttons.
     fn settle_cursor(&mut self) {
         let page = self.open();
         let on_button =
@@ -140,8 +128,7 @@ impl PropSheet {
         }
     }
 
-    /// The open page takes the keyboard on its first stop (`last`: its last), or on the first
-    /// button it keeps while a resting link clears it. `false` when it has none.
+    /// On the first stop (`last`: the last one). False when there is none.
     pub(super) fn enter_page(&mut self, last: bool) -> bool {
         match self.resting_link() {
             Some(_) => {
@@ -152,8 +139,6 @@ impl PropSheet {
         }
     }
 
-    /// The search field and the address let go of the keyboard once the list or a page control
-    /// holds it.
     fn settle_search(&mut self) {
         if self.tabs.focused || self.open().focus().is_some() {
             self.search_focused = false;
@@ -161,8 +146,6 @@ impl PropSheet {
         }
     }
 
-    /// The search field takes the keyboard from the list, the page and the address, closing a
-    /// dropped list.
     pub(super) fn take_search(&mut self) {
         self.leave_address();
         self.tabs.focused = false;
@@ -177,8 +160,7 @@ impl PropSheet {
         self.row.search.focus();
     }
 
-    /// The focused edit: the address's or the search field's while it has the keyboard, else
-    /// the open page's.
+    /// The address's or the search field's while it has the keyboard, else the open page's.
     pub fn focused_edit(&self) -> Option<form::FocusedEdit<'_>> {
         if let Some(edit) = self.address_field().and_then(|ab| ab.combo.edit.as_ref()) {
             return Some(form::FocusedEdit::Line(edit));
@@ -194,15 +176,13 @@ impl PropSheet {
         i != self.tabs.open && self.tab_click(i) == StripKey::Turned
     }
 
-    /// The strip's part of a key, before the open page's (see `nav_key`). For a host
-    /// that routes the page's keys itself.
+    /// The strip's part of a key (see `nav_key`), for a host that routes the page's keys itself.
     pub fn strip_key(&mut self, key: &form::Key, ctrl_tab: Option<bool>) -> StripKey {
         let tab = match key {
             form::Key::Tab { back } if ctrl_tab.is_none() && self.is_list() => Some(*back),
             _ => None,
         };
-        // In list mode the search field is the stop before the list: Tab runs field, list,
-        // page, field. A list that shows no row is no stop.
+        // Tab runs search field, list, page; a list that shows no row is no stop.
         match tab {
             Some(true) if self.search_focused && self.has_row() => {
                 self.search_focused = false;
@@ -261,8 +241,7 @@ impl PropSheet {
         r
     }
 
-    /// The list took the keyboard: with the open page's row hidden by the filter, it lands on
-    /// the first shown row, so a row shows selected. `None` when it stays where it was.
+    /// With the open page's row filtered out, lands on the first shown row; `None` when it stays.
     fn rest_on_shown(&mut self) -> Option<StripKey> {
         let Nav::List(list) = &self.nav else {
             return None;
@@ -274,12 +253,10 @@ impl PropSheet {
         Some(self.land(pick))
     }
 
-    /// The page list's filter hides every row, so it is no stop in the Tab cycle.
     pub fn list_shows_nothing(&self) -> bool {
         matches!(&self.nav, Nav::List(list) if list.shows_none())
     }
 
-    /// The first live row the page list shows, where Home on it lands.
     fn first_shown(&self) -> Option<Pick> {
         match &self.nav {
             Nav::List(list) => list.target(self.tabs.open, &form::Key::Home),
@@ -287,8 +264,7 @@ impl PropSheet {
         }
     }
 
-    /// Where Enter in the search field lands: the best match's row while it shows and is live,
-    /// else the first row shown.
+    /// Where Enter in the search field lands.
     fn best_shown(&self) -> Option<Pick> {
         let best = self.best_found;
         match &self.nav {
@@ -297,8 +273,6 @@ impl PropSheet {
         }
     }
 
-    /// The list takes the keyboard on `pick`: a page opens as a press on its row opens it, a
-    /// link takes the list's cursor.
     fn land(&mut self, pick: Pick) -> StripKey {
         match pick {
             Pick::Page(k) => self.tab_click(k),
@@ -313,8 +287,7 @@ impl PropSheet {
         }
     }
 
-    /// Ctrl+F ([`super::find_key`]): in list mode the search field takes the keyboard with its
-    /// text selected.
+    /// Ctrl+F ([`super::find_key`]); only a list sheet has the field.
     pub fn focus_search(&mut self) -> Event {
         if !self.is_list() {
             return Event::None;
@@ -329,8 +302,6 @@ impl PropSheet {
         self.after_nav(r)
     }
 
-    /// A page turned by the strip or the list takes the selection from a link, shows its row
-    /// and starts unscrolled; a link the keys rest on shows its row.
     fn after_nav(&mut self, r: StripKey) -> StripKey {
         self.settle_search();
         self.settle_cursor();
@@ -357,11 +328,10 @@ impl PropSheet {
         self.settle_cursor();
     }
 
-    /// A key for the sheet: the strip's keys ([`PropSheet::strip_key`]) first, the open page's
-    /// after. `ctrl_tab` is `Some(back)` for Ctrl+Tab and Ctrl+Shift+Tab, which turn
-    /// the tabs; `key` is then ignored. Escape is Cancel, except on a list-mode sheet whose Apply
-    /// is lit or that is [`unapplied`](PropSheet::unapplied): there it only empties a focused
-    /// search field or closes a list, so unapplied edits are never lost.
+    /// The strip's keys ([`PropSheet::strip_key`]) first, the open page's after. `ctrl_tab` is
+    /// `Some(back)` for Ctrl+Tab and Ctrl+Shift+Tab, `key` then ignored. Escape never cancels a
+    /// list sheet whose Apply is lit or that is [`unapplied`](PropSheet::unapplied), so no edit is
+    /// lost.
     pub fn key(&mut self, key: form::Key, ctrl_tab: Option<bool>) -> Event {
         self.opened_link = None;
         let escape = ctrl_tab.is_none() && key == form::Key::Escape;
@@ -440,9 +410,8 @@ impl PropSheet {
         }
     }
 
-    /// Whether Enter takes the keyboard from the page list into the open page, as Tab does: while
-    /// the list shows a search's results and rests on the open page's row. Elsewhere Enter on the
-    /// list is OK.
+    /// Whether Enter on the page list goes into the open page, as Tab does, while a search's
+    /// results show. Elsewhere Enter presses OK.
     pub fn enter_goes_in(&self) -> bool {
         let Nav::List(list) = &self.nav else {
             return false;
@@ -454,8 +423,7 @@ impl PropSheet {
             && list.shows(Pick::Page(self.tabs.open))
     }
 
-    /// The list-mode keys that reach the search field (see the module doc); `None` passes the
-    /// key on. Enter on a link comes back as [`Event::Link`] and the field keeps the keyboard.
+    /// The search field's keys in list mode; `None` passes the key on.
     fn field_key(&mut self, key: &form::Key) -> Option<Event> {
         match key {
             form::Key::Edit(k @ (EditKey::Insert(_) | EditKey::Backspace { .. }))
@@ -496,7 +464,6 @@ impl PropSheet {
         Event::Redraw
     }
 
-    /// An editing key for the search field: [`Event::Search`] when its text changed.
     fn search_key(&mut self, k: EditKey) -> Event {
         let was = self.row.search.text().to_owned();
         self.row.search.key(k);
@@ -517,8 +484,7 @@ impl PropSheet {
         Some(self.event(i, ev))
     }
 
-    /// Notes where the clipboard text the paste key asks for goes: the search field while it
-    /// has the keyboard, else the open page's focused edit ([`Form::ask_paste`](form::Form::ask_paste)).
+    /// Notes where the clipboard text goes, as the focus may move before it arrives.
     fn ask_paste(&mut self) {
         let open = self.tabs.open;
         self.paste_to = Some(if self.editing_address() {
@@ -531,8 +497,8 @@ impl PropSheet {
         });
     }
 
-    /// The clipboard or primary text into the field its paste key or middle press was in, though
-    /// the focus or the open page moved since; dropped when the address edit has ended.
+    /// Goes to the field its paste key or middle press was in, wherever the focus is by then;
+    /// dropped when the address edit has ended.
     pub fn paste(&mut self, text: String) -> Event {
         match self.paste_to {
             Some(PasteTo::Search) if self.row.search.edit.paste(&text, &[]) => Event::Search,
@@ -599,8 +565,7 @@ impl PropSheet {
         self.open().hit(x, y, text, px).map(Hit::Control)
     }
 
-    /// A reader moved the keyboard to the open page's control at (`x`, `y`) ([`Form::focus_at`]):
-    /// the strip lets go of it and a scrolled page brings the control into view.
+    /// A reader moved the keyboard to the control at (`x`, `y`) ([`Form::focus_at`]).
     pub fn focus_at(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Event {
         let Some(Hit::Control(h)) = self.hit(x, y, text, px) else {
             return Event::None;
@@ -618,9 +583,7 @@ impl PropSheet {
         Event::Redraw
     }
 
-    /// A reader asked to see row `row` of the list at (`x`, `y`): the page list's item `row`
-    /// ([`PageList::item`]), or a row of a list on the open page, scrolls in; nothing is picked
-    /// or turned to.
+    /// A reader asked to see row `row` of the list at (`x`, `y`): it scrolls in, nothing is picked.
     pub fn reveal(&mut self, x: i32, y: i32, row: usize, text: &TextRenderer, px: u32) -> Event {
         let moved = match self.hit(x, y, text, px) {
             Some(Hit::Tab(_) | Hit::Link(_) | Hit::List) => {
@@ -642,8 +605,7 @@ impl PropSheet {
         self.event(i, ev)
     }
 
-    /// [`Form::middle_press`] on the open page: true when a field there takes the primary
-    /// selection's text, which [`PropSheet::paste`] then puts in.
+    /// True when a field there takes the primary selection's text, through [`PropSheet::paste`].
     pub fn middle_press(&mut self, hit: Option<Hit>) -> bool {
         if let Some(Hit::Search(at)) = self.past_popup(hit) {
             self.take_search();
@@ -662,9 +624,7 @@ impl PropSheet {
         true
     }
 
-    /// The focused field's pick once it settles: the address's while it edits, the search
-    /// field's while it has the keyboard, else the open page's
-    /// ([`Form::settle_pick`](form::Form::settle_pick)).
+    /// The focused field's pick once it settles ([`Form::settle_pick`](form::Form::settle_pick)).
     pub fn settle_pick(&mut self) -> Option<String> {
         if self.editing_address() {
             let edit = self.row.crumbs.edit.combo.edit.as_mut();
@@ -676,8 +636,7 @@ impl PropSheet {
         self.open_mut().settle_pick()
     }
 
-    /// `hit`, or none on the sheet's own parts while the open page's dropped list or colour
-    /// popup is open: the page alone takes the pointer then.
+    /// None on the sheet's own parts while a dropped list or colour popup is open on the page.
     fn past_popup(&self, hit: Option<Hit>) -> Option<Hit> {
         match hit {
             Some(Hit::Control(_)) => hit,
@@ -686,8 +645,7 @@ impl PropSheet {
         }
     }
 
-    /// A left press on `hit`. A press off the open page's dropped list or colour popup only
-    /// closes it ([`Form::click`](form::Form::click)), on the page or on the sheet's own parts.
+    /// A press off a dropped list or colour popup only closes it.
     pub fn click(&mut self, hit: Option<Hit>) -> Event {
         self.click_now(hit, false)
     }
@@ -730,8 +688,7 @@ impl PropSheet {
         self.event(i, ev)
     }
 
-    /// A left press over `hit` at `at`: on the page, [`Form::press`](form::Form::press), which
-    /// pairs presses on a field's text into double clicks; anywhere else [`PropSheet::click`].
+    /// Pairs presses on a field's text into double clicks ([`Form::press`](form::Form::press)).
     /// `extend` (Shift held) extends a field's selection to the press, the search field's too.
     pub fn press(&mut self, hit: Option<Hit>, at: Click, extend: bool) -> Event {
         let Some(Hit::Control(h)) = hit else {
@@ -743,8 +700,6 @@ impl PropSheet {
         self.event(i, ev)
     }
 
-    /// A press on link `k`: a live one takes the list's cursor and the keyboard, scrolls into
-    /// view and comes back as [`Event::Link`]; a greyed one does nothing.
     fn link_click(&mut self, k: usize) -> Event {
         let Nav::List(list) = &self.nav else {
             return Event::None;
@@ -757,8 +712,6 @@ impl PropSheet {
         Event::Link(k)
     }
 
-    /// The pointer over `hit`: the page's own ([`form::Form::shape`]), the I-beam on the search
-    /// field and the hand on a live link row.
     pub fn shape(&self, hit: Option<Hit>) -> Shape {
         match self.past_popup(hit) {
             Some(Hit::Control(h)) => self.open().shape(Some(h)),
@@ -773,9 +726,7 @@ impl PropSheet {
         }
     }
 
-    /// The pointer moved to (`x`, `y`) over `hit`: the closed tab under it lights,
-    /// unless a part of the page is held; the page tracks the rest. While the page's list or
-    /// colour popup is open only that lights.
+    /// While the page's dropped list or colour popup is open only that lights.
     pub fn motion(&mut self, x: i32, y: i32, hit: Option<Hit>) -> Event {
         let hit = self.past_popup(hit);
         let bar = match hit {
@@ -822,8 +773,7 @@ impl PropSheet {
         }
     }
 
-    /// The wheel over the page list scrolls it a row per row; elsewhere it is the
-    /// open page's ([`Form::wheel`]), unless the list rests on a link and the page is cleared.
+    /// A row per row over the page list, else the open page's ([`Form::wheel`]).
     pub fn wheel(&mut self, hit: Option<Hit>, rows: i32) -> Event {
         if let Some(Hit::Search(_) | Hit::Row) = hit {
             return Event::None;
@@ -852,9 +802,8 @@ impl PropSheet {
         }
     }
 
-    /// The wheel scrolls a page that shows in part a line a row: down, or sideways on a page
-    /// that scrolls only that way. A host that routes the wheel to the page itself calls it
-    /// when the page took none.
+    /// A line a row: down, or sideways on a page that scrolls only that way. A host that routes the
+    /// wheel to the page itself calls it when the page took none.
     pub fn wheel_page(&mut self, rows: i32) -> Event {
         let by = self.scroll.wheel(&self.view_frame(), rows);
         if self.moved(by) {
@@ -899,8 +848,7 @@ impl PropSheet {
         }
     }
 
-    /// Let go of the pointer outright, for a host whose window will not see the release: the
-    /// list's and the page's scrollbars and the open page's held part.
+    /// For a host whose window will not see the release.
     pub fn cancel_pointer(&mut self) {
         if let Nav::List(list) = &mut self.nav {
             list.bar_release();
@@ -909,20 +857,17 @@ impl PropSheet {
         self.open_mut().cancel_pointer();
     }
 
-    /// The pointer let go of the page's scrollbars: true when one was held or its look
-    /// changed. [`PropSheet::release`] does it; a host that routes the page's release itself
-    /// calls it first.
+    /// [`PropSheet::release`] does this; a host that routes the page's release itself calls it
+    /// first. True when one was held or its look changed.
     pub fn release_bars(&mut self) -> bool {
         self.scroll.release()
     }
 
-    /// Whether the pointer holds a thumb or an arrow of the page's scrollbars.
     pub fn holding_bar(&self) -> bool {
         self.scroll.holding()
     }
 
-    /// Whether the page list or the page has a scrollbar arrow held: the host sends
-    /// [`PropSheet::tick`] until it lets go.
+    /// While true the host sends [`PropSheet::tick`].
     pub fn ticking(&self) -> bool {
         self.scroll.ticking() || matches!(&self.nav, Nav::List(list) if list.repeating())
     }
@@ -948,8 +893,6 @@ impl PropSheet {
         }
     }
 
-    /// The open page's event as the sheet's: its buttons (and the Enter and Escape
-    /// that stand for them) are the sheet's, the rest the page's.
     fn event(&self, page: usize, ev: form::Event) -> Event {
         match ev {
             form::Event::Pressed(OK) | form::Event::Default => Event::Ok,

@@ -1,6 +1,5 @@
 //! The Print dialog: the printer, which pages and how many copies. The host lists the printers
-//! ([`Dest`]); [`follow`] keeps the Status, Where and Comment rows and Preferences... on the one
-//! picked. Preferences... opens [`printprefs`](crate::controls::printprefs) for the job.
+//! ([`Dest`]); [`follow`] keeps the printer's rows on the one picked.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
@@ -9,7 +8,6 @@ use crate::controls::updown::{self, UpDown};
 use crate::raster::Rect;
 use crate::text::DialogFont;
 
-/// What a printer is doing, as the Status row says it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum DestState {
     #[default]
@@ -21,8 +19,6 @@ pub enum DestState {
     Refusing,
 }
 
-/// A printer the dialog offers: its queue name, description and location, and the choices a job
-/// may make on it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dest {
     pub name: String,
@@ -44,15 +40,12 @@ impl Dest {
     }
 }
 
-/// Why the list holds no printer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoDest {
-    /// The print service could not be reached.
     NotRunning,
-    /// It answered with no printers.
     NoneInstalled,
-    /// It was reached but did not list the printers: an error, a timeout or a reply that does
-    /// not read.
+    /// The print service was reached but did not list the printers: an error, a timeout or a bad
+    /// reply.
     Unlisted,
 }
 
@@ -105,7 +98,6 @@ impl Range {
     }
 }
 
-/// What Print sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
     /// The picked printer, in the list the form was built with.
@@ -125,7 +117,6 @@ pub const TO: &str = "to";
 pub const COPIES: &str = "copies";
 /// Opens the Printers folder, where printers are added.
 pub const PRINTERS: &str = "printers";
-/// Opens Printing Preferences, greyed for a printer that reports no choice.
 pub const PREFS: &str = "prefs";
 pub const PRINT: &str = "print";
 pub const CANCEL: &str = "cancel";
@@ -146,9 +137,7 @@ const PRINTER_ROWS: usize = 6;
 const BUTTONS_Y: i32 = 230;
 pub const MAX_COPIES: i32 = 999;
 
-/// The dialog's form: `dests` in the Name box with `at` picked, or greyed while the host still
-/// looks for them (`None`), and a document of `pages` pages. Pages and its boxes are greyed for a
-/// one-page document.
+/// `dests` is `None` while the host still looks for printers; `at` is the picked one.
 pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
     let pages = pages.max(1);
     let names: Vec<String> = match dests {
@@ -236,8 +225,7 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
     ])
     .set_in(DialogFont::ShellDlg)
     .labels_at_ink();
-    // While it looks, the focus stays on the first stop (All), so Enter asks greyed Print, which
-    // the host holds until the printers are listed.
+    // While it looks, the focus stays on All, so Enter asks greyed Print, which the host holds.
     if let Some(d) = dests {
         follow(&mut f, d);
         f.focus_id(PRINTER);
@@ -245,8 +233,7 @@ pub fn form(dests: Option<&Dests>, at: usize, pages: u32) -> Form {
     f
 }
 
-/// Show the picked printer's status, location and description, and light Preferences... when it
-/// reports a choice.
+/// Shows the picked printer's rows; Preferences... lights when it reports a choice.
 pub fn follow(f: &mut Form, dests: &[Dest]) {
     if let Some(d) = f.combo_selected(PRINTER).and_then(|i| dests.get(i)) {
         let (status, location, info) = (d.status(), d.location.clone(), d.info.clone());
@@ -266,16 +253,15 @@ pub fn changed(f: &mut Form, dests: &[Dest], id: &str) {
     follow(f, dests);
 }
 
-/// The most pages one job prints. A text page deflates to a few hundred KB at 300 dpi, so the
-/// job stays under about 150 MB and a few minutes of drawing; a longer document prints in ranges.
+/// A text page deflates to a few hundred KB at 300 dpi, so a job stays under about 150 MB.
 pub const MAX_PAGES: u32 = 500;
 
-/// Why Print left the dialog open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// The page boxes do not hold pages of a document of this many pages.
-    BadRange { pages: u32 },
-    /// The pages picked are more than [`MAX_PAGES`].
+    BadRange {
+        pages: u32,
+    },
     TooMany,
 }
 
@@ -288,7 +274,6 @@ impl Refusal {
     }
 }
 
-/// What the form says for a document of `pages` pages.
 pub fn read(f: &Form, pages: u32) -> Result<Choice, Refusal> {
     let copies = match f.item(COPIES).map(|i| &i.control) {
         Some(Control::UpDown(u)) => u.value().max(1) as u32,
@@ -313,7 +298,6 @@ pub fn read(f: &Form, pages: u32) -> Result<Choice, Refusal> {
     })
 }
 
-/// Send the user back to the From box with its text selected.
 pub fn refused(f: &mut Form) {
     f.focus_id(FROM);
     f.select_edit_text(FROM);

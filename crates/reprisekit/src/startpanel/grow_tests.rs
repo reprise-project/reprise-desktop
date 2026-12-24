@@ -72,8 +72,7 @@ fn blue_home() -> StartPanel {
     p
 }
 
-/// Glass's Home, its program tree (short, and long enough for its scroll bar), a search and a
-/// jump list: every row that wears an icon.
+/// Between them they show every row that wears an icon.
 fn glass_modes() -> Vec<(&'static str, StartPanel)> {
     let mut base = StartPanel::new();
     programs(&mut base);
@@ -169,7 +168,7 @@ fn draw(p: &StartPanel, s: i32) -> (Canvas, layout::Layout) {
     }
 }
 
-/// A spot's row height and the icon it wears, design px at 100% text.
+/// (row height, icon size), design px at 100% text.
 fn row_of(p: &StartPanel, spot: Spot) -> Option<(i32, i32)> {
     let place = crate::blue::startpanel::PLACE_ICON_PX;
     match (spot, p.shape) {
@@ -183,9 +182,7 @@ fn row_of(p: &StartPanel, spot: Spot) -> Option<(i32, i32)> {
     }
 }
 
-/// Draws `p` at every text size at scale 1 and 2 and checks each row that wears an icon: the row
-/// and its icon grow by the text size, the icon stands whole in the row, no label ink lands on it
-/// and no line's ink is cut. Returns the canvas hashes at 200%.
+/// Returns the canvas hashes at 200%.
 fn check(name: &str, p: &StartPanel) -> Vec<(String, u64)> {
     let (mut hashes, mut bad, mut cut) = (Vec::new(), Vec::new(), Vec::new());
     let ink = 0xFFFF_00FF;

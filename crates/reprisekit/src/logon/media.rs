@@ -1,16 +1,14 @@
-//! The lock's now-playing strip: the player's title over its artist, then Previous, Play or Pause
-//! and Next at its right end, in a frame of the look's own so the text reads as the player's and
-//! not the lock's. Each interface picks where the strip goes and draws the frame and the text;
-//! the buttons are drawn by `interfaces::logon`. A strip that would leave the output or meet
-//! another part of the screen is not shown. The strip shows nothing of the player but the two
-//! lines, and a press only asks the host for [`LogonAction::Media`](super::LogonAction::Media).
+//! The lock's now-playing strip. Each interface places it and draws the text in a frame of its own,
+//! so it reads as the player's and not the lock's; `interfaces::logon` draws the buttons. It shows
+//! nothing of the player but title and artist, and a press only asks the host for
+//! [`LogonAction::Media`](super::LogonAction::Media).
 
 use super::{LogonLayout, Part};
 use crate::media::{NowPlaying, Transport};
 use crate::raster::Rect;
 use crate::theme::TextUnits;
 
-/// Design px at 100% text, each growing with it.
+/// Design px at 100% text; each grows with it.
 const W: i32 = 320;
 const H: i32 = 34;
 const ROW_H: i32 = 13;
@@ -18,17 +16,16 @@ const BUTTON_W: i32 = 32;
 const BUTTON_H: i32 = 28;
 const BUTTON_GAP: i32 = 4;
 const LABEL_GAP: i32 = 8;
-/// The gap between a frame and the strip inside it.
+/// Between a frame and the strip inside it.
 pub const PAD: i32 = 6;
-/// The most characters of a title or artist the strip keeps.
+/// Characters of a title or artist.
 pub const TEXT_MAX: usize = 200;
 
-/// The strip's size where the interface does not size it.
+/// Where the interface does not size the strip.
 pub fn size(u: TextUnits) -> (i32, i32) {
     (u.len(W), u.len(H))
 }
 
-/// The buttons inside `strip`: at its right end, centred down it.
 pub fn buttons(u: TextUnits, strip: Rect) -> [(Part, Rect); 3] {
     let (bw, bh, gap) = (u.len(BUTTON_W), u.len(BUTTON_H), u.len(BUTTON_GAP));
     let x = strip.right() - (3 * bw + 2 * gap);
@@ -39,8 +36,6 @@ pub fn buttons(u: TextUnits, strip: Rect) -> [(Part, Rect); 3] {
     })
 }
 
-/// The lines `strip` shows and where: the title over the artist left of the buttons, or the
-/// title alone, centred down it.
 pub fn lines(np: &NowPlaying, u: TextUnits, strip: Rect) -> Vec<(Rect, &str)> {
     let (bw, gap, row) = (u.len(BUTTON_W), u.len(BUTTON_GAP), u.len(ROW_H));
     let w = strip.width - (3 * bw + 2 * gap) - u.len(LABEL_GAP);
@@ -54,8 +49,8 @@ pub fn lines(np: &NowPlaying, u: TextUnits, strip: Rect) -> Vec<(Rect, &str)> {
         .collect()
 }
 
-/// `s` as the strip keeps it: no control, format or private-use characters and no line or
-/// paragraph separators, at most [`TEXT_MAX`] characters.
+/// A player's text comes from any program: no control, format or private-use characters, and at
+/// most [`TEXT_MAX`].
 pub fn clean(s: &str) -> String {
     let private = |c: char| matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{ffffd}' | '\u{100000}'..='\u{10fffd}');
     s.chars()
@@ -64,7 +59,7 @@ pub fn clean(s: &str) -> String {
         .collect()
 }
 
-/// What a reader hears for the strip's text: the lines it shows, empty when it shows none.
+/// For a screen reader; empty when the strip shows no text.
 pub fn label(np: &NowPlaying) -> String {
     [np.title.as_str(), np.artist.as_str()]
         .into_iter()
@@ -73,7 +68,7 @@ pub fn label(np: &NowPlaying) -> String {
         .join(", ")
 }
 
-/// Whether `l`'s strip lies on its output clear of the dialog and every other part.
+/// Whether the strip lies on its output, clear of the dialog and every part.
 pub fn fits(l: &LogonLayout) -> bool {
     let Some(strip) = l.media else {
         return true;
@@ -126,8 +121,6 @@ pub(crate) mod tests {
         m
     }
 
-    /// A lock with no player, one playing, one paused that can't go back with Play focused and
-    /// the pointer on Next, and one naming no artist.
     pub(crate) fn states(i: Interface) -> Vec<(&'static str, Logon)> {
         let paused = NowPlaying {
             playing: false,
@@ -297,8 +290,8 @@ pub(crate) mod tests {
         assert_eq!(m.focus, Part::Password, "gone");
     }
 
-    /// `m` laid out over `output` with its text at `pct` percent, its player dropped first when
-    /// the strip does not fit, as a host does.
+    /// Lays `m` out with its text at `pct` percent, dropping a player that does not fit as a host
+    /// does.
     fn fitted(m: &mut Logon, output: Rect, pct: u32) -> crate::logon::LogonLayout {
         let theme = crate::interfaces::theme_for(m.interface).with_text_size(pct);
         let text = TextRenderer::load(&theme.fonts);

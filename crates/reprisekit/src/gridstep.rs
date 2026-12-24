@@ -1,8 +1,8 @@
-//! The keyboard's moves over a grid of cells numbered row by row.
+//! Keyboard moves over a grid of cells numbered row by row.
 
 use crate::textedit::keysym;
 
-/// A grid key: an arrow, or Home / End to the grid's first or last cell.
+/// Home and End go to the grid's first and last cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Left,
@@ -14,7 +14,6 @@ pub enum Step {
 }
 
 impl Step {
-    /// The step key `sym` names.
     pub fn of_key(sym: u32) -> Option<Step> {
         Some(match sym {
             keysym::LEFT | keysym::KP_LEFT => Step::Left,
@@ -27,8 +26,7 @@ impl Step {
         })
     }
 
-    /// Cell `at` of `n` in rows of `cols`, moved: Left and Right run on across rows, and no step
-    /// leaves the grid.
+    /// Left and Right run on across rows, and no step leaves the grid.
     pub fn from(self, at: usize, n: usize, cols: usize) -> usize {
         let (last, cols) = (n.saturating_sub(1), cols.max(1));
         match self {

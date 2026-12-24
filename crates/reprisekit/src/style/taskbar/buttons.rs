@@ -42,7 +42,7 @@ pub(super) struct Span {
     pub(super) x: i32,
     pub(super) right: i32,
     pub(super) pointer: Option<i32>,
-    /// Scales the spot's gain: 1 draws it whole.
+    /// 1 draws the spot whole.
     pub(super) strength: f32,
 }
 
@@ -190,9 +190,8 @@ pub(super) fn draw_labelled(
     }
 }
 
-/// Under a High Contrast scheme, hovered cell `r` ringed one design px wide in the highlight, its
-/// corners left out: the scheme's flat art draws nothing else for the pointer. One ring goes round
-/// a whole labelled or stacked button, so its pieces show no seam.
+/// Under a High Contrast scheme: its flat art draws nothing else for the pointer. One ring goes
+/// round a whole labelled or stacked button, so its pieces show no seam.
 pub(super) fn ring_hovered(canvas: &mut Canvas, style: &Style, r: Rect, s: i32) {
     if !style.high_contrast {
         return;
@@ -212,9 +211,8 @@ pub(super) fn lights_slots(style: &Style) -> bool {
     style.has_parts(&[Part::SlotEdge, Part::SlotLight])
 }
 
-/// Whether a lit or held task button draws a spot at the pointer: the style spots its buttons and
-/// the button is not an `idle` pinned slot lit by its slot light. A host redraws on pointer motion
-/// only over such a button.
+/// An `idle` pinned slot shows its slot light instead. A host redraws on pointer motion only over a
+/// button that draws a spot.
 pub fn task_draws_spot(style: &Style, idle: bool) -> bool {
     style.task_spot.is_some() && !(idle && lights_slots(style))
 }
@@ -299,9 +297,8 @@ fn draw_slot_band(canvas: &mut Canvas, style: &Style, r: Rect, s: i32, edge: Edg
     });
 }
 
-/// The tile behind pager cell `r`'s number at text `size_px`: 21 x 20 design px in the 30 px bar,
-/// growing with a taller cell to 24. Where a larger text puts the number's underline lower, the
-/// tile spans the cell less a design px each side and grows, centred, to end a row under it.
+/// Behind the number of cell `r` at text `size_px`. Where a larger text puts the number's underline
+/// lower, the tile grows, centred, to end a row under it.
 pub(crate) fn pager_tile_rect(text: &TextRenderer, r: Rect, size_px: u32, s: i32) -> Rect {
     let h = (r.height - 10 * s).clamp(20 * s, 24 * s);
     let tile = Rect::new(r.x + s, r.y + (r.height - h) / 2, 21 * s, h);
@@ -313,10 +310,9 @@ pub(crate) fn pager_tile_rect(text: &TextRenderer, r: Rect, size_px: u32, s: i32
     Rect::new(r.x + s, foot - h, r.width - 2 * s, h)
 }
 
-/// Ink alpha (70%) of a pager number for a desktop other than the current one.
+/// 70%, for a desktop other than the current one.
 pub(super) const PAGER_DIM: u32 = 0xB3;
 
-/// A pager cell's underline `line` in `ink` at `alpha`, laid over the bar.
 pub(super) fn draw_pager_underline(canvas: &mut Canvas, line: Rect, ink: Color, alpha: u32) {
     let cs = canvas.scale();
     let (w, h) = ((line.width * cs) as usize, (line.height * cs) as usize);
@@ -325,7 +321,7 @@ pub(super) fn draw_pager_underline(canvas: &mut Canvas, line: Rect, ink: Color, 
     canvas.blit_mask(line.x * cs, line.y * cs, w, h, &mask, ink, true, all);
 }
 
-/// `label` centred in `r` in `ink` at `alpha`; its colour glyphs keep their colours at that alpha.
+/// Centred in `r`; colour glyphs keep their colours at `alpha`.
 pub(super) fn draw_dimmed_number(
     canvas: &mut Canvas,
     text: &TextRenderer,
@@ -373,8 +369,8 @@ pub(super) fn draw_dimmed_number(
     }
 }
 
-/// Task slot `slot` split into the button in front and an edge behind it per further window in
-/// `stack`, as many as [`Part::TaskStack`] has frames at rest.
+/// The button in front, and an edge behind it per further window in `stack`, as many as
+/// [`Part::TaskStack`] has frames at rest.
 pub(super) fn stacked(style: &Style, slot: Rect, stack: Option<u8>, s: i32) -> (Rect, Vec<Rect>) {
     let Some(p) = style.part(Part::TaskStack) else {
         return (slot, Vec::new());

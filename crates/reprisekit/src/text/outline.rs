@@ -1,6 +1,5 @@
-//! Text as outlines a vector document (a printed PDF) draws: each glyph of a run as a glyph of a
-//! font file, at the pen and baseline the raster draw gives it, and the facts a document needs
-//! to embed that file.
+//! Text as outlines for a vector document (a printed PDF): each glyph at the pen and baseline the
+//! raster draw gives it, and what the document needs to embed its font file.
 
 use super::{Align, Piece, SHEAR_RISE, TextRenderer};
 use crate::fontfallback::{FaceFile, no_fallback};
@@ -10,33 +9,29 @@ use freetype::{Face, Library};
 use std::ops::Range;
 use std::rc::Rc;
 
-/// One glyph of an [`OutlineRun`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutlineGlyph {
-    /// The bytes of the run's text it draws: empty for the further glyphs a char shapes to.
+    /// Bytes of the run's text; empty for the further glyphs a char shapes to.
     pub bytes: Range<usize>,
-    /// Its pen x, px.
     pub pen: i32,
     pub face: FaceFile,
     pub gid: u32,
 }
 
-/// A run of text as [`TextRenderer::outlines`] lays it out.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutlineRun {
     pub baseline: i32,
-    /// The size its faces are set at, px to the em.
+    /// Px to the em.
     pub em_px: u32,
-    /// How far right a point moves per unit it sits above the baseline: the slant of an italic
-    /// drawn from an upright face.
+    /// How far right a point moves per unit above the baseline, for an italic drawn from an upright
+    /// face.
     pub slant: f32,
     pub glyphs: Vec<OutlineGlyph>,
 }
 
 impl TextRenderer {
-    /// `text` as [`TextRenderer::draw`] places it in `rect`, each glyph as the outline it is drawn
-    /// from. `None` when a glyph draws from a bitmap (a colour emoji, a bitmap strike) or there is
-    /// no face.
+    /// Placed as [`TextRenderer::draw`] places it. `None` when a glyph draws from a bitmap (a
+    /// colour emoji, a bitmap strike) or there is no face.
     pub fn outlines(
         &self,
         rect: Rect,
@@ -72,7 +67,7 @@ impl TextRenderer {
         })
     }
 
-    /// The face file and glyph `piece` draws from, as [`TextRenderer::with_piece`] picks it.
+    /// As [`TextRenderer::with_piece`] picks it.
     fn outline_of(&self, piece: Piece, bold: bool, size_px: u32) -> Option<(FaceFile, u32)> {
         let smooth = self.with_piece(piece, bold, size_px, 1, |g| {
             g.colour.is_none().then_some(g.smooth)
@@ -109,8 +104,7 @@ impl TextRenderer {
     }
 }
 
-/// Whether FreeType draws glyph `gid` of `face` at `px` from a bitmap strike the outline font
-/// carries.
+/// Whether FreeType draws `gid` from a bitmap strike the outline font carries.
 fn from_strike(face: &super::Face, gid: u32, px: u32) -> bool {
     face.has_fixed_sizes()
         && super::strike_ppems(face).any(|p| p == px)
@@ -119,26 +113,24 @@ fn from_strike(face: &super::Face, gid: u32, px: u32) -> bool {
         && face.glyph().raw().format == freetype::ffi::FT_GLYPH_FORMAT_BITMAP
 }
 
-/// A face read from a font file's bytes to embed it in a document: its name and metrics, in font
-/// units.
+/// For embedding in a document; metrics are in font units.
 pub struct EmbedFace {
     face: Face,
 }
 
 impl EmbedFace {
-    /// Face `index` of the font file `data`.
     pub fn new(data: Rc<Vec<u8>>, index: u32) -> Option<EmbedFace> {
         let lib = Library::init().ok()?;
         let face = lib.new_memory_face(data, index as isize).ok()?;
         Some(EmbedFace { face })
     }
 
-    /// Whether it is a variable font, whose instances one subset of its file cannot tell apart.
+    /// One subset of a variable font's file cannot tell its instances apart.
     pub fn variable(&self) -> bool {
         self.face.raw().face_flags & freetype::ffi::FT_FACE_FLAG_MULTIPLE_MASTERS != 0
     }
 
-    /// Its PostScript name, else its family name with the spaces taken out.
+    /// The face's own, else its family name with the spaces taken out.
     pub fn postscript_name(&self) -> String {
         let name = (self.face.postscript_name())
             .or_else(|| self.face.family_name())
@@ -158,7 +150,7 @@ impl EmbedFace {
         self.face.descender().into()
     }
 
-    /// Its glyphs' bounding box: left, bottom, right, top.
+    /// Left, bottom, right, top.
     pub fn bbox(&self) -> [i64; 4] {
         let b = self.face.raw().bbox;
         [b.xMin, b.yMin, b.xMax, b.yMax].map(i64::from)
@@ -172,15 +164,14 @@ impl EmbedFace {
         (self.face.style_flags()).contains(freetype::face::StyleFlag::ITALIC)
     }
 
-    /// Glyph `gid`'s advance, unhinted.
+    /// Unhinted.
     pub fn advance(&self, gid: u32) -> Option<i64> {
         self.face.load_glyph(gid, LoadFlag::NO_SCALE).ok()?;
         Some(self.face.glyph().metrics().horiAdvance)
     }
 
-    /// Glyph `gid`'s outline, unhinted, in font units, at the instance the face was opened at
-    /// (a variable font's named instance, else its default): closed contours, each opening with
-    /// a [`Segment::Move`]. `None` when it has no outline.
+    /// Unhinted, in font units, at the instance the face was opened at: closed contours, each
+    /// opening with a [`Segment::Move`]. `None` when it has no outline.
     pub fn outline(&self, gid: u32) -> Option<Vec<Segment>> {
         self.face.load_glyph(gid, LoadFlag::NO_SCALE).ok()?;
         let o = self.face.glyph().outline()?;
@@ -208,14 +199,14 @@ impl EmbedFace {
     }
 }
 
-/// One step of a glyph outline from [`EmbedFace::outline`], to a point in font units.
+/// To a point in font units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Segment {
     Move((f64, f64)),
     Line((f64, f64)),
-    /// A quadratic curve through its control point.
+    /// Control point, then the end.
     Quad((f64, f64), (f64, f64)),
-    /// A cubic curve through its two control points.
+    /// Two control points, then the end.
     Cubic((f64, f64), (f64, f64), (f64, f64)),
 }
 
@@ -236,9 +227,8 @@ impl Tag {
     }
 }
 
-/// `contour`'s points as segments closing back to its start, the way FreeType walks an outline:
-/// two quadratic control points in a row have an on-curve point midway between them, and a
-/// contour may start on a control point. `None` for a malformed contour.
+/// Closes back to the start. Two quadratic control points in a row have an on-curve point midway
+/// between them, and a contour may start on a control point. `None` for a malformed contour.
 fn contour_segments(contour: &[((f64, f64), Tag)], out: &mut Vec<Segment>) -> Option<()> {
     let mid = |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
     let (&(p0, t0), &(pn, tn)) = (contour.first()?, contour.last()?);

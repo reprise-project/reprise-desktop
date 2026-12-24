@@ -1,15 +1,4 @@
 //! Glass's check box and radio button, drawn from shapes at the style's scale.
-//!
-//! The check box is a flat 13x13 square: a 1 px border, a 1 px pale ring inside it and a 9x9 well with
-//! a 1 px bevel (darker along the top and left) round a fill that lightens from the top-left to the
-//! bottom-right. Hot tints it all pale blue, held a deeper blue; greyed, the border pales and the inside
-//! is one soft grey ramp. The tick is a 2 px dark blue line over a white halo, greyed in the greyed
-//! label's grey (light in dark mode, the scheme's grey under High Contrast); the mixed mark fills the
-//! well with a blue square, bevelled twice and shaded darker towards the bottom-right (held, the shading turns over).
-//!
-//! The radio is a 12 px disc with anti-aliased edges: a 1 px rim, a 1 px pale ring and a well shaded
-//! like the check box's. Checked, a blue dot 6.6 px across sits in the well: a dark rim round a blue
-//! body with a pale gloss at its top-left.
 
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, centre, draw, ellipse, over, premul, scale, shares, stroke};
@@ -19,9 +8,9 @@ use crate::theme::Color;
 const BOX: i32 = 13;
 const DISC: i32 = 12;
 
-/// A square of `n` design px with a 1 px bevel round its fill: the top and left edges run from `tl[0]`
-/// at the top-left corner to `tl[1]` at their far ends; the bottom and right edges from `br[0]` to
-/// `br[1]` at the bottom-right corner. `None` leaves the fill reaching the edge.
+/// A square with a 1 px bevel: the top and left edges run from `tl[0]` at the top-left corner to
+/// `tl[1]`, the bottom and right ones from `br[0]` to `br[1]` at the bottom-right corner. `None`
+/// leaves the fill reaching the edge.
 struct Bevel {
     edges: Option<([Color; 2], [Color; 2])>,
     fill: Fill,
@@ -36,7 +25,7 @@ const fn rgb(v: u32) -> Color {
     Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-/// One check box state: border, pale ring (`None`: the well reaches the border), the well, and the tick's ink and halo alpha.
+/// Without `ring` the well reaches the border; `halo` is the alpha round the tick.
 struct BoxInks {
     border: Color,
     ring: Option<Color>,
@@ -156,23 +145,23 @@ const MARK_DISABLED: Bevel = Bevel {
     }),
 };
 
-/// The tick's centre line in design px (pixel edges): a short arm down to the bend, a long one up to the right.
+/// The tick's centre line, design px from the box's top-left corner.
 const TICK: [(f64, f64); 3] = [(3.0, 7.2), (5.6, 9.6), (9.7, 2.7)];
 const TICK_WIDTH: f64 = 1.9;
 const HALO_WIDTH: f64 = 3.6;
 
-/// How much of a device pixel the tick covers in a check box `side` device px square.
+/// The tick's coverage of a device pixel in a check box `side` device px square.
 pub(super) fn tick(side: f64) -> impl Fn(f64, f64) -> f64 {
     let k = side / f64::from(BOX);
     let line = TICK.map(|(x, y)| (x * k, y * k));
     move |x, y| stroke(x, y, &line, TICK_WIDTH * k)
 }
 
-/// How far the flat mixed square sits inside its box, design px.
+/// Design px in from the box's edges.
 pub(super) const MIXED_INSET: f64 = 3.0;
 
-/// The colour [`Bevel`] `b`, `n` design px wide from design px `at` both ways, gives the design pixel
-/// `(cx, cy)`, shaded at its middle `(u, v)` (design px, [`centre`]).
+/// `b`, `n` design px wide from `at` both ways, at design pixel `(cx, cy)`, shaded at its middle
+/// `(u, v)` (design px, [`centre`]).
 fn bevel(b: &Bevel, at: i32, n: i32, (cx, cy): (i32, i32), (u, v): (f64, f64)) -> Px {
     let last = at + n - 1;
     let along = |p: f64| ((p - f64::from(at)) / f64::from(n - 1)).clamp(0.0, 1.0);
@@ -205,8 +194,7 @@ fn ramp(c: &[Color; 2], t: f64) -> Px {
     Stops(&[(0.0, premul(c[0], 255)), (1.0, premul(c[1], 255))]).at(t)
 }
 
-/// A check box `side` design px square at `d`: its border and ring stay 1 px as it grows, and the
-/// tick grows with it.
+/// The border and ring stay 1 px as the box grows; the tick grows with it.
 fn check_box(ink: &BoxInks, check: Check, side: i32, d: i32) -> Canvas {
     let k = f64::from(side) / f64::from(BOX) * f64::from(d);
     let tick: Vec<(f64, f64)> = TICK.iter().map(|&(x, y)| (x * k, y * k)).collect();
@@ -298,18 +286,17 @@ const RADIO_DISABLED: RadioInks = RadioInks {
     },
 };
 
-/// The disc's radii in design px: the rim's outside, the pale ring's outside, the well's.
+/// Radii in design px: the rim's outside, the pale ring's outside, the well's.
 const RIM: f64 = 6.0;
 const RING: f64 = 5.0;
 const WELL: f64 = 4.0;
 const DOT: f64 = 3.3;
-/// The dot's share of the disc's radius.
+/// Of the disc's radius.
 pub(super) const DOT_SHARE: f64 = DOT / RIM;
 const DOT_BODY: f64 = 2.3;
 const GLOSS: (f64, f64, f64, f64) = (5.3, 4.9, 1.4, 1.0);
 
-/// A radio button `side` design px across at `d`: its rim and pale ring stay 1 px as it grows, and
-/// the dot grows with it.
+/// The rim and pale ring stay 1 px as the button grows; the dot grows with it.
 fn radio(ink: &RadioInks, checked: bool, side: i32, d: i32) -> Canvas {
     let k = f64::from(d);
     let (grow, g) = (
@@ -356,13 +343,12 @@ fn radio(ink: &RadioInks, checked: bool, side: i32, d: i32) -> Canvas {
     })
 }
 
-/// The check box and radio parts painted at `d`, the same in every glass colour.
+/// The same in every glass colour.
 pub fn parts(d: i32) -> [(Part, PartImage); 2] {
     sided(BOX, DISC, d)
 }
 
-/// [`parts`] with the box `side` and the disc `disc` design px across, for a text size that grows
-/// them.
+/// For a text size that grows them; `side` and `disc` are design px across.
 pub fn sided(side: i32, disc: i32, d: i32) -> [(Part, PartImage); 2] {
     let states = [&BOX_NORMAL, &BOX_HOT, &BOX_PRESSED, &BOX_DISABLED];
     let boxes: Vec<Canvas> = [Check::Unchecked, Check::Checked, Check::Mixed]
@@ -386,7 +372,7 @@ pub fn sided(side: i32, disc: i32, d: i32) -> [(Part, PartImage); 2] {
         Layout::Vertical,
     )
     .at_scale(d);
-    // The 12 px disc keeps its size, centred in whatever rect a form gives it.
+    // The disc keeps its own size, centred in whatever rect a form gives it.
     radio.true_size = true;
     [(Part::CheckBox, check), (Part::Radio, radio)]
 }
@@ -407,7 +393,7 @@ mod tests {
 
     const FACE: u32 = 0xEFEEEF;
 
-    /// A 17x17 canvas of dialog face with `draw` into the 13x13 rect at (2, 2), under Glass.
+    /// A 17x17 dialog face, `draw` given the 13x13 rect at (2, 2).
     fn glass(draw: impl Fn(&mut Canvas, Rect)) -> Canvas {
         let mut c = Canvas::new(17, 17);
         c.fill_rect(c.bounds(), crate::theme::Color::rgb(0xEF, 0xEE, 0xEF));
@@ -500,7 +486,6 @@ mod tests {
         }
     }
 
-    /// The border is a whole design pixel of one colour at every scale, and nothing of the box is see-through.
     #[test]
     fn the_box_border_is_one_design_pixel_at_every_scale() {
         for d in [1, 2, 3] {
@@ -539,7 +524,6 @@ mod tests {
         assert!(soft > 8, "{soft} blended tick edge pixels at 2");
     }
 
-    /// The disc's corners are clear, its rim has partial alpha at every scale, and no edge pixel is darker than the rim it fades from.
     #[test]
     fn the_radio_is_a_soft_edged_disc_at_every_scale() {
         for d in [1, 2] {
@@ -596,8 +580,6 @@ mod tests {
         );
     }
 
-    /// A form under Glass draws its check box and radio in the style's frame for each pointer state:
-    /// hot under the pointer, held with no tick yet, ticked and hot after the release.
     #[test]
     fn a_glass_form_lights_its_check_box_and_radio_under_the_pointer() {
         use crate::controls::form::{self, Form, Item};
@@ -649,8 +631,8 @@ mod tests {
         same(&hot, &want, 10, 10, "the box is at rest again");
     }
 
-    /// A check box's and a radio's label ink starts 16 px right of the box's or circle's left edge; a
-    /// radio item sits a pixel right of the check box column, putting its circle in that column.
+    /// A radio item sits a pixel right of the check box column, which puts its circle in that
+    /// column.
     #[test]
     fn a_glass_choice_label_starts_16_px_past_its_box() {
         use crate::controls::form::{self, Form, Item};
@@ -725,7 +707,6 @@ mod tests {
         );
     }
 
-    /// Under a theme scaled to 2 the box's border is 2 device px and box and radio are drawn anew, not their scale-1 pixels doubled.
     #[test]
     fn glass_checks_are_drawn_anew_at_scale_2() {
         let draw = |s: i32| {

@@ -1,5 +1,4 @@
-//! What a look's performance graphs are drawn from: a usage history ([`Graph`]) scrolling in from
-//! the right over a grid that scrolls with it, and a level meter, plus the geometry both share.
+//! What a look's performance graphs and level meters are drawn from, and the geometry they share.
 
 use std::sync::Arc;
 
@@ -7,52 +6,48 @@ use crate::raster::Canvas;
 use crate::shape::{self, Px};
 use crate::theme::{Color, ColorScheme};
 
-/// The grid's cell, in design px.
+/// A cell's side, design px.
 pub const GRID: f64 = 12.0;
 
-/// A usage history: each line's fractions (0 to 1), oldest first, the newest at the right edge.
+/// Each line's fractions (0 to 1), oldest first, the newest at the right edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Graph<'a> {
     pub lines: &'a [&'a [f32]],
-    /// How many samples the width holds.
+    /// Samples the width holds.
     pub span: usize,
-    /// Samples taken since the graph started; the grid moves left one step per sample.
+    /// Samples since the start; the grid moves left one step per sample.
     pub ticks: u64,
 }
 
 /// Paints a graph `w` x `h` design px at `d` device px per design px.
 pub type GraphPainter = fn(&Graph, &ColorScheme, i32, i32, i32) -> Canvas;
 
-/// Paints a meter filled to `fraction`, `w` x `h` design px at `d`, leaving a band `label_h` px
-/// tall at its foot for the value the control writes there: `(fraction, cs, w, h, label_h, d)`.
+/// `(fraction, cs, w, h, label_h, d)`; a `label_h` px band at the foot stays free for the value.
 pub type MeterPainter = fn(f64, &ColorScheme, i32, i32, i32, i32) -> Canvas;
 
-/// What a peak meter shows: its level and held peak, 0 (silent) to 1 (full scale).
+/// 0 (silent) to 1 (full scale).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Peak {
     pub level: f64,
-    /// A louder peak held above the level as a mark; `None` draws none.
+    /// A louder peak marked above the level.
     pub hold: Option<f64>,
-    /// False greys the light.
     pub enabled: bool,
 }
 
-/// Paints the inside of a peak meter `w` x `h` design px at `d`, lit from the foot to the peak's
-/// level with its hold marked: `(peak, cs, w, h, d)`.
+/// `(peak, cs, w, h, d)`: the meter's inside, `w` x `h` design px at `d`.
 pub type PeakPainter = Arc<dyn Fn(&Peak, &ColorScheme, i32, i32, i32) -> Canvas + Send + Sync>;
 
-/// The device rows a hold at `hold` marks in a light `dh` device px tall at `d`: one design px
-/// whose top is at the hold's height, kept inside the light.
+/// The rows a hold marks in a light `dh` device px tall: one design px from the hold's height, kept
+/// inside the light.
 pub fn hold_rows(hold: f64, dh: i32, d: i32) -> std::ops::Range<i32> {
     let top = (f64::from(dh) * (1.0 - hold.clamp(0.0, 1.0))).round() as i32;
     let top = top.clamp(0, (dh - d).max(0));
     top..(top + d).min(dh)
 }
 
-/// The band under a meter that holds its value, at 100% text.
+/// Under a meter, for its value, at 100% text.
 pub const METER_LABEL_H: i32 = 16;
 
-/// A look's graph and meter painters and the ink of the meter's value.
 #[derive(Clone, Copy, Debug)]
 pub struct PerfLook {
     pub graph: GraphPainter,
@@ -61,18 +56,17 @@ pub struct PerfLook {
 }
 
 impl Graph<'_> {
-    /// Device px between two samples on a graph `w_dev` device px wide.
+    /// Device px between two samples.
     pub fn step(&self, w_dev: f64) -> f64 {
         w_dev / (self.span.max(2) - 1) as f64
     }
 
-    /// The grid's leftward shift in device px, under one cell.
+    /// Leftward, in device px, under one cell.
     pub fn grid_shift(&self, w_dev: f64, d: f64) -> f64 {
         let step = self.step(w_dev).min(GRID * d);
         (self.ticks as f64 * step).rem_euclid(GRID * d)
     }
 
-    /// Whether device px `(x, y)` of a graph `w_dev` wide lies on a grid line `d` px thick.
     pub fn on_grid(&self, x: f64, y: f64, w_dev: f64, h_dev: f64, d: f64) -> bool {
         let cell = GRID * d;
         let gx = (x + self.grid_shift(w_dev, d)).rem_euclid(cell);
@@ -80,9 +74,8 @@ impl Graph<'_> {
         gx < d || gy < d
     }
 
-    /// The device rows line `line` crosses in device column `x` of a graph `w_dev` x `h_dev`:
-    /// the top and bottom of the stretch between the line's height at the column's two edges.
-    /// None left of the oldest sample.
+    /// The rows line `line` crosses in device column `x`: (top, bottom), or None left of the oldest
+    /// sample.
     pub fn column(&self, line: usize, x: f64, w_dev: f64, h_dev: f64) -> Option<(f64, f64)> {
         let s = self.lines.get(line)?;
         let n = s.len();
@@ -106,33 +99,31 @@ impl Graph<'_> {
         Some((a.min(b), a.max(b)))
     }
 
-    /// How much of device px `(x, y)` a line stroked `half` device px either side of `span`
-    /// covers.
+    /// How much of row `y` a line stroked `half` px either side of `span` covers.
     pub fn stroke_cover(span: (f64, f64), y: f64, half: f64) -> f64 {
         let (top, bottom) = (span.0 - half, span.1 + half);
         (bottom.min(y + 1.0) - top.max(y)).clamp(0.0, 1.0)
     }
 
-    /// How much of device px row `y` lies under (below) the line at `span`.
+    /// How much of row `y` lies under the line at `span`.
     pub fn fill_cover(span: (f64, f64), y: f64) -> f64 {
         let mid = (span.0 + span.1) / 2.0;
         (y + 1.0 - mid).clamp(0.0, 1.0)
     }
 }
 
-/// A graph's colours: the paper, the grid, and up to two lines, each stroked and, given a
-/// fill, shaded below.
+/// The paper, the grid, and up to two lines, each with its stroke and an optional fill below.
 #[derive(Clone, Copy, Debug)]
 pub struct GraphInk {
     pub back: Px,
     pub grid: Px,
     pub lines: [Px; 2],
     pub fills: [Option<Px>; 2],
-    /// Half a line's width, in design px.
+    /// Half a line's width, design px.
     pub half: f64,
 }
 
-/// [`Graph`] painted `w` x `h` design px at `d` in `ink`; the second line over the first.
+/// The second line lies over the first.
 pub fn paint_graph(g: &Graph, ink: &GraphInk, w: i32, h: i32, d: i32) -> Canvas {
     let (dw, dh) = (w.max(1) * d, h.max(1) * d);
     let (wf, hf, k) = (f64::from(dw), f64::from(dh), f64::from(d));
@@ -161,7 +152,7 @@ pub fn paint_graph(g: &Graph, ink: &GraphInk, w: i32, h: i32, d: i32) -> Canvas 
     c
 }
 
-/// The meter's lit share of `slots` segments for `fraction`: at least one while above zero.
+/// At least one while `fraction` is above zero.
 pub fn lit_segments(fraction: f64, slots: i32) -> i32 {
     let f = fraction.clamp(0.0, 1.0);
     let n = (f * f64::from(slots)).round() as i32;

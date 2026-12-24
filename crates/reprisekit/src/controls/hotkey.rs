@@ -91,18 +91,18 @@ fn is_character(sym: u32) -> bool {
     (0x21..=0x7e).contains(&sym) || (0xa0..=0xff).contains(&sym) || sym & 0xff00_0000 == 0x0100_0000
 }
 
-/// [`chord_spelling`] in the user's language ([`keycap::shown_chord`]).
+/// [`chord_spelling`] in the user's language.
 pub fn chord_text(mods: Mods, sym: u32) -> String {
     keycap::shown_chord(&chord_spelling(mods, sym))
 }
 
-/// A chord as Reprise spells it in English: each modifier held, in the order Super, Ctrl, Alt,
-/// Shift, followed by "+", then the key's cap ("Super+Shift+Page Up").
+/// A chord in English: the modifiers in the order Super, Ctrl, Alt, Shift, then the key's cap
+/// ("Super+Shift+Page Up").
 pub fn chord_spelling(mods: Mods, sym: u32) -> String {
     held_spelling(mods) + &keycap::key_text(sym)
 }
 
-/// A mouse chord as [`chord_text`] spells a key's ("Super+Ctrl+Wheel Down").
+/// As [`chord_text`] ("Super+Ctrl+Wheel Down").
 pub fn mouse_chord_text(mods: Mods, m: keycap::Mouse) -> String {
     keycap::shown_chord(&(held_spelling(mods) + &m.text()))
 }
@@ -118,8 +118,8 @@ pub struct Chord {
 }
 
 impl Chord {
-    /// A config `keys` string ("Super+Shift+b") as a chord, the
-    /// modifiers' aliases (logo, mod4, win, control, mod1) folded in.
+    /// Reads a config `keys` string ("Super+Shift+b"), with the modifiers' aliases (logo, mod4,
+    /// win, control, mod1).
     pub fn parse(keys: &str) -> Option<Chord> {
         let parts: Vec<&str> = keys.split('+').map(str::trim).collect();
         let (key, mods) = parts.split_last()?;
@@ -148,8 +148,7 @@ impl Chord {
         s.join("+")
     }
 
-    /// The chord as [`chord_text`] spells it, a mouse trigger in words; a key xkb does not know
-    /// as written.
+    /// A key xkb does not know shows as written.
     pub fn shown(&self) -> String {
         let cap = match keycap::Mouse::named(&self.key) {
             Some(m) => m.text(),
@@ -168,18 +167,17 @@ impl Chord {
     }
 }
 
-/// A pointer event a focused hot-key field reads: the wheel turned by 120ths of a notch
-/// (horizontal, vertical; positive is right and down), or a button pressed, by evdev code.
+/// The wheel turned by 120ths of a notch (horizontal, vertical; right and down are positive), or a
+/// button pressed, by evdev code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseInput {
     Wheel(i32, i32),
     Press(u32),
 }
 
-/// Why the field left a mouse trigger unrecorded.
+/// Why a mouse trigger was not recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// A wheel notch or button with no modifier held.
     NoModifier,
     /// The left or right button, which never binds.
     LeftRight,
@@ -196,7 +194,7 @@ pub enum Took {
 pub struct HotKey {
     pub value: Option<Chord>,
     pub enabled: bool,
-    /// The last mouse trigger the field refused, until it records or clears a chord.
+    /// Until the field records or clears a chord.
     pub refused: Option<Refused>,
     down: Vec<(Modifier, &'static str)>,
     keyed: bool,
@@ -234,8 +232,8 @@ impl HotKey {
         })
     }
 
-    /// `name` is xkb's name for the lower-case keysym. `held` may miss Super, so
-    /// the field also counts the modifier keys it saw go down itself.
+    /// `name` is xkb's name for the lower-case keysym. `held` may miss Super, so the field also
+    /// counts the modifiers it saw go down.
     pub fn key(&mut self, sym: u32, name: &str, held: Mods, down: bool) -> Took {
         if !self.enabled {
             return Took::Pass;
@@ -275,8 +273,7 @@ impl HotKey {
         }
         self.keyed = true;
         self.refused = None;
-        // A character key with no modifier but Shift would bind a typed key, so it
-        // gets Super.
+        // Without a modifier but Shift a character key would bind a typed key, so it gets Super.
         let mods = Mods {
             logo: mods.logo || (only_shift && is_character(sym)),
             ..mods
@@ -292,11 +289,10 @@ impl HotKey {
         Took::Changed
     }
 
-    /// A wheel notch or a button press while the field has the focus: with a modifier held it
-    /// records the chord, without one, or on the left or right button, it notes why not
-    /// ([`HotKey::refused`]) and reports a change, so the host can say why. Any turn records its
-    /// direction, as a program's turns come scaled by `[mouse] scroll_speed` and a notch's size
-    /// is unknown. A plain left or right press passes, as a click on the field.
+    /// Records a wheel notch or button pressed with a modifier held. One it can't record sets
+    /// [`HotKey::refused`] and also returns `Changed`, so the host can say why. Any turn records its
+    /// direction, as `[mouse] scroll_speed` scales it and a notch's size is unknown. A plain left or
+    /// right press passes, as a click on the field.
     pub fn mouse(&mut self, input: MouseInput, held: Mods) -> Took {
         if !self.enabled {
             return Took::Pass;
@@ -352,8 +348,7 @@ impl HotKey {
 
     fn modifier_up(&mut self, m: Modifier) -> Took {
         let Some(at) = self.down.iter().position(|(k, _)| *k == m) else {
-            // Held since before the field had the focus (the Alt of the access key
-            // that focused it).
+            // Held since before the field had the focus, as the Alt of its access key.
             return Took::Pass;
         };
         let mut took = Took::Redraw;

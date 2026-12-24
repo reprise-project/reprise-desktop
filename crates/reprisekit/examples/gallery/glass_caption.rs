@@ -8,8 +8,7 @@ use reprisekit::raster::Canvas;
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig};
 
-/// Bare Glass captions over the stripes at scale `n`: a row per mode, light then dark, each a
-/// focused and an inactive restored window, then a focused maximized one; 950x230 at scale 1.
+/// A row per mode, each a focused and an inactive restored window, then a maximized one.
 pub fn render_glass_bare_captions(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes(950 * n, 230 * n);

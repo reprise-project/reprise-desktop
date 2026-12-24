@@ -1,4 +1,5 @@
-//! The on-screen panel of the media keys, the lock keys and the keyboard layout: either one icon, bold title (on two lines when a long one stands alone), the sound device's name and progress bar, or a title over one line per display; under glass the box is glass and the level is also written out.
+//! The on-screen panel of the media keys, the lock keys and the keyboard layout: an icon, title,
+//! device and bar, or a title over one line per display.
 
 use crate::art::icons::Icon;
 pub use crate::art::lockkey::LockKey;
@@ -8,7 +9,7 @@ use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::text::{Align, TextRenderer, wrap_capped};
 use crate::theme::{Color, TextUnits, Theme};
 
-/// The panel's size at 100% text.
+/// At 100% text.
 pub const W: i32 = 260;
 pub const H: i32 = 72;
 const PAD: i32 = 12;
@@ -30,8 +31,7 @@ pub struct Meter {
     /// The level, 0 to `top`.
     pub fraction: f64,
     pub enabled: bool,
-    /// What a full bar stands for: 1, or more for a volume that runs past 100 %, whose
-    /// percentage is then written out in every look.
+    /// What a full bar stands for: 1, or more for a volume that runs past 100 %.
     pub top: f64,
 }
 
@@ -60,8 +60,7 @@ pub struct Layout {
     pub bar: Rect,
 }
 
-/// The panel's size with its title row and text column grown by `u`: [`W`] x [`H`] at 100%, with
-/// or without a `device` line.
+/// [`W`] x [`H`] at 100%.
 pub fn size(u: TextUnits, device: bool) -> (i32, i32) {
     let bar = layout(u, device).bar;
     let below = if device { DEVICE_PAD } else { BAR_BELOW };
@@ -90,7 +89,6 @@ pub fn layout(u: TextUnits, device: bool) -> Layout {
     }
 }
 
-/// The panel a lock key shows when it changes: "Caps Lock On", "Num Lock Off".
 pub fn lock_key(key: LockKey, on: bool) -> Osd {
     let name = match key {
         LockKey::Caps => tr!("osd-caps-lock"),
@@ -107,17 +105,14 @@ pub fn lock_key(key: LockKey, on: bool) -> Osd {
     }
 }
 
-/// [`draw`] for [`lock_key`] with its [`lockkey`](crate::art::lockkey) icon.
 pub fn draw_lock_key(theme: &Theme, text: &TextRenderer, key: LockKey, on: bool) -> Canvas {
     let icon = crate::art::lockkey::draw(key, on, theme.paint().s);
     panel_with(theme, text, &lock_key(key, on), Some(&icon))
 }
 
-/// The panel for `osd` with `icon` (32 px at the theme's scale). Under a look
-/// with glass it is a piece of glass with its shadow (the canvas reaches
-/// [`panel::margin`] past the panel), the title in [`panel::ink`] and the meter's level
-/// written as a percentage at the title line's right. The grey of a grey `icon` takes the panel's
-/// [`glyph_ink`](crate::style::PanelSpec::glyph_ink); a colourful one is drawn as it is.
+/// `icon` is 32 px at the theme's scale; a grey one takes the panel's
+/// [`glyph_ink`](crate::style::PanelSpec::glyph_ink). Under a look with glass the canvas reaches
+/// [`panel::margin`] past the panel for its shadow.
 pub fn draw(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>) -> Canvas {
     let ink = panel::glass(theme).and_then(|(_, spec)| spec.glyph_ink);
     let inked = icon
@@ -126,7 +121,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canvas>
     panel_with(theme, text, osd, inked.as_ref().or(icon))
 }
 
-/// The panel for a reader: an alert saying `says` over `rect`.
+/// An alert saying `says` over `rect`.
 pub fn access(
     says: &str,
     rect: Rect,
@@ -157,8 +152,7 @@ fn panel_with(theme: &Theme, text: &TextRenderer, osd: &Osd, icon: Option<&Canva
     c
 }
 
-/// The icon, the title, the device and the meter, in panel coordinates; `glass` sets
-/// the text in white and adds the percentage.
+/// `glass` writes in [`panel::ink`] and always adds the percentage.
 #[expect(clippy::too_many_arguments)]
 fn body(
     c: &mut Canvas,
@@ -214,8 +208,7 @@ fn body(
     let percent_w = percent
         .as_deref()
         .map_or(0, |t| text.measure(t, true, px) + PERCENT_GAP * s);
-    // A long title (a player's Identity, say) ends in an ellipsis rather
-    // than being cut off mid-glyph at the padding.
+    // A long title (a player's Identity, say).
     let title = text.ellipsize(&osd.title, title_r.width - percent_w, true, px);
     let title_r = text
         .pinned(title.lang)
@@ -279,7 +272,6 @@ fn grey_out(c: &mut Canvas, r: Rect) {
     }
 }
 
-/// A display's level: not read yet, its percentage, or not adjustable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     Unread,
@@ -303,7 +295,7 @@ pub fn not_adjustable() -> String {
     tr!("osd-not-adjustable")
 }
 const TITLE_GAP: i32 = 6;
-/// A display's line at 100% text: its 13 px label row with 5 px above and 6 below.
+/// At 100% text.
 const LINE_H: i32 = 24;
 const LABEL_X: i32 = 36;
 const LABEL_W: i32 = 120;
@@ -325,7 +317,7 @@ pub struct LinesLayout {
     pub lines: Vec<LineLayout>,
 }
 
-/// The panel's size at scale 1 for `n` displays, its rows and text columns grown by `u`.
+/// At scale 1 for `n` displays.
 pub fn lines_size(n: usize, u: TextUnits) -> (i32, i32) {
     let title_h = u.len(TITLE_H);
     let line_h = LINE_H - TITLE_H + title_h;
@@ -526,8 +518,7 @@ mod tests {
         };
         let c = draw(&theme, &text, &muted, None);
         assert_eq!(c.get(bar.x + 4, bar.y + 8), cs.gray_text.argb());
-        // A title far too wide is ellipsized: the panel keeps its size and the
-        // raised edge at the right survives.
+        // The panel keeps its size, and its raised right edge survives.
         let long = Osd {
             title: "A media player with an extremely long identity string".repeat(4),
             meter: None,
@@ -595,8 +586,6 @@ mod tests {
         let at = |c: &Canvas, x: i32, y: i32| c.get(m.left + x, m.top + y);
         let a = at(&c, PAD, H - 6) >> 24;
         assert!(a > 0 && a < 0xFF, "glass under the icon: alpha {a:#x}");
-        // White ink: the title's at the line's left, the percentage's at
-        // its right, and with no meter nothing at the right.
         let white_in = |c: &Canvas, x0: i32, x1: i32| {
             let t = lay.title;
             (t.y..t.bottom()).any(|y| (x0..x1).any(|x| at(c, x, y) == 0xFFFF_FFFF))
@@ -664,9 +653,8 @@ mod tests {
         );
     }
 
-    /// A near-black speaker at scale `s`; `muted` crosses it with a red slash whose edge blends
-    /// into the speaker, leaving the grey under three quarters of the icon. Its left and right
-    /// edges fade at alpha 10, where premultiplied rounding gives the grey a blue or a red cast.
+    /// A near-black speaker, `muted` with a red slash that leaves the grey under three quarters of
+    /// the icon. Its edges fade at alpha 10, where premultiplied rounding gives the grey a cast.
     fn speaker(s: i32, muted: bool) -> Canvas {
         let (grey, red, blend) = (0xFF23_2629, 0xFFDA_4453, 0xFF7E_353E);
         let (faint_blue, faint_red) = (0x0A01_0102, 0x0A02_0101);
@@ -1031,8 +1019,6 @@ mod tests {
         assert_eq!(line.percent, Rect::new(434, line.label.y, 68, 26));
     }
 
-    /// Every panel's title, percent and line keeps its ink at every text size and scale under
-    /// every interface.
     #[test]
     fn the_panels_keep_their_ink_at_every_text_size_and_scale() {
         use crate::interface::Interface;
@@ -1209,8 +1195,7 @@ mod tests {
         assert_eq!(c.get(l.bar.x, l.bar.y), cs.button_shadow.argb());
     }
 
-    /// A one-grey theme picture on a dark panel takes the title's ink, at scale 1 and 2. Glass's
-    /// panel is see-through, so its icon draws as it comes.
+    /// Glass's panel is see-through, so its icon draws as it comes.
     #[test]
     fn a_dark_symbolic_icon_takes_the_title_ink_on_a_dark_panel() {
         use crate::icon::testing::{dark_glyph_hash, dark_themes};
@@ -1236,8 +1221,7 @@ mod tests {
         crate::pins::check("controls/osd_dark_icon", &got);
     }
 
-    /// The layout and Caps Lock notices, a volume and three screens' brightness over each High
-    /// Contrast scheme's opaque panel, and a grey icon in Onyx's own ink.
+    /// A grey icon takes Onyx's own ink.
     #[test]
     fn under_high_contrast_glass_every_notice_writes_in_the_schemes_text() {
         crate::pins::fonts();

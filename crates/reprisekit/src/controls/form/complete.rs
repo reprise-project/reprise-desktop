@@ -1,6 +1,5 @@
-//! An editable combo's line: typed text, and the path completion a host hangs on it
-//! ([`Form::set_completion`]), whose list lies over the form and draws, hits and reads out with it.
-//! The glue lives on [`Combo`] (`combo/complete.rs`) and [`PathComplete`].
+//! An editable combo's typed text and its path completion ([`Form::set_completion`]), whose list
+//! lies over the form.
 
 use crate::access::{Tree, accesskit::NodeId};
 use crate::controls::combo::{self, Combo};
@@ -13,7 +12,7 @@ use crate::textedit::{EditKey, TextEdit};
 use super::{Control, Event, Form, Hit, Key, Part};
 
 impl Form {
-    /// Completes the path typed into editable combo `id` with `pc`.
+    /// Completes the path typed into editable combo `id`.
     pub fn set_completion(&mut self, id: &'static str, pc: PathComplete) {
         if let Some(i) = self.index_of(id)
             && let Some(c) = self.combo_mut(i)
@@ -22,21 +21,20 @@ impl Form {
         }
     }
 
-    /// The completion and the edit it completes, for the host's folder listings.
+    /// For the host's folder listings.
     pub fn completion_mut(&mut self) -> Option<(&mut PathComplete, &mut TextEdit)> {
         let i = self.completed()?;
         self.combo_mut(i)?.completion_mut()
     }
 
-    /// Closes the completion's list until the next edit, so a listing that lands later opens
-    /// nothing. True when a list showed.
+    /// Closed until the next edit, so a listing that lands later opens nothing. True when a list
+    /// showed.
     pub fn close_completion(&mut self) -> bool {
         self.completed()
             .and_then(|i| self.combo_mut(i))
             .is_some_and(Combo::close_completion)
     }
 
-    /// The completed combo's index.
     fn completed(&self) -> Option<usize> {
         (self.items.iter())
             .position(|it| matches!(&it.control, Control::Combo(c) if c.complete.is_some()))
@@ -49,13 +47,12 @@ impl Form {
         }
     }
 
-    /// Typed text `s` into item `i` when it is an editable combo: its event, else `None`.
+    /// `None` when item `i` is no editable combo.
     pub(super) fn combo_typed(&mut self, i: usize, s: &str) -> Option<Event> {
         matches!(&self.items[i].control, Control::Combo(c) if c.edit.is_some())
             .then(|| self.combo_edit(i, EditKey::Insert(s.into())))
     }
 
-    /// Editing key `k` into editable combo `i`, through its completion.
     pub(super) fn combo_edit(&mut self, i: usize, k: EditKey) -> Event {
         let id = self.items[i].id;
         match self.combo_mut(i).and_then(|c| c.edit_key(k)) {
@@ -65,7 +62,6 @@ impl Form {
         }
     }
 
-    /// A paste into editable combo `i`, completed as typing is.
     pub(super) fn combo_paste(&mut self, i: usize, text: &str) -> Event {
         let id = self.items[i].id;
         if self.combo_mut(i).is_some_and(|c| c.paste(text)) {
@@ -75,16 +71,15 @@ impl Form {
         }
     }
 
-    /// `key` for the completion while its combo has the focus and its own list is closed: true
-    /// when the completion took it.
+    /// True when the completion took `key`, which it may while its combo's own list is closed.
     pub(super) fn completion_key(&mut self, key: &Key) -> bool {
         self.focus
             .and_then(|i| self.combo_mut(i))
             .is_some_and(|c| c.completion_key(key))
     }
 
-    /// The completed combo, its index and its list's place while the list shows, inside the
-    /// dialog's client when the form has a band ([`Form::band`]).
+    /// The completed combo and its list while it shows, kept inside the client of a form with a
+    /// band.
     fn completion_layout(&self) -> Option<(usize, &Combo, pathcomplete::Layout)> {
         let i = self.completed()?;
         let Control::Combo(c) = &self.items[i].control else {
@@ -96,7 +91,6 @@ impl Form {
         Some((i, c, lay))
     }
 
-    /// The completion's list at (`x`, `y`): a row, or `None` on its frame or scrollbar.
     pub(super) fn completion_hit(&self, x: i32, y: i32) -> Option<Hit> {
         let (item, c, lay) = self.completion_layout()?;
         let row = combo::completion_hit(c, &lay, x, y)?;
@@ -107,8 +101,7 @@ impl Form {
         })
     }
 
-    /// A press on the completion's list: a row replaces the name being typed; the frame and the
-    /// scrollbar close it.
+    /// A row replaces the name being typed; the frame and the scrollbar close the list.
     pub(super) fn take_completion(&mut self, row: Option<usize>) -> Event {
         match self.completed().and_then(|i| self.combo_mut(i)) {
             Some(c) => {
@@ -119,8 +112,7 @@ impl Form {
         }
     }
 
-    /// The wheel turned `rows` rows (down is positive): true when the completion's list has a
-    /// scrollbar and scrolled, so nothing under it does.
+    /// True when the list scrolled, so nothing under it does.
     pub(super) fn wheel_completion(&mut self, rows: i32) -> bool {
         let Some((i, _, lay)) = self.completion_layout() else {
             return false;
@@ -129,8 +121,7 @@ impl Form {
             .is_some_and(|c| c.wheel_completion(lay.rows, rows))
     }
 
-    /// The pointer over `over`: the completion's row under it lights, and off its rows a
-    /// highlight the pointer put there goes out. True when the highlight moved.
+    /// Off the rows, a highlight the pointer put there goes out. True when the highlight moved.
     pub(super) fn hover_completion(&mut self, over: Option<Hit>) -> bool {
         let row = match over {
             Some(Hit {
@@ -144,14 +135,12 @@ impl Form {
             .is_some_and(|c| c.hover_completion(row))
     }
 
-    /// The completion's open list, over the items.
     pub(super) fn draw_completion(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, px: u32) {
         if let Some((_, combo, lay)) = self.completion_layout() {
             combo::draw_completion(combo, c, text, p, &lay, px);
         }
     }
 
-    /// The completion's open list under combo item `i`'s node `combo`.
     pub(super) fn access_completion(&self, i: usize, tree: &mut Tree, combo: NodeId) {
         if let Some((j, c, lay)) = self.completion_layout()
             && j == i

@@ -22,9 +22,6 @@ fn six_places(d: &mut FileDlg) {
         .collect();
 }
 
-/// At 200% with six places and the extra rows, a window held 150 px shorter than the
-/// minimum: the shell view and places bar give the height, the rows under them stay inside.
-/// Held far shorter, the shell view stops at `SHELL_LEAST`.
 #[test]
 fn a_window_shorter_than_the_minimum_keeps_every_row_inside_it() {
     let t = text();
@@ -66,9 +63,6 @@ fn a_window_shorter_than_the_minimum_keeps_every_row_inside_it() {
     );
 }
 
-/// Save As with its extra rows on a screen whose work area leaves the client 396 px: the
-/// shell view takes the loss, the places bar scrolls its tiles, and Cancel, the grip and the
-/// extra rows stay inside the window.
 #[test]
 fn a_dialog_held_under_its_places_tiles_scrolls_them_and_fits_its_rows() {
     let t = text();
@@ -99,7 +93,6 @@ fn a_dialog_held_under_its_places_tiles_scrolls_them_and_fits_its_rows() {
     );
 }
 
-/// The extra rows' access nodes sit where they draw in a window held under its minimum.
 #[test]
 fn a_shortened_dialogs_extra_rows_report_where_they_draw() {
     use crate::access::{Tree, accesskit::Role};
@@ -118,8 +111,7 @@ fn a_shortened_dialogs_extra_rows_report_where_they_draw() {
     assert_eq!(b.y0 as i32, EXTRA_Y - (h - 396));
 }
 
-/// The dialog of `a_dialog_held_under_its_places_tiles_scrolls_them_and_fits_its_rows`
-/// drawn under each interface at 1x and 2x, its places bar scrolled one tile down.
+/// The places bar is scrolled one tile down.
 #[test]
 fn a_dialog_held_under_its_places_tiles_draws_fitted_in_every_interface() {
     use crate::interface::Interface;
@@ -147,9 +139,6 @@ fn a_dialog_held_under_its_places_tiles_draws_fitted_in_every_interface() {
     crate::pins::check("filedlg_fitted", &got);
 }
 
-/// Grown by (168, 55): the places bar takes the height, the shell view
-/// both, Look in and the fields the width; the toolbar and buttons keep
-/// to the right edge, the rows under the shell view to the bottom.
 #[test]
 fn a_grown_dialog_stretches_the_view_and_keeps_its_rows_to_the_corner() {
     let (dw, dh) = (168, 55);
@@ -187,9 +176,6 @@ fn a_grown_dialog_stretches_the_view_and_keeps_its_rows_to_the_corner() {
     assert!(matches!(hit, Some(Hit::Extra(_))), "got {hit:?}");
 }
 
-/// At 200% text the client opens at twice its 100% minimum and every row, field and button
-/// grows from the client's corner, the toolbar's buttons and the places bar's tiles too; a
-/// host's extra rows draw and hit at their grown place.
 #[test]
 fn a_grown_text_size_grows_the_dialog() {
     let t = text();
@@ -239,7 +225,6 @@ fn a_grown_text_size_grows_the_dialog() {
     assert_eq!(lay.accept, Rect::new(w - 12 - 150, 788, 150, 46));
     assert_eq!(lay.cancel.y, 2 * FILETYPE_Y + CANCEL_DY);
     let (bx, by) = (2 * FIELD_X, 2 * EXTRA_Y);
-    // The 13 px box centred down its 26 px row.
     assert_eq!(
         c.get(bx, by + 6),
         cs.button_shadow.argb(),
@@ -273,7 +258,7 @@ fn a_grown_dialog_draws_its_corner_unchanged() {
     let small = draw(&d);
     d.set_size((CLIENT.0 + dw, CLIENT.1 + dh));
     let big = draw(&d);
-    // From 20 px left of the accept button: past the fields' ends.
+    // Past the fields' ends.
     let (x0, y0) = (CLIENT.0 - MARGIN - BUTTON_W - 20, FILENAME_Y - 4);
     for y in y0..CLIENT.1 {
         for x in x0..CLIENT.0 {
@@ -282,8 +267,6 @@ fn a_grown_dialog_draws_its_corner_unchanged() {
     }
 }
 
-/// A press on the grip asks the host to resize; Cancel's right end,
-/// over the grip's square, stays Cancel's.
 #[test]
 fn the_size_grip_follows_the_corner_and_asks_for_a_resize() {
     let t = text();
@@ -303,8 +286,7 @@ fn the_size_grip_follows_the_corner_and_asks_for_a_resize() {
     assert!(matches!(d.click(big, hit, Mods::default()), Event::Resize));
 }
 
-/// Cancel's right end lies over the grip's square and draws whole there in every look: each pixel
-/// a lone Cancel draws solid is the dialog's pixel too.
+/// Each pixel a lone Cancel draws solid is the dialog's pixel too.
 #[test]
 fn cancel_draws_whole_over_the_size_grips_square_in_every_look() {
     use crate::interface::Interface;
@@ -374,8 +356,6 @@ fn choice_combo_list_fits_the_grown_dialog() {
     );
 }
 
-/// At 200% the Look in field's 32 px folder icon sits whole 12 px in and 6 px down, and the
-/// folder's name starts past it.
 #[test]
 fn at_200_percent_the_look_in_icon_grows() {
     let t = text();
@@ -416,8 +396,6 @@ fn at_200_percent_the_look_in_icon_grows() {
     );
 }
 
-/// The dialog's text keeps its ink at every text size, at scale 2 drawn by the paint and by the
-/// canvas: Look in, the places bar, the list and the fields.
 #[test]
 fn the_text_keeps_its_ink_at_every_text_size_and_scale() {
     crate::pins::fonts();
@@ -495,8 +473,6 @@ fn a_focused_blue_look_in_rings_right_of_its_icon() {
     );
 }
 
-/// Under Blue every row sits a pixel higher than Classic's; the columns
-/// stay put and the places bar's tiles are 67 px.
 #[test]
 fn blues_rows_sit_a_pixel_higher() {
     let text = text();
@@ -532,7 +508,6 @@ fn blues_rows_sit_a_pixel_higher() {
     assert_eq!(b.cancel, up(c.cancel));
 }
 
-/// A folder `label` names, files of `filters` and an `accept` button, in `mode`.
 fn long_inputs(mode: DlgMode, accept: &str, label: &str, filters: &[&str]) -> FileDlg {
     let places = [
         "My Recent Documents",
@@ -603,7 +578,6 @@ fn every_file_dialog_fits_its_text_under_every_interface() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// The open lists widen to their widest row as far as the right margin; the fields stay.
 #[test]
 fn the_lists_widen_to_their_widest_row_up_to_the_right_margin() {
     let t = text();
@@ -633,7 +607,6 @@ fn the_lists_widen_to_their_widest_row_up_to_the_right_margin() {
     assert_eq!(lay.lookin.list.right(), CLIENT.0 - MARGIN);
 }
 
-/// Open and Cancel share their width: 75 px, or what a longer label needs.
 #[test]
 fn a_long_accept_label_widens_both_buttons_and_narrows_the_fields() {
     let t = text();
@@ -650,9 +623,6 @@ fn a_long_accept_label_widens_both_buttons_and_narrows_the_fields() {
     assert_eq!(lay.filename.right(), lay.accept.x - FIELD_BUTTON_GAP);
 }
 
-/// Open, Save As and Select Folder keep every part inside the client on a 1024x768, an 800x600
-/// and a 640x480 screen at text up to 200%, less a taskbar and the window's frame, with two extra
-/// rows (one on the smallest), and with more places than the bar shows.
 #[test]
 fn every_file_dialog_fits_a_small_screen_with_large_text_under_every_interface() {
     let filters = ["Text Documents (*.txt)", "All Files (*.*)"];
@@ -697,8 +667,6 @@ fn every_file_dialog_fits_a_small_screen_with_large_text_under_every_interface()
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// At 200% text: on 1024x768 and 800x600 the view gives way and the places bar stays; in a
-/// client narrower still the bar goes, the view and the rows take its room and Tab passes it.
 #[test]
 fn the_view_gives_way_before_the_places_bar() {
     let t = text();

@@ -1,4 +1,4 @@
-//! The 3D switcher's `access` part; the model, layout and hit test are the root [`crate::flip`], re-exported here.
+//! The 3D switcher's `access` part. The model, layout and hit test are in [`crate::flip`].
 
 use crate::access::{self, Tree, accesskit};
 use crate::raster::Rect;
@@ -6,7 +6,8 @@ use accesskit::{Node, NodeId, Role};
 
 pub use crate::flip::*;
 
-/// The stack's `access` part, in the coordinates `cards` were laid out in: a list of windows, every entry by title, the `selected` one selected; entries without a drawn card have no bounds. Returns the selected node, which has focus while the stack is up.
+/// A list of windows at `cards`' rects; an entry without a drawn card has no bounds. Returns the
+/// selected node, which has the focus while the stack is up.
 pub fn access<S: AsRef<str>>(
     titles: &[S],
     selected: usize,

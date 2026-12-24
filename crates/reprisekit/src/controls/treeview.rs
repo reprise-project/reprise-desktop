@@ -1,49 +1,19 @@
-//! The tree view, Explorer's Folders pane: 17 px rows indented 19 px a level,
-//! each an expander box (a 9 px square with + or -), a 16 px icon and the
-//! label, the selected label on the highlight colour with the dotted focus
-//! rectangle, scrollbars when the rows or labels outgrow the box, inside a
-//! 2 px sunken client edge. The host builds the nodes and expands them
-//! (lazily, for a file system) when asked.
+//! The tree view: rows of an expander, an icon and a label, with scrollbars when the rows or labels
+//! outgrow the box. The host builds the nodes and expands them (lazily, for a file system) when
+//! asked. [`Style`] picks the lines, the expander columns, the edge and the indents.
 //!
-//! `Style::Classic` keeps dotted connector lines and gives roots their own
-//! expander column. `Style::Explorer` draws no connector lines, no box on a
-//! root and no edge of its own: it is flat white inside the Explorer bar's
-//! frame. A root's icon sits 4 px in, each level indents its icon 19 px
-//! further with the expander box 15 px left of it, and a label starts 21 px
-//! right of its icon's left edge. `Style::Picker`, the Move/Copy picker's
-//! tree, is `Style::Explorer` a px further left and inside the sunken edge:
-//! its root's icon sits 3 px in. `Style::Outline`, a document's outline, is
-//! `Style::Explorer` a level further in, so a root has an expander box too;
-//! with no icons, its labels start where the icons would. In every style the
-//! highlight band runs from 2 px before the label to 5 px past its text, and
-//! the label's capitals start 5 px below the row's top.
+//! The shell's trees ([`TreeView::tracks`]) underline the label under the pointer, and but for
+//! `Style::Nav` a click on a row opens it as it selects it, closing the branch the old selection
+//! was in ([`TreeView::click_row`]).
 //!
-//! A tree given icons grows its icon column with the text ([`icon_px`]): each
-//! level indents half the growth further and its expander box moves along with
-//! it, so a box stays under its parent's icon, and labels keep their gap past
-//! the grown icon. Expanders grow by the whole multiple the text grows by.
+//! A tree given icons grows its icon column with the text ([`icon_px`]): each level indents half
+//! the growth further and its expander moves along, so it stays under its parent's icon. Expanders
+//! grow by the whole multiple the text grows by.
 //!
-//! A label renames in place in a box the row's height, its 1 px black border
-//! 5 px left of the label, the text where the label was and 15 px of white
-//! after it (`TreeView::edit`).
-//!
-//! `Style::Explorer`, `Style::Picker`, `Style::Outline` and `Style::Nav` track the
-//! pointer: the label under it is underlined, in the hot-tracking colour unless
-//! selected. In `Style::Explorer`,
-//! `Style::Picker` and `Style::Outline` a click on a row opens it as it selects
-//! it, closing the branch the old selection was in (`TreeView::click_row`).
-//!
-//! A look that boxes its items (`look::widgets::item`) boxes the row across
-//! the body instead of the label's band, the selection grey without focus,
-//! the row under the pointer ([`TreeView::track`]) lit; it draws no lines,
-//! and its triangle expanders show only while the pointer is in the tree or
-//! the tree has focus.
-//!
-//! `Style::Nav`, the navigation pane, holds groups as its roots with a blank row
-//! between them, every root with its expander left of its icon. A click selects a
-//! row and leaves the branches as they are. Under a boxing look its expanders fade
-//! in while the pointer is over the pane or the pane has focus, and out after
-//! ([`TreeView::show_expanders`]).
+//! A look that boxes its items (`look::widgets::item`) boxes the row across the body instead of the
+//! label's band, lights the row under the pointer ([`TreeView::track`]) and draws no lines. Its
+//! expanders show only while the pointer is in the tree or the tree has focus; `Style::Nav`'s fade
+//! in and out ([`TreeView::show_expanders`]).
 
 use crate::access::{self, accesskit};
 use crate::anim::HoverFade;
@@ -70,35 +40,33 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// The row pitch; the expander boxes land at row.y + 4, which `(ROW_H - BOX) / 2` gives at 17.
+/// The expander boxes land at row.y + 4, which `(ROW_H - BOX) / 2` gives at 17.
 pub const ROW_H: i32 = 17;
 pub const INDENT: i32 = 19;
 pub const ICON_PX: i32 = 16;
-/// The expander box's size and where its left edge sits in the level's indent.
+/// The expander box's size and its left edge in the level's indent.
 const BOX: i32 = 9;
 const BOX_X: i32 = 4;
 const LABEL_GAP: i32 = 2;
-/// `Style::Explorer`'s gap: the label starts `ICON_PX + 5` (21 px) right of the icon's left edge.
+/// From the icon column's right edge to the label.
 const EXPLORER_LABEL_GAP: i32 = 5;
 const ROOT_ICON_X: i32 = 4;
 const PICKER_ROOT_ICON_X: i32 = 3;
-/// `Style::Plain`'s row pitch, icon inset and label gap, for the share dialog's tree of screens and windows.
 const PLAIN_ROW_H: i32 = 18;
 const PLAIN_ICON_X: i32 = 3;
 const PLAIN_LABEL_GAP: i32 = 5;
-/// `Style::Nav`'s row pitch, its roots' icon inset, how far each level indents and how far an
-/// expander's middle sits left of its icon.
+/// An expander's middle sits `NAV_EXPANDER_BACK` left of its icon.
 const NAV_ROW_H: i32 = 21;
 const NAV_ROOT_ICON_X: i32 = 20;
 const NAV_INDENT: i32 = 10;
 const NAV_EXPANDER_BACK: i32 = 9;
 /// The expander cell's left edge and width round its middle ([`item::draw_expander`]'s cell).
 const EXPANDER_CELL: (i32, i32) = (7, 16);
-/// How long `Style::Nav`'s expanders take to fade in and out, and the redraw pitch while they fade.
+/// How long `Style::Nav`'s expanders take to fade, and the redraw pitch while they do.
 pub const EXPANDER_FADE_IN_MS: u32 = 200;
 pub const EXPANDER_FADE_OUT_MS: u32 = 1100;
 const FADE_FRAME: Duration = Duration::from_millis(16);
-/// How far the selection band runs left of a label and right of its text.
+/// How far the band runs left of a label and right of its text.
 const BAND_BEFORE: i32 = 2;
 const BAND_AFTER: i32 = 5;
 /// Slack kept right of the longest label before the horizontal scrollbar appears.
@@ -113,15 +81,15 @@ pub enum Style {
     Classic,
     /// No lines, no box on a root, roots' icons 4 px in, no edge: the Explorer bar frames it.
     Explorer,
-    /// A document outline in the Explorer bar: `Explorer`'s, each level a level further in, so a
-    /// root has the expander box a child has in `Explorer`.
+    /// A document outline in the Explorer bar: `Explorer`'s a level further in, so a root has an
+    /// expander too.
     Outline,
     /// The Move/Copy picker's tree: `Explorer`'s, roots' icons 3 px in.
     Picker,
-    /// The share dialog's tree of screens and windows: no boxes or lines, 18 px rows, icon 3 px in, label 5 px after it.
+    /// The share dialog's tree of screens and windows: no boxes or lines.
     Plain,
-    /// The navigation pane: groups as roots a blank row apart, 21 px rows, roots' icons 20 px in
-    /// with an expander left of each icon, each level 10 px further, no edge.
+    /// The navigation pane: groups as roots a blank row apart, each with an expander left of its
+    /// icon, no edge.
     Nav,
 }
 
@@ -135,15 +103,14 @@ impl Style {
 pub struct Node {
     pub label: String,
     pub icon: Option<Canvas>,
-    /// Drawn instead of `icon` while the node is expanded.
     pub open_icon: Option<Canvas>,
-    /// Whether it can expand (a folder); an unexpanded node with empty `children` shows a + and asks the host to fill it.
+    /// A folder: unexpanded with empty `children` it shows a + and asks the host to fill it.
     pub has_children: bool,
     pub expanded: bool,
     pub children: Vec<Node>,
-    /// The host's handle for this node, to match a row back to what it stands for.
+    /// The host's handle, to match a row back to what it stands for.
     pub id: u64,
-    /// Shown but inert: its label greys and it never lights under the pointer.
+    /// Inert: its label greys and it never lights under the pointer.
     pub greyed: bool,
 }
 
@@ -174,13 +141,12 @@ pub struct VisibleRow {
 }
 
 impl VisibleRow {
-    /// `Style::Nav`'s blank row between two roots: no node, never hit or picked.
+    /// `Style::Nav`'s blank row between two roots, never hit or picked.
     pub fn is_gap(&self) -> bool {
         self.path.is_empty()
     }
 }
 
-/// What [`TreeView::toggle`] asks of the host.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Toggled {
     /// The node opened with no children loaded: the host fills it.
@@ -191,43 +157,39 @@ pub struct Toggled {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeView {
-    /// The scrollbar part the pointer rests on or holds, tracked by the host and lit by `draw`.
+    /// Tracked by the host and lit by `draw`.
     pub bars: Pointer<(Axis, ScrollHit)>,
     pub roots: Vec<Node>,
     pub selected: Option<Path>,
     pub top: usize,
-    /// Horizontal scroll offset in logical px; read through [`TreeView::left_in`], which holds it to the rows.
+    /// Logical px; read through [`TreeView::left_in`], which holds it to the rows.
     pub left: i32,
     pub focus_ring: bool,
-    /// The visible row a drag hovers, drawn like the selection.
+    /// The visible row a drag hovers.
     pub drop_hilight: Option<usize>,
-    /// The visible row the pointer rests on, underlined in a tree that tracks it ([`TreeView::hover`]).
+    /// A visible row, underlined in a tree that tracks the pointer ([`TreeView::hover`]).
     pub hot: Option<usize>,
-    /// Where the pointer is over the tree ([`TreeView::track`]), lit by a look that boxes its items.
     pub over: Over,
-    /// The selection shows in the face colour, no ring, when the tree lacks focus.
+    /// The tree lacks focus: the selection shows in the face colour, no ring.
     pub inactive: bool,
     pub style: Style,
-    /// `Style::Nav`'s expanders fading in or out.
     pub expanders: ExpanderFade,
-    /// The node being renamed in place and its edit, drawn as a box over its
-    /// label. The host opens it ([`TreeView::begin_edit`]), feeds it keys and
-    /// takes it back to commit or drop.
+    /// The node being renamed in place. The host opens it ([`TreeView::begin_edit`]), feeds it keys
+    /// and takes it back to commit or drop.
     pub edit: Option<(Path, TextEdit)>,
-    /// The letters typed on the tree in a row, for [`TreeView::jump`].
     pub typed: TypeAhead,
-    /// The selection [`TreeView::follow`] last scrolled to, which it scrolls sideways to again
-    /// only once the selection moves.
+    /// What [`TreeView::follow`] last scrolled to: it scrolls sideways again only once the
+    /// selection moves.
     followed: Option<Path>,
-    /// The visible rows as last built; `visible` checks them against `roots`
-    /// and `expanded` (one walk, no allocation) and rebuilds only on a difference.
+    /// As last built; `visible` checks them against `roots` in one walk without allocating and
+    /// rebuilds only on a difference.
     rows: RefCell<Option<Rc<Vec<VisibleRow>>>>,
-    /// `layout`'s `content_w` as last measured, keyed on a hash of its inputs,
-    /// so an unchanged tree is not re-measured per pointer motion.
+    /// As last measured, keyed on a hash of its inputs, so an unchanged tree is not re-measured per
+    /// pointer motion.
     content_w: Cell<Option<(u64, i32)>>,
 }
 
-/// How far `Style::Nav`'s expanders have faded in, driven by the host's clock.
+/// Driven by the host's clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ExpanderFade {
     fade: HoverFade,
@@ -238,14 +200,13 @@ pub struct ExpanderFade {
 impl Eq for ExpanderFade {}
 
 impl ExpanderFade {
-    /// 0 hidden to 1 fully shown, as of the last [`TreeView::show_expanders`] or
-    /// [`TreeView::tick_expanders`].
+    /// 0 hidden to 1 fully shown.
     pub fn level(&self) -> f32 {
         self.level
     }
 }
 
-/// Where the pointer is over a tree, for a look that boxes its items.
+/// For a look that boxes its items.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Over {
     pub inside: bool,
@@ -257,9 +218,9 @@ pub struct Over {
 pub enum Hit {
     Expander(usize),
     Row(usize),
-    /// The vertical bar: a page is `rows`; `top_at` turns a thumb's grab and a pointer y into the row to scroll to.
+    /// A page is `rows`; `top_at` turns a thumb's grab and a pointer y into the row to scroll to.
     VBar(BarHit),
-    /// The horizontal bar: a page is `body.width` px; `left_at` is its `top_at`.
+    /// A page is `body.width` px; `left_at` is its `top_at`.
     HBar(BarHit),
     Nothing,
 }
@@ -281,35 +242,33 @@ pub struct Layout {
     pub rows: usize,
     pub scrollbar: Option<Rect>,
     pub hscroll: Option<Rect>,
-    /// The widest visible row, indent and icon included, what `left` scrolls through.
+    /// The widest visible row, indent and icon included.
     pub content_w: i32,
-    /// The look's shortest scrollbar thumb, which hit and drag lay the bar out with as `draw` does.
+    /// The look's shortest thumb, so hit and drag lay the bar out as `draw` does.
     pub thumb_min: i32,
-    /// The row pitch, grown with the text ([`TreeView::row_h`]).
+    /// Grown with the text ([`TreeView::row_h`]).
     pub row_h: i32,
-    /// The icon column's width: [`icon_px`] in a tree given icons, else [`ICON_PX`].
+    /// [`icon_px`] in a tree given icons, else [`ICON_PX`].
     pub icon: i32,
     /// A `Style::Outline` tree with no icons: each label starts where its icon would.
     pub bare: bool,
-    /// The multiple of its 100% size an expander draws at ([`TextUnits::small`]).
+    /// An expander's multiple of its 100% size ([`TextUnits::small`]).
     pub expander: i32,
-    /// Whether the look boxes a row across the body ([`ControlMetrics::item_box`]).
+    /// The look boxes a row across the body ([`ControlMetrics::item_box`]).
     pub boxed: bool,
 }
 
-/// A node's icon edge (logical px): 16 px at 100% text, grown with the text and never smaller.
-/// Hosts load the nodes' icons at it.
+/// Logical px, never under 16. Hosts load the nodes' icons at it.
 pub fn icon_px(u: TextUnits) -> i32 {
     u.icon(ICON_PX)
 }
 
-/// How far each level indents past the one above in a tree whose icon column is `icon` wide.
+/// Per level, with an icon column `icon` wide.
 fn indent(icon: i32) -> i32 {
     INDENT + (icon - ICON_PX) / 2
 }
 
-/// Where a level's expander box starts in its indent: under the parent's icon's middle, the box
-/// `k` times its 100% size.
+/// Under the middle of the parent's icon, the box `k` times its 100% size.
 fn box_x(icon: i32, k: i32) -> i32 {
     BOX_X + (icon - ICON_PX) / 2 - (k - 1) * (BOX / 2)
 }
@@ -341,10 +300,10 @@ impl TreeView {
         Some(n)
     }
 
-    /// The rows on show, depth first through the expanded nodes, with `Style::Nav`'s gap rows
-    /// between roots. Built once per tree shape: a deep Folders pane is thousands of rows.
+    /// Depth first, with `Style::Nav`'s gap rows. Built once per tree shape: a deep Folders pane is
+    /// thousands of rows.
     pub fn visible(&self) -> Rc<Vec<VisibleRow>> {
-        /// Whether `rows[*k..]` starts with what `walk` builds for `nodes` under `parent`, moving `*k` past them.
+        /// Whether `rows[*k..]` starts with what `walk` builds for `nodes`; moves `*k` past them.
         fn same(
             nodes: &[Node],
             parent: &[usize],
@@ -419,7 +378,7 @@ impl TreeView {
         rows
     }
 
-    /// Whether visible row `i` may take the selection: a node, and not greyed.
+    /// Not a gap or a greyed row.
     pub fn pickable(&self, i: usize) -> bool {
         self.pickable_in(&self.visible(), i)
     }
@@ -435,9 +394,9 @@ impl TreeView {
         rows.iter().position(|r| &r.path == sel)
     }
 
-    /// Scroll the selected row into view, and, when the selection moved since the last follow
-    /// that could scroll sideways, sideways to its icon and the start of its label when either is
-    /// out of view: the row then starts at the body's left edge, its expander first.
+    /// Scrolls the selected row into view. Once per new selection it also scrolls sideways when the
+    /// row's icon or the start of its label is out of view: the row then starts at the body's left
+    /// edge.
     pub fn follow(&mut self, lay: &Layout) {
         let rows = self.visible();
         let mut top = self.top;
@@ -460,8 +419,8 @@ impl TreeView {
         self.set_top(top.min(self.max_top(lay)));
     }
 
-    /// Scroll visible row `i` into view without picking it, and its expander in sideways, where
-    /// a reader's Expand or Collapse clicks. True when it moved.
+    /// Picks nothing; its expander, where a reader's Expand or Collapse clicks, scrolls in sideways
+    /// too. True when the view moved.
     pub fn reveal(&mut self, i: usize, lay: &Layout) -> bool {
         if i >= self.visible().len() {
             return false;
@@ -481,22 +440,22 @@ impl TreeView {
         moved || self.left_in(lay) != left
     }
 
-    /// Scroll row `i` into view, keeping a top past the end ([`lift`](Self::lift)) that still
-    /// shows it.
+    /// Keeps a top past the end ([`lift`](Self::lift)) that still shows row `i`.
     fn show_row(&mut self, i: usize, lay: &Layout) -> bool {
         let mut top = self.top;
         scroll_into_view(&mut top, i, lay.rows);
         self.set_top(top.min(self.max_top(lay).max(i)))
     }
 
-    /// Scroll so visible row `i` is the first shown, picking nothing: past the last row's place
-    /// if need be, blank under the list until a key pulls it back. A click on a shown row leaves
-    /// it there and a scroll moves it only up. True when it moved.
+    /// Shows visible row `i` first, picking nothing, past the last row's place if need be: blank
+    /// shows under the list until a key pulls it back. A click on a shown row leaves it there and a
+    /// scroll moves it only up. True when it moved.
     pub fn lift(&mut self, i: usize) -> bool {
         i < self.visible().len() && self.set_top(i)
     }
 
-    /// Scroll to `top`. A hot row moves away from the pointer, so none is hot until it moves. True when it moved.
+    /// A hot row moves away from the pointer, so none is hot until it moves. True when the view
+    /// moved.
     fn set_top(&mut self, top: usize) -> bool {
         let moved = top != self.top;
         if moved {
@@ -510,7 +469,7 @@ impl TreeView {
         self.visible().len().saturating_sub(lay.rows)
     }
 
-    /// Pull `top` back after rows went away so the view ends at the last row.
+    /// After rows went away the view ends at the last row.
     pub fn clamp_top(&mut self, lay: &Layout) {
         self.set_top(self.top.min(self.max_top(lay)));
     }
@@ -548,8 +507,7 @@ impl TreeView {
         Hit::Nothing
     }
 
-    /// Where visible row `i`'s expander answers a click, the row's height tall: None for a leaf
-    /// or a row its style draws no box for.
+    /// As tall as the row; None for a leaf or a row its style draws no box for.
     fn expander(&self, lay: &Layout, rows: &[VisibleRow], i: usize) -> Option<Rect> {
         let row = rows.get(i).filter(|r| !r.is_gap())?;
         if !self.has_box(row.depth) || !self.node(&row.path)?.has_children {
@@ -572,8 +530,7 @@ impl TreeView {
         })
     }
 
-    /// The row pitch with text grown by `cm.text`: `Style::Plain`'s list is a px taller than the
-    /// trees with expander boxes.
+    /// Grown by `cm.text`.
     pub fn row_h(&self, cm: &ControlMetrics) -> i32 {
         cm.text.len(match self.style {
             Style::Plain => PLAIN_ROW_H,
@@ -582,9 +539,7 @@ impl TreeView {
         })
     }
 
-    /// Where a row's icon starts inside the body, its column `icon` wide: `Classic`
-    /// keeps an expander column left of the roots, `Explorer` does not (root icon at
-    /// `body.x + 4`), `Picker` puts the root's at `body.x + 3`, `Plain` puts it 3 px in. `Nav`'s
+    /// From the body's left edge. `Classic` keeps an expander column left of the roots. `Nav`'s
     /// root icon moves right as much as the icon grows, so its grown expander keeps its room.
     fn icon_x(&self, depth: usize, icon: i32) -> i32 {
         let indent = indent(icon);
@@ -601,8 +556,7 @@ impl TreeView {
         }
     }
 
-    /// How far a label's line box sits below centring in the row: a px in 17 px
-    /// rows, none in `Plain`'s 18 px ones, so capitals start 5 px below the top in both.
+    /// Below centring in the row, so capitals start 5 px below the top in 17 and 18 px rows alike.
     fn label_dy(&self) -> i32 {
         match self.style {
             Style::Plain | Style::Nav => 0,
@@ -622,7 +576,6 @@ impl TreeView {
         self.icon_x(depth, icon) + icon + gap
     }
 
-    /// The icon column's width at text size `u`: grown in a tree given icons.
     fn icon_slot(&self, u: TextUnits) -> i32 {
         let rows = self.visible();
         let given = (rows.iter()).any(|r| self.node(&r.path).is_some_and(|n| n.icon.is_some()));
@@ -637,7 +590,6 @@ impl TreeView {
         self.style == Style::Outline && !any_icon(&self.roots)
     }
 
-    /// Whether this depth gets an expander column: Explorer draws no box on a root, `Plain` never does.
     fn has_box(&self, depth: usize) -> bool {
         match self.style {
             Style::Classic | Style::Outline | Style::Nav => true,
@@ -646,8 +598,8 @@ impl TreeView {
         }
     }
 
-    /// Whether the rows answer the pointer as the shell's trees do: hot labels, and but for
-    /// `Nav` a click that opens the row ([`TreeView::click_row`]).
+    /// As the shell's trees do: hot labels, and but for `Nav` a click that opens the row
+    /// ([`TreeView::click_row`]).
     pub fn tracks(&self) -> bool {
         matches!(
             self.style,
@@ -655,25 +607,24 @@ impl TreeView {
         )
     }
 
-    /// Fade `Style::Nav`'s expanders in while `shown` (the pointer over the pane, or the pane
-    /// focused) and out after. Gives the time to redraw at while they fade, as
-    /// [`TreeView::tick_expanders`] does.
+    /// Fades `Style::Nav`'s expanders in while `shown`, out after. Gives the time to redraw at
+    /// while they fade.
     pub fn show_expanders(&mut self, shown: bool, now: Instant) -> Option<Instant> {
         let f = &mut self.expanders.fade;
         f.set(shown, now, EXPANDER_FADE_IN_MS, EXPANDER_FADE_OUT_MS);
         self.tick_expanders(now)
     }
 
-    /// The expanders' fade at `now`: the time to redraw at while it runs, `None` once settled.
+    /// The time to redraw at while the fade runs, `None` once settled.
     pub fn tick_expanders(&mut self, now: Instant) -> Option<Instant> {
         let f = &mut self.expanders;
         f.level = f.fade.level(now);
         (!f.fade.settled(now)).then(|| now + FADE_FRAME)
     }
 
-    /// The pointer moved to (`x`, `y`): the row whose icon or label it is on turns hot, unless
-    /// greyed, and under a look that boxes its items the tree tracks where it is
-    /// ([`TreeView::track`]). True when drawing changed.
+    /// The row whose icon or label is at (`x`, `y`) turns hot, unless greyed; under a look that
+    /// boxes its items the tree tracks the pointer ([`TreeView::track`]). True when drawing
+    /// changed.
     pub fn hover(&mut self, lay: &Layout, text: &TextRenderer, px: u32, x: i32, y: i32) -> bool {
         let tracked = lay.boxed && self.track(lay, x, y);
         let hot = match self.hit(lay, x, y) {
@@ -690,8 +641,7 @@ impl TreeView {
         (std::mem::replace(&mut self.hot, hot) != hot) | tracked
     }
 
-    /// The pointer moved to (`x`, `y`): where it is over the tree ([`TreeView::over`]), which a
-    /// boxing look lights. True when that changed.
+    /// For a boxing look, which lights [`TreeView::over`]. True when that changed.
     pub fn track(&mut self, lay: &Layout, x: i32, y: i32) -> bool {
         let rows = self.visible();
         let row = lay
@@ -707,23 +657,22 @@ impl TreeView {
         std::mem::replace(&mut self.over, over) != over
     }
 
-    /// The pointer left the tree: no row is hot. True when one was, or the pointer was over it.
+    /// True when a row was hot or the pointer was over the tree.
     pub fn unhover(&mut self) -> bool {
         let over = std::mem::take(&mut self.over) != Over::default();
         self.hot.take().is_some() | over
     }
 
-    /// The rows moved under the pointer: none is under it until it moves again.
+    /// No row is under the pointer until it moves again.
     fn rows_moved(&mut self) {
         self.hot = None;
         self.over.row = None;
         self.over.expander = false;
     }
 
-    /// A click on visible row `i`'s icon or label: select it, and in a tree
-    /// that tracks the pointer (but `Nav`) open it too, closing the old selection and its
-    /// ancestors up to one the new row sits under. Returns the path to fill
-    /// when the row opened with no children loaded.
+    /// Selects visible row `i`, and in a tree that tracks the pointer (but `Nav`) opens it too,
+    /// closing the old selection and its ancestors up to one the new row sits under. Returns the
+    /// path to fill when the row opened with no children loaded.
     pub fn click_row(&mut self, i: usize, lay: &Layout) -> Option<Path> {
         let rows = self.visible();
         if !self.pickable_in(&rows, i) {
@@ -758,8 +707,7 @@ impl TreeView {
         fill
     }
 
-    /// Open or close the node at visible row `i`. Closing a node over the
-    /// selection moves the selection up to it.
+    /// Closing a node over the selection moves the selection up to it.
     pub fn toggle(&mut self, i: usize, lay: &Layout) -> Toggled {
         let rows = self.visible();
         let Some(path) = rows.get(i).map(|r| r.path.clone()) else {
@@ -798,7 +746,7 @@ impl TreeView {
         changed
     }
 
-    /// Open the rename box on the node at `path`, its whole label selected.
+    /// With the whole label selected.
     pub fn begin_edit(&mut self, path: Path) {
         let Some(n) = self.node(&path) else {
             return;
@@ -807,7 +755,8 @@ impl TreeView {
         self.edit = Some((path, ed));
     }
 
-    /// The rename box, border included, sized to its text: `None` without one or while its row is scrolled out of the body.
+    /// Border included, sized to its text; `None` without one or while its row is scrolled out of
+    /// the body.
     pub fn edit_rect(&self, lay: &Layout, text: &TextRenderer, px: u32) -> Option<Rect> {
         let (path, ed) = self.edit.as_ref()?;
         let rows = self.visible();
@@ -827,16 +776,16 @@ impl TreeView {
         ))
     }
 
-    /// The part of the rename box inside the body, where it answers the
-    /// pointer and the access tree: a long name is cut off under the
-    /// scrollbar, and the bar keeps its presses.
+    /// The rename box cut to the body: a long name runs under the scrollbar, which keeps its
+    /// presses.
     pub fn edit_bounds(&self, lay: &Layout, text: &TextRenderer, px: u32) -> Option<Rect> {
         let r = self.edit_rect(lay, text, px)?;
         let right = r.right().min(lay.body.right());
         Some(Rect::new(r.x, r.y, (right - r.x).max(0), r.height))
     }
 
-    /// The byte of the rename text under `(x, y)` while the box is open and holds the point.
+    /// The byte of the rename text at `(x, y)`; `None` unless the rename box is open and holds the
+    /// point.
     pub fn edit_index_at(
         &self,
         lay: &Layout,
@@ -856,7 +805,7 @@ impl TreeView {
         ))
     }
 
-    /// Move the selection `step` visible rows (Home / End with a big step); turns the focus ring on.
+    /// Home / End pass a big step. Turns the focus ring on.
     pub fn step(&mut self, step: i64, lay: &Layout) -> bool {
         let rows = self.visible();
         let Some(to) = step_index(self.selected_row(&rows), step, rows.len()) else {
@@ -879,8 +828,8 @@ impl TreeView {
         self.key_to(to, &rows, lay)
     }
 
-    /// Select the visible row type-ahead finds for `ch`: whether the selection changed, or None
-    /// when `ch` is a first letter no row starts with.
+    /// Type-ahead: whether the selection changed, or None when `ch` is a first letter no row starts
+    /// with.
     pub fn jump(&mut self, ch: char, lay: &Layout) -> Option<bool> {
         let later = self.typed.under_way();
         let rows = self.visible();
@@ -897,7 +846,7 @@ impl TreeView {
         }
     }
 
-    /// Select row `i` of `rows` from a key: turns the focus ring on and scrolls to it.
+    /// For a key: turns the focus ring on and scrolls to the row.
     fn key_to(&mut self, i: usize, rows: &[VisibleRow], lay: &Layout) -> bool {
         let changed = self.selected.as_ref() != Some(&rows[i].path) || !self.focus_ring;
         self.selected = Some(rows[i].path.clone());
@@ -906,7 +855,8 @@ impl TreeView {
         changed
     }
 
-    /// Right expands the selected node (or steps into its first child when open); returns the path to fill when it expanded empty.
+    /// Steps into the first child when already open. Returns the path to fill when it expanded
+    /// empty.
     pub fn expand_selected(&mut self, lay: &Layout) -> Option<Path> {
         let rows = self.visible();
         let i = self.selected_row(&rows)?;
@@ -946,15 +896,14 @@ impl TreeView {
         self.set_top(top)
     }
 
-    /// Scroll the rows sideways by `by` logical px, clamped to what overflows `body`.
+    /// `by` is in logical px, clamped to what overflows the body.
     pub fn hscroll(&mut self, by: i32, lay: &Layout) -> bool {
         let from = self.left_in(lay);
         self.left = scrollbar::held(from + by, lay.body.width, lay.content_w);
         self.left != from
     }
 
-    /// How far the rows are scrolled sideways under `lay`: `left` held to what
-    /// overflows the body, since a collapsing branch or a widening pane can
+    /// `left` held to what overflows the body, since a collapsing branch or a widening pane can
     /// leave it past the end.
     pub fn left_in(&self, lay: &Layout) -> i32 {
         scrollbar::held(self.left, lay.body.width, lay.content_w)
@@ -982,7 +931,7 @@ impl TreeView {
         )
     }
 
-    /// The top row a thumb grabbed `grab` px below its own top scrolls to when the pointer is at `y`.
+    /// For a thumb grabbed `grab` px below its own top, the pointer at `y`.
     pub fn top_at(&self, lay: &Layout, y: i32, grab: i32) -> usize {
         match lay.scrollbar {
             Some(sb) => {
@@ -993,7 +942,7 @@ impl TreeView {
         }
     }
 
-    /// The offset a horizontal thumb grabbed `grab` px right of its left edge scrolls to when the pointer is at `x`.
+    /// For a horizontal thumb grabbed `grab` px right of its left edge, the pointer at `x`.
     pub fn left_at(&self, lay: &Layout, x: i32, grab: i32) -> i32 {
         match lay.hscroll {
             Some(hb) => {
@@ -1041,9 +990,8 @@ pub fn layout(tv: &TreeView, text: &TextRenderer, px: u32, r: Rect, cm: &Control
     layout_with(tv, r, content_w, cm)
 }
 
-/// `layout` for a host with no `TextRenderer`: rows are taken to fit, so no
-/// horizontal scrollbar. A tree on a `form::Form` gets this (the Open With
-/// list never scrolls sideways).
+/// For a host with no `TextRenderer` (a tree on a `form::Form`): rows are taken to fit, so no
+/// horizontal scrollbar.
 pub fn layout_without_text(tv: &TreeView, r: Rect, cm: &ControlMetrics) -> Layout {
     layout_with(tv, r, 0, cm)
 }
@@ -1052,7 +1000,8 @@ fn layout_with(tv: &TreeView, r: Rect, content_w: i32, cm: &ControlMetrics) -> L
     let inner = if tv.style.flat() { r } else { r.inset(2) };
     let visible = tv.visible();
     let row_h = tv.row_h(cm);
-    // Reserving one bar can make the other necessary and neither is given back, so two rounds reach the fixed point (as in `listview`).
+    // Reserving one bar can make the other necessary and neither is given back, so two rounds reach
+    // the fixed point.
     let (mut vbar, mut hbar) = (false, false);
     for _ in 0..2 {
         let w = inner.width - if vbar { cm.scroll } else { 0 };
@@ -1082,7 +1031,7 @@ fn layout_with(tv: &TreeView, r: Rect, content_w: i32, cm: &ControlMetrics) -> L
     }
 }
 
-/// The dots of a dotted line `r`: every other `s`-px cell on a grid shared by all lines.
+/// Every other `s`-px cell of `r`, on a grid all lines share.
 fn dotted(c: &mut Canvas, r: Rect, s: i32, ink: Color) {
     for y in (r.y..r.bottom()).step_by(s as usize) {
         for x in (r.x..r.right()).step_by(s as usize) {
@@ -1093,7 +1042,6 @@ fn dotted(c: &mut Canvas, r: Rect, s: i32, ink: Color) {
     }
 }
 
-/// [`draw_focused`] with the ring as `tv.focus_ring` says.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1106,8 +1054,8 @@ pub fn draw(
     draw_focused(c, text, p, tv, lay, bars, tv.focus_ring, px);
 }
 
-/// Draw the tree; with `ring`, the row the keys move from (the selected one, else the first that
-/// can be picked) carries the focus mark.
+/// With `ring`, the row the keys move from (the selected one, else the first that can be picked)
+/// carries the focus mark.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_focused(
     c: &mut Canvas,
@@ -1135,7 +1083,7 @@ pub fn draw_focused(
         Some(_) => tv.selected_row(&rows),
         None => (0..rows.len()).find(|&i| tv.pickable_in(&rows, i)),
     };
-    // The rows go into a canvas of their own so a `left` past 0 clips there instead of drawing over the frame or scrollbar.
+    // A canvas of its own clips a `left` past 0 instead of drawing over the frame or scrollbar.
     let mut bc = Canvas::with_scale(
         body.width.max(0) as u32,
         body.height.max(0) as u32,
@@ -1146,9 +1094,9 @@ pub fn draw_focused(
     bc.fill_rect(all, cs.window);
     let row_h = lay.row_h * s;
     let left = tv.left_in(lay) * s;
-    // The dotted lines are 128 grey, `button_shadow` in every stock scheme; a dark scheme's follows.
     let line = crate::schemes::line(cs);
-    // Which depths still have siblings below the shown rows, for vertical lines running past a row, seeded from the top row's ancestors so a scrolled tree keeps them.
+    // The depths with siblings below the shown rows, for lines that run past a row; seeded from the
+    // top row's ancestors so a scrolled tree keeps them.
     let mut open_levels: Vec<bool> = Vec::new();
     if let Some(row) = rows.get(tv.top) {
         for d in 0..row.depth {
@@ -1182,7 +1130,8 @@ pub fn draw_focused(
         };
         let selected = tv.selected.as_ref() == Some(&row.path);
         let drop = tv.drop_hilight == Some(i);
-        // A boxing look boxes the row across the body, 1 px in from either side, draws no lines, shows expanders only while the pointer is in the tree or it has focus, and leaves the label as is.
+        // A boxing look draws no lines and shows expanders only while the pointer is in the tree or
+        // it has focus.
         let boxed = item::draw_item(
             &mut bc,
             p,
@@ -1207,7 +1156,8 @@ pub fn draw_focused(
                 item::draw_expander(&mut bc, p, (cx, mid), node.expanded, hot);
             }
         } else if tv.style == Style::Classic {
-            // Lines: vertical through the ancestors that continue, this level's vertical to the box, the horizontal to the icon. Explorer's tree has none.
+            // Down through the ancestors that continue, down to this level's box, then across to
+            // the icon.
             for (d, cont) in open_levels.iter().enumerate().take(row.depth) {
                 if *cont {
                     let lx = -left
@@ -1257,7 +1207,7 @@ pub fn draw_focused(
                 .draw(&mut bc, tr, &shown.text, false, ink, Align::Left, px);
             continue;
         }
-        // A hot label is underlined in its own ink, `hot_light` off the band, a px below the baseline.
+        // In the label's own ink, `hot_light` off the band, a px below the baseline.
         let hot = tv.tracks() && tv.hot == Some(i);
         let underline = |bc: &mut Canvas, ink: Color| {
             if let Some(base) = text.baseline(tr, false, px) {
@@ -1274,7 +1224,8 @@ pub fn draw_focused(
         // The drop target wins over the ring on a row that is both.
         let ringed = ringed == Some(i) && !drop;
         if selected || drop {
-            // Without focus the pick takes the list view's inactive colours with no ring; a drop target (always focused while dragging) never dims.
+            // An unfocused pick takes the list view's inactive colours, no ring; a drop target
+            // never dims.
             let unfocused = tv.inactive && selected && !drop;
             let (fill, ink) = crate::controls::listview::sel_colors(cs, unfocused);
             let hl = band();
@@ -1336,14 +1287,10 @@ pub fn draw_focused(
     }
 }
 
-/// The tree view's `access` part: a tree whose items nest as the visible rows
-/// do, expanded or collapsed when they have children, placed in the set among their siblings
-/// and carrying their visible index as the row index. A row with an expander box offers Expand
-/// or Collapse and holds the box as a clickable disclosure triangle named after the row.
-/// It holds the rows in view and the selected row, each under its ancestors; rows scrolled
-/// out of view lie above or below the frame. Returns the node that has the focus when the tree
-/// does: the rename box while open, the selected row, else the tree. `name` is the tree's spoken
-/// name.
+/// A row with an expander box offers Expand or Collapse and holds the box as a clickable disclosure
+/// triangle named after the row. The tree holds the rows in view and the selected row, each under
+/// its ancestors; rows scrolled out of view lie above or below the frame. Returns the node with the
+/// focus when the tree has it: the rename box while open, the selected row, else the tree.
 #[expect(clippy::too_many_arguments)]
 pub fn access(
     tv: &TreeView,
@@ -1358,7 +1305,8 @@ pub fn access(
     push_access(tv, lay, text, px, tree, parent, key, Some(name))
 }
 
-/// [`access`] for a tree in a form, which names it by its caption or [`Item::named`](super::form::Item::named).
+/// For a tree in a form, which names it by its caption or
+/// [`Item::named`](super::form::Item::named).
 pub(crate) fn access_unlabelled(
     tv: &TreeView,
     lay: &Layout,
@@ -1467,7 +1415,7 @@ fn push_access(
     focus
 }
 
-/// The visible indices of row `i`'s ancestors: the nearest row above it at each shallower depth.
+/// The nearest row above `i` at each shallower depth.
 fn ancestors(rows: &[VisibleRow], i: usize) -> Vec<usize> {
     let mut out = Vec::new();
     let mut depth = rows.get(i).map_or(0, |r| r.depth);

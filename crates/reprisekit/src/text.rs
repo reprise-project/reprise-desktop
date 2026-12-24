@@ -1,6 +1,5 @@
-//! Font lookup (fontdb) and hinted glyph rasterization (FreeType). With `antialias` off glyphs load
-//! as `FT_LOAD_TARGET_MONO` (bytecode hinter, monochrome); on, hinted 8-bit coverage is blended and
-//! `full_hinting` fits stems across as well as down.
+//! Font lookup (fontdb) and hinted glyph rasterization (FreeType): bilevel with `antialias` off,
+//! blended 8-bit coverage with it on, stems fitted across as well as down with `full_hinting`.
 
 use crate::emoji::EmojiFont;
 use crate::fontcache::Unread;
@@ -21,8 +20,8 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// A FreeType face and the file's bytes it was opened from ([`font_bytes`]), which its runs shape
-/// with: freetype-rs gives no access to a face's bytes.
+/// With its file's bytes ([`font_bytes`]), which its runs shape with: freetype-rs gives no access
+/// to a face's bytes.
 #[derive(Clone)]
 pub(crate) struct Face {
     ft: freetype::Face<crate::fontcache::FontBytes>,
@@ -43,17 +42,17 @@ impl std::ops::DerefMut for Face {
     }
 }
 
-/// Fewest characters (grapheme clusters) of a cut label [`TextRenderer::ellipsize_showing`] keeps.
+/// Fewest grapheme clusters [`TextRenderer::ellipsize_showing`] keeps.
 pub const LEAST_SHOWN: usize = 2;
 
-/// Accented capitals, whose marks reach above a font's ascent; a field a name is typed into
-/// keeps room for them ([`TextRenderer::tall_ink_above`]).
+/// Their marks reach above a font's ascent; a field a name is typed into keeps room for them
+/// ([`TextRenderer::tall_ink_above`]).
 pub const TALL_CAPITALS: &str = "ÁÅŐ";
 
 /// Longest extension, its dot included, [`TextRenderer::ellipsize_name`] keeps whole.
 const NAME_EXT_MAX: usize = 8;
 
-/// Whether `c` is a format character (Unicode's Cf) or a line or paragraph separator.
+/// A format character (Unicode's Cf) or a line or paragraph separator.
 pub fn invisible(c: char) -> bool {
     matches!(
         c,
@@ -81,11 +80,9 @@ pub fn invisible(c: char) -> bool {
     )
 }
 
-/// `text` with every character a reader could miss written as a `\u{...}` escape: anything but
-/// a letter, mark, number, punctuation, symbol or single space, the marks and letters that draw
-/// nothing (variation selectors, fillers, blank patterns), a mark after two in a row (a stack
-/// that could draw over the next line) and a space at the end. Nothing is dropped, so the result
-/// reads back to `text` exactly.
+/// Writes every character a reader could miss as a `\u{...}` escape, so the result reads back to
+/// `text` exactly: controls, odd or trailing spaces, marks and letters that draw nothing, and a
+/// mark after two in a row (a stack that could draw over the next line).
 pub fn shown_exact(text: &str) -> String {
     use unicode_properties::{GeneralCategoryGroup as G, UnicodeGeneralCategory};
     let blank = |c: char| {
@@ -134,8 +131,8 @@ pub fn shown_exact(text: &str) -> String {
     out
 }
 
-/// The start of `text` holding at most `n` characters (grapheme clusters), so no cut splits a
-/// flag, an emoji sequence or a letter from its accent.
+/// At most `n` grapheme clusters, so no cut splits a flag, an emoji sequence or a letter from its
+/// accent.
 pub fn first_graphemes(text: &str, n: usize) -> &str {
     let end = text
         .grapheme_indices(true)
@@ -192,7 +189,6 @@ pub(crate) fn scanned(n: usize) {
     SCANNED.with(|c| c.set(c.get() + n));
 }
 
-/// The bytes counted by [`scanned`] on this thread since the last call.
 #[cfg(test)]
 pub(crate) fn take_scanned() -> usize {
     SCANNED.with(|c| c.replace(0))
@@ -232,8 +228,8 @@ struct Glyph {
 }
 
 impl Glyph {
-    /// This glyph's ink pixels, laid from device pixel (`x`, `y`), that fall outside `keep`: above
-    /// or below it, and beside it within its rows. Faint antialiased fringes don't count.
+    /// The ink pixels outside `keep` (above or below it, beside it) of the glyph laid at device
+    /// pixel (`x`, `y`). Faint antialiased fringes don't count.
     fn ink_cut(&self, x: i32, y: i32, keep: Rect) -> (u32, u32) {
         let mut cut = (0, 0);
         for (row, line) in self
@@ -257,13 +253,12 @@ impl Glyph {
         cut
     }
 
-    /// The rows below the bitmap's top this glyph inks, as [`Glyph::ink_span`] does columns.
+    /// Rows below the bitmap's top, as [`Glyph::ink_span`] does columns.
     fn ink_rows(&self) -> Option<(i32, i32)> {
         self.rows(0x60)
     }
 
-    /// The rows below the bitmap's top a blit of this glyph visibly sets, as
-    /// [`Glyph::drawn_span`] does columns.
+    /// Rows below the bitmap's top, as [`Glyph::drawn_span`] does columns.
     fn drawn_rows(&self) -> Option<(i32, i32)> {
         self.rows(if self.smooth { 0x20 } else { 0x60 })
     }
@@ -280,14 +275,14 @@ impl Glyph {
         Some((t as i32, b as i32 + 1))
     }
 
-    /// The columns right of the pen this glyph inks, faint antialiased fringes left out as in
-    /// [`Glyph::ink_cut`]; `None` for a blank glyph.
+    /// Columns right of the pen, faint fringes left out as in [`Glyph::ink_cut`]; `None` for a
+    /// blank glyph.
     fn ink_span(&self) -> Option<(i32, i32)> {
         self.span(0x60)
     }
 
-    /// The columns right of the pen a blit of this glyph visibly sets: a smooth glyph's fringes
-    /// from 1/8 coverage too.
+    /// Columns right of the pen that a blit visibly sets: a smooth glyph's fringes from 1/8
+    /// coverage too.
     fn drawn_span(&self) -> Option<(i32, i32)> {
         self.span(if self.smooth { 0x20 } else { 0x60 })
     }
@@ -300,15 +295,13 @@ impl Glyph {
         Some((self.left + l as i32, self.left + r as i32 + 1))
     }
 
-    /// Whether this glyph's bitmap, drawn at scale `s` from device pen x `dx`, lies within
-    /// `line`'s columns.
+    /// Whether the bitmap at scale `s` and device pen x `dx` lies within `line`'s columns.
     fn boxed_in(&self, dx: i32, s: i32, line: Rect) -> bool {
         self.left >= s * line.x - dx && self.left + self.width as i32 <= s * line.right() - dx
     }
 
-    /// How far to move this glyph, drawn at scale `s` from device pen x `dx`, so its ink stays
-    /// within `line`'s columns, when `one`, its ink at scale 1 from logical pen x `pen`, does: as
-    /// far as it can without leaving the other side.
+    /// How far to move this glyph so its ink stays within `line`'s columns, when its scale 1 ink
+    /// (`one`, from logical pen x `pen`) does: as far as it can without leaving the other side.
     fn nudge_into(&self, one: Option<(i32, i32)>, pen: i32, dx: i32, s: i32, line: Rect) -> i32 {
         let (lo, hi) = (s * line.x - dx, s * line.right() - dx);
         let (Some((l, r)), Some((l1, r1))) = (self.ink_span(), one) else {
@@ -359,8 +352,8 @@ impl Glyph {
         }
     }
 
-    /// This glyph slanted for a family without a slanted face: each row moved right by its
-    /// height over the baseline over [`SHEAR_RISE`], rows under it left.
+    /// For a family without a slanted face: each row moves right by its height over the baseline
+    /// over [`SHEAR_RISE`], rows under it left.
     fn sheared(self) -> Glyph {
         if self.width == 0 || self.bitmap.len() != self.width * self.height || self.colour.is_some()
         {
@@ -394,21 +387,21 @@ fn strike_ppems(f: &Face) -> impl Iterator<Item = u32> + '_ {
 #[derive(Clone)]
 struct LoadedFace {
     face: Face,
-    /// The file it was opened from, for [`TextRenderer::outlines`].
+    /// For [`TextRenderer::outlines`].
     file: FaceFile,
     family: String,
-    /// Slanted: an italic or an oblique face.
+    /// Italic or oblique.
     italic: bool,
-    /// Set under `REPRISE_TEST_FONTS` for a face a family lookup found outside the test fonts (a
-    /// face opened by path has none); [`crate::pins::stray`] reports it when the face draws.
+    /// Under `REPRISE_TEST_FONTS`, set for a face a family lookup found outside the test fonts;
+    /// [`crate::pins::stray`] reports it when the face draws.
     stray: Option<Box<str>>,
 }
 
-/// A sheared glyph's rows move right a pixel for each this many over the baseline.
+/// Rows over the baseline per pixel a sheared glyph moves right.
 const SHEAR_RISE: i32 = 4;
 
-/// The glyph cache is bounded because clients pick the drawn text (titles); past this many entries
-/// it is dropped and refilled.
+/// Bounded because clients pick the drawn text (titles); past this many entries the cache is
+/// dropped and refilled.
 const GLYPH_CAP: usize = 4096;
 
 /// [`GLYPH_CAP`] for subpixel planes, each three times a grey glyph's bytes.
@@ -422,8 +415,8 @@ pub enum DialogFont {
     ShellDlg,
 }
 
-/// The last grapheme cluster boundary of `text` at or before byte `end`, so a cut keeps a
-/// cluster whole even when its chars are drawn as separate glyphs.
+/// The last grapheme cluster boundary at or before byte `end`, so a cut keeps a cluster whole even
+/// when its chars draw as separate glyphs.
 fn cluster_floor(text: &str, end: usize) -> usize {
     (text.grapheme_indices(true))
         .map(|(i, g)| i + g.len())
@@ -432,16 +425,15 @@ fn cluster_floor(text: &str, end: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// The byte length of the start `a` and `b` share, whole chars.
+/// In bytes, whole chars.
 fn shared_start(a: &str, b: &str) -> usize {
     (a.char_indices().zip(b.chars()))
         .find(|((_, x), y)| x != y)
         .map_or(a.len().min(b.len()), |((i, _), _)| i)
 }
 
-/// What one glyph draws: a char, a CJK char of a string guessed to be in a [`Lang`], an emoji
-/// sequence the emoji face draws whole, as that glyph, or a glyph a run shaped to in the face in
-/// its slot ([`shape::Shapers`]).
+/// What one glyph draws: a char, a CJK char in a guessed [`Lang`], an emoji sequence, or a glyph a
+/// run shaped to in the face in its slot ([`shape::Shapers`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Piece {
     Char(char),
@@ -450,12 +442,10 @@ enum Piece {
     Shaped { face: u8, gid: u32 },
 }
 
-/// `rest` cut into [`Piece`]s, each with its byte offset from `at` and its text, as they draw
-/// bold when `bold`.
+/// Cuts `rest` into [`Piece`]s, each with its byte offset and its text.
 struct Pieces<'t, 'r> {
     r: &'r TextRenderer,
-    /// The language its CJK chars take: `None` until the first one asks [`TextRenderer::lang_for`]
-    /// of `rest` as it was made.
+    /// `None` until the first CJK char asks [`TextRenderer::lang_for`].
     lang: Option<Option<Lang>>,
     whole: &'t str,
     rest: &'t str,
@@ -466,8 +456,7 @@ struct Pieces<'t, 'r> {
     plain: usize,
 }
 
-/// A shaped run [`Pieces`] is handing out: its text from byte `at`, its face's slot, its glyphs
-/// and the next one's index.
+/// A shaped run [`Pieces`] is handing out, from byte `at`.
 struct Shaped<'t> {
     run: &'t str,
     at: usize,
@@ -477,8 +466,8 @@ struct Shaped<'t> {
 }
 
 impl<'t> Shaped<'t> {
-    /// The next glyph with its byte offset and text: from its cluster to the next cluster, so the
-    /// glyphs cover the run; a further glyph of the same cluster has no text.
+    /// A glyph's text goes from its cluster to the next one, so the glyphs cover the run; a further
+    /// glyph of the same cluster has no text.
     fn next(&mut self) -> Option<(usize, &'t str, Piece)> {
         let k = self.next;
         let &(cluster, gid) = self.glyphs.get(k)?;
@@ -551,8 +540,8 @@ impl<'t> Iterator for Pieces<'t, '_> {
     }
 }
 
-/// Which glyphs a renderer draws: text drawn as one coverage mask (under a glow) takes its
-/// uncoloured glyphs in one pass and its colour glyphs in another.
+/// Text drawn as one coverage mask (under a glow) takes its uncoloured glyphs in one pass and its
+/// colour glyphs in another.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pass {
     All,
@@ -564,15 +553,12 @@ enum Pass {
 /// is settled by the logical size alone.
 type GlyphKey = (Option<Piece>, bool, u32, u32);
 
-/// A glyph of a run as [`TextRenderer::pens`] places it.
 struct Placed {
     /// Its byte offset in the run.
     at: usize,
-    /// Its length in bytes.
     len: usize,
     /// The bytes of the grapheme cluster it draws part of.
     cluster: (usize, usize),
-    /// Whether it sits in a right-to-left run.
     rtl: bool,
     piece: Piece,
     /// Its logical pen x.
@@ -581,11 +567,10 @@ struct Placed {
     dx: i32,
 }
 
-/// A cluster of a right-to-left run as [`TextRenderer::drawn`] gathers it: its first byte, its end
-/// and its pieces.
+/// First byte, end and pieces.
 type DrawnCluster<'t> = (usize, usize, Vec<(usize, &'t str, Piece)>);
 
-/// A piece as [`TextRenderer::drawn`] orders it, with its byte offset, text and cluster.
+/// As [`TextRenderer::drawn`] orders it.
 struct Drawn<'t> {
     at: usize,
     text: &'t str,
@@ -600,13 +585,13 @@ impl Placed {
     }
 }
 
-/// The caret positions of a line laid out bidirectionally: each grapheme cluster, in byte order,
-/// with its first byte, left and right x, and whether it sits in a right-to-left run.
+/// For a line laid out bidirectionally: each grapheme cluster, in byte order, with its first byte,
+/// left and right x, and whether it is right-to-left.
 struct Carets(Vec<(usize, i32, i32, bool)>, i32);
 
 impl Carets {
-    /// From `text` `placed`, each glyph at `x`, the last ending at `end`. A ligature of several
-    /// grapheme clusters splits its width evenly between them, in reading order.
+    /// `x` places each glyph, the last ending at `end`. A ligature's width splits evenly between
+    /// its grapheme clusters, in reading order.
     fn new(text: &str, placed: &[Placed], end: i32, x: impl Fn(&Placed) -> i32) -> Carets {
         let mut drawn: Vec<((usize, usize), i32, i32, bool)> = Vec::new();
         for (i, g) in placed.iter().enumerate() {
@@ -636,7 +621,6 @@ impl Carets {
         Carets(spans, end)
     }
 
-    /// The x of the caret before byte `at`, as [`TextRenderer::caret_x`] places it.
     fn at(&self, at: usize) -> i32 {
         let k = self.0.partition_point(|s| s.0 < at);
         match k.checked_sub(1).map(|k| self.0[k]) {
@@ -665,7 +649,7 @@ type LineMetrics = (i32, i32, i32);
 
 /// A selection's highlight at a canvas scale, from [`TextRenderer::highlight`].
 pub struct Highlight<'a> {
-    /// The highlight as given, in logical pixels.
+    /// As given, in logical pixels.
     pub rect: Rect,
     /// Its device pixels, out to the selected glyphs' ink.
     pub dev: Rect,
@@ -678,12 +662,12 @@ pub struct Highlight<'a> {
     sel: std::ops::Range<usize>,
     bold: bool,
     size_px: u32,
-    /// The selected glyphs' ink columns: logical ones at scale 1, then device ones at `s`.
+    /// The selected glyphs' ink columns: logical at scale 1, then device at `s`.
     ink: Option<((i32, i32), (i32, i32))>,
     /// The device rows the selected glyphs ink.
     ink_rows: Option<(i32, i32)>,
-    /// The device column past the ink of the glyph before the selection, and the first column of
-    /// the ink of the glyph after it.
+    /// Device columns: past the ink of the glyph before the selection, and the first ink of the one
+    /// after.
     beside: (Option<i32>, Option<i32>),
 }
 
@@ -697,9 +681,9 @@ pub fn highlight_by<'h, 'a>(hls: &'h [Highlight<'a>], bar: Rect) -> Option<&'h H
 }
 
 impl Highlight<'_> {
-    /// Widened to hold a pixel (`s` device pixels) of highlight on each side of the selected ink
-    /// that fits `rect` on that side at scale 1, up to the next glyph's ink, and above and below
-    /// it, all within `room`, so that ink never meets the pixels past the highlight.
+    /// Widened to a pixel (`s` device pixels) of highlight on each side of the selected ink that
+    /// fits `rect` at scale 1, up to the next glyph's ink and within `room`, so that ink never
+    /// meets the pixels past the highlight.
     pub fn clear_of_ink(mut self, room: Rect) -> Self {
         let Some(((l1, r1), (l, r))) = self.ink else {
             return self;
@@ -722,46 +706,43 @@ impl Highlight<'_> {
         self
     }
 
-    /// Widened left to logical x `x`, so rows selected from their start share one left edge.
+    /// So rows selected from their start share one left edge.
     pub fn starting_by(mut self, x: i32) -> Self {
         let x0 = self.dev.x.min(self.s * x);
         self.dev = Rect::new(x0, self.dev.y, self.dev.right() - x0, self.dev.height);
         self
     }
 
-    /// Fill the highlight's device pixels within `clip` in `color`.
     pub fn fill(&self, c: &mut Canvas, clip: Rect, color: Color) {
         let r = self.dev.intersect(&clip.scaled(self.s));
         c.in_device_px(|c| c.fill_rect(r, color));
     }
 }
 
-/// A caret's bar: [`CaretBar::ground`] reads the canvas before the text is drawn, so the text's ink
-/// is what changes by [`CaretBar::draw`]. The bar goes from its pen's column up to its width left,
-/// or beside a selection's end, where it covers the fewest ink pixels, then highlight pixels, and
-/// leaves that ink as it is.
+/// [`CaretBar::ground`] reads the canvas before the text is drawn, so [`CaretBar::draw`] can tell
+/// the text's ink. The bar stands where, from its pen's column up to its width left or beside a
+/// selection's end, it covers the fewest ink pixels, then highlight pixels, and leaves that ink as
+/// it is.
 pub struct CaretBar {
     bar: Rect,
     /// The device x of the bar's pen's column.
     x: i32,
     s: i32,
     want: i32,
-    /// The device pixels of every place it may take, as they were before the text.
+    /// Every place it may take in device pixels, as it was before the text.
     area: Rect,
     ground: Vec<u32>,
-    /// The selection's highlight in device pixels.
+    /// Device pixels.
     hl: Rect,
 }
 
 impl CaretBar {
-    /// The caret `bar` (logical, on its pen's column) within `clip`, at the end of `hl` it sits
-    /// on, reading `c` under the places it may take.
+    /// `bar` is logical, on its pen's column; `hl` is the highlight at whose end it sits.
     pub fn ground(c: &Canvas, bar: Rect, hl: Option<&Highlight>, clip: Rect) -> CaretBar {
         CaretBar::ground_at(c, bar, bar.x * c.scale(), hl, clip)
     }
 
-    /// [`CaretBar::ground`] for a bar whose pen's column is device x `x`, from
-    /// [`TextRenderer::caret_x`].
+    /// For a bar whose pen's column is device x `x`, from [`TextRenderer::caret_x`].
     pub fn ground_at(
         c: &Canvas,
         bar: Rect,
@@ -797,13 +778,12 @@ impl CaretBar {
         }
     }
 
-    /// Whether the text drew device pixel (`x`, `y`) since [`CaretBar::ground`].
+    /// Whether the text drew this pixel since [`CaretBar::ground`].
     fn inked(&self, c: &Canvas, x: i32, y: i32) -> bool {
         let a = self.area;
         a.contains(x, y) && self.ground[((y - a.y) * a.width + x - a.x) as usize] != pixel(c, x, y)
     }
 
-    /// Its device pixels in `c`.
     fn place(&self, c: &Canvas) -> Rect {
         let b = Rect {
             x: self.x,
@@ -830,8 +810,8 @@ impl CaretBar {
         .intersect(&Rect::new(0, 0, dw as i32, dh as i32))
     }
 
-    /// Draw it on `c`: inverting the paper, on the highlight in the inverse of `lit`, the
-    /// selected text's colour, so lit ink beside it keeps its contrast.
+    /// Inverts the paper; on the highlight it takes the inverse of `lit`, the selected text's
+    /// colour, so lit ink beside it keeps its contrast.
     pub fn draw(&self, c: &mut Canvas, lit: Color) {
         let inverse = |v: u32| Color::rgb((!v >> 16) as u8, (!v >> 8) as u8, !v as u8);
         let on_hl = inverse(lit.argb());
@@ -853,8 +833,8 @@ impl CaretBar {
         });
     }
 
-    /// The logical rect of every place it may take, for [`Canvas::report_caret`]: a redraw of
-    /// that rect alone reads the ink that picks the place, and changes nothing outside it.
+    /// Every place it may take, logical, for [`Canvas::report_caret`]: a redraw of that rect alone
+    /// reads the ink that picks the place.
     pub fn reach(&self) -> Rect {
         let s = self.s;
         let b = Rect {
@@ -867,8 +847,7 @@ impl CaretBar {
     }
 }
 
-/// Which glyphs a [`TextRenderer`] measures: equal for a renderer and the variants sharing its
-/// glyph cache, unequal for any renderer loaded since. A held stamp keeps its id from being reused.
+/// Equal for renderers sharing one glyph cache. A held stamp keeps its id from being reused.
 #[derive(Clone, Debug)]
 pub struct FaceStamp(std::rc::Weak<RefCell<FxHashMap<GlyphKey, Glyph>>>);
 
@@ -880,23 +859,20 @@ impl PartialEq for FaceStamp {
 
 impl Eq for FaceStamp {}
 
-/// The pixels of `r`, row by row.
 fn rows(r: Rect) -> impl Iterator<Item = (i32, i32)> {
     (r.y..r.bottom()).flat_map(move |y| (r.x..r.right()).map(move |x| (x, y)))
 }
 
-/// Device pixel (`x`, `y`) of `c`, which lies on it.
 fn pixel(c: &Canvas, x: i32, y: i32) -> u32 {
     c.pixels[y as usize * c.device_size().0 as usize + x as usize]
 }
 
-/// The font files a [`TextRenderer`] draws with.
 #[derive(Default)]
 struct Faces {
     regular: Option<LoadedFace>,
     bold: Option<LoadedFace>,
     shell_dlg: Option<Box<TextRenderer>>,
-    /// The UI face draws at `n / d` of the px asked for ([`FontConfig::face_scale`]).
+    /// `n / d` of the px asked for ([`FontConfig::face_scale`]).
     face_scale: Option<[u32; 2]>,
 }
 
@@ -956,55 +932,50 @@ impl Faces {
 }
 
 pub struct TextRenderer {
-    /// Read from `config` on first use, as [`TextRenderer::deferred`] says.
+    /// Read on first use ([`TextRenderer::deferred`]).
     faces: OnceCell<Faces>,
     antialias: bool,
-    /// Shared with its [`TextRenderer::inked`], [`TextRenderer::without_colour`] and
-    /// [`TextRenderer::colour_only`] variants, which draw the same glyphs.
+    /// Shared with the variants that draw the same glyphs ([`TextRenderer::variant`]).
     cache: Rc<RefCell<FxHashMap<GlyphKey, Glyph>>>,
-    /// Subpixel planes of the cached glyphs, `None` for one that draws grey; shared like `cache`.
+    /// `None` for a glyph that draws grey; shared like `cache`.
     lcd: Rc<RefCell<FxHashMap<GlyphKey, Option<lcd::LcdGlyph>>>>,
-    /// (ascender, descender, line height) per (bold, size); asked of FreeType once because a size
-    /// change invalidates the face's hinting state.
+    /// (ascender, descender, line height) per (bold, size), kept because a size change invalidates
+    /// the face's hinting state.
     metrics: RefCell<FxHashMap<(bool, u32), LineMetrics>>,
-    /// The (regular, bold) faces line metrics come from when not this renderer's own: the second
-    /// dialog font takes the UI font's so both sit on one baseline.
+    /// The (regular, bold) faces line metrics come from when not its own: the second dialog font
+    /// takes the UI font's, so both sit on one baseline.
     line_faces: Option<(Face, Face)>,
     lead: i32,
     fallback: RefCell<FallbackCache<FaceFile, Face>>,
     fallback_mono: RefCell<FallbackCache<FaceFile, Face>>,
     fallback_lib: std::cell::OnceCell<Option<Library>>,
-    /// The config [`TextRenderer::load`] read, which [`TextRenderer::italic`] loads slanted.
+    /// What [`TextRenderer::italic`] loads slanted.
     config: Option<FontConfig>,
-    /// Glyphs lean as [`Glyph::sheared`] draws them: the italic of a family without one.
+    /// The italic of a family without one ([`Glyph::sheared`]).
     sheared: bool,
     italic: std::cell::OnceCell<Option<Box<TextRenderer>>>,
-    /// Sizes are an output's device px on a scale-1 canvas at another scale
-    /// ([`TextRenderer::for_output`]): bitmap fallback strikes are off.
+    /// Sizes are an output's device px on a scale-1 canvas ([`TextRenderer::for_output`]): bitmap
+    /// fallback strikes are off.
     prescaled: bool,
     for_output: std::cell::OnceCell<Box<TextRenderer>>,
-    /// Every glyph from this face, a char it lacks as its notdef: a font file's own sample.
+    /// A font file's own sample: a char the face lacks draws its notdef.
     own_glyphs: bool,
-    /// The colour emoji face emoji draw from, once found.
     emoji: OnceCell<Rc<EmojiFont>>,
     /// Colour glyphs draw as their coverage in the text's ink ([`TextRenderer::inked`]).
     ink_emoji: bool,
     pass: Pass,
-    /// The inked, without-colour, colour-only, paragraph, language and subpixel variants, made on
-    /// first use.
+    /// One slot per [`TextRenderer::variant`], made on first use.
     variants: [OnceCell<Box<TextRenderer>>; 9],
-    /// Smoothed text on an opaque scale-1 canvas draws in this subpixel order
-    /// ([`TextRenderer::for_target`]).
+    /// The order smoothed text on an opaque scale-1 canvas draws in ([`TextRenderer::for_target`]).
     subpixel: Option<Lcd>,
-    /// Smoothed text draws at this contrast; `None` takes [`current_contrast`].
+    /// `None` takes [`current_contrast`].
     contrast: Option<Contrast>,
-    /// Lines draw as paragraphs this way, right to left when true; `None` takes each line's first
-    /// strong character ([`TextRenderer::paragraph`]).
+    /// Right to left when true; `None` takes each line's first strong character
+    /// ([`TextRenderer::paragraph`]).
     para: Option<bool>,
-    /// The faces runs shaped in, whose slots [`Piece::Shaped`] names; shared with `cache`.
+    /// Its slots are what [`Piece::Shaped`] names; shared with `cache`.
     shapers: Rc<RefCell<shape::Shapers>>,
-    /// Every string's CJK chars take this language ([`TextRenderer::lang_of`]), else their own
-    /// string's guess.
+    /// Every string's CJK chars take it ([`TextRenderer::lang_of`]); `None` guesses per string.
     lang: Option<Lang>,
 }
 
@@ -1048,8 +1019,7 @@ fn coverage(bm: &freetype::Bitmap) -> Vec<u8> {
 pub const MONOSPACE: [&str; 3] = ["Lucida Console", "Liberation Mono", "DejaVu Sans Mono"];
 
 impl TextRenderer {
-    /// The fixed-pitch face plain text is set in at `px`: Lucida Console drawn hinted monochrome,
-    /// else Liberation Mono or DejaVu Sans Mono antialiased, as a fallback mono blotches
+    /// Lucida Console hinted monochrome, else a fallback antialiased, as fallbacks blotch
     /// monochrome at 13 px.
     pub fn monospace(px: u32) -> TextRenderer {
         let cfg = |antialias| FontConfig {
@@ -1075,8 +1045,8 @@ impl TextRenderer {
         r
     }
 
-    /// [`TextRenderer::load`] that reads the fonts when text is first measured or drawn, for a
-    /// program that may never show a window.
+    /// [`TextRenderer::load`] that reads the fonts on first use, for a program that may never show
+    /// a window.
     pub fn deferred(cfg: &FontConfig) -> TextRenderer {
         let mut r = TextRenderer::with_faces(None, None, cfg.antialias);
         r.faces = OnceCell::new();
@@ -1084,7 +1054,7 @@ impl TextRenderer {
         r
     }
 
-    /// Reads a [`TextRenderer::deferred`] one's fonts now, ahead of a window about to open.
+    /// For a [`TextRenderer::deferred`] one, ahead of a window about to open.
     pub fn read_fonts(&self) {
         self.faces();
     }
@@ -1098,7 +1068,7 @@ impl TextRenderer {
         self.faces.get_mut().expect("faces were just read")
     }
 
-    /// Whether the fonts were read, for tests of a [`TextRenderer::deferred`] one.
+    /// For tests of a [`TextRenderer::deferred`] one.
     #[doc(hidden)]
     pub fn has_read_fonts(&self) -> bool {
         self.faces.get().is_some()
@@ -1142,8 +1112,7 @@ impl TextRenderer {
         }
     }
 
-    /// Face `index` of the font file at `path`, antialiased, drawing only its own glyphs; `None`
-    /// when FreeType cannot open it.
+    /// Antialiased, drawing only its own glyphs; `None` when FreeType cannot open it.
     pub fn from_file(path: &std::path::Path, index: u32) -> Option<TextRenderer> {
         let lib = Library::init().ok()?;
         let face = fonts::open_face(&lib, path, index).ok()?;
@@ -1159,9 +1128,9 @@ impl TextRenderer {
         Some(t)
     }
 
-    /// These faces for a host that draws text at an output's device size on a scale-1 canvas
-    /// (sizes from `theme.scaled(scale)`): off scale 1 a char the UI face lacks draws from the
-    /// outline face, as on a canvas at `scale`. Itself at scale 1.
+    /// For a host that draws at an output's device size on a scale-1 canvas (sizes from
+    /// `theme.scaled(scale)`): a char the UI face lacks draws from the outline face, as on a canvas
+    /// at `scale`.
     pub fn for_output(&self, scale: i32) -> &TextRenderer {
         if scale <= 1 || self.prescaled {
             return self;
@@ -1170,8 +1139,8 @@ impl TextRenderer {
             .get_or_init(|| Box::new(self.prescaled_copy()))
     }
 
-    /// These faces for a host drawing for `target`: [`TextRenderer::for_output`] at its scale, and
-    /// on a target with a subpixel order, smoothed text on an opaque scale-1 canvas in that order.
+    /// [`TextRenderer::for_output`], and on a target with a subpixel order, smoothed text on an
+    /// opaque scale-1 canvas in that order.
     pub fn for_target(&self, target: Target) -> &TextRenderer {
         match target.lcd() {
             None => self.for_output(target.scale()),
@@ -1183,12 +1152,11 @@ impl TextRenderer {
         }
     }
 
-    /// These faces drawing smoothed text at `level` whatever [`set_contrast`] says.
+    /// Whatever [`set_contrast`] says.
     pub fn with_contrast(&self, level: Contrast) -> TextRenderer {
         self.copy_with(&|t| t.contrast = Some(level))
     }
 
-    /// The contrast smoothed text draws at here.
     pub(crate) fn contrast(&self) -> Contrast {
         self.contrast.unwrap_or_else(current_contrast)
     }
@@ -1197,7 +1165,7 @@ impl TextRenderer {
         self.copy_with(&|t| t.prescaled = true)
     }
 
-    /// These faces with empty caches, its second dialog font copied alike, then `set`.
+    /// With empty caches, the second dialog font copied alike, then `set`.
     fn copy_with(&self, set: &impl Fn(&mut TextRenderer)) -> TextRenderer {
         let faces = self.faces();
         let mut t = TextRenderer::with_faces(None, None, self.antialias);
@@ -1223,7 +1191,7 @@ impl TextRenderer {
         t
     }
 
-    /// This renderer, sharing its glyph cache, changed by `set`; made once per `slot`.
+    /// Shares the glyph cache; made once per `slot`.
     fn variant(&self, slot: usize, set: impl Fn(&mut TextRenderer)) -> &TextRenderer {
         self.variants[slot].get_or_init(|| {
             let mut t = self.copy_with(&set);
@@ -1234,8 +1202,8 @@ impl TextRenderer {
         })
     }
 
-    /// These faces with colour glyphs drawn as their coverage in the text's ink: greyed or etched
-    /// text, a shadow.
+    /// Colour glyphs draw as their coverage in the text's ink: for greyed or etched text and
+    /// shadows.
     pub fn inked(&self) -> &TextRenderer {
         match self.ink_emoji {
             true => self,
@@ -1243,8 +1211,8 @@ impl TextRenderer {
         }
     }
 
-    /// These faces drawing only glyphs without colour: text drawn as a coverage mask, whose colour
-    /// glyphs [`TextRenderer::colour_only`] then draws over it.
+    /// For text drawn as a coverage mask, whose colour glyphs [`TextRenderer::colour_only`] then
+    /// draws over it.
     pub fn without_colour(&self) -> &TextRenderer {
         match self.pass {
             Pass::Mask => self,
@@ -1252,7 +1220,7 @@ impl TextRenderer {
         }
     }
 
-    /// These faces drawing only colour glyphs, where [`TextRenderer::without_colour`] left them.
+    /// What [`TextRenderer::without_colour`] left out.
     pub fn colour_only(&self) -> &TextRenderer {
         match self.pass {
             Pass::Colour => self,
@@ -1260,8 +1228,8 @@ impl TextRenderer {
         }
     }
 
-    /// These faces laying out each line as part of a paragraph that runs right to left when
-    /// `rtl`, else left to right: the rows a long line wraps into take the line's direction.
+    /// Every line takes this paragraph direction, as the rows a long line wraps into take the
+    /// line's.
     pub fn paragraph(&self, rtl: bool) -> &TextRenderer {
         match self.para {
             Some(r) if r == rtl => self,
@@ -1269,13 +1237,13 @@ impl TextRenderer {
         }
     }
 
-    /// These faces drawing every string's CJK chars in `text`'s language: a part of `text` (a
-    /// wrapped row, a prefix measured for a caret) draws and measures as it does in `text`.
+    /// So a part of `text` (a wrapped row, a prefix measured for a caret) draws and measures as it
+    /// does in `text`.
     pub fn lang_of(&self, text: &str) -> &TextRenderer {
         self.pinned(self.lang_for(text))
     }
 
-    /// These faces with every string's CJK chars in `lang`, or this renderer for `None`.
+    /// Every string's CJK chars in `lang`; this renderer for `None`.
     pub fn pinned(&self, lang: Option<Lang>) -> &TextRenderer {
         match lang {
             None => self,
@@ -1285,9 +1253,8 @@ impl TextRenderer {
         }
     }
 
-    /// A stub renderer whose 漢, 字 and の are `hinted` px wide in Japanese and `plain` px wide
-    /// unhinted, so a measure shows which pieces it took. Every glyph inks one pixel at its pen,
-    /// and it and its Japanese variant draw lines at 11 px.
+    /// 漢, 字 and の are `hinted` px wide in Japanese and `plain` px unhinted, so a measure shows
+    /// which pieces it took. Every glyph inks one pixel at its pen.
     #[cfg(test)]
     pub(crate) fn cjk_stub(plain: i32, hinted: i32) -> TextRenderer {
         let r = TextRenderer::stub(11, |_| 5);
@@ -1313,13 +1280,12 @@ impl TextRenderer {
         r
     }
 
-    /// The language `text`'s CJK chars draw in: this renderer's own, else [`Lang::guess`].
+    /// This renderer's own, else [`Lang::guess`].
     pub(crate) fn lang_for(&self, text: &str) -> Option<Lang> {
         self.lang.or_else(|| Lang::guess(text))
     }
 
-    /// The advances of `text` up to each piece's end, from the start, with that end's byte: the
-    /// widths [`TextRenderer::measure`] gives those prefixes.
+    /// [`TextRenderer::measure`] of `text` up to each piece's end, with that end's byte.
     pub(crate) fn prefix_widths(&self, text: &str, bold: bool, size_px: u32) -> Vec<(usize, i32)> {
         let (mut x, mut end) = (0, 0);
         let ends = self.pieces(text, bold).map(|(at, s, p)| {
@@ -1331,7 +1297,7 @@ impl TextRenderer {
         std::iter::once((0, 0)).chain(ends).collect()
     }
 
-    /// Whether `text` lays out through the bidi algorithm ([`bidi`]), not in its own order.
+    /// Whether `text` lays out through the bidi algorithm ([`bidi`]).
     pub(crate) fn bidi(&self, text: &str) -> bool {
         self.para == Some(true) || has_rtl(text)
     }
@@ -1343,9 +1309,8 @@ impl TextRenderer {
         }
     }
 
-    /// These families' italic or oblique faces, loaded on first use; a family without one has
-    /// its upright glyphs sheared. Itself when it is slanted already or was not loaded from a
-    /// config.
+    /// A family without a slanted face has its upright glyphs sheared. Itself when already slanted
+    /// or not loaded from a config.
     pub fn italic(&self) -> &TextRenderer {
         let Some(cfg) = self.config.as_ref().filter(|c| !c.italic) else {
             return self;
@@ -1373,8 +1338,7 @@ impl TextRenderer {
         self
     }
 
-    /// Blank columns this font's glyphs start with before their ink, beyond the UI font's (0 for
-    /// the UI font, 1 for the second dialog font).
+    /// Blank columns the glyphs start with beyond the UI font's: 1 for the second dialog font.
     pub fn lead(&self) -> i32 {
         self.lead
     }
@@ -1390,8 +1354,8 @@ impl TextRenderer {
         self.faces().shell_dlg.is_some()
     }
 
-    /// A faceless renderer whose printable ASCII glyphs are `advance(ch)` px wide and ink one pixel
-    /// at the pen; layout tests use it as a second dialog font.
+    /// A faceless renderer for tests: printable ASCII glyphs are `advance(ch)` px wide and ink one
+    /// pixel at the pen.
     #[doc(hidden)]
     pub fn stub(size_px: u32, advance: impl Fn(char) -> i32) -> TextRenderer {
         let r = TextRenderer::with_faces(None, None, false);
@@ -1423,7 +1387,7 @@ impl TextRenderer {
         TextRenderer::with_faces(None, None, false)
     }
 
-    /// The characters the regular face maps, in code point order; none without a face.
+    /// In code point order; none without a face.
     pub fn chars(&self) -> Vec<char> {
         let Some(face) = self.face(false) else {
             return Vec::new();
@@ -1452,10 +1416,9 @@ impl TextRenderer {
         self.loaded(bold).map(|l| &l.face)
     }
 
-    /// The face a glyph at logical `size_px` comes from, with the strike (ppem) to scale up for a
-    /// bitmap font. A bitmap font is used only at whole multiples of a strike, nearest neighbour;
-    /// any other size is set in the UI font. The choice goes by logical size so `measure` and
-    /// `draw` agree at every scale.
+    /// With the strike (ppem) to scale up for a bitmap font, which is used only at whole multiples
+    /// of one; any other size is set in the UI font. The choice goes by logical size so `measure`
+    /// and `draw` agree at every scale.
     fn source(&self, bold: bool, size_px: u32) -> Option<(&Face, Option<u32>)> {
         let face = self.face(bold)?;
         if face.is_scalable() {
@@ -1535,9 +1498,9 @@ impl TextRenderer {
         self.with_piece(Piece::Char(ch), bold, size_px, scale, f)
     }
 
-    /// Run `f` with the glyph for `piece` at `size_px` on a canvas at `scale`, caching it. A char
-    /// FreeType rejects caches as [`Glyph::EMPTY`]. `None` only when there is no face. A char
-    /// shown as emoji by default draws from the colour emoji face when it has it.
+    /// Runs `f` with the cached glyph; `None` only when there is no face. A char FreeType rejects
+    /// caches as [`Glyph::EMPTY`]; one shown as emoji by default draws from the colour emoji face
+    /// when it has it.
     fn with_piece<R>(
         &self,
         piece: Piece,
@@ -1622,8 +1585,8 @@ impl TextRenderer {
         Some(self.cached(key, glyph, f))
     }
 
-    /// Glyph `gid` of the face in shaping slot `slot` at device `px`: drawn as the UI face draws
-    /// its text, or a fallback face's smoothed, as [`TextRenderer::with_piece`] draws a char.
+    /// Drawn as the UI face draws its text, or a fallback face's smoothed, as
+    /// [`TextRenderer::with_piece`] draws a char.
     fn shaped_glyph(&self, slot: u8, gid: u32, bold: bool, px: u32) -> Option<Glyph> {
         let shapers = self.shapers.borrow();
         let (_, face, ui) = shapers.face(slot)?;
@@ -1635,8 +1598,8 @@ impl TextRenderer {
         Some(if self.sheared { glyph.sheared() } else { glyph })
     }
 
-    /// Draw `g`'s subpixel plane in `order` with its pen and baseline at device `origin`, when it
-    /// has one and every pixel it can reach is opaque; whether it drew.
+    /// Draws `g`'s subpixel plane when it has one and every pixel it can reach is opaque; returns
+    /// whether it drew.
     #[expect(clippy::too_many_arguments)]
     fn draw_lcd(
         &self,
@@ -1684,7 +1647,7 @@ impl TextRenderer {
         r
     }
 
-    /// The colour emoji face, when one is installed; none for a font file's own sample.
+    /// None for a font file's own sample.
     fn emoji_font(&self) -> Option<&EmojiFont> {
         if self.own_glyphs {
             return None;
@@ -1696,7 +1659,7 @@ impl TextRenderer {
         Some(self.emoji.get_or_init(|| found))
     }
 
-    /// The emoji face's glyph for `ch` when `ch` shows as emoji by default.
+    /// When `ch` shows as emoji by default.
     fn emoji_char(&self, ch: char) -> Option<u32> {
         if !crate::emoji::presents_as_emoji(ch) {
             return None;
@@ -1704,8 +1667,7 @@ impl TextRenderer {
         self.emoji_font()?.char_glyph(ch)
     }
 
-    /// The emoji face's glyph `gid` as text at `size_px` on a canvas at `scale`: em-sized, shrunk
-    /// to the line's height, and moved down or up into the line when it would ink past it.
+    /// Em-sized, shrunk to the line's height, and moved into the line when it would ink past it.
     fn colour_glyph(&self, gid: u32, bold: bool, size_px: u32, scale: u32) -> Option<Glyph> {
         let font = self.emoji_font()?;
         let ppem = size_px * scale;
@@ -1729,13 +1691,11 @@ impl TextRenderer {
         })
     }
 
-    /// `text` cut into the pieces its glyphs draw.
     fn pieces<'t>(&self, text: &'t str, bold: bool) -> Pieces<'t, '_> {
         self.pieces_in(text, None, bold)
     }
 
-    /// [`TextRenderer::pieces`] of `text` whose CJK chars take `lang` when it is `Some`: the
-    /// language of the string `text` is part of.
+    /// `lang` is the language of the string `text` is part of.
     fn pieces_in<'t>(
         &self,
         text: &'t str,
@@ -1756,9 +1716,9 @@ impl TextRenderer {
         }
     }
 
-    /// The slot of the face that draws all of `run` bold when `bold`, and the glyphs `run` shapes
-    /// to there ([`shape::Shapers::shape`]): the UI face when it is scalable and has every
-    /// character, else the fallback face for its first character when that one has them all.
+    /// The slot of the face that draws all of `run`, and its glyphs there
+    /// ([`shape::Shapers::shape`]): the UI face when scalable and complete, else the fallback face
+    /// for the first character when it has them all.
     fn shaped(&self, run: &str, bold: bool) -> Option<(u8, shape::Glyphs)> {
         let covers = |f: &Face| {
             (run.chars()).all(|c| shape::dropped(c) || f.get_char_index(c as usize).is_some())
@@ -1777,10 +1737,9 @@ impl TextRenderer {
         (!glyphs.is_empty()).then_some((slot, glyphs))
     }
 
-    /// `text`'s pieces in the order they draw bold when `bold`, left to right ([`bidi`]). A
-    /// right-to-left run is cut into pieces whole, so its letters shape together, and draws its
-    /// grapheme clusters from right to left, a cluster's pieces (a base, then its marks) in the
-    /// text's order, but for the further glyphs a char shapes to, which go right to left. A
+    /// In drawing order, left to right ([`bidi`]). A right-to-left run is cut into pieces whole, so
+    /// its letters shape together, and draws its grapheme clusters from right to left; a cluster's
+    /// pieces keep the text's order, but the further glyphs of one char go right to left. A
     /// ligature's clusters go as one.
     fn drawn<'t>(&self, text: &'t str, bold: bool) -> Vec<Drawn<'t>> {
         let whole = |(at, s, piece): (usize, &'t str, Piece)| Drawn {
@@ -1825,7 +1784,6 @@ impl TextRenderer {
             let lo = clusters[j - 1].bytes.start;
             // Drawn right to left, so reversed they ascend.
             let ends: Vec<usize> = clusters[k..j].iter().rev().map(|c| c.bytes.end).collect();
-            // In the text's order.
             let mut groups: Vec<DrawnCluster<'t>> = Vec::new();
             let mut open = false;
             for (at, s, piece) in self.pieces_in(&text[lo..end], lang, bold) {
@@ -1865,7 +1823,7 @@ impl TextRenderer {
         out
     }
 
-    /// The piece `text` draws leftmost, or rightmost when `last`.
+    /// The leftmost piece, or the rightmost when `last`.
     fn end_piece(&self, text: &str, bold: bool, last: bool) -> Option<Piece> {
         if self.bidi(text) {
             let drawn = self.drawn(text, bold);
@@ -1885,7 +1843,6 @@ impl TextRenderer {
             })
     }
 
-    /// Whether `text` draws as a single colour glyph.
     pub(crate) fn one_colour_glyph(&self, text: &str, bold: bool, size_px: u32) -> bool {
         if !text.chars().any(crate::emoji::may_draw_in_colour) {
             return false;
@@ -1904,9 +1861,8 @@ impl TextRenderer {
             .unwrap_or(0)
     }
 
-    /// The face that draws `ch`, which the UI face lacks: the block's previous face if it has it,
-    /// else the one fontconfig names for `lang` (bitmap or outline per `bitmap`). `None` when no
-    /// face has it.
+    /// The block's previous face if it has `ch`, else the one fontconfig names for `lang` (bitmap
+    /// or outline per `bitmap`).
     fn fallback_face(
         &self,
         ch: char,
@@ -1980,8 +1936,8 @@ impl TextRenderer {
         Some(m)
     }
 
-    /// This renderer again, sharing its glyphs and [`FaceStamp`], for a cache that measures after
-    /// its caller's renderer is out of reach.
+    /// Shares the glyphs and [`FaceStamp`], for a cache that measures after its caller's renderer
+    /// is out of reach.
     pub fn shared_copy(&self) -> TextRenderer {
         let mut t = self.copy_with(&|_: &mut TextRenderer| {});
         t.cache = Rc::clone(&self.cache);
@@ -1990,8 +1946,7 @@ impl TextRenderer {
         t
     }
 
-    /// What [`TextRenderer::measure`] answers depends on: a width kept under one stamp holds while
-    /// the stamp compares equal.
+    /// A width kept under one stamp holds while the stamp compares equal.
     pub fn face_stamp(&self) -> FaceStamp {
         FaceStamp(Rc::downgrade(&self.cache))
     }
@@ -2002,9 +1957,7 @@ impl TextRenderer {
             .sum()
     }
 
-    /// How many px `text`'s first glyph inks left of the pen at scale 1 (DejaVu Sans' J hooks
-    /// left); 0 when its ink starts at the pen or after. At scale 2 [`TextRenderer::draw_run`]
-    /// keeps a glyph's extra overhang inside its line.
+    /// How many px `text`'s first glyph inks left of the pen at scale 1, as a hooked J does.
     pub fn ink_before(&self, text: &str, bold: bool, size_px: u32) -> i32 {
         let Some(first) = self.end_piece(text, bold, false) else {
             return 0;
@@ -2016,9 +1969,8 @@ impl TextRenderer {
         (-left).max(0)
     }
 
-    /// Where a left-aligned `text` starts its pen past its rect's x in a rect `width` px wide: its
-    /// [`TextRenderer::ink_before`], so a first glyph that inks left of the pen keeps that ink,
-    /// while the ink still ends inside the rect; else 0.
+    /// How far past its rect's x a left-aligned `text` starts its pen: its
+    /// [`TextRenderer::ink_before`] while the ink still ends inside `width`, else 0.
     pub fn hook_room(&self, text: &str, bold: bool, size_px: u32, width: i32) -> i32 {
         let lead = self.ink_before(text, bold, size_px);
         if lead > 0 && self.ink_width(text, bold, size_px) + lead <= width {
@@ -2028,8 +1980,8 @@ impl TextRenderer {
         }
     }
 
-    /// How far right of the pen `text`'s ink reaches: [`TextRenderer::measure`] less the last
-    /// glyph's blank columns after its ink (a space's whole advance).
+    /// How far right of the pen the ink reaches: [`TextRenderer::measure`] less the last glyph's
+    /// blank columns.
     pub fn ink_width(&self, text: &str, bold: bool, size_px: u32) -> i32 {
         let Some(last) = self.end_piece(text, bold, true) else {
             return 0;
@@ -2048,8 +2000,7 @@ impl TextRenderer {
         pen + ink.min(advance)
     }
 
-    /// How many px right of its advance `text`'s last glyph inks at scale 1 (Tahoma's f); 0 when
-    /// its ink ends within it.
+    /// How many px the last glyph inks past its advance at scale 1, as a hooked f does.
     pub fn ink_after(&self, text: &str, bold: bool, size_px: u32) -> i32 {
         let Some(last) = self.end_piece(text, bold, true) else {
             return 0;
@@ -2061,9 +2012,7 @@ impl TextRenderer {
         (right - self.piece_advance(last, bold, size_px)).max(0)
     }
 
-    /// The width a left-aligned `text` needs so neither its advances nor its ink are cut:
-    /// [`TextRenderer::measure`] grown by [`TextRenderer::ink_before`] and
-    /// [`TextRenderer::ink_after`].
+    /// The width a left-aligned `text` needs so neither its advances nor its ink are cut.
     pub fn ink_reach(&self, text: &str, bold: bool, size_px: u32) -> i32 {
         let ink = self.ink_before(text, bold, size_px) + self.ink_after(text, bold, size_px);
         self.measure(text, bold, size_px) + ink
@@ -2085,9 +2034,8 @@ impl TextRenderer {
         Some(self.baseline(rect, bold, size_px)? - descent)
     }
 
-    /// `rect` grown to a line's ascent and descent at `size_px` where it is shorter, its baseline
-    /// kept: a row shorter than the font's line (a 13 px row rounded at 125%, a radio's row at
-    /// scale 2) draws its text without cutting the ink.
+    /// `rect` grown to a line's ascent and descent where it is shorter, its baseline kept, so a row
+    /// shorter than the font's line does not cut the ink.
     pub fn line_box(&self, rect: Rect, bold: bool, size_px: u32) -> Rect {
         let Some((ascent, descent, _)) = self.line_metrics(bold, size_px) else {
             return rect;
@@ -2114,9 +2062,8 @@ impl TextRenderer {
             .map_or(0, |b| b.max(0))
     }
 
-    /// [`TextRenderer::line_box`] grown evenly above and below, so its baseline stays, until it
-    /// holds every ink row `text` draws on a canvas at `scale`: a glyph that hangs past the
-    /// font's descent (Tahoma's `|` at 14 and 22 px) keeps its ink.
+    /// [`TextRenderer::line_box`] grown evenly, so its baseline stays, until it holds every ink row
+    /// of `text` at `scale`: some glyphs (`|`) hang past the font's descent.
     pub fn ink_box(&self, rect: Rect, text: &str, bold: bool, size_px: u32, scale: i32) -> Rect {
         let r = self.line_box(rect, bold, size_px);
         let s = scale.max(1);
@@ -2125,8 +2072,8 @@ impl TextRenderer {
         Rect::new(r.x, r.y - grow, r.width, r.height + 2 * grow)
     }
 
-    /// The device rows [`TALL_CAPITALS`] and `text` drawn in `rect` on a canvas at `scale` ink
-    /// above `rect`'s top: what a field sized for any name its font draws holds above its line.
+    /// Device rows [`TALL_CAPITALS`] and `text` ink above `rect`'s top: what a field for names
+    /// holds above its line.
     pub fn tall_ink_above(
         &self,
         rect: Rect,
@@ -2140,8 +2087,8 @@ impl TextRenderer {
         font.max(own.ink_past(rect, text, bold, size_px, scale).0)
     }
 
-    /// The device rows `text` drawn in `rect` (on its [`TextRenderer::baseline`]) on a canvas at
-    /// `scale` inks above `rect`'s top and below its bottom, each 0 when it stays inside.
+    /// Device rows `text` in `rect` inks above its top and below its bottom at `scale`, each 0 when
+    /// it stays inside.
     pub fn ink_past(
         &self,
         rect: Rect,
@@ -2208,14 +2155,12 @@ impl TextRenderer {
         (x, w, total)
     }
 
-    /// Whether [`TextRenderer::ellipsize`] cuts `text` to `width`: a control showing a cut label
-    /// in a tip asks this.
+    /// Whether [`TextRenderer::ellipsize`] cuts `text`: a control then shows the label in a tip.
     pub fn cuts(&self, text: &str, width: i32, bold: bool, size_px: u32) -> bool {
         self.measure(text, bold, size_px) > width
     }
 
-    /// `text` cut to end in "..." within `width`; only the dots that fit when even "..." doesn't.
-    /// The cut keeps `text`'s language ([`Cut`]).
+    /// Cut to end in "..." within `width`; only the dots that fit when even "..." doesn't.
     pub fn ellipsize<'t>(&self, text: &'t str, width: i32, bold: bool, size_px: u32) -> Cut<'t> {
         let lang = self.lang_for(text);
         let text = self.pinned(lang).ellipsized(text, width, bold, size_px);
@@ -2255,9 +2200,8 @@ impl TextRenderer {
         format!("{trimmed}...").into()
     }
 
-    /// `kept`, a cut of a longer text, less graphemes from its end (or start unless `end`) while
-    /// it measures over `room`. A cut through a shaped run redraws the letter at the cut in a form
-    /// that may be wider than the one measured in the whole text.
+    /// Trims graphemes off `kept`'s end (or start unless `end`) while it measures over `room`: a
+    /// cut through a shaped run redraws the letter at the cut in a form that may be wider.
     fn fit<'t>(
         &self,
         mut kept: &'t str,
@@ -2279,8 +2223,8 @@ impl TextRenderer {
         kept
     }
 
-    /// [`TextRenderer::ellipsize`], or None when fewer than [`LEAST_SHOWN`] characters of `text`
-    /// would show before the dots: a label that says nothing gives way to its icon.
+    /// None when fewer than [`LEAST_SHOWN`] characters would show before the dots: a label that
+    /// says nothing gives way to its icon.
     pub fn ellipsize_showing<'t>(
         &self,
         text: &'t str,
@@ -2291,9 +2235,9 @@ impl TextRenderer {
         self.ellipsize_showing_keeping(text, 0, width, bold, size_px)
     }
 
-    /// [`TextRenderer::ellipsize_showing`] with the last `keep` bytes of `text` kept whole, as
-    /// [`TextRenderer::ellipsize_keeping`] does. When fewer than [`LEAST_SHOWN`] characters of the
-    /// start would show before the dots, the tail gives way and `text` is cut from its end.
+    /// [`TextRenderer::ellipsize_showing`] with the last `keep` bytes kept whole. When fewer than
+    /// [`LEAST_SHOWN`] characters of the start would show, the tail gives way and `text` is cut
+    /// from its end.
     pub fn ellipsize_showing_keeping<'t>(
         &self,
         text: &'t str,
@@ -2325,8 +2269,8 @@ impl TextRenderer {
         Some(cut)
     }
 
-    /// `text` cut to fit `width` with "..." before its last `keep` bytes, which stay whole; once no
-    /// character of the start fits, it is cut from the start instead ("...end").
+    /// Puts the "..." before the last `keep` bytes, which stay whole; once no character of the
+    /// start fits, cuts from the start instead ("...end").
     pub fn ellipsize_keeping<'t>(
         &self,
         text: &'t str,
@@ -2401,9 +2345,8 @@ impl TextRenderer {
         format!("...{end}").into()
     }
 
-    /// File name `name` cut to fit `width` in its middle: the extension and as much of the end as
-    /// half the room holds stay after the "...", so names that differ at their end (a time) stay
-    /// told apart.
+    /// Cuts in the middle: the extension and as much of the end as half the room holds stay, so
+    /// names that differ at their end (a time) stay told apart.
     pub fn ellipsize_name<'t>(
         &self,
         name: &'t str,
@@ -2443,9 +2386,8 @@ impl TextRenderer {
         self.ellipsize_keeping(name, name.len() - from, width, bold, size_px)
     }
 
-    /// Two file names with `mark` between them cut to fit `width`, each in its middle
-    /// ([`TextRenderer::ellipsize_name`]): the shorter keeps what it needs of its half, and the
-    /// longer takes the rest.
+    /// Cuts each in its middle ([`TextRenderer::ellipsize_name`]): the shorter keeps what it needs
+    /// of its half, and the longer takes the rest.
     pub fn ellipsize_names(
         &self,
         (first, mark, second): (&str, &str, &str),
@@ -2477,10 +2419,9 @@ impl TextRenderer {
         }
     }
 
-    /// Each of `labels`, a text and its width, cut as [`TextRenderer::ellipsize`] cuts it unless
-    /// another of them would cut to the same text. Then the start they share gives way: the cut
-    /// keeps what follows it ("speech-d...espeak-ng"), or, when that does not fit, starts there
-    /// ("...espeak-ng: pl..."). Side-by-side names stay told apart.
+    /// [`TextRenderer::ellipsize`] for side-by-side `labels` (text, width) that must stay told
+    /// apart: where two would cut alike, the start they share gives way ("speech-d...espeak-ng",
+    /// else "...espeak-ng: pl...").
     pub fn ellipsize_apart<'t>(
         &self,
         labels: &[(&'t str, i32)],
@@ -2504,9 +2445,8 @@ impl TextRenderer {
             .collect()
     }
 
-    /// `text` cut to fit `width` showing its part from byte `at` on: whole after a start cut with
-    /// "...", else cut itself and led by "...". None when nothing follows `at` or no grapheme of
-    /// it fits beside the dots.
+    /// Shows `text` from byte `at` on: whole after a cut start, else cut itself and led by "...".
+    /// None when nothing follows `at` or no grapheme of it fits beside the dots.
     fn ellipsize_from<'t>(
         &self,
         text: &'t str,
@@ -2536,8 +2476,8 @@ impl TextRenderer {
         })
     }
 
-    /// Draw `text` aligned `align` in `rect`. Left-aligned, a first glyph that inks left of its pen
-    /// at scale 1 (DejaVu Sans' J) starts that much right while the ink still ends in `rect`.
+    /// A left-aligned first glyph that inks left of its pen starts that much right
+    /// ([`TextRenderer::hook_room`]).
     #[expect(clippy::too_many_arguments)]
     pub fn draw(
         &self,
@@ -2577,8 +2517,8 @@ impl TextRenderer {
         );
     }
 
-    /// [`TextRenderer::draw`] with the ink cut at `clip` above and below instead of at `rect`, so
-    /// a glyph taller than its row (an accent over a capital, a descender) keeps its ink.
+    /// The ink is cut at `clip` above and below instead of at `rect`, so a glyph taller than its
+    /// row keeps it.
     #[expect(clippy::too_many_arguments)]
     pub fn draw_tall(
         &self,
@@ -2605,8 +2545,7 @@ impl TextRenderer {
         );
     }
 
-    /// The pen x `text` aligned `align` in `rect` starts at; left-aligned, past a first glyph's
-    /// ink left of its pen ([`TextRenderer::hook_room`]).
+    /// Left-aligned, past a first glyph's ink left of its pen ([`TextRenderer::hook_room`]).
     fn pen(&self, rect: Rect, text: &str, bold: bool, align: Align, size_px: u32) -> i32 {
         match align {
             Align::Left => rect.x + self.hook_room(text, bold, size_px, rect.width),
@@ -2614,10 +2553,9 @@ impl TextRenderer {
         }
     }
 
-    /// Draw `text` from `rect`'s x on its baseline, clipped to `clip` and `line`, with glyphs kept
-    /// inside `line` as [`TextRenderer::draw_run`] keeps them inside its clip. A row with room left
-    /// of its pen passes that room in `line`, so at scale 2 its first glyph moves only at the
-    /// room's edge. Draws that share `line` place every glyph alike.
+    /// Draws from `rect`'s x on its baseline, clipped to `clip` and `line`, the glyphs kept inside
+    /// `line`. A row passes the room left of its pen in `line`, so at scale 2 its first glyph moves
+    /// only at the room's edge. Draws that share `line` place every glyph alike.
     #[expect(clippy::too_many_arguments)]
     pub fn draw_in(
         &self,
@@ -2641,11 +2579,9 @@ impl TextRenderer {
         }
     }
 
-    /// Draw `label` with its access key underlined (`&File` underlines F), the underline `s` px
-    /// under the baseline and `s` px thick, placed as [`TextRenderer::draw`] places it. Under a
-    /// key whose ink reaches that row (the descender of g, j, p, q, y) the underline drops to `s`
-    /// px below the ink, or to `r`'s last rows when that clear row would leave `r`, so the
-    /// descender doesn't swallow it. Nothing is drawn outside `r`.
+    /// Draws `label` with its access key underlined (`&File` underlines F), `s` px thick and `s` px
+    /// under the baseline, or below a descender's ink that reaches there. Nothing is drawn outside
+    /// `r`.
     #[expect(clippy::too_many_arguments)]
     pub fn draw_marked(
         &self,
@@ -2661,8 +2597,8 @@ impl TextRenderer {
         self.draw_marked_tall(c, r, r, label, bold, color, align, px, s);
     }
 
-    /// [`TextRenderer::draw_marked`] with the text's ink cut at `clip` above and below instead of
-    /// at `r`, as [`TextRenderer::draw_tall`] cuts it. The underline stays inside `r`.
+    /// The text's ink is cut at `clip` above and below ([`TextRenderer::draw_tall`]); the underline
+    /// stays inside `r`.
     #[expect(clippy::too_many_arguments)]
     pub fn draw_marked_tall(
         &self,
@@ -2713,8 +2649,7 @@ impl TextRenderer {
         c.in_device_px(|c| c.fill_rect(ul.intersect(&clip), color));
     }
 
-    /// How far [`TextRenderer::draw_run`] moves `p` drawn at scale `s` from logical pen x `pen`,
-    /// device pen x `dx`, in `line`.
+    /// How far [`TextRenderer::draw_run`] moves `p` to keep it in `line`.
     #[expect(clippy::too_many_arguments)]
     fn nudge(
         &self,
@@ -2739,9 +2674,9 @@ impl TextRenderer {
         .unwrap_or(0)
     }
 
-    /// Each piece of `text` with its logical and device pen at scale `s`, from logical x `pen`. A
-    /// word spans `s` times its logical width, its glyphs spaced by their advances at `s`, which
-    /// hinting need not make `s` times the logical ones.
+    /// Each piece with its logical and device pen. A word spans `s` times its logical width, its
+    /// glyphs spaced by their advances at `s`, which hinting need not make `s` times the logical
+    /// ones.
     fn pens(&self, text: &str, bold: bool, size_px: u32, s: i32, pen: i32) -> Vec<Placed> {
         let mut x = pen;
         let mut placed: Vec<Placed> = self
@@ -2788,11 +2723,9 @@ impl TextRenderer {
         placed
     }
 
-    /// The device x on a canvas at scale `s` of the caret before byte `at` of `text` drawn from
-    /// logical pen x `pen`: where [`TextRenderer::draw_run`] draws the glyph at `at`, or the run's
-    /// end. In bidi text it stands past the cluster before it in the text, on its left edge in a
-    /// right-to-left run, so a typed character lands beside it; at the start, on the first
-    /// cluster's leading edge.
+    /// The device x of the caret before byte `at`: where [`TextRenderer::draw_run`] draws the glyph
+    /// there, or the run's end. In bidi text it stands past the cluster before it in the text (on
+    /// its left edge in a right-to-left run), so a typed character lands beside it.
     pub fn caret_x(
         &self,
         text: &str,
@@ -2810,8 +2743,7 @@ impl TextRenderer {
         placed.iter().find(|g| g.at >= at).map_or(end, |g| g.dx)
     }
 
-    /// The logical x from the pen of the caret before byte `at` of `text`: the advances before it
-    /// in left-to-right text, else where [`TextRenderer::caret_x`] puts it at scale 1.
+    /// The logical x from the pen of the caret before byte `at`.
     pub fn pen_at(&self, text: &str, at: usize, bold: bool, size_px: u32) -> i32 {
         if !self.bidi(text) {
             return self.lang_of(text).measure(&text[..at], bold, size_px);
@@ -2830,8 +2762,8 @@ impl TextRenderer {
         at.iter().map(|&i| carets.at(i)).collect()
     }
 
-    /// Each cluster of bidi `text` as it draws, in byte order: its first byte and its left and
-    /// right logical x from the pen. A ligature's clusters share its width ([`Carets`]).
+    /// Each cluster of bidi `text` in byte order: its first byte and its left and right logical x
+    /// from the pen.
     pub(crate) fn cluster_spans(
         &self,
         text: &str,
@@ -2847,8 +2779,8 @@ impl TextRenderer {
             .collect()
     }
 
-    /// The advances of the pieces of `text`, laid out whole, that start before byte `at`: the
-    /// text before `at` as it draws in `text`, a shaped run in its joined forms.
+    /// The width of what stands before byte `at` as it draws in `text`, a shaped run in its joined
+    /// forms.
     pub(crate) fn measure_to(&self, text: &str, at: usize, bold: bool, size_px: u32) -> i32 {
         (self.pieces(text, bold))
             .take_while(|(b, ..)| *b < at)
@@ -2856,9 +2788,8 @@ impl TextRenderer {
             .sum()
     }
 
-    /// The boxes the selection of bytes `sel` of `text` covers, left to right, each a part of
-    /// `sel` whole in `text` and on screen with its logical x span from the pen: one box unless
-    /// `sel` crosses a change of direction.
+    /// The boxes the selected bytes `sel` cover, left to right, each with its logical x span from
+    /// the pen: one unless `sel` crosses a change of direction.
     pub fn selection_boxes(
         &self,
         text: &str,
@@ -2901,11 +2832,8 @@ impl TextRenderer {
         boxes
     }
 
-    /// The highlight `hl` of bytes `sel` of `text`, drawn from pen x `pen` in `line`, at canvas
-    /// scale `s`. Its device pixels reach out to the selected glyphs' ink: up and down within
-    /// `line`'s rows, as a descender can ink past the font's line, and at scale 2 sideways on a
-    /// side where that ink fits `hl` at scale 1, as a glyph can ink a device column past its
-    /// advance at `s`.
+    /// The highlight `hl` of bytes `sel`, its device pixels widened to the selected glyphs' ink: up
+    /// and down within `line`'s rows, and at scale 2 sideways where that ink fits `hl` at scale 1.
     #[expect(clippy::too_many_arguments)]
     pub fn highlight<'a>(
         &self,
@@ -3040,8 +2968,7 @@ impl TextRenderer {
         h
     }
 
-    /// Whether `ch` inks the column at its pen at scale 1, so a highlight from that pen widens a
-    /// pixel left of it.
+    /// At scale 1; a highlight from that pen then widens a pixel left of it.
     #[cfg(test)]
     pub(crate) fn inks_at_pen(&self, ch: char, px: u32) -> bool {
         self.with_glyph(ch, false, px, 1, |g| g.ink_span())
@@ -3049,9 +2976,8 @@ impl TextRenderer {
             .is_some_and(|(l, _)| l == 0)
     }
 
-    /// Draw `h`'s selected glyphs in `color` where their ink passes `h.rect` into `h.dev`, within
-    /// `clip`. Only the selected glyphs draw there, so a neighbour's ink in those device pixels
-    /// keeps the text colour and a pixel both ink takes `color`.
+    /// Draws `h`'s selected glyphs in `color` where their ink passes `h.rect` into `h.dev`. Only
+    /// they draw there, so a neighbour's ink keeps the text colour.
     pub fn draw_overhang(&self, c: &mut Canvas, h: &Highlight, clip: Rect, color: Color) {
         let (s, r, d) = (h.s, h.rect, h.dev);
         let Some(baseline) = h.baseline.filter(|_| d != r.scaled(s)) else {
@@ -3077,11 +3003,9 @@ impl TextRenderer {
         }
     }
 
-    /// Draw `text` from pen x `pen` on `baseline`, clipped to `clip`. At canvas scale `s` glyphs
-    /// rasterize at `s * size_px` and each word keeps the logical width carets are measured
-    /// against, its glyphs placed by [`TextRenderer::pens`]. A glyph there can ink wider than `s`
-    /// times itself at `size_px`, so one whose ink fits `clip` at scale 1 but would leave it moves
-    /// back inside.
+    /// At canvas scale `s` glyphs rasterize at `s * size_px` and each word keeps the logical width
+    /// carets are measured against ([`TextRenderer::pens`]). A glyph whose ink fits `clip` at scale
+    /// 1 but would leave it at `s` moves back inside.
     #[expect(clippy::too_many_arguments)]
     pub fn draw_run(
         &self,
@@ -3099,9 +3023,9 @@ impl TextRenderer {
         );
     }
 
-    /// [`TextRenderer::draw_run`] clipped to `clip`, with glyphs kept inside `line`, the rect the
-    /// text was laid in, and ink outside it noted for [`crate::pins::clipped_ink`]. Draws that share
-    /// `line` place every glyph alike whatever their clips. Whether it left a colour glyph out.
+    /// Glyphs stay inside `line`, the rect the text was laid in, and ink outside it is noted for
+    /// [`crate::pins::clipped_ink`]. Draws that share `line` place every glyph alike whatever their
+    /// clips. Returns whether it left a colour glyph out.
     #[expect(clippy::too_many_arguments)]
     fn draw_line(
         &self,
@@ -3121,8 +3045,7 @@ impl TextRenderer {
         )
     }
 
-    /// [`TextRenderer::draw_line`] drawing only the glyphs of `text` starting at bytes `part`,
-    /// each where the whole line places it.
+    /// Only the glyphs of `text` starting at bytes `part`, each where the whole line places it.
     #[expect(clippy::too_many_arguments)]
     pub(crate) fn draw_part(
         &self,

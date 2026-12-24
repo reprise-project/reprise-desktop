@@ -5,8 +5,7 @@ use crate::pieart::{KEY, PIE_H, PIE_W, Slice};
 use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
 
-/// What the General page of a mounted drive says, already worded. The drive's space is read off
-/// its file system, so nothing on the page walks the files on it.
+/// Already worded. The space is read off the file system, so nothing walks the drive's files.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DriveFacts {
     pub type_name: String,
@@ -14,14 +13,12 @@ pub struct DriveFacts {
     pub used: String,
     pub free: String,
     pub capacity: String,
-    /// The bytes used and the drive's size, which the pie shares out; no pie at size 0.
+    /// Used and total; no pie at size 0.
     pub space: (u64, u64),
-    /// The block device, `/dev/...`.
     pub device: String,
-    /// A removable drive: the page offers Eject.
+    /// Whether the page offers Eject.
     pub eject: bool,
-    /// The volume's label, for a drive whose label can change: the name row is a field holding
-    /// it.
+    /// The volume's label where it can change, which makes the name row a field.
     pub label: Option<String>,
 }
 
@@ -35,15 +32,11 @@ const DRIVE_VALUE_X: i32 = 115;
 const DRIVE_SEPS: [i32; 3] = [81, 161, 220];
 const DRIVE_BLOCKS: [i32; 3] = [94, 174, 233];
 const DRIVE_PITCH: i32 = 21;
-/// The Used and Free labels sit right of their key squares, which stand a pixel above the text.
 const KEY_GAP: i32 = 6;
 const KEY_DY: i32 = 1;
 const PIE_Y: i32 = 255;
 const EJECT_X: i32 = 265;
 
-/// Only the label of a drive that takes one can be changed. A drive with a size gets the pie,
-/// centred under the Capacity row, and key squares before the Used and Free labels; a removable
-/// drive gets Eject beside the pie.
 pub fn drive_page(facts: &DriveFacts, name: &str, icon: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::picture(

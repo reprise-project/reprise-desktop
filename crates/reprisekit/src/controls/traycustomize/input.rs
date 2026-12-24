@@ -6,7 +6,7 @@ use super::layout::Layout;
 use super::{Event, Focus, Hit, TAB_ORDER, TrayCustomize, redraw_if};
 
 impl TrayCustomize {
-    /// Press part `f`; nothing when it is greyed.
+    /// Nothing when `f` is greyed.
     fn press(&mut self, f: Focus) -> Event {
         if !self.focusable(f) {
             return Event::None;
@@ -32,7 +32,7 @@ impl TrayCustomize {
         }
     }
 
-    /// A key for the combo, open or focused: a pick takes effect on the selected entry at once.
+    /// A pick takes effect on the selected entry at once.
     fn combo_key(&mut self, key: form::Key) -> Event {
         match self.combo.key(key) {
             combo::Act::Picked(i) => {
@@ -128,9 +128,8 @@ impl TrayCustomize {
         }
     }
 
-    /// The wheel turned `rows` rows over `hit`: the list scrolls, and while the page scrolls,
-    /// the page does off the list or where the list stops. Nothing while a combo is open. True
-    /// when anything moved.
+    /// The list scrolls, and the page off the list or where the list stops. Nothing while a combo
+    /// is open. True when anything moved.
     pub fn wheel(&mut self, hit: Option<Hit>, rows: i32) -> bool {
         if self.combo.open.is_some() {
             return false;
@@ -143,7 +142,6 @@ impl TrayCustomize {
         self.scroll_page_to(to)
     }
 
-    /// Scroll the list by `rows` slots.
     pub fn scroll(&mut self, rows: i32) -> bool {
         let slots = self.slots();
         let max = self.max_top(&slots, self.body_height()) as i32;
@@ -153,7 +151,6 @@ impl TrayCustomize {
         moved
     }
 
-    /// A pointer press on `hit`.
     pub fn click(&mut self, hit: Option<Hit>) -> Event {
         if self.combo.open.is_some() {
             match hit {
@@ -211,8 +208,7 @@ impl TrayCustomize {
         }
     }
 
-    /// A press on push button or box `f`: a live one draws pressed until
-    /// the release.
+    /// A live push button or box draws pressed until the release.
     fn arm(&mut self, f: Focus) -> Event {
         if !self.focusable(f) {
             return Event::None;
@@ -224,7 +220,6 @@ impl TrayCustomize {
         Event::Redraw
     }
 
-    /// Whether the pointer holds a push button, the box, a thumb or the page's arrow.
     pub fn holding(&self) -> bool {
         self.pointer.holding()
             || self.thumb.holding()
@@ -233,20 +228,18 @@ impl TrayCustomize {
             || self.page_scroll.ticking()
     }
 
-    /// Whether the page's arrow is held: the host sends [`TrayCustomize::tick`] until the
-    /// release.
+    /// While the page's arrow is held the host sends [`TrayCustomize::tick`].
     pub fn ticking(&self) -> bool {
         self.page_scroll.ticking()
     }
 
-    /// A host tick at `now`: a held page arrow steps once it repeats.
+    /// A held page arrow steps once it repeats.
     pub fn tick(&mut self, now: std::time::Instant) -> Event {
         let to = self.page_scroll.tick(now);
         redraw_if(to.is_some_and(|to| self.scroll_page_to(to)))
     }
 
-    /// The pointer at `y` with a thumb held: its list or the page follows. `None`
-    /// with none held.
+    /// `None` with no thumb held.
     pub fn drag(&mut self, lay: &Layout, y: i32) -> Option<Event> {
         if let (Some(bar), true) = (lay.page_bar, self.page_scroll.holding()) {
             let g = self.page_geo();
@@ -280,9 +273,7 @@ impl TrayCustomize {
         }
     }
 
-    /// The pointer moved over `hit`: a held push button draws pressed
-    /// only while the pointer is on it. With nothing held, the button,
-    /// box, link or page combo under it draws hot.
+    /// A held push button draws pressed only while the pointer is on it.
     pub fn motion(&mut self, hit: Option<Hit>) -> Event {
         let held = self.pointer.holding();
         let mut changed = self.pointer.motion(Self::button(hit));
@@ -310,15 +301,13 @@ impl TrayCustomize {
         redraw_if(changed)
     }
 
-    /// The pointer left the dialog: nothing stays hot.
     pub fn leave(&mut self) -> Event {
         let changed =
             self.pointer.leave() | self.hot_row.take().is_some() | self.page_scroll.leave();
         redraw_if(changed)
     }
 
-    /// The pointer let go over `hit`: the held push button or box acts if
-    /// the release lands on it. A held thumb lets go.
+    /// The held push button or box acts if the release lands on it.
     pub fn release(&mut self, hit: Option<Hit>) -> Event {
         if self.thumb.release() | self.combo_thumb.release() | self.page_scroll.release() {
             return Event::Redraw;

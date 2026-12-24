@@ -1,32 +1,23 @@
-//! The Views button's icon, from the PNGs in [`icons`]: a small window, navy title strip over a
-//! white body holding a 2x2 grid of coloured tiles. It comes in two
-//! sizes: 24x24 for Explorer's big toolbar and 16x16 for the file
-//! dialog's small one. A host draws it when the icon theme carries no
-//! view icon of its own.
+//! The Views button's icon, for a host whose icon theme has none of its own: 24x24 for Explorer's
+//! big toolbar, 16x16 for the file dialog's small one.
 
 use crate::art::icons;
 use crate::raster::Canvas;
 
-/// The 24x24 icon, transparent around the window: it spans x 2..=21,
-/// y 3..=20; each tile is 6x5 with a 2 px gutter.
 pub fn draw24() -> Canvas {
     icons::VIEWS_24.canvas()
 }
 
-/// The 16x16 icon, transparent around the window: it spans x 1..=14,
-/// y 1..=14; each tile is 4x3 with a 2 px gutter.
 pub fn draw16() -> Canvas {
     icons::VIEWS_16.canvas()
 }
 
-/// [`draw16`] on a canvas at `scale`, for a host drawing in device pixels.
 pub fn draw16_at(scale: i32) -> Canvas {
     icons::VIEWS_16.canvas_at(scale)
 }
 
-/// [`draw24`] `px` logical px across on a canvas at `scale`: the big strip's icon grown with the
-/// text. Drawn at the whole multiple of 24 px at or above `px * scale` device px, then
-/// box-resampled down to it.
+/// [`draw24`] `px` logical px across: the big strip's icon grown with the text, box-resampled from
+/// the whole multiple of 24 px at or above it.
 pub fn draw24_grown(px: i32, scale: i32) -> Canvas {
     let s = scale.max(1);
     let dev = px.max(1) * s;
@@ -40,8 +31,8 @@ pub fn draw24_grown(px: i32, scale: i32) -> Canvas {
     sized.at_scale(s)
 }
 
-/// [`draw16`] at the whole multiple of 16 px nearest `px`, at least 1: the small strip's icon
-/// grown with the text and the scale.
+/// [`draw16`] at the whole multiple of 16 px nearest `px`: the small strip's icon grown with the
+/// text.
 pub fn draw16_near(px: i32) -> Canvas {
     draw16_at(((px + 8) / 16).max(1))
 }

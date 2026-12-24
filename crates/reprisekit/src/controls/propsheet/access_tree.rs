@@ -8,11 +8,8 @@ use accesskit::{NodeId, Role};
 use super::{Nav, PropSheet};
 
 impl PropSheet {
-    /// The sheet's `access` part: the open page as a panel named by its tab or item, or its label
-    /// when filtered out, its controls under a scroll view while the page scrolls, then the tabs,
-    /// or the nav row or search field and page list, then the sheet's buttons. While the list
-    /// rests on a link the page is named after the link and holds only the line saying Enter
-    /// starts it. Returns the panel and the focus.
+    /// Returns the panel and the focus. While the list rests on a link, the panel is named after
+    /// the link and holds only the line saying Enter starts it.
     pub fn access(
         &self,
         tree: &mut Tree,
@@ -93,8 +90,7 @@ impl PropSheet {
         (panel, address.or(field).or(nav).or(focus))
     }
 
-    /// [`Tree::unnamed`] on each page in turn, each entry led by its page's label: a test's check
-    /// that every control a sheet shows has a name. It turns pages without their switch hooks.
+    /// For tests: [`Tree::unnamed`] on each page in turn, without its switch hooks.
     pub fn unnamed(&mut self, text: &TextRenderer, px: u32) -> Vec<String> {
         let open = self.tabs.open;
         let mut found = Vec::new();

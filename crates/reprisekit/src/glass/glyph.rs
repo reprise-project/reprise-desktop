@@ -1,5 +1,4 @@
-//! The glyphs Glass draws from shapes, each a [`Mark`]: pieces (rects, polygons, lines, rings) in design
-//! pixels, painted at any scale by pixel coverage and outlined by growing them.
+//! The glyphs Glass draws from shapes, as [`Mark`]s in design px that paint at any scale.
 
 use std::borrow::Cow;
 
@@ -20,8 +19,7 @@ pub enum Piece {
     Rect(f64, f64, f64, f64),
     Poly(Cow<'static, [(f64, f64)]>),
     Line(Cow<'static, [(f64, f64)]>, f64),
-    /// A circle round (cx, cy), radius r to the middle of its stroke, the
-    /// stroke this wide.
+    /// Centre x and y, radius to the middle of the stroke, stroke width.
     Ring(f64, f64, f64, f64),
 }
 
@@ -35,8 +33,7 @@ pub struct Mark {
 const GRID: i32 = 8;
 
 impl Mark {
-    /// How far (`x`, `y`) lies outside the mark, in design px; less than
-    /// 0 inside it.
+    /// How far (`x`, `y`) lies outside the mark, in design px; below 0 inside it.
     pub fn dist(&self, x: f64, y: f64) -> f64 {
         self.pieces
             .iter()
@@ -44,10 +41,8 @@ impl Mark {
             .fold(f64::INFINITY, f64::min)
     }
 
-    /// How much of the device pixel at (`x`, `y`) from the mark's top
-    /// left, at `d` device px per design px, the mark grown by `grow`
-    /// design px covers, 0..1: 1 for a pixel wholly inside a whole-pixel
-    /// edge at d=1, partial where an edge slants or curves through it.
+    /// How much of device pixel (`x`, `y`), at `d` device px per design px, the mark covers when
+    /// grown by `grow` design px, 0..1.
     pub fn cover(&self, x: i32, y: i32, d: i32, grow: f64) -> f64 {
         let k = f64::from(d);
         let reach = std::f64::consts::FRAC_1_SQRT_2 / k;
@@ -68,9 +63,7 @@ impl Mark {
         hits as f64 / f64::from(GRID * GRID)
     }
 
-    /// The mark painted at `d`: each pixel `ink` at its middle, as design
-    /// columns and rows (0 the first one's middle, [`centre`]), at the
-    /// mark's cover.
+    /// `ink` takes a pixel's design column and row, 0 being the first one's middle ([`centre`]).
     pub fn canvas(&self, d: i32, ink: impl Fn(f64, f64) -> Px) -> Canvas {
         draw(self.w, self.h, d, |x, y| {
             let (x, y) = (x as i32, y as i32);
@@ -120,7 +113,7 @@ fn segment(x: f64, y: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
     (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
 }
 
-/// The Square frame's ? hook in its 10x10 box, drawn 1.2 px wide.
+/// The Square frame's ? hook in its 10x10 box.
 const HOOK: [(f64, f64); 8] = [
     (2.5, 2.9),
     (2.6, 2.3),
@@ -132,7 +125,7 @@ const HOOK: [(f64, f64); 8] = [
     (4.5, 7.9),
 ];
 
-/// The Rounded frame's ? hook, drawn 2 px wide from 5 px left of its cell's middle column.
+/// The Rounded frame's ? hook, from 5 px left of its cell's middle column.
 const BOLD_HOOK: [(f64, f64); 10] = [
     (4.0, 2.6),
     (4.3, 1.8),
@@ -146,7 +139,7 @@ const BOLD_HOOK: [(f64, f64); 10] = [
     (6.0, 6.9),
 ];
 
-/// `v` design px grown `f` times, to the nearest whole px: a grown glyph's sizes and stroke widths.
+/// `v` design px grown `f` times, in whole px.
 fn whole(v: f64, f: f64) -> f64 {
     (v * f).round()
 }
@@ -175,9 +168,7 @@ fn fit(w: f64, h: f64, pieces: Vec<Piece>) -> Mark {
     }
 }
 
-/// `g`'s lines in its 10x10 box (the Square frame's) grown `f` times, each line [`whole`] px wide.
-/// Minimize is a bar across the middle, maximize a square, restore a square 8 px wide in front of a
-/// second one up and to the right, close an X corner to corner, ? a hook over a dot.
+/// `g` in the Square frame's 10x10 box grown `f` times.
 pub fn lines(g: Glyph, f: f64) -> Mark {
     let (w, t) = (whole(10.0, f), whole(1.0, f));
     let o = whole(2.0, f);
@@ -243,10 +234,8 @@ pub fn bold_column(f: f64) -> i32 {
     whole(6.0, f) as i32
 }
 
-/// `g`'s bold shape on the Rounded frame grown `f` times, each stroke [`whole`] px wide, and the
-/// restored strip's row its middle lies on (a maximized strip lays it a row higher). Minimize is a
-/// 10x3 bar, maximize a 10x8 window framed 2 px, restore that window 8 px wide before a 1 px one up
-/// and to the right, close an X of strokes 3 px across, ? a 2 px hook over a dot.
+/// `g` as the Rounded frame draws it grown `f` times, and the restored strip's row its middle lies
+/// on (a maximized strip lays it a row higher).
 pub fn bold(g: Glyph, f: f64) -> (f64, Mark) {
     let s = |v: f64| whole(v, f);
     let c = f64::from(bold_column(f));
@@ -438,7 +427,6 @@ mod tests {
         }
     }
 
-    /// The whole pixels a mark covers at 1 in column `x`, from row 0 down, before the first gap.
     fn run_down(m: &Mark, x: i32) -> i32 {
         (0..m.h)
             .take_while(|&y| m.cover(x, y, 1, 0.0) == 1.0)

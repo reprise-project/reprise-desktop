@@ -1,9 +1,5 @@
-//! A list header through the style's [`Part::HeaderItem`],
-//! [`Part::HeaderFiller`] and [`Part::HeaderSortArrow`]: each drawer
-//! returns `None` or `false` when the style lacks its part, so the
-//! forwarder in [`crate::look::widgets::header`] falls back to Classic.
-//!
-//! Rects are device px (already scaled by `p.s`).
+//! A list header through the style's [`Part::HeaderItem`], [`Part::HeaderFiller`] and
+//! [`Part::HeaderSortArrow`]. Rects are device px, already scaled by `p.s`.
 
 use crate::look::Paint;
 use crate::pointer::Interaction;
@@ -19,12 +15,11 @@ pub fn draw_strip(st: &Style, c: &mut Canvas, p: &Paint, r: Rect) -> bool {
     true
 }
 
-/// How much further in a sorted column's title sits, beside its arrow.
+/// How much further in a sorted column's title sits, for its arrow.
 const SORTED_DX: i32 = 3;
 
-/// One column's item in its state for `ptr`, a `sorted` column at rest
-/// in the part's Checked frame where it has one; the rect its title goes
-/// in ([`title_rect`]).
+/// A `sorted` column at rest wears the part's Checked frame where it has one. Returns
+/// [`title_rect`].
 pub fn draw_item(
     st: &Style,
     c: &mut Canvas,
@@ -39,9 +34,6 @@ pub fn draw_item(
     title_rect(st, p, r, ptr, sorted)
 }
 
-/// The rect an item's title goes in: the part's content rect,
-/// [`SORTED_DX`] further in on a `sorted` column whose arrow follows its
-/// title, and a pixel down and right while held.
 pub fn title_rect(st: &Style, p: &Paint, r: Rect, ptr: Interaction, sorted: bool) -> Option<Rect> {
     let img = st.part(Part::HeaderItem)?;
     let state = item_state(img.states.contains(&State::Checked), ptr, sorted);
@@ -69,13 +61,9 @@ pub fn sort_arrow_width(st: &Style) -> Option<i32> {
         .map(|img| img.frame(State::Normal).width / img.scale)
 }
 
-/// The sort arrow with its left edge at `x`, over the header `header`:
-/// the frame is the header's height at 100% text and carries the arrow on
-/// its rows, the rising one in its Normal frame and the falling one in
-/// Checked. A header grown with the text centres the frame down it, but
-/// for an arrow over the title, which keeps to the header's top. Over an
-/// item held for `ptr` it takes the held title's ink where the style has
-/// one.
+/// `x` is the arrow's left edge. The part's frame is as tall as a header at 100% text and carries
+/// the arrow on its rows, rising in Normal and falling in Checked. A taller header centres it, but
+/// an arrow over the title keeps to the top.
 pub fn draw_sort_arrow(
     st: &Style,
     c: &mut Canvas,
@@ -119,7 +107,7 @@ mod tests {
     use crate::pointer::Interaction;
     use crate::raster::{Canvas, EdgeStyle, Rect};
 
-    /// The header's height under Blue, every frame's own.
+    /// Every Blue header frame's height.
     const H: i32 = 20;
 
     fn item(v: Variant, w: i32, ptr: Interaction) -> Canvas {
@@ -156,9 +144,6 @@ mod tests {
         (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF)
     }
 
-    /// At rest a navy, olive green or silver column is flat over three
-    /// rows darkening to its bottom, with its divider down the last two
-    /// columns from row 3 to row 15, at every width.
     #[test]
     fn a_blue_column_at_rest_ends_in_its_divider() {
         for v in [
@@ -184,9 +169,6 @@ mod tests {
         }
     }
 
-    /// At rest a Slate, Sapphire, Obsidian, Ember, Cobalt or Carbon column is
-    /// flat over one darker row, its divider one column down its last from
-    /// row 3 to row 15, fading out over rows 2 and 16, at every width.
     #[test]
     fn a_later_scheme_column_at_rest_ends_in_a_one_column_divider() {
         for v in [
@@ -224,9 +206,6 @@ mod tests {
         }
     }
 
-    /// Under the pointer a navy, olive green or silver column pales, its
-    /// divider goes and the bottom three rows light up as a band whose
-    /// bottom-left corner is rounded.
     #[test]
     fn a_blue_column_under_the_pointer_lights_its_band() {
         for v in [
@@ -252,9 +231,6 @@ mod tests {
         }
     }
 
-    /// Under the pointer a Slate, Sapphire, Obsidian, Ember, Cobalt or Carbon
-    /// column pales and keeps its divider, over a flat band above its bottom
-    /// row.
     #[test]
     fn a_later_scheme_column_under_the_pointer_lights_a_flat_band() {
         for v in [
@@ -282,8 +258,6 @@ mod tests {
         }
     }
 
-    /// Held, a column sinks into an outline with a shadow along its top
-    /// and left, and its title's box moves a pixel down and right.
     #[test]
     fn a_blue_column_held_sinks() {
         for v in Variant::ALL {
@@ -329,9 +303,6 @@ mod tests {
         }
     }
 
-    /// The arrow is 9 px wide on the header's rows 7 to 11: rising, a
-    /// whole pixel on top widening to all nine; falling, upside down. It
-    /// inks in the scheme's `gray_text`.
     #[test]
     fn a_blue_sort_arrow_rises_and_falls() {
         for v in Variant::ALL {
@@ -371,9 +342,7 @@ mod tests {
         }
     }
 
-    /// At paint scale 2 the header is drawn again at 2: the lit band's
-    /// rounded corner and the arrow's sides come out smooth rather than
-    /// as the scale-1 drawing doubled.
+    /// Not doubled: the lit band's rounded corner and the arrow's sides come out smooth.
     #[test]
     fn a_blue_header_is_redrawn_at_paint_scale_2() {
         let theme = blue_theme(Variant::Blue);

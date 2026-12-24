@@ -34,7 +34,6 @@ fn lay() -> Layout {
     layout(Rect::new(0, 0, ROW_W, height(&cm)), &cm)
 }
 
-/// Control Panel > Network > Network Connections.
 fn trail() -> NavRow {
     let mut nr = NavRow::default();
     let crumb = |label: &str| Crumb {
@@ -335,7 +334,7 @@ fn access_names_the_splitter_only_in_the_split_layout() {
     }
 }
 
-/// The glass's own blue, which the row lies over.
+/// The glass under the row.
 const GLASS: Color = Color::rgb(0x23, 0x60, 0x9C);
 
 fn drawn(theme: &Theme, nr: &NavRow, focus: Option<Focus>, s: i32) -> Canvas {

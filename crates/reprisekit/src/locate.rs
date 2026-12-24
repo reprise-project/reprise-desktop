@@ -1,5 +1,4 @@
-//! The rings that show where the pointer is: two rings grow out from it one after the other and
-//! fade, in the look's highlight colour edged in white so they read on any background.
+//! The rings that show where the pointer is, edged in white so they read on any background.
 
 use crate::raster::Canvas;
 use crate::shape::{self, CLEAR, Px, premul};
@@ -10,16 +9,16 @@ pub const SIZE: i32 = 88;
 
 const R_MIN: f64 = 6.0;
 const R_MAX: f64 = 40.0;
-/// Half the coloured band's width, and the white edge on each side of it.
+/// Half the coloured band's width, and the white edge on each side.
 const BAND: f64 = 1.5;
 const EDGE: f64 = 1.0;
-/// When each ring starts, as a share of the whole animation, and the share it takes to grow.
+/// When each ring starts, and how long it grows, as shares of the whole animation.
 const STARTS: [f64; 2] = [0.0, 0.3];
 const GROW: f64 = 0.7;
 
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-/// Each ring shown `t` (0 to 1) into the animation: its radius and its opacity.
+/// Each visible ring's radius and opacity at `t` (0 to 1).
 fn shown(t: f64) -> Vec<(f64, f64)> {
     STARTS
         .iter()
@@ -33,7 +32,7 @@ fn shown(t: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// The rings `t` (0 to 1) into the animation in `accent`, [`SIZE`] square painted at `d`.
+/// `t` runs 0 to 1; the canvas is [`SIZE`] square at scale `d`.
 pub fn rings(t: f64, accent: Color, d: i32) -> Canvas {
     let rings = shown(t);
     let k = f64::from(d.max(1));

@@ -1,5 +1,4 @@
-//! Every string id in the workspace is in its crate's English `.ftl`, every id there is used, and
-//! a translation uses only its English message's variables: scripts/i18n-check holds the logic.
+//! scripts/i18n-check holds the logic.
 
 use std::path::Path;
 use std::process::Command;

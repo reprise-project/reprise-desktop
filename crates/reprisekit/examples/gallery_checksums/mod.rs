@@ -1,5 +1,4 @@
-//! A file's Checksums page in Classic, Blue and Glass light and dark, calculating and done with a
-//! matching hash pasted, written to `target/reprisekit-gallery-checksums@<scale>.png`.
+//! A file's Checksums page, calculating and done with a matching hash pasted.
 
 use crate::interfaces;
 use reprisekit::controls::filesheet::{self, SumsState};

@@ -1,8 +1,5 @@
-//! Screen savers: what each one shows and how it moves, stepped by the host and drawn into a
-//! canvas of any size.
-//! Time moves in fixed steps of [`STEP_MS`], so a saver looks the same
-//! whatever rate the host draws at: [`Saver::advance`] takes the
-//! milliseconds that passed and runs as many steps as fit.
+//! Screen savers, drawn into a canvas of any size. Time moves in fixed steps of [`STEP_MS`], so a
+//! saver looks the same whatever rate the host draws at.
 
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
@@ -64,13 +61,11 @@ impl Kind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
-    /// 1 to 10: how fast Starfield, Mystify and the logo move; 5 is the
-    /// usual pace.
+    /// 1 to 10, 5 the usual pace: Starfield, Mystify and the logo.
     pub speed: u32,
     pub stars: u32,
     pub shapes: u32,
-    /// Mystify and the logo: the colours change as they go (Mystify's
-    /// slowly, the logo's at each bounce); off keeps the first ones.
+    /// Mystify's colours change slowly, the logo's at each bounce; off keeps the first ones.
     pub cycle_colors: bool,
     pub photo_seconds: u32,
 }
@@ -109,7 +104,7 @@ impl Options {
     }
 }
 
-/// xorshift32: the savers' randomness, the same for the same seed.
+/// xorshift32, the same for the same seed.
 #[derive(Clone, Debug)]
 pub(crate) struct Rng(u32);
 
@@ -132,8 +127,7 @@ impl Rng {
     }
 }
 
-/// A star: where it points from the middle (`x`, `y` in -1..1) and how
-/// far off it is (`z`, 1 far to 0 at the eye).
+/// `x` and `y` point from the middle (-1..1), `z` is how far off it is: 1 far, 0 at the eye.
 #[derive(Clone, Debug)]
 struct Star {
     x: f32,
@@ -152,8 +146,7 @@ struct Shape {
     history: Vec<[(f32, f32); 4]>,
 }
 
-/// A bar from `from` to `to`, `width` wide, squared off half a width past each end: a star is a
-/// bar of no length, a square centred on its spot.
+/// A bar squared off half a width past each end; a star is one of no length.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
     pub from: (f32, f32),
@@ -162,7 +155,7 @@ pub struct Mark {
     pub color: Color,
 }
 
-/// [`Saver::marks`]: a star or line is one unit wide per this many units of height, at least 1.
+/// A star or line is one unit wide per this many units of height, at least 1.
 const MARK_UNIT_PER: f32 = 540.0;
 
 /// The no-pictures line's grey.
@@ -184,10 +177,9 @@ struct Photos {
     fade_ms: u64,
     held_ms: u64,
     asked: bool,
-    /// The last round brought no picture ([`Saver::photo_missed`]): the next waits a hold.
+    /// The last round brought no picture, so the next waits a hold.
     missed: bool,
-    /// The line saying why there is no picture, in device px ([`Saver::no_photos`],
-    /// [`Saver::no_heic_decoder`]).
+    /// Why there is no picture, in device px.
     note: Option<Canvas>,
 }
 
@@ -313,8 +305,8 @@ impl Saver {
         }
     }
 
-    /// This saver for a host showing it at `scale` device pixels a unit: [`Saver::logo`] is drawn
-    /// that much larger and Photos asks for pictures that much larger. Positions stay in units.
+    /// For a host at `scale` device px a unit: [`Saver::logo`] and the pictures Photos asks for are
+    /// that much larger. Positions stay in units.
     pub fn at_scale(mut self, text: &TextRenderer, scale: i32) -> Saver {
         self.scale = scale.max(1);
         if let Scene::Logo { word, .. } = &mut self.scene {
@@ -332,14 +324,13 @@ impl Saver {
     }
 
     pub fn advance(&mut self, ms: u64) {
-        // Photos counts its hold whole: the host sleeps through it in one wait.
+        // Counted whole: the host sleeps through a Photos hold in one wait.
         if let Scene::Photos(p) = &mut self.scene {
             p.pass(ms);
             return;
         }
         self.carry += ms;
-        // A host that stalled for long (a suspend) skips ahead rather
-        // than replaying every step.
+        // After a long stall (a suspend) it skips ahead instead of replaying every step.
         let steps = (self.carry / STEP_MS).min(60);
         self.carry %= STEP_MS;
         for _ in 0..steps {
@@ -441,14 +432,13 @@ impl Saver {
         }
     }
 
-    /// The picture asked for came and its host shows it as a buffer of its own: only its fade and
-    /// hold run here, and [`Saver::draw`] leaves it out.
+    /// The picture is a buffer of the host's: only its fade and hold run here, and [`Saver::draw`]
+    /// leaves it out.
     pub fn photo_shown_by_host(&mut self) {
         self.push_photo(Canvas::new(0, 0));
     }
 
-    /// The picture asked for did not come (none decoded, or the folder is empty): the next is
-    /// asked for one hold later, whether or not a picture is up.
+    /// None decoded, or the folder is empty: the next is asked for one hold later.
     pub fn photo_missed(&mut self) {
         if let Scene::Photos(p) = &mut self.scene {
             p.asked = false;
@@ -457,8 +447,7 @@ impl Saver {
         }
     }
 
-    /// Photos found no pictures in `folder` (None when there is no Pictures folder either): the
-    /// saver says so in one grey line in the middle instead of staying black.
+    /// Shows a grey line saying so. `folder` is None when there is no Pictures folder.
     pub fn no_photos(&mut self, text: &TextRenderer, folder: Option<&str>) {
         let line = match folder {
             Some(f) => tr!("saver-no-pictures-in", folder = f),
@@ -467,8 +456,8 @@ impl Saver {
         self.say(text, &line);
     }
 
-    /// Photos found HEICs alone and their decoder, an optional library, is not installed: the line
-    /// says what to install.
+    /// Photos found only HEICs and their optional decoder is not installed: the line says what to
+    /// install.
     pub fn no_heic_decoder(&mut self, text: &TextRenderer) {
         self.say(text, &tr!("saver-no-heic-decoder"));
     }
@@ -481,8 +470,7 @@ impl Saver {
         }
     }
 
-    /// The line [`Saver::no_photos`] or [`Saver::no_heic_decoder`] set, in device px at
-    /// [`Saver::scale`]; the compositor shows it as one buffer at [`Saver::note_at`].
+    /// The no-pictures line in device px, shown as one buffer at [`Saver::note_at`].
     pub fn note(&self) -> Option<&Canvas> {
         match &self.scene {
             Scene::Photos(p) => p.note.as_ref(),
@@ -490,7 +478,7 @@ impl Saver {
         }
     }
 
-    /// Where [`Saver::note`] sits, in units: centred.
+    /// In units, centred.
     pub fn note_at(&self) -> Option<(i32, i32)> {
         let n = self.note()?;
         let s = self.scale;
@@ -498,9 +486,8 @@ impl Saver {
         Some(((self.w as i32 - w) / 2, (self.h as i32 - h) / 2))
     }
 
-    /// Photos: how far the picture fading in is, 0 to 1; None while none
-    /// fades. The compositor shows the pictures as two buffers and moves
-    /// only the upper one's opacity.
+    /// Photos: 0 to 1, None while none fades. The compositor shows two buffers and moves only the
+    /// upper one's opacity.
     pub fn photo_fade(&self) -> Option<f32> {
         let Scene::Photos(p) = &self.scene else {
             return None;
@@ -522,9 +509,8 @@ impl Saver {
             .then(|| photo_ms.saturating_sub(p.held_ms).max(STEP_MS))
     }
 
-    /// The logo: its wordmark in its colour, on black, in device pixels at [`Saver::scale`]. The
-    /// compositor moves one buffer to [`Saver::logo_at`] and uploads the word again only when
-    /// [`Saver::logo_color`] changes.
+    /// On black, in device px. The compositor moves this buffer to [`Saver::logo_at`] and uploads
+    /// it again only when [`Saver::logo_color`] changes.
     pub fn logo(&self) -> Option<Canvas> {
         match &self.scene {
             Scene::Logo { word, color, .. } => Some(tint(word, LOGO_COLORS[*color])),
@@ -546,8 +532,8 @@ impl Saver {
         }
     }
 
-    /// Starfield and Mystify as strokes for a GPU host, in the saver's units, bottom first: a star
-    /// is a square on its spot, a Mystify edge a bar between two corners. Other savers have none.
+    /// Starfield and Mystify as strokes for a GPU host, in units, bottom first; empty for the
+    /// others.
     pub fn marks(&self) -> Vec<Mark> {
         let (w, h) = (self.w as f32, self.h as f32);
         let unit = (h / MARK_UNIT_PER).max(1.0);
@@ -640,7 +626,7 @@ fn star_color(s: &Star) -> Color {
     Color::rgb(level, level, level)
 }
 
-/// A shape's outline now, then every `TRAIL_GAP`th one before it.
+/// The outline now, then every `TRAIL_GAP`th one before it.
 fn outlines(s: &Shape) -> impl Iterator<Item = &[(f32, f32); 4]> {
     std::iter::once(&s.at).chain(
         s.history
@@ -702,13 +688,12 @@ fn logo_size(h: u32) -> u32 {
     (h / 9).max(8)
 }
 
-/// The no-pictures line's size on an output whose shorter side is `side` units.
+/// `side` is the output's shorter side, in units.
 fn note_size(side: u32) -> u32 {
     (side / 40).max(9)
 }
 
-/// `line` in grey at `size_px` in units, cut to `max_w` units with an ellipsis, drawn at `scale`
-/// and returned as a canvas of its device pixels.
+/// `size_px` and `max_w` are in units; the canvas holds device px at `scale`.
 fn line_canvas(text: &TextRenderer, line: &str, size_px: u32, max_w: i32, scale: i32) -> Canvas {
     let pad = (size_px / 2) as i32;
     let room = (max_w - 2 * pad).max(1);
@@ -734,7 +719,7 @@ fn line_canvas(text: &TextRenderer, line: &str, size_px: u32, max_w: i32, scale:
     Canvas::from_pixels(dw, dh, c.pixels)
 }
 
-/// The wordmark at `size_px` in units, drawn at `scale` and returned as a canvas of its device pixels.
+/// `size_px` is in units; the canvas holds device px at `scale`.
 pub fn wordmark(text: &TextRenderer, size_px: u32, scale: i32) -> Canvas {
     let pad = (size_px / 4) as i32;
     let w = text.measure(WORDMARK, true, size_px) + 2 * pad;
@@ -770,7 +755,7 @@ pub fn fit(src: &Canvas, w: u32, h: u32) -> Canvas {
     })
 }
 
-/// [`fit`] for a `sw` x `sh` picture that `scaled(fw, fh)` resamples, so a decoder reads its own buffer.
+/// [`fit`] for a picture `scaled(fw, fh)` resamples, so a decoder reads its own buffer.
 pub fn fit_from(
     sw: u32,
     sh: u32,
@@ -792,7 +777,7 @@ pub fn fit_from(
     out
 }
 
-/// The size a `sw` x `sh` picture takes fitted whole into `w` x `h`.
+/// `sw` x `sh` fitted whole into `w` x `h`.
 pub fn fit_size(sw: u32, sh: u32, w: u32, h: u32) -> (u32, u32) {
     let k = (w as f32 / sw.max(1) as f32).min(h as f32 / sh.max(1) as f32);
     (
@@ -1046,7 +1031,6 @@ mod tests {
         assert_eq!(s.logo_color(), Some(0));
     }
 
-    /// The last letter of a white-on-black word as (x, y, level) for every pixel of its columns.
     fn last_letter(word: &Canvas) -> Vec<(i32, i32, u32)> {
         let (w, h) = (word.width as i32, word.height as i32);
         let ink = |x: i32| (0..h).any(|y| word.get(x, y) & 0xFF != 0);
@@ -1057,7 +1041,7 @@ mod tests {
             .collect()
     }
 
-    /// Whether every aligned 2x2 block of `px` is one level, as a scale-1 drawing doubled is.
+    /// Whether every aligned 2x2 block is one level, as in a scale-1 drawing doubled.
     fn doubled(word: &Canvas, px: &[(i32, i32, u32)]) -> bool {
         px.iter()
             .filter(|&&(x, y, _)| x % 2 == 0 && y % 2 == 0)

@@ -1,10 +1,6 @@
-//! The clipboard history popup: a flyout panel ([`crate::flyout`]) with a
-//! filter field on top, grey "Search" while empty, and a list box of what
-//! was copied, newest first. A row is a one-line text preview, or an image's size beside its
-//! picture in a row [`IMAGE_SPAN`] rows high. Typing filters the rows with `fuzzy`;
-//! Up, Down, Page Up and Page Down move the highlight, Enter picks it,
-//! Delete removes it, Escape closes. Pure: the host owns the history and
-//! acts on the events, which name a row by the `id` it was given.
+//! The clipboard history popup: a filter field over a list of what was copied, newest first. Typing
+//! filters the rows with `fuzzy`. The host owns the history and acts on the events, which name a
+//! row by its `id`.
 
 use std::time::Instant;
 
@@ -20,9 +16,9 @@ use crate::textedit::{Caret, EditKey, Preedit, TextEdit};
 use crate::theme::Theme;
 
 pub const W: i32 = 360;
-/// The list's height in text rows.
+/// In text rows.
 pub const VISIBLE: usize = 10;
-/// An image row's height in text rows.
+/// In text rows.
 pub const IMAGE_SPAN: usize = 3;
 const PAD: i32 = 4;
 pub fn empty() -> String {
@@ -35,7 +31,7 @@ pub fn filter() -> String {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    /// The host's name for the entry; events carry it back.
+    /// The host's; events carry it back.
     pub id: u64,
     pub label: String,
     /// Texts the filter searches beside the label, each alone; the host bounds them.
@@ -52,7 +48,7 @@ impl Row {
     }
 }
 
-/// The logical size an image row's picture fits in, aspect kept, at the text size of `cm`.
+/// The logical size an image row's picture fits in, aspect kept.
 pub fn picture_px(cm: &ControlMetrics) -> (i32, i32) {
     listbox::picture_px(cm, IMAGE_SPAN)
 }
@@ -87,7 +83,7 @@ pub enum Event {
     None,
     /// Put this entry on the clipboard and paste it.
     Pick(u64),
-    /// Drop this entry from the history; its row is already gone.
+    /// The row is already gone.
     Remove(u64),
     Close,
 }
@@ -125,8 +121,8 @@ impl ClipHistory {
         Some(self.rows[i].id)
     }
 
-    /// Rank the rows for the filter: history order while it is empty, else
-    /// the fuzzy matches best first. The highlight goes to the first row.
+    /// History order while the filter is empty, else best match first. The highlight goes to the
+    /// first row.
     fn refilter(&mut self) {
         let query = self.edit.text();
         self.shown = if query.is_empty() {
@@ -198,8 +194,7 @@ impl ClipHistory {
         Event::None
     }
 
-    /// Drop the highlighted row, keeping the highlight at the same place
-    /// (on the new last row when the last one went).
+    /// The highlight keeps its place, or goes to the new last row.
     fn remove_selected(&mut self) -> Event {
         let Some(at) = self.list.selected else {
             return Event::None;
@@ -224,7 +219,6 @@ impl ClipHistory {
         }
     }
 
-    /// A left click on `hit`: a row picks it, the scroll arrows and track scroll.
     pub fn click(&mut self, hit: Hit) -> Event {
         let (rows, page) = (self.list.items.len(), self.list.rows_shown(VISIBLE) as i32);
         match hit {
@@ -245,21 +239,18 @@ impl ClipHistory {
         Event::None
     }
 
-    /// The wheel turned `rows` rows ([`WHEEL_ROWS`](crate::pointer::WHEEL_ROWS)
-    /// a notch, down positive) over the panel: the list scrolls and the
-    /// highlight stays. True when the view moved.
+    /// `rows` is down positive, [`WHEEL_ROWS`](crate::pointer::WHEEL_ROWS) a notch. The highlight
+    /// stays. True when the view moved.
     pub fn wheel(&mut self, rows: i32) -> bool {
         self.list.scroll(rows, VISIBLE)
     }
 
-    /// A reader asked to see row `i`: the list scrolls it in and the highlight stays. True when
-    /// the view moved.
+    /// For a reader: scrolls row `i` in, the highlight stays. True when the view moved.
     pub fn reveal(&mut self, i: usize) -> bool {
         self.list.reveal(i, VISIBLE)
     }
 
-    /// The pointer at (`x`, `y`) with the bar held: the list follows a held thumb wherever the
-    /// pointer goes, and a held arrow repeats only while the pointer is on it. True when the
+    /// A held thumb follows the pointer anywhere; a held arrow repeats only under it. True when the
     /// list moved.
     pub fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let ll = listbox::layout(&self.list, layout(self, cm).list, cm);
@@ -279,12 +270,12 @@ impl ClipHistory {
         self.bar.holding()
     }
 
-    /// The pointer let go. True when the bar was held.
+    /// True when the bar was held.
     pub fn release(&mut self) -> bool {
         self.bar.release()
     }
 
-    /// A host tick at `now`: a held arrow steps once it repeats. True when the list moved.
+    /// A held arrow steps once it repeats. True when the list moved.
     pub fn tick(&mut self, now: Instant) -> bool {
         let rows = self.bar.tick(now) as i32;
         rows != 0 && self.list.scroll(rows, VISIBLE)
@@ -298,22 +289,20 @@ pub struct Layout {
     pub height: i32,
 }
 
-/// The panel's width in a look with controls `cm`: [`W`] grown with the text, plus a wider
-/// flyout border's extra on each side.
+/// [`W`] grown with the text, plus what a wider flyout border adds on each side.
 pub fn width(cm: &ControlMetrics) -> i32 {
     cm.text.len(W) + 2 * (cm.flyout_border - flyout::EDGE)
 }
 
-/// The least room a one-line row has for its label, beside the icon column and the scroll bar.
+/// The least room a one-line row has for its label.
 pub fn label_w(cm: &ControlMetrics) -> i32 {
     let list = width(cm) - 2 * (PAD + cm.flyout_border - flyout::EDGE);
     let icons = listbox::TEXT_X + listbox::icon_px(cm) - crate::icon::ICON_SIZE;
     list - 4 - cm.scroll - icons - 2
 }
 
-/// The list box is as tall as the whole history (one text row at least, at most
-/// `VISIBLE`), so filtering never moves the panel's edges. A flyout border
-/// wider than Classic's edge moves everything in by the difference.
+/// The list is as tall as the whole history (up to [`VISIBLE`] rows), so filtering never moves the
+/// panel's edges.
 pub fn layout(m: &ClipHistory, cm: &ControlMetrics) -> Layout {
     let pad = PAD + cm.flyout_border - flyout::EDGE;
     let w = width(cm);
@@ -339,7 +328,7 @@ pub fn layout(m: &ClipHistory, cm: &ControlMetrics) -> Layout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
-    /// A row, as an index into the list as shown.
+    /// An index into the list as shown.
     Row(usize),
     Bar(BarHit),
     Field,
@@ -360,8 +349,7 @@ pub fn hit(m: &ClipHistory, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     }
 }
 
-/// Draw the panel at `theme.scale` as a flyout; the canvas reaches the
-/// look's shadow past the panel. `caret` is the blink's shown half,
+/// The canvas reaches the look's shadow past the panel. `caret` is the blink's shown half,
 /// `preedit` what an input method composes in the filter.
 pub fn draw(
     theme: &Theme,
@@ -414,8 +402,7 @@ pub fn draw(
     flyout::shadowed(theme, c)
 }
 
-/// The panel's `access` part, in panel coordinates. Returns the node with
-/// the focus: the highlighted row, else the field.
+/// In panel coordinates. Returns the focused node: the highlighted row, else the field.
 pub fn access(
     m: &ClipHistory,
     text: &TextRenderer,
@@ -512,7 +499,6 @@ mod tests {
         );
     }
 
-    /// The wheel scrolls three rows a notch, clamped to its ends.
     #[test]
     fn the_wheel_scrolls_the_list_and_keeps_the_highlight() {
         use crate::pointer::WHEEL_ROWS;

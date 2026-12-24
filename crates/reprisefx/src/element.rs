@@ -25,7 +25,7 @@ use crate::picture::Source;
 use crate::shaders::Programs;
 use crate::space::Space;
 
-/// The programs and streaks shared by every glass element of one renderer. Make it once per `GlesRenderer`; cloning shares it.
+/// Shared by every glass element of one renderer: make it once per `GlesRenderer`.
 #[derive(Clone, Debug)]
 pub struct GlassFx(Rc<Shared>);
 
@@ -50,7 +50,6 @@ pub(crate) struct StreakRow {
 }
 
 impl GlassFx {
-    /// Compile the shaders on `renderer`; elements made from this draw only with that renderer.
     pub fn new(renderer: &mut GlesRenderer) -> Result<GlassFx, GlesError> {
         Ok(GlassFx(Rc::new(Shared {
             programs: Programs::compile(renderer)?,
@@ -62,8 +61,7 @@ impl GlassFx {
         &self.0.programs.blur
     }
 
-    /// The streaks over an output of `output` physical pixels at `scale`; made on first use and
-    /// kept. None when `s` shows none.
+    /// Made on first use and kept; None when `s` shows none.
     pub(crate) fn streaks(
         &self,
         renderer: &mut GlesRenderer,
@@ -168,30 +166,28 @@ impl Shape {
 pub struct GlassFrame<'a> {
     /// The glass, output-local physical pixels. Shapes should not overlap: each draws on its own.
     pub shapes: &'a [Shape],
-    /// What the glass leaves out: its owner's own content, as a window's client. Drawn from a
-    /// source, the glass's lookups keep clear of the first ([`blur::keep_reach`]), as the backdrop
-    /// holds that content and the glass shows what lies behind it.
+    /// The owner's own content, as a window's client. A source holds it too, so lookups from one
+    /// keep clear of the first hole ([`blur::keep_reach`]).
     pub holes: &'a [Rectangle<i32, Physical>],
     pub settings: &'a Settings,
-    /// Whose chrome lies over the glass: a focused or unfocused frame, or the taskbar; the backdrop is lifted for its glass
-    /// (`tint::lift`). None draws the blurred backdrop alone.
+    /// Whose chrome lies over the glass, which the backdrop is lifted for (`tint::lift`); None
+    /// draws the blurred backdrop alone.
     pub surface: Option<Surface>,
-    /// The output's size in physical pixels and its scale (the streaks are fixed to it).
+    /// The streaks are fixed to the output.
     pub output: Size<i32, Physical>,
-    /// Which output the frame is for: each output's damage tracker sees only that output's changes.
+    /// Each output's damage tracker sees only that output's changes.
     pub screen: u64,
     pub scale: f64,
     pub alpha: f32,
     pub quality: Quality,
-    /// Keep the last blur although what lies under the glass changed: `[glass] blur_rate`'s cap is up
-    /// ([`Glass::is_stale`]). A move, resize or new blur draws anyway. Only for glass that copies the frame.
+    /// Keep the last blur although what lies under changed, for `[glass] blur_rate`. A move, resize
+    /// or new blur draws anyway. Only for glass that copies the frame.
     pub hold: bool,
     /// The output's blurred backdrop to draw from (`Picture::source`); None copies and blurs the frame.
     /// With one the shapes must be output-local.
     pub source: Option<&'a Source>,
-    /// Output pixels per pixel of the target: 1 on the output, [`blur::backdrop_downscale`] in a
-    /// backdrop (glass beneath other glass). Shapes, holes, output and scale stay the output's. Above 1 the
-    /// glass needs a source.
+    /// Output pixels per pixel of the target: above 1 in a backdrop (glass beneath other glass),
+    /// which needs a source. Shapes, holes, output and scale stay the output's.
     pub downscale: i32,
 }
 
@@ -200,7 +196,6 @@ pub struct GlassFrame<'a> {
 #[derive(Debug)]
 pub struct Glass {
     id: Id,
-    /// Per [`GlassFrame::screen`]: glass on two outputs has a key on each.
     screens: RefCell<Vec<Drawn>>,
     /// How far this glass caught up with each source's changes: the source's id and its commit.
     seen: RefCell<Vec<(u64, CommitCounter)>>,
@@ -209,7 +204,6 @@ pub struct Glass {
     refresh: Cell<bool>,
 }
 
-/// The glass as last drawn on one output.
 #[derive(Debug)]
 struct Drawn {
     screen: u64,
@@ -236,7 +230,7 @@ impl Glass {
         }
     }
 
-    /// The element for this frame; None when the glass is opaque or has no shapes.
+    /// None when the glass is opaque or has no shapes.
     pub fn element(&self, fx: &GlassFx, f: &GlassFrame<'_>) -> Option<GlassElement> {
         let k = f.downscale.max(1);
         if !f.settings.see_through() || f.shapes.is_empty() || (k > 1 && f.source.is_none()) {
@@ -318,9 +312,9 @@ impl Glass {
         })
     }
 
-    /// Where `source` changed under glass over `area` (output pixels; its lens reads `bend` past its
-    /// shapes) since this glass last drew from it, in target pixels (`downscale` output pixels each)
-    /// local to the element's geometry; None when too far behind to say.
+    /// Where `source` changed under `area` (output pixels, read `bend` past its edges) since this
+    /// glass last drew from it, in target pixels local to the element's geometry; None when too far
+    /// behind to say.
     fn catch_up(
         &self,
         source: &Source,
@@ -356,9 +350,8 @@ impl Glass {
         )
     }
 
-    /// Draw whole and blur again in the next frame, held or not, forgetting what it caught up on:
-    /// called when `blur_rate`'s cap lets a held glass catch up, or when it draws from a new picture.
-    /// Schedule a frame on the glass's outputs after it.
+    /// Draw whole and blur again in the next frame, held or not: when `blur_rate`'s cap lets a held
+    /// glass catch up, or for a new picture. Schedule a frame on the glass's outputs after it.
     pub fn refresh(&self) {
         for d in self.screens.borrow_mut().iter_mut() {
             d.damage.reset();
@@ -394,9 +387,8 @@ fn shrink_in(r: Rectangle<i32, Physical>, k: i32) -> Rectangle<i32, Physical> {
 /// How many changes a damage tracker can catch up on; one further behind draws the element whole.
 const DAMAGE_AGE: usize = 8;
 
-/// Everything about a frame's glass that changes its pixels, except where it is: shapes and holes from
-/// the element's corner, the lenses (edges on the output's border do not bend), lift, blur, streaks and
-/// which source (or the frame) is blurred. The damage tracker sees moves itself.
+/// What changes the glass's pixels except its place, which the damage tracker sees itself: shapes
+/// and holes run from the element's corner, and lens edges on the output's border do not bend.
 fn key(
     f: &GlassFrame<'_>,
     geometry: Rectangle<i32, Physical>,
@@ -449,8 +441,8 @@ fn key(
     h.finish()
 }
 
-/// Glass over one piece of chrome on one output: a framebuffer effect that copies what the frame holds
-/// under it, blurs it and draws it, lifted for the chrome's glass, into its shapes.
+/// Glass over one piece of chrome on one output: a framebuffer effect unless it draws from a
+/// source.
 #[derive(Debug, Clone)]
 pub struct GlassElement {
     fx: GlassFx,

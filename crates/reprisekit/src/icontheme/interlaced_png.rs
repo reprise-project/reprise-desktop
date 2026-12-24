@@ -1,6 +1,6 @@
-//! Test pictures: a `w` x `h` Adam7-interlaced 8-bit PNG, which the png encoder does not write.
+//! Adam7-interlaced 8-bit PNGs for tests, which the png encoder does not write.
 
-/// Adam7's passes: column step and offset, row step and offset.
+/// Per pass: column step and offset, row step and offset.
 const PASSES: [(u32, u32, u32, u32); 7] = [
     (8, 0, 8, 0),
     (8, 4, 8, 0),
@@ -11,8 +11,7 @@ const PASSES: [(u32, u32, u32, u32); 7] = [
     (1, 0, 2, 1),
 ];
 
-/// `pixels`, row-major with `channels` bytes each (1 grey, 3 RGB, 4 RGBA), as an interlaced PNG
-/// whose passes are unfiltered in stored deflate blocks.
+/// `pixels` is row-major with `channels` bytes each (1 grey, 3 RGB, 4 RGBA).
 pub fn interlaced_png(w: u32, h: u32, channels: usize, pixels: &[u8]) -> Vec<u8> {
     let color = match channels {
         1 => 0,

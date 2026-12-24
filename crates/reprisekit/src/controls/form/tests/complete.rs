@@ -5,8 +5,6 @@ use super::*;
 
 const FIELD: &str = FIELD_IDS[1];
 
-/// Run's box as a form over `history`: an editable combo completing shell paths, then OK, Cancel
-/// and Browse....
 fn run_form(history: &[&str]) -> Form {
     let buttons = ["OK".into(), "Cancel".into(), "&Browse...".into()];
     let f = Fields {
@@ -47,7 +45,7 @@ fn typed(f: &mut Form, s: &str) {
     }
 }
 
-/// `f` with "~/Do" typed and its folder listed: two folders and a file.
+/// "~/Do" typed and its folder listed.
 fn listed() -> Form {
     let mut f = run_form(&[]);
     typed(&mut f, "~/Do");

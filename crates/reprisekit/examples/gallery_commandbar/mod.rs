@@ -1,7 +1,4 @@
-//! The command bar in Glass light and dark, at rest, with a command hot, held and its menu open,
-//! a split command's drop hot, Views hot, the keyboard on a command, and narrow enough that
-//! commands fold into », written to `target/reprisekit-gallery-command-bar@<scale>.png`; and its
-//! menus' rows with their glyphs, to `target/reprisekit-gallery-command-menus@<scale>.png`.
+//! The command bar in each state, and its menus' rows with their glyphs.
 
 use crate::interfaces;
 use reprisekit::art::cmdglyph::{self, CmdGlyph};
@@ -91,7 +88,6 @@ pub fn render(s: i32) -> Canvas {
     render_in(reprisekit::glass::Style::Glass, s)
 }
 
-/// The bar's states in `style`, light and dark side by side.
 pub fn render_in(style: reprisekit::glass::Style, s: i32) -> Canvas {
     let looks = looks(style);
     let states = states();
@@ -127,8 +123,7 @@ pub fn render_in(style: reprisekit::glass::Style, s: i32) -> Canvas {
     c
 }
 
-/// Organize's rows and the Views drop as the command bar opens them, the first row lit, in each
-/// look side by side.
+/// Organize's rows and the Views drop as the command bar opens them, the first row lit.
 pub fn render_menus(s: i32) -> Canvas {
     let glyph = |g| Some(cmdglyph::canvas(g, 16, s).at_scale(1));
     let organize = vec![

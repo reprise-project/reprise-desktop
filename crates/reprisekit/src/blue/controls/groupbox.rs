@@ -1,9 +1,5 @@
-//! The group box's [`Part::GroupBox`] atlas, drawn from the scheme's
-//! `group_box` faces at the style's scale: two frames, Normal then
-//! Disabled, each a one-pixel line round a 7x7 box with its corners
-//! rounded over [`RADIUS`], and nothing behind it. A disabled group box
-//! draws the same frame as an enabled one, so its face carries the same
-//! colour.
+//! The group box's [`Part::GroupBox`] atlas: a one-pixel line with its corners rounded over
+//! [`RADIUS`] and nothing behind it. A disabled group box draws the same frame.
 
 use crate::blue::Tone;
 use crate::blue::scheme::Face;

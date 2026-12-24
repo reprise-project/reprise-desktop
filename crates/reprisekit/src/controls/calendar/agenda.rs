@@ -1,5 +1,5 @@
-//! The clock popup's event list: the listed day's heading over [`AGENDA_ROWS`] rows of time and
-//! summary, the last counting the rest when they overflow. The host reads and words the events.
+//! The clock popup's event list: [`AGENDA_ROWS`] rows, the last counting the rest when they
+//! overflow. The host reads and words the events.
 
 use super::{Calendar, DateNames, PopupHit, weekday};
 use crate::access::{self, Tree, accesskit};
@@ -13,7 +13,7 @@ use accesskit::{NodeId, Role};
 pub const AGENDA_ROWS: usize = 4;
 const HEADING_H: i32 = 16;
 const ROW_H: i32 = 16;
-/// Text inside a row, from either end.
+/// In a row, from either end.
 const INSET: i32 = 4;
 /// Between the time column and the summary.
 const GAP: i32 = 8;
@@ -21,16 +21,16 @@ const GAP: i32 = 8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DayEvent {
     pub all_day: bool,
-    /// Its start in seconds, ordering the timed events.
+    /// In seconds; orders the timed events.
     pub start: i64,
-    /// The time column as the host words it: "All day", "9:30", "Until 7:00".
+    /// As the host words it: "All day", "9:30", "Until 7:00".
     pub when: String,
     pub summary: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agenda {
-    /// The day listed: year, month, day.
+    /// Year, month, day.
     pub day: (i32, u32, u32),
     /// None until read.
     pub events: Option<Vec<DayEvent>>,
@@ -38,13 +38,11 @@ pub struct Agenda {
     pub opens: bool,
 }
 
-/// What a row of the list shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row<'a> {
     Event(&'a DayEvent),
     /// How many events the rows above leave out.
     More(usize),
-    /// The day has none.
     Empty,
 }
 
@@ -57,7 +55,7 @@ impl Agenda {
         }
     }
 
-    /// Lists `events`: all-day ones first, then by start, then by summary.
+    /// All-day events first, then by start, then by summary.
     pub fn set_events(&mut self, mut events: Vec<DayEvent>) {
         events.sort_by(|a, b| {
             (!a.all_day, a.start, &a.summary).cmp(&(!b.all_day, b.start, &b.summary))
@@ -65,8 +63,7 @@ impl Agenda {
         self.events = Some(events);
     }
 
-    /// The rows shown: none until read, "No events" for an empty day, else the events, the last
-    /// row counting the rest when they outnumber the rows.
+    /// None until read. The last row counts the rest when the events outnumber the rows.
     pub fn rows(&self) -> Vec<Row<'_>> {
         let Some(events) = &self.events else {
             return Vec::new();
@@ -131,12 +128,11 @@ pub struct Layout {
     pub rows: [Rect; AGENDA_ROWS],
 }
 
-/// The list's height at `cm.text`.
 pub(super) fn height(cm: &ControlMetrics) -> i32 {
     cm.text.len(HEADING_H) + AGENDA_ROWS as i32 * cm.text.len(ROW_H)
 }
 
-/// The list from `r`'s top-left, `r.width` wide.
+/// From `r`'s top-left, `r.width` wide.
 pub(super) fn layout(r: Rect, cm: &ControlMetrics) -> Layout {
     let heading = Rect::new(r.x, r.y, r.width, cm.text.len(HEADING_H));
     let h = cm.text.len(ROW_H);
@@ -144,7 +140,7 @@ pub(super) fn layout(r: Rect, cm: &ControlMetrics) -> Layout {
     Layout { heading, rows }
 }
 
-/// The row point (`x`, `y`) lands on, when a click there opens something.
+/// None when a click there opens nothing.
 pub(super) fn hit(a: &Agenda, lay: &Layout, x: i32, y: i32) -> Option<usize> {
     if !a.opens {
         return None;
@@ -154,7 +150,7 @@ pub(super) fn hit(a: &Agenda, lay: &Layout, x: i32, y: i32) -> Option<usize> {
     matches!(rows.get(i), Some(Row::Event(_) | Row::More(_))).then_some(i)
 }
 
-/// The heading in bold where `bold`, then the rows, row `hot` names lit as a hovered list item.
+/// `hot` lights as a hovered list item; `bold` is the heading's.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn draw(
     c: &mut Canvas,
@@ -227,7 +223,7 @@ pub(super) fn draw(
     }
 }
 
-/// The heading and each row: a button a reader can click when a click opens it, else a label.
+/// A row is a button when a click opens it, else a label.
 pub(super) fn access(a: &Agenda, cal: &Calendar, lay: &Layout, tree: &mut Tree, parent: NodeId) {
     let heading = access::heading(lay.heading, &a.heading(cal.today, cal.names));
     tree.push(parent, "agenda", heading);
@@ -263,7 +259,7 @@ mod tests {
         }
     }
 
-    /// November 13, 2026, today, with `n` events: an all-day one listed last, then timed ones.
+    /// On November 13, 2026, today; the all-day event is listed last.
     fn agenda(n: usize) -> Agenda {
         let mut a = Agenda::new((2026, 11, 13), true);
         let mut events: Vec<DayEvent> = (1..n)
@@ -389,7 +385,6 @@ mod tests {
         );
     }
 
-    /// Each look's popup with an event list, its first row lit, at scale 1 and 2.
     #[test]
     fn the_list_pins_in_each_look_at_scale_1_and_2() {
         crate::pins::fonts();

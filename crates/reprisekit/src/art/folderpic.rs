@@ -1,7 +1,5 @@
 //! A folder wearing its picture (Customize > Choose Picture...): the picture stands in an open
-//! manila folder, its tab and back behind it and the front lip over its foot, so the cell still
-//! reads as a folder. The desktop draws it in the icon square, Thumbnails views in the
-//! thumbnail square.
+//! manila folder, the front lip over its foot, so the cell still reads as a folder.
 
 use crate::raster::{Canvas, fit_size};
 use crate::shape::{self, Px, Stops, over, premul, rounded4, unpack};
@@ -25,9 +23,8 @@ const FOOT_R: f64 = 1.5;
 /// The front's top corners.
 const LIP_R: f64 = 0.5;
 
-/// A `side` x `side` square at `scale` (device pixels, canvas scale 1): the folder, with the
-/// picture `src` (premultiplied device pixels, `src_w` x `src_h`) of a `dims` picture fitted
-/// inside its opening, never past the picture's own size, and centred there.
+/// The folder at canvas scale 1 with the picture `src` (premultiplied device pixels, `src_w` x
+/// `src_h`) of a `dims` picture fitted inside its opening, never past the picture's own size.
 pub fn draw(
     side: u32,
     scale: i32,
@@ -78,7 +75,6 @@ pub fn draw(
 mod tests {
     use super::*;
 
-    /// A 40 x 30 picture, blue over its top half and red under it.
     fn picture() -> Canvas {
         let mut c = Canvas::new(40, 30);
         c.fill_rect(

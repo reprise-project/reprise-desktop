@@ -71,8 +71,7 @@ pub struct TextSpec {
     pub color: Color,
     pub inactive: Color,
     pub shadow: Option<Shadow>,
-    /// Exponent on each pixel's coverage (0 to 1) before inking; under 1 sets
-    /// the text heavier.
+    /// Exponent on each pixel's coverage (0 to 1) before inking; under 1 sets the text heavier.
     pub ink_gamma: f32,
 }
 
@@ -89,9 +88,7 @@ impl TextSpec {
         }
     }
 
-    /// The size to draw this spec at in `text`, a renderer loaded from
-    /// [`TextSpec::font`]: the `family_sizes` entry for the face it
-    /// loaded, else `size_px`.
+    /// The `family_sizes` entry for the face `text` loaded from [`TextSpec::font`], else `size_px`.
     pub fn size_in(&self, text: &TextRenderer) -> u32 {
         self.family_sizes
             .iter()
@@ -99,8 +96,7 @@ impl TextSpec {
             .map_or(self.size_px, |&(_, px)| px)
     }
 
-    /// This spec at `pct` percent of its size, `family_sizes` too
-    /// ([`crate::theme::text_px`]).
+    /// `family_sizes` too ([`crate::theme::text_px`]).
     pub fn with_text_size(&self, pct: u32) -> TextSpec {
         let px = |n| crate::theme::text_px(n, pct);
         TextSpec {

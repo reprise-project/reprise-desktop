@@ -1,5 +1,5 @@
-//! The address band: the "Address" label, the editable place combo (icon, path [`TextEdit`], drop button) and Go,
-//! in the rebar's third band ([`rebar`](crate::controls::rebar)).
+//! The address band in the [`rebar`](crate::controls::rebar): the "Address" label, the editable
+//! place combo and Go.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::BarHit;
@@ -27,60 +27,51 @@ fn go_label() -> String {
     tr!("addressbar-go")
 }
 
-/// Where the field's sunken frame starts, from the band's left edge, unless the label's text
-/// and [`LABEL_GAP`] need more room: then the field starts after them.
+/// The field's left edge, unless the label and [`LABEL_GAP`] need more room.
 pub const FIELD_X: i32 = 49;
 
-/// The px kept between the label's text and the field, at every text size.
+/// Between the label and the field, at every text size.
 const LABEL_GAP: i32 = 4;
 
-/// Classic's Go button width: the gap between the field's outer frame
-/// and the rebar's right stripe. A look sets its own in
+/// Classic's; a look sets its own in
 /// [`AddressMetrics::go_w`](crate::metrics::AddressMetrics::go_w).
 pub const GO_W: i32 = crate::metrics::AddressMetrics::CLASSIC.go_w;
 
 pub const RIGHT_PAD: i32 = 2;
 
-/// The band's height at 100% text; it grows with the text ([`height`]).
+/// At 100% text.
 pub const HEIGHT: i32 = 22;
 
 const GO_ICON: i32 = 20;
 const GO_ICON_X: i32 = 5;
-/// The gap between Go's icon and its label.
 const GO_TEXT_GAP: i32 = 4;
 
-/// The band's height at text `u`.
 pub fn height(u: TextUnits) -> i32 {
     u.len(HEIGHT)
 }
 
-/// The field's place icon at text `u` in a band [`height`] tall, the size a host fetches
-/// [`Combo::icon`] at.
+/// The size a host fetches [`Combo::icon`] at.
 pub fn field_icon_px(u: TextUnits) -> i32 {
     combo::field_icon_px(u, height(u))
 }
 
-/// Go's icon in a band `band_h` px tall at text `u`: grown as far as the band grows
-/// ([`TextUnits::icon_within`]).
+/// Grows as far as the band does ([`TextUnits::icon_within`]).
 fn go_icon_in(u: TextUnits, band_h: i32) -> i32 {
     u.icon_within(GO_ICON, band_h - HEIGHT)
 }
 
-/// Go's icon at text `u` in a band [`height`] tall, the size a host fetches
-/// [`AddressBar::go_icon`] at.
+/// The size a host fetches [`AddressBar::go_icon`] at.
 pub fn go_icon_px(u: TextUnits) -> i32 {
     go_icon_in(u, height(u))
 }
 
-/// Go's width in a band `band_h` tall: the look's, or wider when a label `label_w` long needs
-/// more room after the icon.
+/// The look's width, or wider when the label needs more room after the icon.
 fn go_width(cm: &ControlMetrics, band_h: i32, label_w: i32) -> i32 {
     let room = GO_ICON_X + go_icon_in(cm.text, band_h) + GO_TEXT_GAP + label_w + GO_ICON_X;
     cm.text.len(cm.address.go_w).max(room)
 }
 
-/// The band: the places combo (always editable, always with an icon)
-/// and the Go button, hot while the pointer is on it.
+/// The combo is always editable and always has an icon.
 #[derive(Clone, Debug)]
 pub struct AddressBar {
     /// Its typed path completes ([`Combo::complete`], always set); the host lists what it wants.
@@ -90,9 +81,8 @@ pub struct AddressBar {
 }
 
 impl AddressBar {
-    /// The places the drop list shows, `selected` the one the field
-    /// opens on and takes its text and icon from. The list shows every
-    /// place, with no scrollbar.
+    /// The list shows every place, with no scrollbar; the field takes its text and icon from
+    /// `selected`.
     pub fn new(items: Vec<ListItem>, selected: usize, go_icon: Option<Canvas>) -> AddressBar {
         let rows = items.len().max(1);
         let mut combo = Combo::with_items(items, selected, rows);
@@ -118,8 +108,8 @@ impl AddressBar {
         self.combo.icon = icon;
     }
 
-    /// An editing key into the field. The open list's keys are [`Combo::step`]
-    /// and [`Combo::toggle`]; Enter is [`AddressBar::enter`].
+    /// The open list's keys are [`Combo::step`] and [`Combo::toggle`]; Enter is
+    /// [`AddressBar::enter`].
     pub fn key(&mut self, k: EditKey) -> Event {
         match self.combo.edit_key(k) {
             Some(_) => Event::Redraw,
@@ -127,8 +117,7 @@ impl AddressBar {
         }
     }
 
-    /// Enter: takes the open list's highlighted row, else navigates to
-    /// whatever the field holds.
+    /// Takes the open list's highlighted row, else goes to what the field holds.
     pub fn enter(&mut self) -> Event {
         match self.combo.open {
             Some(i) => self.take(i),
@@ -181,9 +170,8 @@ impl AddressBar {
         }
     }
 
-    /// A middle press on what [`hit`] returned: on the field the caret moves to `x` for the
-    /// primary selection's text, as [`TextEdit::press_middle`](crate::textedit::TextEdit::press_middle).
-    /// False anywhere else.
+    /// On the field the caret moves to `x` for the primary selection's text
+    /// ([`TextEdit::press_middle`](crate::textedit::TextEdit::press_middle)); false anywhere else.
     pub fn press_middle(
         &mut self,
         hit: Hit,
@@ -200,9 +188,8 @@ impl AddressBar {
         self.combo.edit.as_mut().is_some_and(|e| e.press_middle(i))
     }
 
-    /// A key while the list is open goes to [`Combo::key`](combo::Combo::key), but Enter takes
-    /// the row as a place. With the list closed only the drop key (F4, Alt+Down) answers, opening
-    /// it. `None` for any key the field keeps.
+    /// With the list open, [`Combo::key`](combo::Combo::key), but Enter takes the row as a place;
+    /// with it closed only F4 and Alt+Down answer. `None` for a key the field keeps.
     pub fn list_key(&mut self, key: &Key) -> Option<Event> {
         if self.combo.completion_key(key) {
             return Some(Event::Redraw);
@@ -219,9 +206,8 @@ impl AddressBar {
         }
     }
 
-    /// A press anywhere but on the completion list closes that list and goes on. A press while
-    /// the drop list is open anywhere but on it or the drop arrow closes it and goes no further.
-    /// Returns whether the press goes no further.
+    /// Closes the lists a press misses. Returns whether the press goes no further: one that closes
+    /// the drop list does not, one that closes the completion list goes on.
     pub fn press_outside(&mut self, hit: Hit) -> bool {
         let inside = matches!(
             hit,
@@ -238,9 +224,8 @@ impl AddressBar {
         true
     }
 
-    /// The pointer at what [`hit`] returned: the open list's row under it lights. Off the
-    /// completion's rows, a highlight the pointer put there goes out; one Up or Down put there
-    /// stays. Returns whether the highlight moved.
+    /// Lights the open list's row. Off the completion's rows a highlight the pointer put there goes
+    /// out; one Up or Down put there stays. Returns whether it moved.
     pub fn hover(&mut self, hit: Hit) -> bool {
         match hit {
             Hit::Combo(combo::Hit::Row(i)) => self.combo.hover(i),
@@ -249,8 +234,7 @@ impl AddressBar {
         }
     }
 
-    /// A right press on what [`hit`] returned, ahead of the host's edit menu: in the field the
-    /// caret moves to `x` unless it is inside the selection; anywhere else nothing happens.
+    /// Ahead of the host's edit menu: the caret moves to `x` unless it is inside the selection.
     pub fn right_press(
         &mut self,
         hit: Hit,
@@ -273,8 +257,6 @@ impl AddressBar {
         }
     }
 
-    /// Pick row `i`: the list closes and the field takes the place's
-    /// text and icon.
     fn take(&mut self, i: usize) -> Event {
         self.combo.pick(i);
         let Some(item) = self.combo.items.get(i) else {
@@ -291,7 +273,6 @@ pub struct Layout {
     pub label: Rect,
     pub field: Rect,
     pub combo: combo::Layout,
-    /// The completion's list while it shows.
     pub complete: Option<pathcomplete::Layout>,
     pub go: Rect,
 }
@@ -320,7 +301,7 @@ pub fn layout(
     }
 }
 
-/// The field alone over `field`, with no label or Go: the breadcrumb's edit mode.
+/// No label or Go: the breadcrumb's edit mode.
 pub fn field_layout(ab: &AddressBar, field: Rect, cm: &ControlMetrics) -> Layout {
     let none = Rect::new(field.x, field.y, 0, field.height);
     Layout {
@@ -335,7 +316,6 @@ pub fn field_layout(ab: &AddressBar, field: Rect, cm: &ControlMetrics) -> Layout
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Combo(combo::Hit),
-    /// A row of the completion list.
     Completion(usize),
     Go,
     Nothing,
@@ -371,8 +351,7 @@ pub enum Event {
     Pick(usize),
 }
 
-/// The band's closed part. The open list is [`draw_list`], drawn last by
-/// the caller so it covers the view under the band.
+/// The caller draws the open list last ([`draw_list`]), so it covers the view under the band.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -388,9 +367,8 @@ pub fn draw(
     draw_field(c, text, p, ab, lay, focus, caret, px);
 }
 
-/// The band's label and Go. Over its frame's glass they take `glass_ink`, the glass's own
-/// ([`crate::look::ink_on_glass`]): the host lays the label glow under them, then draws the
-/// field ([`draw_field`]), which takes none.
+/// Over glass they take `glass_ink` ([`crate::look::ink_on_glass`]): the host lays the label glow
+/// under them, then draws the field ([`draw_field`]), which takes none.
 pub fn draw_label_and_go(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -422,8 +400,8 @@ pub fn draw_label_and_go(
     draw_go(c, text, p, ab, lay.go.scaled(s), (ground, go_ink), px);
 }
 
-/// The ground glass whose labels take `ink` reads as: dark under a light ink, light under a
-/// dark one. The glass itself lies under the canvas, so its colour is not known here.
+/// Dark under a light ink, light under a dark one: the glass lies under the canvas, so its colour
+/// is not known here.
 fn glass_ground(ink: Color) -> Color {
     if ink.luminance() > 0.5 {
         Color::rgb(0, 0, 0)
@@ -432,7 +410,6 @@ fn glass_ground(ink: Color) -> Color {
     }
 }
 
-/// The band's field, its combo box.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_field(
     c: &mut Canvas,
@@ -458,11 +435,8 @@ pub fn draw_field(
     );
 }
 
-/// Go: a flat toolbar button, its icon and label on the band's face,
-/// lit as a toolbar button is only while the pointer is on it, the frame
-/// the look's [`AddressMetrics::go_frame_x`] in from each side.
-///
-/// [`AddressMetrics::go_frame_x`]: crate::metrics::AddressMetrics::go_frame_x
+/// A flat toolbar button, lit only under the pointer, its frame
+/// [`AddressMetrics::go_frame_x`](crate::metrics::AddressMetrics::go_frame_x) in from each side.
 fn draw_go(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -530,9 +504,7 @@ pub fn draw_list(
     );
 }
 
-/// The address bar's `access` part: the "Address" label, the editable
-/// combo it labels and the Go button, under a toolbar of that name. Returns the node
-/// that has the focus when the bar does, as [`combo::access`] does.
+/// Returns the node that has the focus when the bar does, as [`combo::access`] does.
 pub fn access(
     ab: &AddressBar,
     lay: &Layout,
@@ -695,8 +667,7 @@ mod tests {
         }
     }
 
-    /// Go's arrow as a symbolic theme icon on each Blue dark twin's band, at scale 1 and 2, plain
-    /// and lit: it takes Go's ink and reads on the face.
+    /// Go's arrow is a symbolic theme icon, so it takes Go's ink.
     #[test]
     fn a_dark_go_glyph_reads_on_every_blue_twin_and_on_dark_glass() {
         use crate::icon::testing::{dark_glyph, drawn_contrast};
@@ -847,7 +818,7 @@ mod tests {
         assert!(ab.press_outside(Hit::Go), "a press on Go closes the list");
     }
 
-    /// The field holds `~/D`, its completion list Desktop/, Documents/ and Downloads/.
+    /// The field holds `~/D` and three completions.
     fn completing() -> AddressBar {
         let mut ab = bar();
         ab.set_place("", None);
@@ -908,8 +879,6 @@ mod tests {
         assert_eq!(hot(&ab), Some(2));
     }
 
-    /// At 200% text the band doubles to 44 px: the place icon and the drop rows' icons grow to
-    /// 32 px and Go's to 40, each centred down its box, and Go's label moves past its icon.
     #[test]
     fn the_place_and_go_icons_grow_with_the_band() {
         let one = Theme::default().text;

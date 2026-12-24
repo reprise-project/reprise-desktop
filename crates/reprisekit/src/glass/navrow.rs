@@ -1,7 +1,6 @@
-//! Glass's nav row parts, drawn from shapes at the style's scale: the pill and the round Back and
-//! Forward buttons with the recent places drop after them, which keep their colours over the
-//! frame's glass in either mode and follow the glass colour ([`Tint`]), and the search field with
-//! its magnifier and clear button, which dark Glass remaps as it does every field.
+//! Glass's nav row parts. The pill, Back, Forward and the recent places drop keep their colours
+//! over the frame's glass in either mode and follow the glass colour ([`Tint`]); the search field's
+//! parts are remapped in dark Glass as every field.
 
 use super::Settings;
 use super::tint::balance;
@@ -28,9 +27,7 @@ pub(super) const BUTTON_STATES: [State; 4] =
 pub(super) const FIELD_STATES: [State; 3] = [State::Normal, State::Hot, State::Focused];
 pub(super) const CLEAR_STATES: [State; 3] = [State::Normal, State::Hot, State::Pressed];
 
-/// A part's painter at a scale.
 pub(super) type Painter = fn(i32) -> PartImage;
-/// A part's painter in a glass colour at a scale.
 pub(super) type TintedPainter = fn(Tint, i32) -> PartImage;
 
 pub(super) const fn rgb(v: u32) -> Color {
@@ -44,9 +41,8 @@ fn solid(v: u32) -> Px {
     premul(rgb(v), 0xFF)
 }
 
-/// One orb state: its ring top and bottom, the gloss over its upper half and the deep blue
-/// under the split, the cyan its lower rim glows in, the alpha of the arrow's shadow, and the
-/// design px the arrow sits right of and below its place.
+/// `rim` is the lower rim's glow, `shadow` the alpha of the arrow's shadow, `push` the design px
+/// the arrow sits right of and below its place.
 #[derive(Clone, Copy)]
 pub(super) struct Orb {
     pub ring: [u32; 2],
@@ -118,7 +114,7 @@ const ORB_GREYED: Orb = Orb {
     push: 0.0,
 };
 
-/// The orb's arrow pointing left, in design px over the 25 px box: a 12 px head on a 4 px shaft.
+/// Pointing left, in design px over the 25 px box.
 const ARROW: [(f64, f64); 7] = [
     (6.0, 12.5),
     (12.0, 6.5),
@@ -137,37 +133,31 @@ const RECENT_FILL: u32 = 0x398CC9;
 const RECENT_LINE: u32 = 0x052959;
 const RECENT_GREYED: [u32; 2] = [0x8A9AB0, 0x44546A];
 
-/// The luma weights of red, green and blue; the inks turn and fade around their luma, so the
-/// arrow keeps its contrast in any glass colour.
+/// The inks turn and fade around their luma, so the arrow keeps its contrast in any glass colour.
 const LUMA: [f64; 3] = [0.299, 0.587, 0.114];
-/// The most a glass colour's saturation, against the default's, deepens the inks' colour.
+/// The most a colour's saturation, against the default's, deepens the inks.
 const MAX_SAT_GAIN: f64 = 1.3;
-/// The gain up to which a colour and intensity scale the inks' colour unchanged.
+/// The gain up to which the inks' colour scales unchanged.
 const KNEE: f64 = 1.25;
 /// Past [`KNEE`], the gain still left under [`MAX_GAIN`] shrinks by 1/e per this much more.
 const FALLOFF: f64 = 0.35;
-/// The gain a saturated colour at a high intensity approaches and never reaches, so every
-/// intensity up to 100 draws its own orbs.
+/// The gain approaches this and never reaches it, so every intensity draws its own orbs.
 const MAX_GAIN: f64 = 1.5;
-/// The most a glass colour lighter than the default lifts the orbs toward white, so the arrow
-/// keeps its contrast.
+/// The most a light glass colour lifts the orbs toward white, so the arrow keeps its contrast.
 const MAX_LIFT: f64 = 0.5;
-/// How much a lift deepens the orbs' colour, per unit of lift, so a lifted ink stays saturated.
+/// Colour added per unit of lift, so a lifted ink stays saturated.
 const LIFT_CHROMA: f64 = 2.0;
 
-/// The orbs', pill's and drop's inks for a glass colour and intensity. The inks are drawn for the
-/// default glass colour and intensity; another turns their hue by the colour's against the
-/// default's and scales their colour by its saturation and by how much colour the intensity
-/// shows ([`balance`]), so grey or black at intensity 0 draws them grey. The saturation counts up
-/// to [`MAX_SAT_GAIN`] and the scale stays under [`MAX_GAIN`]. A colour lighter than the default
-/// also lifts the orbs (and only them) toward white by its lightness over the default's, up to
-/// [`MAX_LIFT`], so yellow glass draws yellow orbs rather than olive ones.
+/// The inks are drawn for the default glass; another turns their hue by its colour's against the
+/// default's and scales their colour by its saturation and by how much colour the intensity shows
+/// ([`balance`]). A colour lighter than the default also lifts the orbs, so yellow glass draws
+/// yellow orbs rather than olive ones.
 #[derive(Clone, Copy)]
 pub(super) struct Tint {
     /// Radians in the colour-difference plane.
     turn: f64,
     gain: f64,
-    /// The share of the way to white each orb ink's luma rises.
+    /// The share of the way to white an orb ink's luma rises.
     lift: f64,
 }
 
@@ -197,8 +187,7 @@ impl Tint {
         }
     }
 
-    /// This tint with its colour scaled by at least `gain`; a glass with no colour has no hue to
-    /// turn to, and keeps the inks' own.
+    /// A glass with no colour has no hue to turn to and keeps the inks' own.
     pub(super) fn at_least(self, gain: f64) -> Tint {
         Tint {
             turn: if self.gain == 0.0 { 0.0 } else { self.turn },
@@ -227,7 +216,7 @@ impl Tint {
     }
 }
 
-/// Red, green and blue as luma and the two colour differences.
+/// To luma and the two colour differences.
 fn ycc([r, g, b]: [f64; 3]) -> [f64; 3] {
     let y = LUMA[0] * r + LUMA[1] * g + LUMA[2] * b;
     [
@@ -257,8 +246,7 @@ impl Orb {
     }
 }
 
-/// The search field's edge, darker at the top; the alpha of its edge, inner line and face per
-/// [`FIELD_STATES`]; then the magnifier's ink and its lens's white.
+/// The edge is darker at the top; the alphas are per [`FIELD_STATES`].
 pub(super) struct FieldInks {
     pub edge: [(f64, u32); 2],
     pub alpha: [[u8; 3]; 3],
@@ -274,13 +262,13 @@ const FIELD: FieldInks = FieldInks {
 };
 
 const FIELD_EDGE: [(f64, u32); 2] = [(0.0, 0x414952), (21.0, 0x8091A5)];
-/// The edge's, the inner line's and the face's alpha for Normal, Hot and Focused.
+/// Edge, inner line and face for Normal, Hot and Focused.
 const FIELD_ALPHA: [[u8; 3]; 3] = [[0xE0, 0xE8, 0xCC], [0xF0, 0xF4, 0xED], [0xF0, 0xFF, 0xFF]];
 
 const GLASS_INK: u32 = 0x2D6FB6;
 const GLASS_LENS: u8 = 0x60;
 
-/// The clear button's cross, and its box's line and face top and bottom, Hot then Pressed.
+/// Each box is its line, then its face's top and bottom; Hot, then Pressed.
 pub(super) struct ClearInks {
     pub cross: u32,
     pub boxes: [[u32; 3]; 2],
@@ -297,7 +285,7 @@ const CLEAR_BOX: [[u32; 3]; 2] = [
     [0x6E9DC0, 0xC2E4F6, 0xA9D9F2],
 ];
 
-/// The parts over the frame's glass, which keep their light art in dark Glass, in a glass colour.
+/// The parts over the frame's glass, which keep their light art in dark Glass.
 pub(super) fn glass_painters() -> [(Part, TintedPainter); 4] {
     [
         (Part::NavPill, pill_part),
@@ -307,7 +295,7 @@ pub(super) fn glass_painters() -> [(Part, TintedPainter); 4] {
     ]
 }
 
-/// The search field's parts, remapped in dark Glass with the other fields.
+/// Remapped in dark Glass with the other fields.
 pub fn painters() -> [(Part, Painter); 3] {
     [
         (Part::SearchField, |d| field_part(&FIELD, d)),
@@ -339,9 +327,6 @@ pub(super) fn orb_inks(tint: Tint, state: State) -> Orb {
     .tinted(tint)
 }
 
-/// Back's (or, `forward`, Forward's) ball under a High Contrast scheme: the face in a ring of the
-/// text colour under a solid arrow in it; lit, the highlight under the highlight text, the arrow a
-/// pixel down and right while held; greyed, ring and arrow in the grey text.
 pub(super) fn contrast_orbs(cs: &ColorScheme, forward: bool, d: i32) -> PartImage {
     let hex = |c: Color| c.argb() & 0xFF_FFFF;
     let inks = |state| {
@@ -364,7 +349,6 @@ pub(super) fn contrast_orbs(cs: &ColorScheme, forward: bool, d: i32) -> PartImag
     orbs(inks, forward, d)
 }
 
-/// Back's (or, `forward`, Forward's) ball in each of [`BUTTON_STATES`], inked by `inks`.
 pub(super) fn orbs(inks: impl Fn(State) -> Orb, forward: bool, d: i32) -> PartImage {
     let d = d.max(1);
     PartImage::new(
@@ -379,8 +363,6 @@ fn stops<const N: usize>(s: &[(f64, u32); N]) -> [(f64, Px); N] {
     s.map(|(t, v)| (t, solid(v)))
 }
 
-/// A 25 px glass ball: a 1 px ring, a gloss over the top half that breaks at the middle into a
-/// deep blue lightening downwards with a glow along its lower rim, and the arrow.
 fn orb(o: &Orb, forward: bool, d: i32) -> Canvas {
     let k = f64::from(d);
     let r = f64::from(ORB) / 2.0;
@@ -429,14 +411,12 @@ fn pill_part(tint: Tint, d: i32) -> PartImage {
     pill(line, face, d)
 }
 
-/// The pill under a High Contrast scheme: the face in a ring of the text colour, as the balls.
 pub(super) fn contrast_pill(cs: &ColorScheme, d: i32) -> PartImage {
     let face = premul(cs.button_face, 0xFF);
     pill(premul(cs.button_text, 0xFF), [face; 2], d)
 }
 
-/// The capsule behind Back and Forward: a 1 px `line` round a face running from `face[0]` at
-/// the top to `face[1]` at the bottom.
+/// `face` is top and bottom.
 fn pill(line: Px, face: [Px; 2], d: i32) -> PartImage {
     let d = d.max(1);
     let k = f64::from(d);
@@ -468,7 +448,7 @@ fn recent_part(tint: Tint, d: i32) -> PartImage {
     recent(&inks, d)
 }
 
-/// The recent places drop's triangle and its outline, and greyed, the two of them.
+/// The triangle's fill and outline, then both greyed.
 pub(super) struct RecentInks {
     pub fill: u32,
     pub line: u32,
@@ -481,7 +461,6 @@ const RECENT: RecentInks = RecentInks {
     greyed: RECENT_GREYED,
 };
 
-/// The drop's 7 x 4 triangle, its outline round it, and the plate it lights on.
 pub(super) fn recent(inks: &RecentInks, d: i32) -> PartImage {
     let d = d.max(1);
     let k = f64::from(d);
@@ -524,8 +503,7 @@ pub(super) fn recent(inks: &RecentInks, d: i32) -> PartImage {
     PartImage::new(stack(frames), &BUTTON_STATES, Layout::Vertical).at_scale(d)
 }
 
-/// A 1 px edge darker at the top, a light line inside it and a white face the glass shows
-/// through until the field holds the keyboard.
+/// The glass shows through the face until the field holds the keyboard.
 pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
     let d = d.max(1);
     let edge = stops(&inks.edge);
@@ -551,15 +529,13 @@ pub(super) fn field_part(inks: &FieldInks, d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The search or address field under a High Contrast scheme: [`flat_field`] in the window colour.
 pub(super) fn contrast_field(cs: &ColorScheme, d: i32) -> PartImage {
     flat_field(cs, &FIELD_STATES, (FIELD_W, FIELD_H), Some(cs.window), d)
 }
 
-/// A field's frames under a High Contrast scheme, `w` x `h` design px, one per state: a 1 px edge
-/// in the window text round `face` (clear where None), greyed in the greyed text. Hovered or
-/// holding the keyboard, the edge is [`FLAT_HOT_RING`] wide: a field may sit on the caption
-/// colour, which every High Contrast highlight equals, so it never takes the highlight.
+/// A 1 px edge in the window text round `face` (clear where None). Hot or focused, the edge is
+/// [`FLAT_HOT_RING`] wide: a field may sit on the caption colour, which every High Contrast
+/// highlight equals, so it never takes the highlight.
 ///
 /// [`FLAT_HOT_RING`]: super::contrast::FLAT_HOT_RING
 pub(super) fn flat_field(
@@ -592,7 +568,6 @@ pub(super) fn flat_field(
         .at_scale(d)
 }
 
-/// A lens ring with a handle down to the right.
 pub(super) fn glass_part(inks: &FieldInks, d: i32) -> PartImage {
     let d = d.max(1);
     let k = f64::from(d);
@@ -609,7 +584,6 @@ pub(super) fn glass_part(inks: &FieldInks, d: i32) -> PartImage {
     PartImage::new(atlas, &[State::Normal], Layout::Vertical).at_scale(d)
 }
 
-/// The cross alone at rest, on a light box while hot and a deeper one while held.
 pub(super) fn clear_part(inks: &ClearInks, d: i32) -> PartImage {
     let d = d.max(1);
     let cross = glyph(Glyph::Cross, CROSS, d, 1.5, solid(inks.cross));
@@ -626,11 +600,6 @@ pub(super) fn clear_part(inks: &ClearInks, d: i32) -> PartImage {
     PartImage::new(stack(frames), &CLEAR_STATES, Layout::Vertical).at_scale(d)
 }
 
-/// The clear button under a High Contrast scheme: the cross in the window text at rest; hovered,
-/// on the window colour in an edge of the highlight, [`FLAT_HOT_RING`] wide where the highlight
-/// is the text colour; held, the highlight under a cross in the highlight text.
-///
-/// [`FLAT_HOT_RING`]: super::contrast::FLAT_HOT_RING
 pub(super) fn contrast_clear(cs: &ColorScheme, d: i32) -> PartImage {
     let d = d.max(1);
     let opaque = |c: Color| premul(c, 0xFF);
@@ -651,8 +620,7 @@ pub(super) fn contrast_clear(cs: &ColorScheme, d: i32) -> PartImage {
     PartImage::new(stack(frames), &CLEAR_STATES, Layout::Vertical).at_scale(d)
 }
 
-/// A clear button frame: `cross` centred over its `plate` if any, a rounded box edged in a line
-/// that many design px wide round a face running from top to bottom.
+/// The plate is its line, the line's design px and the face's top and bottom.
 fn clear_frame(plate: Option<(Px, f64, [Px; 2])>, cross: &Canvas, d: i32) -> Canvas {
     let k = f64::from(d);
     let mut c = draw(CLEAR_W, CLEAR_H, d, |x, y| {

@@ -1,6 +1,4 @@
-//! The performance graph and meters, and three peak meters (low, loud, greyed), in Classic, Blue
-//! and Glass light and dark, written to `target/reprisekit-gallery-perf@<scale>.png`; and a usage
-//! list (wide, narrow), written to `target/reprisekit-gallery-usage-list@<scale>.png`.
+//! The performance graph and meters, three peak meters (low, loud, greyed), and a usage list.
 
 use crate::interfaces;
 use reprisekit::controls::peakmeter::{self, PeakMeter};

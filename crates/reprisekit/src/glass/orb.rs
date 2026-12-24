@@ -1,7 +1,5 @@
-//! The Glass Start orb at output scale: a 36 px disc of clear glass tinted in the glass colour's
-//! hue (body, light bowl, gloss, dark rim, white lip), with the icon's own glow ([`bloom`])
-//! screened under the icon by the taskbar. Each bar has the orb's rows inside the bar and those
-//! above it.
+//! The Glass Start orb, tinted in the glass colour's hue. The taskbar screens the icon's own glow
+//! ([`bloom`]) under the icon.
 
 use crate::glass::Settings;
 use crate::raster::Canvas;
@@ -193,7 +191,7 @@ impl Inks {
     }
 }
 
-/// The orb's three states stacked, `h` rows each, `px` giving each device pixel.
+/// The three states stacked, `h` rows each.
 fn frames(h: i32, d: i32, px: impl Fn(State, Lift, f64, f64) -> Px) -> PartImage {
     let mut atlas = Canvas::new((WIDTH * d) as u32, (3 * h * d) as u32);
     for (i, &(state, lift)) in LIFTS.iter().enumerate() {
@@ -207,8 +205,7 @@ fn frames(h: i32, d: i32, px: impl Fn(State, Lift, f64, f64) -> Px) -> PartImage
     PartImage::new(atlas, &states, Layout::Vertical).at_scale(d)
 }
 
-/// `st` with its orb on `bar`, the part above it and the whole disc drawn flat in a High Contrast
-/// scheme `cs` ([`super::contrast::flat_orb`]).
+/// `st` with its orb drawn flat in a High Contrast scheme.
 pub(super) fn in_contrast(st: Style, cs: &ColorScheme, bar: Bar, d: i32) -> Style {
     let flat = |cy: f64, top: i32, h: i32| {
         let cs = cs.clone();
@@ -237,7 +234,7 @@ pub fn above(s: &Settings, bar: Bar, d: i32) -> PartImage {
     Inks::new(s).frames(bar.cy(), -reach, reach, d)
 }
 
-/// The whole disc in a box its own height, for a bar of rows that holds it inside.
+/// The whole disc, for a bar of rows that holds it inside.
 pub fn disc(s: &Settings, d: i32) -> PartImage {
     let h = (2.0 * RADIUS) as i32;
     Inks::new(s).frames(RADIUS, 0, h, d)
@@ -281,8 +278,7 @@ const BLOOM_SIZE: i32 = WIDTH;
 const BLOOM_FADE: (f64, f64) = (21.0, 27.0);
 const BLOOM_STEPS: usize = 12;
 const BLOOM_LEAN: f64 = 0.5;
-/// The glow carries a set amount of light: ink brighter than this mean luminance (0..1) glows
-/// weaker by that ratio.
+/// Mean luminance (0..1); a brighter icon glows weaker by that ratio.
 const BLOOM_LIGHT: f64 = 0.41;
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
@@ -299,9 +295,8 @@ fn light_share(icon: &Canvas) -> f64 {
     (BLOOM_LIGHT * alpha / luma).min(1.0)
 }
 
-/// The glow `icon` (device px, premultiplied, centred on the disc) throws in `state` at `d`: the
-/// icon blurred and spread out from its centre, at `strength` percent of the state's gain.
-/// Premultiplied throughout, so edges carry no dark fringe.
+/// The glow of `icon` (device px, premultiplied, centred on the disc) at `strength` percent of the
+/// state's gain. Premultiplied throughout, so edges carry no dark fringe.
 pub fn bloom(icon: &Canvas, state: State, d: i32, strength: u8) -> Bloom {
     let spread = SPREADS
         .iter()

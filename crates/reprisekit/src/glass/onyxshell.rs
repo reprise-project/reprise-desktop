@@ -1,12 +1,7 @@
-//! Onyx's shell window parts ([`super::Style::Onyx`]): Back and Forward as two round glass
-//! buttons in a silver rim with no pill round them (the picture strip's Slide Show ball takes
-//! their inks), a pale address and search field, a deep
-//! blue-teal command bar glossy over its top half with white labels, and its own panes: a pale
-//! details pane shading to blue at its right end under Onyx's light bands, blue group headings
-//! over a light blue rule.
+//! Onyx's shell window parts ([`super::Style::Onyx`]). The picture strip's Slide Show ball takes
+//! the round Back and Forward buttons' inks.
 //!
-//! The address's boxes and the help mark are Glass's. The command bar keeps its dark band in
-//! either mode; dark mode lifts its lit box. The round buttons keep their colours over the
+//! The command bar stays dark in either mode and the round buttons keep their colours over the
 //! frame's glass; the fields and the panes darken as dark Glass's do ([`dark`]).
 
 use super::navrow::{self, ClearInks, FieldInks, Orb, Painter, RecentInks};
@@ -61,7 +56,6 @@ const ORB_PRESSED: Orb = Orb {
     push: 0.0,
 };
 
-/// Greyed, a ball is pale silver glass under a faint arrow.
 const ORB_GREYED: Orb = Orb {
     ring: [0x9AABBC, 0x8799AA],
     upper: [(1.0, 0xEEF3F8), (4.0, 0xE2EAF2), (10.5, 0xD6E2EC)],
@@ -111,40 +105,35 @@ const CRUMB_FIELD: crumbs::FieldInks = crumbs::FieldInks {
     line: [230, 240],
 };
 
-/// The command bar's band, top to bottom: a dark top line, a light line, the gloss over its
-/// top half, the deep body lightening to its foot, a light line and a dark foot line.
 const BAND_TOP_LINE: Color = Color::rgb(0x4E, 0x62, 0x74);
 const BAND_LIGHT_LINE: Color = Color::rgb(0xB1, 0xC9, 0xD8);
 const BAND_GLOSS: [Color; 2] = [Color::rgb(0x80, 0xA7, 0xBF), Color::rgb(0x3D, 0x71, 0x91)];
 const BAND_BODY: [Color; 2] = [Color::rgb(0x04, 0x33, 0x4F), Color::rgb(0x4B, 0x92, 0xAA)];
 const BAND_FOOT_LIGHT: Color = Color::rgb(0x94, 0xC1, 0xCE);
 const BAND_FOOT_LINE: Color = Color::rgb(0x03, 0x29, 0x41);
-/// Dark mode deepens the body by this share of black, the gloss by half of it.
+/// The share of black over the body; the gloss takes half of it.
 const BAND_DARK_SHADE: f64 = 0.35;
 
-/// A command's label and arrows on the band, and greyed, a dim grey-blue.
 pub const COMMAND_INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 pub const COMMAND_GREYED_INK: Color = Color::rgb(0x7F, 0x95, 0xAC);
-/// The outlines of the glyphs drawn on the band ([`crate::art::cmdglyph::canvas_inked`]).
+/// For [`crate::art::cmdglyph::canvas_inked`].
 pub const COMMAND_GLYPH_INK: Color = Color::rgb(0xE8, 0xF0, 0xF8);
 
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const BLACK: Color = Color::rgb(0, 0, 0);
 
-/// A command box's inks over the band, alphas as (top, bottom) pairs. The line inside the outline
-/// is white; `None` runs the face out to the outline.
+/// Alphas are (top, bottom) pairs. `line` is white; `None` runs the face out to the outline.
 struct BoxInks {
     edge: (Color, [u8; 2]),
     line: Option<[u8; 2]>,
     face: Color,
     upper: [u8; 2],
     lower: [u8; 2],
-    /// Black down the two rows under the top and the two columns in from the left.
+    /// Black on the two rows under the top, and on the two columns in from the left.
     shade: Option<[[u8; 2]; 2]>,
 }
 
 const BOX_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Focused];
-/// Lit: a dark outline round a bright line, the upper half whitened, the lower half barely.
 const BOX_HOT: BoxInks = BoxInks {
     edge: (BLACK, [0x4D, 0x4D]),
     line: Some([0xBA, 0x7C]),
@@ -153,7 +142,6 @@ const BOX_HOT: BoxInks = BoxInks {
     lower: [0x12, 0x14],
     shade: None,
 };
-/// Held: a darker outline, the band dimmed under a shade along the top and left.
 const BOX_HELD: BoxInks = BoxInks {
     edge: (BLACK, [0xA6, 0xA6]),
     line: None,
@@ -162,7 +150,6 @@ const BOX_HELD: BoxInks = BoxInks {
     lower: [0x13, 0x0A],
     shade: Some([[0x4D, 0x38], [0x2E, 0x1F]]),
 };
-/// The keyboard's box: a white outline and a faint light inside.
 const BOX_FOCUSED: BoxInks = BoxInks {
     edge: (WHITE, [0xC0, 0xA0]),
     line: None,
@@ -171,13 +158,12 @@ const BOX_FOCUSED: BoxInks = BoxInks {
     lower: [0x00, 0x0C],
     shade: None,
 };
-/// Dark mode raises a lit box's alphas by this much.
+/// Added to a lit box's alphas in dark mode.
 const BOX_DARK_LIFT: u8 = 0x18;
 
-/// The details pane: a blue-grey line shading the face's top rows, the face white at its left to
-/// pale blue at its right end, which Onyx's bands light ([`streak::ONYX_LIGHT`]).
+/// The details pane's top row; it shades the face's first rows.
 const DETAILS_LINE: Color = Color::rgb(0x98, 0xB4, 0xC4);
-/// The line's share in the face's first row, and the rows the shade takes to fade out.
+/// The line's share in the face's first row, and the rows it fades out over.
 const DETAILS_SHADE: f64 = 0.48;
 const DETAILS_SHADE_ROWS: f64 = 8.0;
 const DETAILS_FACE: [Color; 3] = [
@@ -185,10 +171,10 @@ const DETAILS_FACE: [Color; 3] = [
     Color::rgb(0xEC, 0xFB, 0xFE),
     Color::rgb(0xBC, 0xDA, 0xF0),
 ];
-/// Where along the pane the face turns from its middle colour towards its right end's.
+/// Where along the pane the face turns from its middle colour to its right end's.
 const DETAILS_TURN: f64 = 0.45;
-/// How wide the bands' flourish is at the pane's right end, and the white a band at
-/// [`streak::ONYX_PEAK`] lays over the face there.
+/// The lit bands' width at the pane's right end, and the white a band at [`streak::ONYX_PEAK`] lays
+/// over the face.
 const FLOURISH_W: f64 = 220.0;
 const FLOURISH_ALPHA: f64 = 0.55;
 const DARK_FLOURISH_ALPHA: f64 = 0.22;
@@ -203,7 +189,6 @@ const HEADING_RULE: Color = Color::rgb(0xB0, 0xBF, 0xDE);
 const DARK_HEADING: Color = Color::rgb(0x7F, 0xA8, 0xF0);
 const DARK_HEADING_RULE: Color = Color::rgb(0x3A, 0x4F, 0x78);
 
-/// `st` with Onyx's shell parts, inks and panes, painted at `d`.
 pub(super) fn restyle(st: crate::style::Style, s: &Settings, d: i32) -> crate::style::Style {
     let dark_mode = s.mode == Mode::Dark;
     let remap = move |img: PartImage| match dark_mode {
@@ -257,7 +242,7 @@ fn orb_inks(state: State) -> Orb {
     }
 }
 
-/// No pill: Back and Forward stand apart.
+/// Clear: Onyx has no pill behind Back and Forward.
 fn pill(d: i32) -> PartImage {
     let d = d.max(1);
     let atlas = draw(navrow::PILL_W, navrow::PILL_H, d, |_, _| CLEAR);
@@ -336,8 +321,7 @@ fn box_inks(state: State, mode: Mode) -> Option<BoxInks> {
     }
 }
 
-/// The boxes clear at rest, lit, held and focused: a rounded outline, a line inside it, and a
-/// face split across the middle.
+/// The boxes at rest (clear), lit, held and focused.
 fn boxes(mode: Mode, d: i32) -> PartImage {
     use commandbar::{BOX_H, BOX_RADIUS, BOX_STEP, BOX_W};
     let k = f64::from(d);
@@ -437,8 +421,7 @@ fn details_dark(c: &mut Canvas, r: Rect, d: i32) {
     details(c, r, d, dark::remap_color, DARK_FLOURISH_ALPHA);
 }
 
-/// The backdrop down `r`: design row 0 the line, then the face across, shaded under the line
-/// and its right [`FLOURISH_W`] px lit by Onyx's bands fixed to the pane's right end.
+/// Design row 0 is the line. The bands are fixed to the pane's right end.
 fn details(c: &mut Canvas, r: Rect, d: i32, ink: fn(Color) -> Color, flourish: f64) {
     let dev = r.scaled(c.scale());
     let k = f64::from(d.max(1));
@@ -472,8 +455,7 @@ fn details(c: &mut Canvas, r: Rect, d: i32, ink: fn(Color) -> Color, flourish: f
     });
 }
 
-/// Where along Onyx's bands the flourish starts, and the band level it shows from: the bands
-/// between stand apart.
+/// Where along Onyx's bands the flourish starts, and the band level it shows from.
 const FLOURISH_PHASE: f64 = 180.0;
 const FLOURISH_FLOOR: f64 = 12.0;
 
@@ -485,7 +467,6 @@ fn rule_dark(c: &mut Canvas, r: Rect, d: i32) {
     rule(c, r, d, DARK_HEADING_RULE);
 }
 
-/// One design row across the middle of `r` in `ink`.
 fn rule(c: &mut Canvas, r: Rect, d: i32, ink: Color) {
     let dev = r.scaled(c.scale());
     let row = Rect::new(dev.x, dev.y + (dev.height - d) / 2, dev.width, d);
@@ -552,7 +533,6 @@ mod tests {
         ),
     ];
 
-    /// The details pane `w` x `h` design px and a heading's rule, drawn at `d`.
     fn panes_drawn(mode: Mode, (w, h): (i32, i32), d: i32) -> Canvas {
         let look = panes(mode);
         let mut c = Canvas::new((w * d) as u32, ((h + 8) * d) as u32).at_scale(d);

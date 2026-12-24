@@ -1,7 +1,5 @@
-//! Small coloured glyphs for commands no theme icon stands for: Cut, Copy, Paste and Delete, the
-//! window's panes, the view modes and a viewer's paging, zoom and rotation. Each is drawn from
-//! shapes on a 16-unit square, so any size and scale is a fresh drawing with anti-aliased
-//! edges.
+//! Small coloured glyphs for commands no theme icon stands for, drawn from shapes on a 16-unit
+//! square, so any size and scale is a fresh drawing with anti-aliased edges.
 
 use crate::raster::Canvas;
 use crate::shape::{self, Px, ellipse, over, polygon, premul, rounded, stroke};
@@ -31,9 +29,7 @@ pub enum CmdGlyph {
     FitPage,
     FitWidth,
     ActualSize,
-    /// A page under an arrow curving counterclockwise.
     RotateLeft,
-    /// A page under an arrow curving clockwise.
     RotateRight,
 }
 
@@ -110,7 +106,6 @@ struct Pen {
 }
 
 impl Pen {
-    /// `c`, an outline or rule's colour, in the pen's ink.
     fn edge(&self, c: Color) -> Color {
         self.ink.unwrap_or(c)
     }
@@ -138,7 +133,6 @@ impl Pen {
     }
 }
 
-/// A magnifier: a pale lens in a ring, its handle to the lower right.
 fn lens(p: &Pen) -> [(Color, f64); 3] {
     let (at, r) = ((6.5, 6.5), 4.4);
     let ring = p.disc(at, r + 0.8) - p.disc(at, r - 0.8);
@@ -156,7 +150,6 @@ fn layered(layers: &[(Color, f64)]) -> Px {
     })
 }
 
-/// A box `edge` coloured one unit round a `fill`.
 fn boxed(
     p: &Pen,
     (x, y, w, h): (f64, f64, f64, f64),

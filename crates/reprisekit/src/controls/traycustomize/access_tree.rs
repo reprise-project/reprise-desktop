@@ -11,13 +11,9 @@ use super::refs;
 use super::{Focus, TrayCustomize, all_icons};
 
 impl TrayCustomize {
-    /// Names the combo just pushed under `list` for entry `i`, gives it the
-    /// entry's place, which a reader's scroll-in counts by ([`Published::reveal`]), and makes
-    /// the entry's row `row` control it, so a reader's focus on the row lands on the combo
-    /// ([`Published::route`]).
-    ///
-    /// [`Published::reveal`]: crate::access::Published::reveal
-    /// [`Published::route`]: crate::access::Published::route
+    /// Gives the combo just pushed under `list` the entry's name and place, which
+    /// [`reveal`](crate::access::Published::reveal) counts by, and makes `row` control it, so a
+    /// reader's focus on the row lands on the combo.
     fn name_combo(tree: &mut Tree, list: NodeId, row: NodeId, name: &str, i: usize) {
         let Some(combo) = tree.get(list).and_then(|l| l.children().last().copied()) else {
             return;
@@ -31,9 +27,8 @@ impl TrayCustomize {
         }
     }
 
-    /// The text, the list with its rows (each named by the item and
-    /// described by its behaviour, which AT-SPI reads where it drops a row's value), the combo,
-    /// the box and the buttons; the focused part gets the focus.
+    /// A row is described by its behaviour, as AT-SPI drops a row's value. The focused part gets
+    /// the focus.
     pub fn access(&self, tree: &mut Tree, lay: &Layout, text: &TextRenderer, px: u32) -> NodeId {
         let root = access::ROOT;
         let w = self.words();

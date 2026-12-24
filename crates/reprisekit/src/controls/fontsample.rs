@@ -1,5 +1,5 @@
-//! A font's sample: its alphabet, digits and punctuation, then a pangram at each of [`SIZES`]
-//! beside its size, set in a face loaded from the font file ([`TextRenderer::from_file`]).
+//! A font's sample: its charset, then a pangram at each of [`SIZES`], in a face loaded from the
+//! font file ([`TextRenderer::from_file`]).
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::{Paint, widgets};
@@ -18,26 +18,22 @@ const CHARSET: [&str; 3] = [
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
     "1234567890.:,;(\"*!?')",
 ];
-/// The charset rows' size, px.
 const CHARSET_PX: u32 = 18;
-/// The margin inside the sample and the gap round the rule under the charset.
 const PAD: i32 = 8;
-/// The column the size numbers sit in, left of each pangram.
+/// The size numbers' column.
 const SIZE_COL: i32 = 28;
-/// Space between pangram rows.
 const ROW_GAP: i32 = 4;
-/// The widest a sample asks to be, at 100%.
+/// At 100%.
 const MAX_W: i32 = 640;
-/// How far past its line box, above and below, a sample line's ink may reach.
+/// How far past its line box a sample line's ink may reach.
 const INK_OVER: i32 = 2;
 
 /// A row's top and height.
 type Row = (i32, i32);
 
-/// The sample's rows from `top`, at `s` device px per unit.
 struct Rows {
     charset: Vec<Row>,
-    /// The rule's top, under the charset.
+    /// The rule's top.
     rule: i32,
     /// One per [`SIZES`].
     sizes: Vec<Row>,
@@ -77,7 +73,7 @@ fn rows(sample: &TextRenderer, top: i32, s: i32) -> Rows {
     }
 }
 
-/// The size a sample of `sample` asks for at 100%, its pangrams cut at [`MAX_W`].
+/// At 100%, its pangrams cut at [`MAX_W`].
 pub fn size(sample: &TextRenderer) -> (i32, i32) {
     let sizes = rows(sample, 0, 1).sizes;
     let bottom = sizes.last().map_or(0, |(y, h)| y + h) + PAD;
@@ -94,8 +90,8 @@ pub fn size(sample: &TextRenderer) -> (i32, i32) {
     ((2 * PAD + SIZE_COL + widest).min(MAX_W), bottom)
 }
 
-/// Draw the sample's rows in `r`, clipped to it: `sample`'s ink in `ink`, the sizes in `ui` at
-/// `ui_px`, at `s` device px per unit of `r`.
+/// Clipped to `r`: `sample`'s rows in `ink`, the size numbers in `ui` at `ui_px`, at `s` device px
+/// per unit of `r`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_rows(
     c: &mut Canvas,
@@ -144,7 +140,7 @@ pub fn draw_rows(
     }
 }
 
-/// The sample in a field frame filling `r` (device px of `c` at `p.s` per unit).
+/// In a field frame filling `r`, in device px of `c`.
 pub fn draw(
     c: &mut Canvas,
     p: &Paint,
@@ -171,7 +167,7 @@ pub fn draw(
     });
 }
 
-/// The sample alone as a picture at most `max` device px, at `scale`: the file preview's.
+/// The file preview's picture, at most `max` device px.
 pub fn picture(
     ui: &TextRenderer,
     ui_px: u32,
@@ -191,7 +187,7 @@ pub fn picture(
     c
 }
 
-/// The sample's node under `parent`: a picture named for the face `title`.
+/// A picture named for the face `title`.
 pub fn access(tree: &mut Tree, parent: NodeId, title: &str, r: Rect) -> NodeId {
     tree.push(parent, "sample", access::titled(Role::Image, r, title))
 }

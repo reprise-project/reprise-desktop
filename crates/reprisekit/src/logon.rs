@@ -1,5 +1,5 @@
-//! The login screen's model, hit and access. Each interface's `logon` module lays it out and
-//! paints it; `interfaces::logon` picks the one in force.
+//! The login screen's model, hit and access; each interface's `logon` module lays it out and paints
+//! it.
 
 use crate::access::accesskit::{Live, NodeId, Role};
 use crate::access::{self as ax, ROOT, Tree};
@@ -15,7 +15,6 @@ pub mod media;
 mod motion;
 pub use motion::{Change, Motion, Moves, Plan, Slice, Was, Window};
 
-/// The login screen's strings, one accessor per Fluent id.
 pub mod text {
     pub fn title() -> String {
         tr!("logon-title")
@@ -165,12 +164,11 @@ pub struct LogonUser {
     pub real_name: String,
     pub picture: Option<Canvas>,
     pub note: Option<UserNote>,
-    /// The stock picture Blue shows without `picture`, an index into `art::userpic::ALL`.
+    /// An index into `art::userpic::ALL`: what Blue shows without `picture`.
     pub stock: usize,
 }
 
 impl LogonUser {
-    /// What a tile is called: the real name, else the login name.
     pub fn shown(&self) -> &str {
         if self.real_name.is_empty() {
             &self.name
@@ -179,13 +177,13 @@ impl LogonUser {
         }
     }
 
-    /// Both names, for the name field of this user's lock: another may have the same full name.
+    /// For this user's lock: another account may have the same full name.
     pub fn named(&self) -> Named {
         person::named(&self.real_name, &self.name)
     }
 }
 
-/// A lock's name field, which shows `name` and takes no typing.
+/// A lock's name field, which takes no typing.
 pub fn fixed_name(name: String) -> TextEdit {
     let mut edit = TextEdit::new(name, false);
     edit.set_read_only(true);
@@ -201,7 +199,6 @@ pub enum UserNote {
 }
 
 impl UserNote {
-    /// The line under the user's name.
     pub fn text(self) -> String {
         match self {
             UserNote::LoggedOn => text::logged_on(),
@@ -217,23 +214,19 @@ pub enum PowerAction {
     Reboot,
 }
 
-/// What the name and password are asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Purpose {
     #[default]
     Login,
-    /// An administrator's, to turn the computer off or restart it while others are logged on.
+    /// An administrator's name and password, to shut down or restart while others are logged on.
     Admin(PowerAction),
-    /// The one user's password, to unlock their session; Switch User is offered when
-    /// `switch_user`, the power button and menu when `power`.
+    /// The one user's password, to unlock their session.
     Unlock { switch_user: bool, power: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
-    /// User name and password fields.
     Typed,
-    /// The users to pick from.
     Tiles,
     /// One user's tile with its password field.
     Tile(usize),
@@ -254,32 +247,30 @@ pub enum Part {
     PowerMenu,
     Layout,
     MessageOk,
-    /// The login screen's Ease of Access button, while its host offers it.
     EaseOfAccess,
-    /// A button of the lock's now-playing strip.
     Media(Transport),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogonAction {
-    /// Log `user` on with the password field's text, or answer the waiting prompt with it.
+    /// Log `user` on with the password field's text, or answer the waiting prompt.
     Submit {
         user: String,
     },
-    /// Drop the conversation in progress, if there is one.
+    /// Drop the conversation in progress, if any.
     Cancel,
     Power,
     PowerMenu,
     NextLayout,
     /// Leave the lock for the login screen; the session stays locked.
     SwitchUser,
-    /// Press the lock's player's button: the host calls its Previous, PlayPause or Next.
+    /// The host presses the player's button.
     Media(Transport),
     /// The host asks whether to switch High Contrast.
     EaseOfAccess,
 }
 
-/// A question the login conversation asks after the password; `echo` shows the answer as typed.
+/// Asked after the password; `echo` shows the answer as typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prompt {
     pub text: String,
@@ -291,10 +282,8 @@ pub struct Prompt {
 pub enum LogonKey<'a> {
     Edit(EditKey),
     Text(&'a str),
-    /// Alt with a letter (lowercase): moves to the field whose label carries it as its access
-    /// key, never types.
+    /// Alt with a lowercase letter: moves to the field with that access key, never types.
     Access(char),
-    /// Alt alone.
     Alt,
     Enter,
     Escape,
@@ -322,25 +311,25 @@ impl std::fmt::Debug for LogonKey<'_> {
     }
 }
 
-/// How many tiles a screen shows at once unless the host says otherwise.
+/// Tiles in view unless the host says otherwise.
 pub const COLUMN: usize = 5;
 
-/// The most a lock's field holds, in bytes: the lock's PAM conversation reads no longer line.
+/// Bytes: the lock's PAM conversation reads no longer line.
 pub const UNLOCK_MAX: usize = 512;
 
-/// When a remote client took the session, worded by the host in its locale.
+/// Worded by the host in its locale.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteSince {
     pub time: String,
-    /// The date, when it was not today.
+    /// None when it was today.
     pub date: Option<String>,
-    /// The IP addresses the clients connect from, when the host knows them.
+    /// IP addresses, when the host knows them.
     pub clients: Vec<String>,
 }
 
 /// `name` holds the user the screen is about, typed or the tile's; on a lock, what the user is
-/// called. The host reads `password.text`
-/// on [`LogonAction::Submit`] and sets `caps_lock`, `layout` (the badge's short name) and `lit`.
+/// called, not the login name. The host reads `password.text` on [`LogonAction::Submit`] and sets
+/// `caps_lock`, `layout` (the badge's short name) and `lit`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Logon {
     pub interface: Interface,
@@ -351,46 +340,39 @@ pub struct Logon {
     pub password: TextEdit,
     pub prompt: Option<Prompt>,
     pub message: Option<String>,
-    /// Standing text the message area shows while there is no message (a fingerprint reader's
-    /// prompt); the host sets and clears it.
+    /// Set by the host: what the message area shows while there is no message (a fingerprint
+    /// reader's prompt).
     pub hint: Option<String>,
-    /// While a remote client holds the session, when it took it: a lock then says that unlocking
-    /// it here disconnects the client.
+    /// When a remote client took the session; the lock then says that unlocking disconnects it.
     pub remote_since: Option<RemoteSince>,
     pub busy: bool,
     pub caps_lock: bool,
     pub layout: Option<String>,
     pub focus: Part,
     pub lit: Option<(Part, Interaction)>,
-    /// The first tile in view.
     pub first_tile: usize,
     /// How many tiles are in view at once, for keeping the selection in view.
     pub column: usize,
-    /// The screen lies over a picture: Classic leaves the space around its dialog clear, Blue dims
-    /// its field.
+    /// Over a picture Classic leaves the space around its dialog clear and Blue dims its field.
     pub over_picture: bool,
-    /// The host offers the Ease of Access button; a lock never shows it.
+    /// The host offers the button; a lock never shows it.
     pub ease_of_access: bool,
-    /// The labels underline their access keys: Alt, alone or held with a key, brings the
-    /// underlines out for the screen's life.
+    /// Whether labels underline their access keys; the first Alt turns it on for the screen's life.
     pub underlined: bool,
-    /// The busy ring's step, which the host advances while the screen is busy.
+    /// The busy ring's step, advanced by the host.
     pub spin: u32,
-    /// The lock's player, which the now-playing strip shows; set through [`Logon::set_media`].
+    /// Set through [`Logon::set_media`].
     pub media: Option<NowPlaying>,
-    /// The host's say in whether changes are noted in `motion`.
     pub moves: Moves,
-    /// The last change the host has not taken yet.
+    /// Until the host takes it.
     pub motion: Option<Motion>,
-    /// The password was right and the session is starting.
     starting: bool,
-    /// The screen [`Screen::Message`]'s OK goes back to.
+    /// Where [`Screen::Message`]'s OK goes back to.
     back: Screen,
-    /// An administrator's power request succeeded and the computer is going down.
     going_down: bool,
-    /// Where the tiles' focus goes when the administrator's form is left.
+    /// The tile to focus when the administrator's form is left.
     admin_from: Part,
-    /// Failed attempts so far; each gives the reader's message node a new id.
+    /// Gives each failure's message node a new id.
     failures: u32,
 }
 
@@ -452,8 +434,6 @@ impl Logon {
         m
     }
 
-    /// The lock screen for `user`'s session: only their password, the name fixed, their tile
-    /// noted Locked, and no other user listed.
     pub fn locked(
         interface: Interface,
         mut user: LogonUser,
@@ -473,7 +453,7 @@ impl Logon {
         m
     }
 
-    /// The user of the lock is called `real_name` from now on. True when that changes the screen.
+    /// For a lock whose user's real name changed; true when that changes the screen.
     pub fn rename(&mut self, real_name: &str) -> bool {
         if !self.unlocking() || self.users[0].real_name == real_name {
             return false;
@@ -483,8 +463,8 @@ impl Logon {
         true
     }
 
-    /// `self` as it draws, the password's text never copied: a secret one masked, an echoed answer
-    /// left empty. A host keeps one to tell later what a change touched ([`Logon::touched_since`]).
+    /// `self` as it draws, without the password's text: a secret one masked, an echoed answer
+    /// empty. For [`Logon::touched_since`].
     pub fn drawn(&self) -> Logon {
         Logon {
             users: self.users.clone(),
@@ -504,8 +484,8 @@ impl Logon {
         }
     }
 
-    /// What changed since `was`, a [`Logon::drawn`]; None when anything but the fields, the notes
-    /// and the badge did. An echoed answer counts as touched, as `was` holds none.
+    /// `was` is a [`Logon::drawn`]; None when more than the fields, notes and badge changed. An
+    /// echoed answer always counts as touched, as `was` holds none.
     pub fn touched_since(&self, was: &Logon) -> Option<Touched> {
         let mut now = self.drawn();
         let touched = Touched {
@@ -530,8 +510,8 @@ impl Logon {
         matches!(self.purpose, Purpose::Unlock { .. })
     }
 
-    /// The lock's player now, or none; a login screen never shows one. A button the focus or the
-    /// pointer was on that goes or greys gives the focus back to the password.
+    /// A login screen never shows a player. The focus leaves a button that goes or greys for the
+    /// password.
     pub fn set_media(&mut self, media: Option<NowPlaying>) {
         self.media = media.filter(|_| self.unlocking()).map(|np| NowPlaying {
             title: media::clean(&np.title),
@@ -546,7 +526,6 @@ impl Logon {
         }
     }
 
-    /// False for a media button the player can't press now, or with no player.
     fn media_live(&self, part: Part) -> bool {
         match (part, &self.media) {
             (Part::Media(t), Some(np)) => np.can(t),
@@ -555,8 +534,6 @@ impl Logon {
         }
     }
 
-    /// Whether the screen shows Switch User: the lock's when its host offers it, the login
-    /// screen's when it lists users.
     pub fn offers_switch_user(&self) -> bool {
         match self.purpose {
             Purpose::Unlock { switch_user, .. } => switch_user,
@@ -564,18 +541,14 @@ impl Logon {
         }
     }
 
-    /// Whether the screen shows the Ease of Access button: a login screen whose host offers it.
     pub fn offers_ease_of_access(&self) -> bool {
         self.ease_of_access && !self.unlocking()
     }
 
-    /// Whether the screen shows the power button and menu: always, except on a lock whose host
-    /// has no power to offer.
     pub fn offers_power(&self) -> bool {
         !matches!(self.purpose, Purpose::Unlock { power: false, .. })
     }
 
-    /// The dialog's title, where the screen has one.
     pub fn title(&self) -> String {
         match self.purpose {
             Purpose::Unlock { .. } => text::unlock_title(),
@@ -583,8 +556,7 @@ impl Logon {
         }
     }
 
-    /// The user a submit logs on: the lock's own, else the name shown, trimmed, unless it is empty
-    /// or the screen only lists the users.
+    /// None when the name is empty or the screen only lists the users.
     pub fn user(&self) -> Option<String> {
         let name = match self.unlocking() {
             true => self.users[0].name.as_str(),
@@ -593,7 +565,6 @@ impl Logon {
         (self.screen != Screen::Tiles && !name.is_empty()).then(|| name.to_owned())
     }
 
-    /// The tile `name` belongs to, if any.
     fn selected(&self) -> Option<usize> {
         if self.unlocking() {
             return Some(0);
@@ -601,7 +572,7 @@ impl Logon {
         self.users.iter().position(|u| u.name == self.name.text())
     }
 
-    /// Where the focus starts on the current screen.
+    /// Where the focus starts.
     fn home(&self) -> Part {
         match self.screen {
             Screen::Typed if self.name.text().is_empty() => Part::Name,
@@ -611,7 +582,7 @@ impl Logon {
         }
     }
 
-    /// The parts Tab visits on the current screen, in reading order.
+    /// What Tab visits, in reading order.
     pub fn stops(&self) -> Vec<Part> {
         use Part::*;
         let tiles = (0..self.users.len()).map(Tile);
@@ -686,8 +657,8 @@ impl Logon {
         stops
     }
 
-    /// While busy only Tab, and Enter or Space on a focused Power or media button, do anything.
-    /// Space presses a focused button; on the lock, other typing types into the password.
+    /// While busy only Tab, and Enter or Space on Power or a media button, do anything. Space presses a
+    /// focused button; on the lock, other typing goes into the password wherever the focus is.
     pub fn key(&mut self, key: LogonKey) -> Option<LogonAction> {
         if matches!(key, LogonKey::Alt | LogonKey::Access(_)) {
             self.underlined = true;
@@ -739,7 +710,7 @@ impl Logon {
                     self.focus = Part::Password;
                     None
                 }
-                // Classic keeps OK's default ring while the badge has focus, so Enter presses OK.
+                // Classic keeps OK's default ring while the badge has focus.
                 Part::Layout if self.interface == Interface::Classic => self.press(Part::Submit),
                 part => self.press(part),
             },
@@ -750,8 +721,7 @@ impl Logon {
         }
     }
 
-    /// The field whose shown label underlines `key`: Classic's and Blue's typed screen label
-    /// User name and Password, unless a prompt stands in for Password's.
+    /// Only Classic's and Blue's typed screen label the fields; a prompt stands in for Password's.
     fn labelled(&self, key: char) -> Option<Part> {
         if self.screen != Screen::Typed || self.interface == Interface::Glass {
             return None;
@@ -779,8 +749,7 @@ impl Logon {
         None
     }
 
-    /// A click on `part`: a field takes the focus, anything else is pressed. While busy only
-    /// Power and the media buttons answer.
+    /// While busy only Power and the media buttons answer.
     pub fn click(&mut self, part: Part) -> Option<LogonAction> {
         if self.busy && !matches!(part, Part::Power | Part::Media(_)) {
             return None;
@@ -856,8 +825,8 @@ impl Logon {
         }
     }
 
-    /// The administrator's form for `action`, empty, in place of whatever the screen showed. The
-    /// host has dropped any login in progress.
+    /// The empty administrator's form for `action`; the host has already dropped any login in
+    /// progress.
     pub fn admin(&mut self, action: PowerAction) {
         if !matches!(self.purpose, Purpose::Admin(_)) {
             self.admin_from = match (self.screen, self.focus) {
@@ -879,8 +848,7 @@ impl Logon {
         self.focus = Part::Name;
     }
 
-    /// Back from the administrator's form to the screen a login starts on, the tiles' focus where
-    /// it was, with a [`LogonAction::Cancel`] for the conversation; None on a login's form.
+    /// Back to the screen a login starts on, with the focus where it was; None on a login's form.
     fn leave_admin(&mut self) -> Option<LogonAction> {
         if !matches!(self.purpose, Purpose::Admin(_)) {
             return None;
@@ -903,8 +871,7 @@ impl Logon {
         self.clear()
     }
 
-    /// The administrator's power request succeeded: the form stays busy until the computer is
-    /// down.
+    /// The power request succeeded: the form stays busy until the computer is down.
     pub fn going_down(&mut self) {
         self.note(Change::Status);
         self.wipe_password();
@@ -912,9 +879,8 @@ impl Logon {
         self.busy = true;
     }
 
-    /// The administrator's form's heading, shown where a message goes when there is none. Classic's
-    /// lock says it is locked there, having no tile to carry the note. A lock whose session a remote
-    /// client holds says so instead, in every look.
+    /// Shown where a message goes when there is none. Only Classic's lock says it is locked there,
+    /// having no tile to carry the note.
     pub fn heading(&self) -> Option<String> {
         if let Some(notice) = self.remote_notice() {
             return Some(notice);
@@ -930,7 +896,6 @@ impl Logon {
         }
     }
 
-    /// A lock's notice while a remote client holds the session, standing in for its heading.
     pub fn remote_notice(&self) -> Option<String> {
         match (self.purpose, &self.remote_since) {
             (Purpose::Unlock { .. }, Some(since)) => Some(text::remote_in_use(since)),
@@ -938,19 +903,17 @@ impl Logon {
         }
     }
 
-    /// The texts every look keeps room for whole, the Caps Lock notice above them: a remote
-    /// client's notice, and what the conversation says beside its question.
+    /// The texts every look keeps room for whole: a remote client's notice, and what the
+    /// conversation says beside its question.
     pub fn whole_texts(&self) -> impl Iterator<Item = String> {
         let beside = self.message.clone().filter(|_| self.prompt.is_some());
         self.remote_notice().into_iter().chain(beside)
     }
 
-    /// Whether the message area shows one of [`Logon::whole_texts`].
     pub fn shows_whole_text(&self) -> bool {
         (self.said()).is_some_and(|said| self.whole_texts().any(|t| t == said))
     }
 
-    /// What the screen says while busy.
     pub fn busy_text(&self) -> String {
         match self.purpose {
             Purpose::Admin(PowerAction::PowerOff) if self.going_down => text::shutting_down(),
@@ -960,7 +923,6 @@ impl Logon {
         }
     }
 
-    /// The message area's text: the busy text, else [`Logon::standing`].
     pub fn said(&self) -> Option<String> {
         if self.busy {
             return Some(self.busy_text());
@@ -968,17 +930,14 @@ impl Logon {
         self.standing()
     }
 
-    /// The message, else the hint, else the heading.
     pub fn standing(&self) -> Option<String> {
         (self.message.clone())
             .or_else(|| self.hint.clone())
             .or_else(|| self.heading())
     }
 
-    /// Switch User's screen: Blue and Glass show the users to pick from with the focus on
-    /// `left`'s tile (the account that switched away), Classic and a screen listing no one an
-    /// empty name, a waiting prompt cancelled. A lock, an administrator's form and a check in
-    /// progress stay.
+    /// Switch User's screen, with the focus on `left`, the account that switched away. A lock, an
+    /// administrator's form and a check in progress stay.
     pub fn pick_user(&mut self, left: Option<&str>) -> Option<LogonAction> {
         if self.busy || self.purpose != Purpose::Login {
             return None;
@@ -993,11 +952,9 @@ impl Logon {
         action
     }
 
-    /// The listed users become `users`, as accounts come and go: the shown tile, the focus and
-    /// Glass's way back from its message follow their user by name. A shown user who is gone
-    /// sends the screen to the users to pick from, cancelling a waiting prompt; while a check is
-    /// in flight the list stays until the next one. The first user listed opens the tiles from
-    /// an untouched empty name. A lock keeps its one user.
+    /// Tile, focus and way back follow their user by name. If the shown user is gone, the screen
+    /// lists the users and a waiting prompt is cancelled; the first user listed opens the tiles
+    /// from an untouched empty name.
     pub fn set_users(&mut self, users: Vec<LogonUser>) -> Option<LogonAction> {
         let names: Vec<&str> = users.iter().map(|u| u.name.as_str()).collect();
         if users == self.users || !self.takes_users(&names) {
@@ -1048,8 +1005,8 @@ impl Logon {
         None
     }
 
-    /// Whether [`Logon::set_users`] takes a list of users named `names` now. It turns down any
-    /// list on a lock, and one dropping the shown user while a check is in flight.
+    /// Whether [`Logon::set_users`] takes `names` now: never on a lock, nor when it drops the shown
+    /// user while a check is in flight.
     pub fn takes_users(&self, names: &[&str]) -> bool {
         if self.unlocking() {
             return false;
@@ -1064,8 +1021,7 @@ impl Logon {
         !(gone && self.busy)
     }
 
-    /// Cancel: both fields emptied, the conversation dropped and the focus on the name. The lock
-    /// keeps its name and empties only the password.
+    /// Cancel: empties the fields, but a lock keeps its name.
     fn clear(&mut self) -> Option<LogonAction> {
         self.forget();
         if self.unlocking() {
@@ -1077,8 +1033,7 @@ impl Logon {
         Some(LogonAction::Cancel)
     }
 
-    /// Go to `screen` with an empty password and no prompt or message. A tile shows its user;
-    /// the tiles select the user shown; typed starts empty. Leaving a waiting prompt cancels it.
+    /// Goes to `screen` with an empty password and no message; leaving a waiting prompt cancels it.
     fn open(&mut self, screen: Screen) -> Option<LogonAction> {
         if let Some(change) = self.opening(screen) {
             self.note(change);
@@ -1102,7 +1057,6 @@ impl Logon {
         waiting.then_some(LogonAction::Cancel)
     }
 
-    /// The password wiped, the prompt and message gone, the name editable again unless locked.
     fn forget(&mut self) {
         self.wipe_password();
         self.prompt = None;
@@ -1117,7 +1071,6 @@ impl Logon {
         }
     }
 
-    /// An empty password or prompt answer field, capped at [`UNLOCK_MAX`] on a lock.
     fn fresh_password(&self, echo: bool) -> TextEdit {
         let mut edit = match echo {
             true => TextEdit::new("", false),
@@ -1137,7 +1090,7 @@ impl Logon {
         }
     }
 
-    /// The focus to the next or previous tile; Glass's row ends at Other user.
+    /// Glass's row ends at Other user.
     fn step(&mut self, forward: bool) -> Option<LogonAction> {
         let n = self.users.len();
         let row = self.interface == Interface::Glass && self.screen == Screen::Tiles;
@@ -1170,8 +1123,7 @@ impl Logon {
         }
     }
 
-    /// The conversation asks `prompt`: the password field takes its answer, emptied, and the name
-    /// stays fixed until the conversation ends.
+    /// The password field takes the answer; the name stays fixed until the conversation ends.
     pub fn ask(&mut self, prompt: Prompt) {
         self.note(Change::Ask);
         self.starting = false;
@@ -1185,8 +1137,8 @@ impl Logon {
         self.focus = Part::Password;
     }
 
-    /// The login failed with `text`: the password is wiped, the name stays and the focus goes home.
-    /// Glass shows the text on its own screen, whose OK comes back here without it.
+    /// The password is wiped and the name stays. Glass shows `text` on its own screen, whose OK
+    /// comes back here.
     pub fn fail(&mut self, text: String) {
         self.note(Change::Fail);
         self.starting = false;
@@ -1213,12 +1165,11 @@ impl Logon {
         self.busy = false;
     }
 
-    /// Text the conversation shows without asking anything.
     pub fn info(&mut self, text: String) {
         self.message = Some(text);
     }
 
-    /// Busy or not; ending a check without an answer is [`Change::Idle`].
+    /// Ending a check without an answer is [`Change::Idle`].
     pub fn set_busy(&mut self, busy: bool) {
         match (self.busy, busy) {
             (false, true) => self.note(Change::Busy),
@@ -1229,7 +1180,7 @@ impl Logon {
         self.starting &= busy;
     }
 
-    /// What a part is called to a screen reader.
+    /// For a screen reader.
     pub fn name_of(&self, part: Part) -> String {
         match part {
             Part::Name => split_mnemonic(&text::user_name()).0,
@@ -1261,11 +1212,11 @@ impl Logon {
     }
 }
 
-/// The Ease of Access mark's stroke, design px.
+/// Design px.
 const EASE_MARK_W: f64 = 1.8;
 
-/// The Ease of Access mark in `ink`, `radius` design px, centred on the `w` x `h` design px box
-/// at device `at`: a ring with its right half filled.
+/// A ring with its right half filled, `radius` design px, centred on the `w` x `h` design px box at
+/// device `at`.
 pub(crate) fn draw_ease_mark(
     c: &mut Canvas,
     at: (i32, i32),
@@ -1287,9 +1238,8 @@ pub(crate) fn draw_ease_mark(
     c.blit_over(at.0, at.1, &mark);
 }
 
-/// Where an interface put the screen's parts, in design px within `output`. `dialog` is the
-/// dialog's frame when the parts sit in one; `said` the rows the Caps Lock notice and the message
-/// draw in; `media` is all the now-playing strip paints, its buttons among the parts.
+/// In design px within `output`. `said` is the rows the Caps Lock notice and the message draw in;
+/// `media` is all the now-playing strip paints, its buttons among the parts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogonLayout {
     pub output: Rect,
@@ -1305,8 +1255,7 @@ impl LogonLayout {
     }
 }
 
-/// The parts of the screen a change touched, from [`Logon::touched_since`]: the name and password
-/// fields, the notes (the Caps Lock notice with the message or hint) and the layout badge.
+/// From [`Logon::touched_since`]. `said` is the Caps Lock notice with the message or hint.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Touched {
     pub fields: bool,
@@ -1314,16 +1263,14 @@ pub struct Touched {
     pub badge: bool,
 }
 
-/// Where an interface draws the notes and the badge, in design px within the output; each rect
-/// holds every pixel they can change on their layout.
+/// Where the notes and the badge draw, design px within the output: every pixel they can change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Notes {
     pub said: Option<Rect>,
     pub badge: Option<Rect>,
 }
 
-/// What a painter draws: the whole screen, the chrome alone (what never moves: the power button,
-/// the badge, the marks and Blue's backdrop), or the whole screen but one part's picture frame.
+/// `Chrome` is what never moves: the power button, the badge, the marks and Blue's backdrop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Show {
     All,
@@ -1338,10 +1285,8 @@ pub fn hit(l: &LogonLayout, x: i32, y: i32) -> Option<Part> {
         .map(|(p, _)| *p)
 }
 
-/// The screen's fields and buttons under `tree`'s root, inside a dialog node when there is one,
-/// with the focus on the focused part. The message, with the Caps Lock notice on a screen with a
-/// password field, is a label in a polite live region, so a reader speaks each new one. Each
-/// failure adds it afresh, so a failure repeating the last one's text is spoken too.
+/// The message is a polite live region with a new id per failure, so a reader also speaks one that
+/// repeats the last.
 pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
     let parent = match l.dialog {
         Some(r) => tree.push(ROOT, "dialog", ax::titled(Role::Dialog, r, &m.title())),
@@ -1420,9 +1365,7 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
     }
 }
 
-/// `msg` wrapped to `width`, cut to `room` lines, with "..." closing the last line when text was
-/// cut and on any line still too wide.
-/// How many lines `msg` takes at `width` device px, wrapped as [`message_lines`] wraps it.
+/// Wrapped as [`message_lines`] wraps it; `width` is in device px.
 pub fn wrapped_rows(text: &TextRenderer, msg: &str, width: i32, px: u32) -> usize {
     crate::text::wrap(text.lang_of(msg), msg, width, px).len()
 }
@@ -1451,8 +1394,8 @@ pub fn message_lines(
         .collect()
 }
 
-/// `label` cut to `width` on its words alone, with its access key's marker put back while the
-/// key survives the cut, and the renderer pinned to the cut's language.
+/// `label` cut to `width` on its words alone; its access key's marker stays while the key survives
+/// the cut. The renderer is pinned to the cut's language.
 pub fn fitted_label<'r>(
     text: &'r TextRenderer,
     label: &str,

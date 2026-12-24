@@ -1,5 +1,5 @@
-//! The keyboard shortcut sheet: groups of bindings in columns, a group never split across two.
-//! Under a glass look it is a glass panel with white text; it takes no clicks.
+//! The keyboard shortcut sheet: groups of bindings in columns, a group never split across two. It
+//! takes no clicks.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::{Paint, panel};
@@ -8,7 +8,6 @@ use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
 use accesskit::{NodeId, Role};
 
-/// The sheet's heading, in the user's language.
 pub fn title() -> String {
     tr!("keysheet-title")
 }
@@ -24,8 +23,7 @@ const KEYS_MAX: i32 = 200;
 const WHAT_MAX: i32 = 240;
 /// Between a heading's label and its rule.
 const RULE_GAP: i32 = 6;
-/// The share of the room's height a sheet aims to stay within, in percent: past
-/// it, groups go into another column while the width allows.
+/// Percent of the room's height past which groups go into another column while the width allows.
 pub const TALL: i32 = 60;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,13 +44,13 @@ pub struct KeySheet {
     pub groups: Vec<Group>,
 }
 
-/// Where the parts go, logical px in sheet coordinates.
+/// Logical px in the sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub width: i32,
     pub height: i32,
     pub title: Rect,
-    /// Each group's heading row, the full column width.
+    /// The full column width each.
     pub headings: Vec<Rect>,
     /// Each group's rows: the keys' rect and the description's.
     pub rows: Vec<Vec<(Rect, Rect)>>,
@@ -75,7 +73,6 @@ fn columns_needed(heights: &[i32], gap: i32, limit: i32) -> usize {
     cols
 }
 
-/// The shortest column height that stacks `heights` into at most `cols` columns.
 fn balanced_limit(heights: &[i32], gap: i32, cols: usize) -> i32 {
     let (mut lo, mut hi) = (
         heights.iter().copied().max().unwrap_or(0),
@@ -99,9 +96,8 @@ fn width_of(text: &TextRenderer, theme: &Theme, s: &str, bold: bool) -> i32 {
     (w + scale - 1) / scale
 }
 
-/// The sheet laid out to fit `room` (logical px) where it can: the fewest columns
-/// whose tallest keeps the sheet within [`TALL`] of `room`'s height, at most as
-/// many as fit its width.
+/// The fewest columns that keep the sheet within [`TALL`] of `room`'s height, at most as many as
+/// fit its width.
 pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)) -> Layout {
     let u: TextUnits = theme.text;
     let (pad, line, head, gap) = (u.len(PAD), u.len(LINE_H), u.len(HEAD_H), u.len(GROUP_GAP));
@@ -130,8 +126,7 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
     let max_cols = ((room.0 - 2 * pad + col_gap) / (least_col + col_gap)).max(1) as usize;
     let fit_h = room.1 * TALL / 100 - 2 * pad - title_h;
     let cols = columns_needed(&heights, gap, fit_h).min(max_cols);
-    // The columns the height asks for come first; then the chords take what room each of them
-    // has, KEYS_MAX at the least.
+    // The columns come first; the chords take what room each has left, at least KEYS_MAX.
     let per_col = (room.0 - 2 * pad - (cols as i32 - 1) * col_gap) / cols as i32;
     let keys_w = keys_need.min((per_col - key_gap - what_w).max(u.len(KEYS_MAX)));
     let col_w = keys_w + key_gap + what_w;
@@ -175,8 +170,7 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
     }
 }
 
-/// Draw the sheet laid out as `lay`. Under glass the canvas reaches
-/// [`panel::margin`] past the sheet for its shadow.
+/// Under glass the canvas reaches [`panel::margin`] past the sheet for its shadow.
 pub fn draw(theme: &Theme, text: &TextRenderer, k: &KeySheet, lay: &Layout) -> Canvas {
     let paint = &theme.paint();
     let (cs, s) = (paint.cs, paint.s);
@@ -252,8 +246,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<(usize, usize)> {
     })
 }
 
-/// The sheet's `access` part: a group per heading holding a label per row,
-/// "keys: what". `at` is the sheet's rect.
+/// A group per heading with a "keys: what" label per row. `at` is the sheet's rect.
 pub fn access(k: &KeySheet, lay: &Layout, at: Rect, tree: &mut Tree, parent: NodeId) -> NodeId {
     let shift = |r: Rect| Rect::new(at.x + r.x, at.y + r.y, r.width, r.height);
     let id = tree.push(parent, "keysheet", access::named(Role::Group, at, &title()));

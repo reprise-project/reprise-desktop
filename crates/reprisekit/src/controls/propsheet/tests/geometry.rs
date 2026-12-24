@@ -6,13 +6,11 @@ fn display_properties_geometry() {
     let px = Theme::default().fonts.size_px;
     let s = sheet(&["Themes", "Desktop", "Screen Saver"], (398, 424));
     let l = s.layout(&text, px);
-    // The sheet's margins at a 398x424 client.
     assert_eq!(l.strip, (6, 8));
     assert_eq!(l.page, Rect::new(6, 28, 386, 360));
     assert_eq!(l.ok, Rect::new(155, 394, BUTTON_W, BUTTON_H));
     assert_eq!(l.cancel, Rect::new(236, 394, BUTTON_W, BUTTON_H));
     assert_eq!(l.apply, Rect::new(317, 394, BUTTON_W, BUTTON_H));
-    // The open tab's bottom runs into the page's top edge.
     assert_eq!(l.tabs[0].y, 8);
     assert_eq!(l.tabs[0].bottom(), l.page.y);
 }
@@ -29,37 +27,27 @@ fn the_audio_sheets_geometry() {
     assert_eq!(l.apply, Rect::new(280, 262, BUTTON_W, BUTTON_H));
 }
 
-// A folder Properties sheet at a 361x424 client and the pixel each
-// part of it lands on.
-/// 361x424 client (367x448 outer less the 3 px frame and 21 px caption).
 const FOLDER_SIZE: (i32, i32) = (361, 424);
 
-/// The open tab's white top ring.
 const FOLDER_STRIP_Y: i32 = 8;
 
-/// Right of the last tab: the page's white top ring, and its
-/// shadow/dk_shadow bottom.
 const FOLDER_PAGE_TOP: i32 = 28;
 
 const FOLDER_PAGE_BOTTOM: i32 = 387;
 
-/// The page's white left ring and its shadow/dk_shadow right.
 const FOLDER_PAGE_LEFT: i32 = 6;
 
 const FOLDER_PAGE_RIGHT: i32 = 354;
 
-/// OK's black default ring, then Cancel's and Apply's white ones.
 const FOLDER_OK_X: i32 = 118;
 
 const FOLDER_CANCEL_X: i32 = 199;
 
 const FOLDER_APPLY_X: i32 = 280;
 
-/// The button rings' top row; they run 23 rows.
 const FOLDER_BUTTON_Y: i32 = 394;
 
-/// Two of the compositor's sheets, in client coordinates: Recycle Bin
-/// Properties (344x400 outer) and a 404x448 outer sheet.
+/// Recycle Bin Properties' client.
 const BIN: (i32, i32) = (338, 376);
 
 const BIN_PAGE: Rect = Rect::new(6, 28, 326, 312);
@@ -72,8 +60,6 @@ const DISPLAY_PAGE: Rect = Rect::new(6, 28, 386, 360);
 
 const DISPLAY_BUTTONS: (i32, i32, i32, i32) = (155, 236, 317, 394);
 
-/// A folder-Properties-shaped page: a label, a check and a button of
-/// the page's own, so the Tab order has somewhere to start.
 fn folder_page(id: &'static str) -> Form {
     Form::new(vec![
         Item::new(
@@ -173,17 +159,14 @@ fn tab_runs_off_the_page_onto_the_buttons_and_back() {
     let mut s = folder_sheet();
     let tab = |s: &mut PropSheet, back| s.key(form::Key::Tab { back }, None);
     let focus_id = |s: &PropSheet| s.open().focus().map(|i| s.open().items[i].id);
-    // "adv" is the page's own last tab stop; Tab off it lands on OK.
     s.open_mut().focus_id("adv");
     assert_eq!(tab(&mut s, false), Event::Redraw);
     assert_eq!(focus_id(&s), Some(OK));
     assert_eq!(s.key(form::Key::Enter, None), Event::Ok);
     assert_eq!(s.key(form::Key::Space, None), Event::Ok);
-    // Shift+Tab off OK goes back to the page's last control.
     assert_eq!(tab(&mut s, true), Event::Redraw);
     assert_eq!(focus_id(&s), Some("adv"));
-    // Forward: OK, Cancel, then the tab strip and round to the page's
-    // first control: a greyed Apply is not a tab stop.
+    // A greyed Apply is not a tab stop.
     tab(&mut s, false);
     tab(&mut s, false);
     assert_eq!(focus_id(&s), Some(CANCEL));
@@ -194,7 +177,6 @@ fn tab_runs_off_the_page_onto_the_buttons_and_back() {
     tab(&mut s, false);
     assert!(!s.tabs.focused);
     assert_eq!(focus_id(&s), Some("ro"));
-    // Live, Apply joins the order after Cancel.
     s.set_apply_enabled(true);
     s.open_mut().focus_id("adv");
     tab(&mut s, false);
@@ -261,7 +243,6 @@ fn arrows_on_the_sheet_buttons_move_between_them() {
 #[test]
 fn alt_a_presses_apply_only_when_it_is_live() {
     let mut s = folder_sheet();
-    // Greyed, nothing answers the access key the button still draws.
     assert_eq!(s.key(form::Key::Char('a'), None), Event::None);
     s.set_apply_enabled(true);
     assert_eq!(s.key(form::Key::Char('A'), None), Event::Apply);
@@ -284,7 +265,6 @@ fn draws_the_folder_sheets_frames_and_buttons() {
     let mut c = Canvas::new(FOLDER_SIZE.0 as u32, FOLDER_SIZE.1 as u32);
     c.fill_rect(c.bounds(), cs.button_face);
     draw(&mut c, &text, &classic_paint(cs, 1), &s, false, px);
-    // The page's rings.
     assert_eq!(
         c.get(FOLDER_PAGE_LEFT, FOLDER_PAGE_TOP + 40),
         cs.button_hilight.argb()
@@ -297,8 +277,6 @@ fn draws_the_folder_sheets_frames_and_buttons() {
         c.get(FOLDER_PAGE_LEFT + 40, FOLDER_PAGE_BOTTOM),
         cs.button_dk_shadow.argb()
     );
-    // The open tab's left ring, and the page's top ring surviving to
-    // the right of the last tab.
     assert_eq!(
         c.get(FOLDER_PAGE_LEFT, FOLDER_STRIP_Y + 12),
         cs.button_hilight.argb()
@@ -307,8 +285,6 @@ fn draws_the_folder_sheets_frames_and_buttons() {
         c.get(FOLDER_PAGE_RIGHT - 20, FOLDER_PAGE_TOP),
         cs.button_hilight.argb()
     );
-    // OK wears the black default ring; Cancel and the greyed Apply
-    // are plain raised buttons.
     assert_eq!(c.get(FOLDER_OK_X, FOLDER_BUTTON_Y), cs.button_text.argb());
     assert_eq!(
         c.get(FOLDER_CANCEL_X, FOLDER_BUTTON_Y),
@@ -324,7 +300,6 @@ fn draws_the_folder_sheets_frames_and_buttons() {
     );
 }
 
-/// Writes target/propsheet-folder.png.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_propsheet_folder() {
@@ -366,7 +341,6 @@ fn render_propsheet() {
     crate::raster::write_preview(&c, "propsheet.png");
 }
 
-/// A Volume page like the audio sheet's, at its 361x292 client.
 fn preview_sheet() -> PropSheet {
     let page = Form::new(vec![
         Item::new(

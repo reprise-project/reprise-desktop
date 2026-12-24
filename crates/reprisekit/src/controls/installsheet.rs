@@ -1,5 +1,4 @@
-//! The install and uninstall sheet: what a program or package is, a button that installs or
-//! uninstalls it, then its progress and how it ended.
+//! The install and uninstall sheet: what a program or package is, the progress, how it ended.
 
 use crate::access::{ROOT, Tree, accesskit::NodeId};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_PAD, BUTTON_W, LINE_H, SHIELD_LEAD};
@@ -12,11 +11,8 @@ use crate::theme::TextUnits;
 pub const ACT: &str = "act";
 pub const CANCEL: &str = "cancel";
 pub const CLOSE: &str = "close";
-/// The button of [`Sheet::run`].
 pub const RUN: &str = "run";
-/// The button of [`Sheet::clean_up`].
 pub const CLEAN_UP: &str = "clean_up";
-/// The check box of [`Sheet::only_me`].
 pub const ONLY_ME: &str = "only_me";
 /// Takes the program's settings away too.
 pub const SETTINGS: &str = "settings";
@@ -48,7 +44,6 @@ pub enum Stage {
     Asking {
         ready: bool,
     },
-    /// Under way: the share done when known, what it is doing, and whether Cancel stops it.
     Running {
         fraction: Option<f64>,
         doing: String,
@@ -57,7 +52,7 @@ pub enum Stage {
     Done,
     /// Stopped, and why.
     Failed(String),
-    /// It may not go ahead at all: only Close is offered, and the note says why.
+    /// Only Close is offered; the note says why.
     Refused,
 }
 
@@ -67,18 +62,19 @@ pub enum Installed {
     /// Not installed, or its version cannot be told.
     #[default]
     No,
-    /// This version is installed: going ahead reinstalls it.
     Same(String),
-    /// Version `from` is installed and the file holds the newer `to`.
-    Update { from: String, to: String },
-    /// Version `from` is installed and the file holds the older `to`.
-    Downgrade { from: String, to: String },
+    Update {
+        from: String,
+        to: String,
+    },
+    Downgrade {
+        from: String,
+        to: String,
+    },
 }
 
-/// What the user picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
-    /// Install or Uninstall.
     Go,
     /// Cancel, Escape or the close box before the end.
     Cancel,
@@ -101,10 +97,10 @@ pub struct Sheet {
     pub facts: Vec<(String, String)>,
     /// What else changes with it, or why it cannot go ahead.
     pub note: String,
-    /// The lines the note has room for: [`NOTE_LINES`], or more after [`Sheet::make_room`].
+    /// [`NOTE_LINES`], or more after [`Sheet::make_room`].
     pub note_lines: usize,
     pub stage: Stage,
-    /// For [`Verb::Install`] of a package file: what is installed of it.
+    /// For a package file.
     pub installed: Installed,
     /// Going ahead asks for an administrator: the act button wears the shield.
     pub shield: bool,
@@ -117,8 +113,7 @@ pub struct Sheet {
     pub run: bool,
     /// Clean Up beside Close once it is uninstalled, for shared parts that stay on the disk.
     pub clean_up: bool,
-    /// For [`Verb::Uninstall`]: the name of a program it takes away that is running, which stands
-    /// under the question.
+    /// The name of a running program the uninstall takes away.
     pub open: Option<String>,
     /// The open program can save nothing once it is uninstalled: the line asks to save first.
     pub save_first: bool,
@@ -127,7 +122,6 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// The caption the host puts on the frame.
     pub fn title(&self) -> String {
         match self.verb {
             Verb::Install => tr!("installsheet-title-install"),
@@ -195,17 +189,15 @@ impl Sheet {
         })
     }
 
-    /// Gives the note room for all its lines in `text` at `px` grown by `u`, up to
-    /// [`MOST_NOTE_LINES`]. The room never shrinks, so the buttons stay in place through the
-    /// stages.
+    /// Gives the note room for all its lines, up to [`MOST_NOTE_LINES`]. The room never shrinks, so
+    /// the buttons stay in place through the stages.
     pub fn make_room(&mut self, text: &TextRenderer, px: u32, u: TextUnits) {
         let most = MOST_NOTE_LINES;
         let lines = crate::text::wrap_capped(text, &self.note, u.len(COL_W), px, false, most);
         self.note_lines = self.note_lines.max(lines.len());
     }
 
-    /// All that it asks, for a host to see that it asks something else; None while it can't go
-    /// ahead.
+    /// All that it asks, for a host to see that it asks something else.
     pub fn question(&self) -> Option<(String, Option<String>)> {
         (self.stage == Stage::Asking { ready: true }).then(|| (self.headline(), self.still_open()))
     }
@@ -216,8 +208,7 @@ impl Sheet {
             || self.runs_on && matches!(self.stage, Stage::Running { .. })
     }
 
-    /// The button a form event stands for. Enter presses the default button: Cancel while asking,
-    /// so Enter never goes ahead.
+    /// Enter presses the default button, Cancel while asking, so it never goes ahead.
     pub fn choice(&self, ev: &Event) -> Option<Choice> {
         match ev {
             Event::Pressed(ACT) => Some(Choice::Go),
@@ -243,7 +234,7 @@ const HEAD_LINES: usize = 2;
 const FACTS_Y: i32 = 52;
 const FACT_H: i32 = 16;
 const LABEL_W: i32 = 64;
-/// The least lines the note's slot holds, or the step line and the bar under it.
+/// The step line and the bar take the same room.
 pub const NOTE_LINES: usize = 4;
 const MOST_NOTE_LINES: usize = 12;
 const NOTE_GAP: i32 = 8;
@@ -263,14 +254,12 @@ fn bar_rect(s: &Sheet) -> Rect {
     Rect::new(TEXT_X, note_y(s) + LINE_H + BAR_GAP, COL_W, BAR_H)
 }
 
-/// The client size at 100%: it stays the same through every stage, but for a note that needs more
-/// room.
+/// At 100%, the same through every stage but for a note that needs more room.
 pub fn client(s: &Sheet) -> (i32, i32) {
     (W, button_y(s) + BUTTON_H + MARGIN)
 }
 
-/// Note `id` at `y`: `body` wrapped to the column at `px` grown by `u`, at most `max` lines, the
-/// last ending in "..." when cut.
+/// At most `max` lines, the last ending in "..." when cut.
 fn wrapped(
     id: &'static str,
     y: i32,
@@ -405,8 +394,7 @@ pub fn form(s: &Sheet, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     f
 }
 
-/// Whether `f`, laid out from `s`, cuts none of the rows that hold `word`, nor the note when it
-/// does.
+/// Whether no row holding `word` is cut, nor the note when it holds it.
 pub fn shows_whole(s: &Sheet, f: &Form, word: &str) -> bool {
     let packed = |t: &str| t.split_whitespace().collect::<String>();
     let whole = |id: &str, text: &str| {
@@ -423,13 +411,12 @@ pub fn shows_whole(s: &Sheet, f: &Form, word: &str) -> bool {
         && whole(NOTE, &s.note)
 }
 
-/// Paint the sheet's `form` on `c`, whose top-left is the client's.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, px: u32) {
     c.fill_rect(c.bounds(), p.cs.button_face);
     form::draw(c, text, p, f, true, px);
 }
 
-/// The sheet's screen reader nodes under the root; returns the focused node.
+/// Returns the focused node.
 pub fn access(f: &Form, tree: &mut Tree, text: &TextRenderer, px: u32) -> Option<NodeId> {
     f.access(tree, ROOT, text, px)
 }

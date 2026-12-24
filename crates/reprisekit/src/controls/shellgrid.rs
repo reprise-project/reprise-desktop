@@ -1,4 +1,5 @@
-//! The shell view's icon-mode grid (Icons, Tiles, Thumbnails): the row-major cell flow, group headers and cell drawing. `ShellView::top` is a px offset here, not a row count.
+//! The shell view's icon modes: the row-major cell flow, group headers and cell drawing.
+//! `ShellView::top` is a px offset here, not a row count.
 
 use crate::classic::widgets::draw_focus_ring;
 use crate::controls::iconview;
@@ -27,8 +28,7 @@ pub const TILE_ICON: i32 = 48;
 pub(crate) const TILE_ICON_OFF: (i32, i32) = (5, 4);
 pub(crate) const TILE_TEXT_X: i32 = 58;
 pub(crate) const TILE_TEXT_TOPS: [i32; 3] = [20, 15, 6];
-/// A drive tile's usage bar, in the line slot under its name: at most this wide, this tall, this
-/// far down its slot.
+/// A drive tile's usage bar, in the line slot under its name; the width is the most it takes.
 pub(crate) const TILE_BAR_W: i32 = 150;
 pub(crate) const TILE_BAR_H: i32 = 10;
 pub(crate) const TILE_BAR_Y: i32 = 2;
@@ -44,19 +44,17 @@ pub(crate) const GROUP_INDENT: i32 = 11;
 /// The header's title box, 3 px down; its gradient rule fades to `window` over `GROUP_LINE_W` px.
 pub(crate) const GROUP_TITLE_Y: i32 = 3;
 pub(crate) const GROUP_LINE_W: i32 = 305;
-/// First cell row's inset under the body's top; a group header at the very top takes the body's edge instead.
+/// A group header at the very top takes the body's edge instead.
 pub(crate) const GRID_TOP: i32 = 4;
 pub(crate) const TILE_TOP: i32 = 2;
 pub(crate) const LINE_PITCH: i32 = 13;
-/// A look with its own group headings ([`PaneLook`]): the collapse triangle's middle and the
-/// title's left edge in from the heading's left, with the triangle and without it, and the gaps
-/// either side of the rule.
+/// For a look with its own group headings ([`PaneLook`]).
 const HEADING_TRIANGLE_X: i32 = 8;
 const HEADING_TEXT_X: i32 = 20;
 const HEADING_BARE_TEXT_X: i32 = 10;
 const HEADING_RULE_GAP: i32 = 8;
 
-/// An icon mode's flow at a text size: the cells' text and the group headers grow by `u`, icons and air stay.
+/// Cells' text and group headers grow with the text size; icons and air stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Grid {
     pub cell: (i32, i32),
@@ -97,7 +95,8 @@ impl Grid {
     }
 }
 
-/// The icon modes' row-major flow: one rect per entry on a `cell` grid filling `body`'s width, a full-width header rect before each group's first entry (`GROUP_GAP` of air first, unless it opens the view). A grouped view's cells start `GROUP_INDENT` in. `top` is the px already scrolled away, subtracted from every rect.
+/// Each group's first entry has a full-width header rect before it, `GROUP_GAP` of air first unless
+/// it opens the view. `top` is the px scrolled away.
 pub(crate) fn grid(
     g: &Grid,
     body: Rect,
@@ -179,7 +178,6 @@ pub(crate) fn tile_lines(e: &Entry) -> Vec<&str> {
         .collect()
 }
 
-/// The usage bar's width in a tile whose text has `avail` px.
 fn tile_bar_w(avail: i32, u: TextUnits) -> i32 {
     u.len(TILE_BAR_W).min(avail)
 }
@@ -190,8 +188,7 @@ fn line_rect(at: (i32, i32), width: i32, k: usize, px: u32, u: TextUnits, s: i32
     Rect::new(at.0, top, width, px as i32 + u.len(3) * s)
 }
 
-/// The height of `n` label lines at paint scale `s`, `px` being the font as drawn: down to where
-/// the last line's descent ends.
+/// Down to where the last line's descent ends; `px` is the font as drawn.
 pub(crate) fn block_h(text: &TextRenderer, n: usize, px: u32, u: TextUnits, s: i32) -> i32 {
     let last = line_rect((0, 0), 1, n.max(1) - 1, px, u, s);
     let foot = text.line_bottom(last, false, px).unwrap_or(0);
@@ -203,8 +200,7 @@ pub(crate) fn widths(text: &TextRenderer, lines: &[&str], px: u32) -> (i32, Vec<
     (each.iter().copied().max().unwrap_or(0), each)
 }
 
-/// A thumbnail cell's frame of side `frame` ([`Mode::frame`]), centred in the room a grown cell
-/// gains.
+/// Centred in the room a grown cell gains.
 pub(crate) fn thumb_frame(cell: Rect, frame: i32) -> Rect {
     let gained = cell.width - (THUMB_CELL.0 - THUMB_FRAME + frame);
     Rect::new(
@@ -221,8 +217,7 @@ pub(crate) fn tile_icon(cell: Rect) -> Rect {
     Rect::new(cell.x + TILE_ICON_OFF.0, cell.y + dy, TILE_ICON, TILE_ICON)
 }
 
-/// The logical px a `mode` cell `cell_w` wide wraps its label in: a thumbnail's under its frame, a
-/// tile's right of its icon.
+/// The logical px a label wraps in.
 pub(crate) fn label_room(mode: Mode, cell_w: i32, u: TextUnits) -> i32 {
     match mode {
         Mode::Tiles => (cell_w - TILE_TEXT_X).max(0),
@@ -241,9 +236,6 @@ pub(crate) fn thumb_lines(
     iconview::wrap_file_name(text, name, u.len(frame) * s, px)
 }
 
-/// The icon `mode` draws for `e`, faded to half (a copy) when the entry is cut or hidden. Tiles
-/// draw the file's thumbnail where it has one; Thumbnails without a picture draw `thumb_icon`,
-/// else the 32 px icon.
 pub(crate) fn entry_icon(e: &Entry, mode: Mode) -> Option<Cow<'_, Canvas>> {
     let icon = match mode {
         Mode::Tiles => e.tile.as_deref().or(e.icon48.as_deref()),
@@ -256,7 +248,6 @@ pub(crate) fn entry_icon(e: &Entry, mode: Mode) -> Option<Cow<'_, Canvas>> {
     faded(e, icon)
 }
 
-/// `icon`, with the mark of a broken link and faded to half (a copy) when `e` is cut or hidden.
 pub(crate) fn faded<'a>(e: &Entry, icon: Option<&'a Canvas>) -> Option<Cow<'a, Canvas>> {
     let icon = icon?;
     if !e.cut && !e.hidden && !e.broken {
@@ -272,7 +263,7 @@ pub(crate) fn faded<'a>(e: &Entry, icon: Option<&'a Canvas>) -> Option<Cow<'a, C
     Some(Cow::Owned(icon))
 }
 
-/// One tile: the 48 px `icon`, centred down a grown cell, then the name and `detail` lines in one block, filled and inked with `sel`'s selection colours ([`listview::sel_colors`]) when selected, unless renaming takes their place (`label` None). `cell` and `label` are already scaled and offset into the canvas.
+/// `cell` and `label` are in device px on the canvas; `label` is `None` while renaming.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_tile(
     c: &mut Canvas,
@@ -334,7 +325,7 @@ pub(crate) fn draw_tile(
     }
 }
 
-/// One thumbnail: the image `img` in a frame of `side` (a thumbnail, or the item's icon centred in it), a `THUMB_RING` ring and the label's fill in `sel`'s selection fill when selected, and the wrapped label under it unless renaming takes its place (`label` None).
+/// `img` is the thumbnail, or the item's icon; `label` is `None` while renaming.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_thumb(
     c: &mut Canvas,
@@ -393,10 +384,8 @@ pub(crate) fn draw_thumb(
     }
 }
 
-/// A group heading under a look with its own ([`PaneLook`]), in the already-scaled `r`: an open
-/// collapse triangle when `triangle`, the title in the heading ink in `title_box` (top offset,
-/// height), and the look's rule from past the title to the heading's right end. The icon modes
-/// and a list's Details groups share it.
+/// A group heading under a look with its own ([`PaneLook`]), in the already-scaled `r`; `title_box`
+/// is a top offset and a height. The icon modes and Details groups share it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_heading(
     c: &mut Canvas,
@@ -505,7 +494,7 @@ pub(crate) fn draw_grid(
         let label = moved(label_of(sv.mode, at, e, text, px, u, s));
         let cell = off(at);
         let editing = matches!(&sv.edit, Some((j, _)) if *j == i);
-        // A look that boxes its items boxes the cell, from its top to 2 px under the label (a tile's whole cell), and draws the rest as if nothing were selected.
+        // A look that boxes its items boxes the cell to 2 px under the label, or a whole tile.
         let foot = match sv.mode {
             Mode::Tiles => cell.bottom(),
             _ => (label.bottom() + 2 * s).min(cell.bottom()),
@@ -607,8 +596,7 @@ pub(crate) fn icons_cell(cell: Rect, u: TextUnits) -> iconview::Cell {
     }
 }
 
-/// The label rect for the icon-mode `cell` (logical) at text size `u`, in device px at paint
-/// scale `s`, `px` being the font as drawn: what `draw` highlights and where a rename box goes.
+/// In device px: what `draw` highlights and where a rename box goes.
 pub(crate) fn label_of(
     mode: Mode,
     cell: Rect,
@@ -837,7 +825,6 @@ mod tests {
     #[test]
     fn thumbnails_flow_at_their_pitch() {
         let sv = iconed(6, Mode::Thumbnails);
-        // Three columns wide (3 * 125 plus the sunken inset), two rows.
         let r = Rect::new(0, 0, 3 * EXPECTED_THUMB_PITCH.0 + 2 * FIELD_PAD, 400);
         let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
         assert_eq!(lay.cells[0].width, EXPECTED_THUMB_PITCH.0);
@@ -1136,8 +1123,7 @@ mod tests {
         assert_ne!(bottom(lay.cells[0]), black);
     }
 
-    /// A tile's or thumbnail's label lines keep their ink at every text size, at scale 2 drawn by
-    /// the paint and by the canvas: brackets and `|` hang past the font's descent.
+    /// Brackets and `|` hang past the font's descent.
     #[test]
     fn the_labels_keep_their_ink_at_every_text_size_and_scale() {
         use crate::paint::Paint;
@@ -1189,8 +1175,6 @@ mod tests {
         );
     }
 
-    /// A label's highlight reaches down past its descenders in every icon mode, text size, scale
-    /// and font, so a selected "gypsy.txt" keeps its tails.
     #[test]
     fn a_label_box_holds_its_descenders() {
         crate::pins::fonts();
@@ -1243,7 +1227,6 @@ mod tests {
         );
     }
 
-    /// A selected thumbnail's and tile's label with descenders, in Classic and Blue at scale 1 and 2.
     #[test]
     fn selected_labels_with_descenders_pin() {
         use crate::interface::Interface;
@@ -1270,9 +1253,7 @@ mod tests {
         crate::pins::check("shellview/selected_labels", &got);
     }
 
-    /// `sv` laid out and drawn in Classic at `pct` text size, with the size's controls and font.
-    /// Two tiles under a "Hard Disk Drives" heading in Glass `mode`, drawn at scale `s`; the
-    /// canvas and the heading's rect in its device px.
+    /// The canvas and the heading's rect in its device px.
     fn glass_heading(mode: crate::glass::Mode, s: i32) -> (Canvas, Rect, Theme) {
         let g = crate::glass::Settings {
             mode,
@@ -1389,11 +1370,9 @@ mod tests {
         }
     }
 
-    /// The icons keep their size in a grown cell: a tile's 48 px icon stays 5 px in and centres down the cell.
     #[test]
     fn a_grown_tile_keeps_its_icon_and_spaces_its_lines_at_the_grown_pitch() {
-        // (pct, icon top, text top, block height): three lines at a 20 px pitch at 150%, 26 px at 200%,
-        // the last down to its descent.
+        // (pct, icon top, text top, block height)
         const EXPECTED: [(u32, i32, i32, i32); 2] =
             [(150, 19, 9, 2 * 20 + 22), (200, 32, 12, 2 * 26 + 28)];
         let mut sv = iconed(2, Mode::Tiles);
@@ -1420,10 +1399,9 @@ mod tests {
         }
     }
 
-    /// A grown thumbnail keeps its 96 px frame, centred in the wider cell, and wraps its label to the grown width.
     #[test]
     fn a_grown_thumbnail_centres_its_frame_over_a_wider_label() {
-        // (pct, frame x, label height): two lines, the second down to where its descent ends.
+        // (pct, frame x, label height)
         const EXPECTED: [(u32, i32, i32); 3] =
             [(100, 17, 13 + 14), (150, 43, 20 + 22), (200, 65, 26 + 28)];
         let mut sv = iconed(2, Mode::Thumbnails);
@@ -1470,8 +1448,6 @@ mod tests {
         }
     }
 
-    /// An icon cell's icon grows with the text, 49 px at 150% and 64 at 200%, its label wrapping
-    /// in the grown width and centred 4 px under it.
     #[test]
     fn a_grown_icon_cell_centres_its_label_under_the_grown_icon() {
         let mut sv = iconed(2, Mode::Icons);
@@ -1510,7 +1486,6 @@ mod tests {
         }
     }
 
-    /// Cut labels side by side keep their boxes apart at every text size, Classic at 125% pinned.
     /// A second line of narrow letters fills its room to within a letter.
     #[test]
     fn neighbouring_cut_icon_labels_stay_apart_at_every_text_size() {
@@ -1534,7 +1509,6 @@ mod tests {
         crate::pins::check("controls/shellgrid_cut_icon_labels", &got);
     }
 
-    /// A grown header is taller and draws its rule lower, clear of the grown title; the rule keeps its length.
     #[test]
     fn a_grown_group_header_draws_its_rule_under_the_title() {
         const EXPECTED: [(u32, i32, i32); 2] = [(150, 48, 28), (200, 62, 36)];
@@ -1614,7 +1588,6 @@ mod tests {
         crate::pins::check("controls/thumbnails_dark_icon", &got);
     }
 
-    /// Arrow keys, hits and the wheel follow the grown grid: at 200% a row holds half as many icons.
     #[test]
     fn arrow_keys_and_the_wheel_follow_the_grown_rows() {
         use crate::controls::shellview::{Hit, cell_hit, step, wheel};

@@ -12,8 +12,7 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
 
-/// Three outputs in the monitor well, then greyed with output 3 copying 1, plus Identify's
-/// badge; Classic then Blue and Glass.
+/// Three outputs, then greyed with output 3 copying 1, plus Identify's badge.
 pub fn render_monitors(with_blue: bool) -> Canvas {
     use reprisekit::controls::arrange::{self, Arrange, BADGE, Tile};
     let tile = |number, pos, size| Tile {
@@ -75,7 +74,6 @@ pub fn render_monitors(with_blue: bool) -> Canvas {
     c
 }
 
-/// The session-end prompt with a program that has a window and one that gave a reason.
 pub fn render_end_session(with_blue: bool) -> Canvas {
     let fields = endsession::Fields {
         goal: endsession::Goal::LogOff,
@@ -124,10 +122,7 @@ pub fn render_end_session(with_blue: bool) -> Canvas {
     c
 }
 
-/// The location prompt for a program called Maps, focus on Deny.
-/// The install sheet asking, running and refusing an uninstall, then asking to reinstall the
-/// installed version of a package file, plain and wearing the administrator shield, and to install a
-/// Flatpak only for this user, and a program installed with its Run, in each look.
+/// The install sheet in each stage and for each kind of package.
 pub fn render_install_sheet(with_blue: bool) -> Canvas {
     use installsheet::{Sheet, Stage, Verb};
     let mut icon = Canvas::new(32, 32);
@@ -230,8 +225,7 @@ pub fn render_install_sheet(with_blue: bool) -> Canvas {
     c
 }
 
-/// Recycle Bin Properties on Global, then on a drive's tab with the drives set apart and files
-/// erased there, in each look.
+/// Recycle Bin Properties on Global, then on a drive's tab.
 pub fn render_bin_sheet(with_blue: bool) -> Canvas {
     use reprisekit::controls::binsheet::{BinSheet, Drive, Rule, Settings};
     use reprisekit::controls::propsheet;
@@ -297,7 +291,7 @@ pub fn render_bin_sheet(with_blue: bool) -> Canvas {
     c
 }
 
-/// Folder Options' General, View with every box flipped, and File Types, in each look.
+/// General, View with every box flipped, and File Types.
 pub fn render_folder_sheet(with_blue: bool) -> Canvas {
     use reprisekit::controls::folderopts::{FolderSheet, Settings};
     use reprisekit::controls::propsheet;
@@ -346,7 +340,6 @@ pub fn render_folder_sheet(with_blue: bool) -> Canvas {
     c
 }
 
-/// The import sheet over GNOME and Plasma settings, the second change unchecked, then done.
 pub fn render_import_sheet(with_blue: bool) -> Canvas {
     use importsheet::{Line, Sheet, Source};
     let line = |what: &str, now: &str, new: &str, greyed| Line {
@@ -464,8 +457,7 @@ pub fn render_location_prompt(with_blue: bool) -> Canvas {
     c
 }
 
-/// The Classic box for Turn Off Computer (with the update check box and Restart Into...), Log Off
-/// and the login screen's Turn off, in the default scheme, High Contrast Black and Dracula.
+/// Turn Off Computer, Log Off and the login screen's Turn off, in three schemes.
 pub fn render_power_box() -> Canvas {
     use reprisekit::powerpanel::{First, Leave, Panel, UpdatesBox};
     let mut turn_off = Panel::turn_off(First::StandBy {
@@ -518,8 +510,7 @@ pub fn render_power_box() -> Canvas {
     c
 }
 
-/// Organize Favorites with an address Explorer cannot open picked, and Add Favorite under it;
-/// Classic then Blue and Glass.
+/// Organize Favorites with an unreachable address picked, over Add Favorite.
 pub fn render_favorites(with_blue: bool) -> Canvas {
     let row = |label: &str, address: &str, state| favorites::Row {
         label: label.into(),
@@ -567,8 +558,7 @@ pub fn render_favorites(with_blue: bool) -> Canvas {
     c
 }
 
-/// A form too tall for its client in each look: its buttons kept in the corner, the rest
-/// scrolled to the top, then to the end; its note's access key on a descender, its group greyed.
+/// A form too tall for its client, scrolled to the top, then to the end.
 pub fn render_form_scroll(with_blue: bool) -> Canvas {
     use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
     use reprisekit::controls::form::{Control, Form, Item};
@@ -646,8 +636,7 @@ pub fn render_form_scroll(with_blue: bool) -> Canvas {
     c
 }
 
-/// A wizard in a client cut short at 150% text in each look, a middle then a last page:
-/// the buttons kept in the client, the body scrolling between the header and the rule.
+/// A wizard in a client cut short at 150% text: a middle page, then a last one.
 pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
     use reprisekit::controls::form::Item;
     use reprisekit::controls::wizard::{self, Header, INTERIOR_BODY, Wizard};
@@ -704,8 +693,7 @@ pub fn render_wizard_cut_short(with_blue: bool) -> Canvas {
     c
 }
 
-/// The copy progress dialog in each look at `scale`: Classic preparing, copying and finishing a
-/// move; Blue, Olive and Silver copying; Glass light and dark with the details, and with fewer.
+/// The copy progress dialog in each look at `scale`, phase by phase.
 pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {
     use reprisekit::controls::copyprogress::{CopyProgress, Kind, Phase, Status};
     let status = |phase, bytes: u64| Status {
@@ -835,10 +823,7 @@ pub fn render_copy_progress(with_blue: bool, scale: i32) -> Canvas {
     c
 }
 
-/// A windowed dialog's frame at `scale`, one row per look (Classic, Blue, Olive, Silver, Glass
-/// light and dark, the Square frame): at rest, minimize hot, minimize held, inactive.
-/// Labels too long for their rects, cut to an ellipsis, with the tip of the one under the
-/// pointer, in Classic, Blue and Glass.
+/// Labels too long for their rects, cut to an ellipsis, with the pointed one's tip.
 pub fn render_label_ellipsis(scale: i32) -> Canvas {
     use reprisekit::controls::form::{self, Form, Item};
     let text = TextRenderer::load(&FontConfig::default());
@@ -949,7 +934,6 @@ pub fn render_windowed_dialog(scale: i32) -> Canvas {
     c
 }
 
-/// The debug overlay's panel with every row, in each look.
 pub fn render_stats_panel(with_blue: bool) -> Canvas {
     use reprisekit::controls::statspanel::{self, Row, StatsPanel};
     let p = StatsPanel {
@@ -982,7 +966,6 @@ pub fn render_stats_panel(with_blue: bool) -> Canvas {
     c
 }
 
-/// About Reprise's system view with a stand-in logo, in each look, at `pct` text size.
 pub fn render_about_system(with_blue: bool, pct: u32) -> Canvas {
     let g = |label: &str, lines: &[&str]| aboutbox::Group {
         label: label.into(),
@@ -1042,12 +1025,11 @@ pub fn render_about_system(with_blue: bool, pct: u32) -> Canvas {
     c
 }
 
-/// The Open dialog enlarged, in Details, sorted by Size twice: files first, largest first, then folders Z to A.
+/// In Details, sorted by Size twice: files first, largest first, then folders Z to A.
 pub fn render_file_dialog() -> Canvas {
     render_file_dialog_in(&cued(interfaces::classic()))
 }
 
-/// [`render_file_dialog`] in Blue's dark twin, its places bar sunk like the list beside it.
 pub fn render_file_dialog_blue_dark() -> Canvas {
     render_file_dialog_in(&cued(interfaces::blue_theme_in(
         reprisekit::blue::Variant::Blue,
@@ -1116,9 +1098,7 @@ fn render_file_dialog_in(theme: &Theme) -> Canvas {
     c
 }
 
-/// The Open dialog under Glass's `style`, light then dark, at `scale`: the nav row over the glass,
-/// the command bar, the navigation pane beside a Details view, and File name, the type filter and
-/// the buttons on the band; the dark one with Organize open.
+/// Under Glass's `style`, light then dark, the dark one with Organize open.
 pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let modes = [
@@ -1220,15 +1200,14 @@ pub fn render_file_dialog_glass(style: reprisekit::glass::Style, scale: i32) -> 
     c
 }
 
-/// A point on the Glass dialog's command bar, over Organize.
+/// A point over Organize on the Glass dialog's command bar.
 fn filedlg_command_y(theme: &Theme) -> i32 {
     use reprisekit::controls::{commandbar, navrow};
     let cm = theme.controls();
     navrow::height(&cm) + cm.rebar.closing + commandbar::height(&cm) / 2
 }
 
-/// The Font dialog on Tahoma Bold 14 pt at `scale`, then with the family alone and with the family
-/// and size; Classic then Blue and Glass.
+/// On Tahoma Bold 14 pt, then with the family alone, then family and size.
 pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
@@ -1284,8 +1263,7 @@ pub fn render_font_dialog(with_blue: bool, scale: i32) -> Canvas {
     c
 }
 
-/// Page Setup on Letter landscape with a header and footer over Print with two printers and
-/// Printing Preferences picking two-sided, at `scale`; Classic then Blue and Glass.
+/// Page Setup over Print over Printing Preferences.
 pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
@@ -1362,8 +1340,7 @@ pub fn render_print_dialogs(with_blue: bool, scale: i32) -> Canvas {
     c
 }
 
-/// Print Preview on page 2 of 3 of a text with a header and footer, the whole page; Classic then
-/// Blue and Glass.
+/// Page 2 of 3 of a text with a header and footer.
 pub fn render_print_preview(with_blue: bool, scale: i32) -> Canvas {
     let mut themes = vec![cued(interfaces::classic())];
     if with_blue {
@@ -1412,8 +1389,7 @@ pub fn render_print_preview(with_blue: bool, scale: i32) -> Canvas {
     c
 }
 
-/// Choose Details with widths and the last row picked, and the plain column picker; Classic
-/// then Blue and Glass.
+/// Choose Details with widths, and the plain column picker.
 pub fn render_column_pick(with_blue: bool) -> Canvas {
     let rows = |widths: bool| {
         ["Name", "Size", "Type", "Date Modified"]

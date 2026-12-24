@@ -1,4 +1,4 @@
-//! The shared Classic controls; each draws into the (already scaled) rect it is given.
+//! Each control draws into the (already scaled) rect it is given.
 
 use crate::access::{self, Tree, accesskit};
 use crate::art::glyph::{Glyph, draw_glyph_fitted};
@@ -15,8 +15,7 @@ use accesskit::{NodeId, Role};
 pub const BUTTON_W: i32 = 75;
 pub const BUTTON_H: i32 = 23;
 pub const BUTTON_GAP: i32 = 6;
-/// Room beside a dialog button's label, and its shield, on either side when the label widens it past
-/// `BUTTON_W`.
+/// On either side of a dialog button's label and shield when they widen it past `BUTTON_W`.
 pub const BUTTON_PAD: i32 = 8;
 pub const CLOSE_W: i32 = 16;
 pub const CLOSE_H: i32 = 14;
@@ -25,7 +24,7 @@ pub const LINE_H: i32 = 13;
 pub const ROW_H: i32 = 21;
 pub const FIELD_PAD: i32 = 3;
 
-/// Draw a label with its access key underlined (`&File` underlines F).
+/// `&File` underlines the F.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_label(
     c: &mut Canvas,
@@ -53,8 +52,7 @@ pub fn draw_disabled_label(
     draw_disabled_label_tall(c, text, p, r, r, label, align, px);
 }
 
-/// [`draw_disabled_label`] with the ink cut at `clip` above and below instead of at `r`
-/// ([`TextRenderer::draw_marked_tall`]).
+/// Cuts the ink at `clip` above and below instead of at `r`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_disabled_label_tall(
     c: &mut Canvas,
@@ -78,9 +76,8 @@ pub fn draw_disabled_label_tall(
 /// A button face at most this luminance is dark: its shadow and highlight sink into it.
 pub(crate) const DARK_FACE: f64 = 0.18;
 
-/// The passes greyed text or a glyph on the face is drawn in, each an offset down and right and
-/// an ink: etched (`button_hilight` `s` down and right, `button_shadow` over it) on a light face;
-/// once in `gray_text` on a dark one ([`DARK_FACE`]).
+/// The passes greyed text or a glyph is drawn in, each an offset down and right and an ink: etched
+/// on a light face, once in `gray_text` on a dark one.
 pub fn greyed_passes(cs: &ColorScheme, s: i32) -> impl Iterator<Item = (i32, Color)> {
     let (first, etch) = match dark_face(cs) {
         true => ((0, cs.gray_text), None),
@@ -93,9 +90,8 @@ pub(crate) fn dark_face(cs: &ColorScheme) -> bool {
     cs.button_face.luminance() <= DARK_FACE
 }
 
-/// The calendar's weekday letters on its `button_shadow` band: the first of `button_face`,
-/// `button_hilight`, `button_text` and `hilight_text` reaching 4.5:1 on it, else the one that
-/// contrasts most.
+/// The first of the scheme's inks reaching 4.5:1 on the calendar's `button_shadow` band, else the
+/// one that contrasts most.
 pub fn calendar_letters(cs: &ColorScheme) -> Color {
     let inks = [
         cs.button_face,
@@ -113,7 +109,7 @@ pub fn calendar_letters(cs: &ColorScheme) -> Color {
         })
 }
 
-/// A greyed check mark or radio dot's ink: [`greyed_passes`]'s last.
+/// The last ink of [`greyed_passes`].
 fn greyed_mark(cs: &ColorScheme) -> Color {
     match dark_face(cs) {
         true => cs.gray_text,
@@ -121,7 +117,7 @@ fn greyed_mark(cs: &ColorScheme) -> Color {
     }
 }
 
-/// [`draw_focus_ring`] over a solid line in `paper`, so the dots read on any picture.
+/// Over a solid line in `paper`, so the dots read on any picture.
 pub fn draw_focus_ring_on(c: &mut Canvas, ring: Rect, s: i32, ink: Color, paper: Color) {
     let s = s.max(1);
     for edge in [
@@ -149,8 +145,8 @@ impl From<Color> for RingInk {
     }
 }
 
-/// Screen-aligned focus ring: a dot wherever screen x + y is odd, so rings on different canvases
-/// share one pattern. `origin` is the canvas's top-left in logical screen px.
+/// Dots sit where screen x + y is odd, so rings on different canvases share one pattern. `origin`
+/// is the canvas's top-left in logical screen px.
 pub fn draw_focus_ring_screen(
     c: &mut Canvas,
     ring: Rect,
@@ -196,16 +192,12 @@ pub fn ring_origin(ring: Rect, s: i32) -> (i32, i32) {
     (-ring.x.div_euclid(s), -ring.y.div_euclid(s))
 }
 
-/// Focus ring round an open tab, `ring` in device px: dots where x + y is odd from the ring's
-/// top-left.
+/// `ring` is in device px; its dots count from its own top-left.
 pub fn draw_tab_focus(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
     draw_focus_ring_screen(c, ring, s, ink, ring_origin(ring, s));
 }
 
-/// A push button: raised bevel, centred label with access key (etched when disabled), black default
-/// ring, dotted focus rect 4 px inside unless disabled.
-/// `pushed` is the pointer holding it down: the bevel becomes a frame ring and the label moves a
-/// pixel down and right.
+/// `default` adds a black ring; `pushed` is the pointer holding the button down.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_button(
     c: &mut Canvas,
@@ -224,8 +216,7 @@ pub fn draw_button(
     );
 }
 
-/// [`draw_button`], the administrator shield before the label while `shield`
-/// ([`draw_button_label`]).
+/// With `shield`, the administrator shield goes before the label.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_button_with_shield(
     c: &mut Canvas,
@@ -248,8 +239,8 @@ pub fn draw_button_with_shield(
     } else {
         r
     };
-    // The label is drawn in `content`, not `face`; the pushed frame goes on the button's own edge
-    // so the default ring and its outer ring are the same pixel.
+    // The pushed frame goes on the button's own edge, so the default ring and its outer ring are
+    // the same pixel.
     let content = if pushed {
         let (frame, shadow) = (
             cs.line_on_face(cs.window_frame),
@@ -275,12 +266,11 @@ pub fn draw_button_with_shield(
     }
 }
 
-/// The design px the administrator shield and its gap take before a button's or link's label.
+/// Design px the administrator shield and its gap take before a label.
 pub const SHIELD_LEAD: i32 = crate::art::shield::W + 4;
 
-/// A push button's label centred in `content`, inked in `ink`, etched for None. With `shield`, the
-/// administrator shield ([`crate::art::shield`]) goes before it, grey unless `enabled`, and the two
-/// are centred together.
+/// `ink` None etches the label. The shield, grey unless `enabled`, and the label are centred
+/// together.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_button_label(
     c: &mut Canvas,
@@ -317,14 +307,12 @@ pub fn draw_button_label(
     }
 }
 
-/// The sunken 2 px frame around a field or list; `r` is in device pixels, the caller fills the
-/// inside.
+/// `r` is in device px; the caller fills the inside.
 pub fn draw_field_frame(c: &mut Canvas, p: &Paint, r: Rect, _fill: Color) {
     c.edge_t(r, EdgeStyle::ButtonSunken, p.cs, p.s);
 }
 
-/// The sunken white box of a text field or list; returns the inner rect for the text. `fill` paints
-/// what a thinner frame shows.
+/// Returns the inner rect for the text. `fill` paints what a thinner frame shows.
 pub fn draw_sunken_field(c: &mut Canvas, p: &Paint, r: Rect, fill: Color) -> Rect {
     c.fill_rect(r, p.cs.window);
     draw_field_frame(c, p, r, fill);
@@ -347,14 +335,13 @@ pub fn draw_arrow_button(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, enabl
     draw_arrow_button_rows(c, p, r, arrow, enabled, 4);
 }
 
-/// A combo box's drop button: [`draw_arrow_button`] whose down arrow is `rows` units of `p.s`
-/// tall, as far as the face holds it with a unit clear on each side.
+/// [`draw_arrow_button`] with a down arrow `rows` units of `p.s` tall, less where the face has no
+/// room for a unit clear on each side.
 pub fn draw_drop_button(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool, rows: i32) {
     let most = (r.width / p.s.max(1) - 5) / 2;
     draw_arrow_button_rows(c, p, r, Arrow::Down, enabled, rows.min(most).max(4));
 }
 
-/// [`draw_arrow_button`] with an up or down arrow `rows` units tall.
 fn draw_arrow_button_rows(
     c: &mut Canvas,
     p: &Paint,
@@ -381,8 +368,8 @@ fn draw_arrow_button_rows(
     }
 }
 
-/// A spinner's two raised arrow buttons at their logical rects, each arrow and edge
-/// [`Paint::small_k`] times its 100% size.
+/// `up` and `down` are logical rects; arrows and edges are [`Paint::small_k`] times their 100%
+/// size.
 pub fn draw_spin_buttons(c: &mut Canvas, p: &Paint, up: Rect, down: Rect, enabled: bool) {
     let Paint { cs, s, .. } = *p;
     let k = p.small_k();
@@ -417,15 +404,14 @@ pub const BULLET_D: i32 = 6;
 const BULLET_RUNS: [(i32, i32); BULLET_D as usize] =
     [(1, 4), (0, 6), (0, 6), (0, 6), (0, 6), (1, 4)];
 
-/// A radio menu row's 6x6 dot with its top-left at `x`, `y`.
+/// A radio menu row's dot.
 pub fn draw_bullet(c: &mut Canvas, x: i32, y: i32, s: i32, ink: Color) {
     for (row, (off, len)) in BULLET_RUNS.iter().enumerate() {
         c.fill_rect(Rect::new(x + off * s, y + row as i32 * s, len * s, s), ink);
     }
 }
 
-/// The tick of a check box `b` at `s` device px per design px: a centred square 7 px across in a
-/// 13 px box, its columns 3/7 of the tick tall.
+/// A centred square 7/13 of the box across.
 pub fn draw_check(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
     let s = s.max(1);
     let side = b.width / s;
@@ -449,7 +435,7 @@ pub fn draw_list_check(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
     }
 }
 
-/// What a check box shows; `Mixed` is the checkerboard state.
+/// `Mixed` is the checkerboard state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CheckState {
     #[default]
@@ -459,8 +445,7 @@ pub enum CheckState {
 }
 
 impl CheckState {
-    /// What a click leaves behind: a two-state box flips, a `tristate` one cycles indeterminate,
-    /// off, on.
+    /// A two-state box flips; a `tristate` one cycles indeterminate, off, on.
     pub fn cycled(self, tristate: bool) -> Self {
         match (self, tristate) {
             (CheckState::Mixed, _) => CheckState::Off,
@@ -548,8 +533,7 @@ pub fn caption_colors(cs: &ColorScheme, active: bool) -> (Color, Color, Color) {
     }
 }
 
-/// A caption tab over the caption band: icon, title (bold when selected, cut with "...") and close
-/// box; selected, hover and drop-target states.
+/// A caption tab over the caption band.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_caption_tab(
     c: &mut Canvas,
@@ -634,11 +618,10 @@ pub fn draw_radio(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
     radio(c, cs, b, checked, s, true);
 }
 
-/// A radio button's side at 100% text.
+/// At 100% text.
 pub const RADIO: i32 = 12;
 
-/// A radio button filling `b` at `s` device px per design px: a 1 px outer and inner ring, each
-/// dark above and left, light below and right (up and down win a diagonal), round the well.
+/// Each ring is dark above and left, light below and right; up and down win a diagonal.
 fn radio(c: &mut Canvas, cs: &ColorScheme, b: Rect, checked: bool, s: i32, enabled: bool) {
     let s = s.max(1);
     let n = b.width.min(b.height) / s;
@@ -706,8 +689,8 @@ pub fn draw_hscrollbar(
     scrollbar(c, p, sb, left, visible, total, true);
 }
 
-/// Scrollbar pieces for drawing and hit testing, in the space `scrollbar_parts` was given (drawn
-/// bar to draw, logical bar with `s = 1` to hit test).
+/// In the space `scrollbar_parts` was given: the drawn bar to draw, the logical bar with `s = 1` to
+/// hit test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollParts {
     pub back: Rect,
@@ -717,9 +700,8 @@ pub struct ScrollParts {
     pub thumb: Option<Rect>,
 }
 
-/// Where a scrollbar's parts land; arrows are as long as the bar is thick (half the bar if shorter
-/// than two), the thumb is sized and placed by the share of `total` in view (at least `thumb_min`
-/// logical px). A track shorter than `thumb_min` is all thumb.
+/// Arrows are as long as the bar is thick, half the bar if it is shorter than two. The thumb takes
+/// the share of `total` in view, at least `thumb_min` logical px, and a shorter track is all thumb.
 pub fn scrollbar_parts(
     sb: Rect,
     s: i32,
@@ -806,8 +788,8 @@ pub fn scrollbar_hit(p: &ScrollParts, x: i32, y: i32, horizontal: bool) -> Optio
     })
 }
 
-/// A point already on a scrollbar: the part [`scrollbar_hit`] names, the thumb with its grab
-/// offset, or the track of a bar with no thumb.
+/// The part [`scrollbar_hit`] names, the thumb with its grab offset, or the track of a bar with no
+/// thumb.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarHit {
     Back,
@@ -845,8 +827,7 @@ pub fn bar_hit(p: &ScrollParts, x: i32, y: i32, horizontal: bool) -> BarHit {
     }
 }
 
-/// The scroll position that puts the thumb's leading edge at `at`; inverse of `scrollbar_parts`'
-/// placement.
+/// The scroll position that puts the thumb's leading edge at `at`.
 pub fn scrollbar_pos_at(
     p: &ScrollParts,
     at: i32,
@@ -880,7 +861,7 @@ fn scrollbar(
     total: usize,
     horizontal: bool,
 ) {
-    // Laid out at the paint's own scale, as the bar's hit test is, and drawn grown.
+    // Laid out at the paint's own scale, as the bar's hit test is.
     let thumb_min = p.small_k() * p.look.controls_at_100().thumb_min;
     let parts = scrollbar_parts(sb, p.s, pos, visible, total, horizontal, thumb_min);
     let look = p.small_look(c);
@@ -905,7 +886,6 @@ pub fn draw_arrow_v(c: &mut Canvas, r: Rect, s: i32, down: bool, color: Color) {
     draw_arrow_rows(c, r, s, down, color, 4);
 }
 
-/// [`draw_arrow_v`] `rows` units tall and `2 * rows - 1` wide.
 fn draw_arrow_rows(c: &mut Canvas, r: Rect, s: i32, down: bool, color: Color, rows: i32) {
     let base = 2 * rows - 1;
     let x0 = r.x + (r.width - base * s) / 2;
@@ -952,7 +932,7 @@ pub fn draw_size_grip(c: &mut Canvas, cs: &ColorScheme, r: Rect, s: i32) {
     }
 }
 
-/// The title's room in a dialog caption without an icon, `buttons` caption buttons at its right.
+/// For a dialog caption without an icon, `buttons` caption buttons at its right.
 pub fn caption_title_rect(caption: Rect, buttons: i32, s: i32) -> Rect {
     let ramp = caption_ramp(caption.width, buttons, s);
     Rect::new(caption.x + 2 * s, caption.y, ramp - 2 * s, caption.height)
@@ -1005,7 +985,7 @@ pub fn draw_page(c: &mut Canvas, p: &Paint, page: Rect) {
     );
 }
 
-/// A sheet tab; a greyed one (`!enabled`) etches its label as a greyed static label.
+/// A greyed tab etches its label.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_tab(
     c: &mut Canvas,
@@ -1056,13 +1036,12 @@ pub fn draw_tab(
     }
 }
 
-/// The band a tab's label is centred in, down from its top edge.
+/// The band a tab's label is centred in.
 pub fn tab_label_rect(r: Rect, open: bool, s: i32) -> Rect {
     let h = if open { r.height - s } else { r.height + s };
     Rect::new(r.x, r.y + s, r.width, h)
 }
 
-/// A document tab's close cross, 8x7 with 2 px strokes, centred in `b`.
 pub fn draw_doc_cross(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
     let (x0, y0) = (b.x + (b.width - 8 * s) / 2, b.y + (b.height - 7 * s) / 2);
     for i in 0..7 {
@@ -1071,16 +1050,14 @@ pub fn draw_doc_cross(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
     }
 }
 
-/// The new-tab plus, 8x8 with 2 px arms, centred in `b`.
 pub fn draw_doc_plus(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
     let (x0, y0) = (b.x + (b.width - 8 * s) / 2, b.y + (b.height - 8 * s) / 2);
     c.fill_rect(Rect::new(x0, y0 + 3 * s, 8 * s, 2 * s), ink);
     c.fill_rect(Rect::new(x0 + 3 * s, y0, 2 * s, 8 * s), ink);
 }
 
-/// A tree's expander: a 9x9 `button_shadow` ring (`window_text` under High Contrast) on `window`
-/// round device point `(cx, mid)`, a 5 px `button_text` minus through it and a plus while closed;
-/// `g` is device px per box px.
+/// A tree's expander round device point `(cx, mid)`: a minus, or a plus while closed. `g` is device
+/// px per box px.
 pub fn draw_tree_box(c: &mut Canvas, cs: &ColorScheme, (cx, mid): (i32, i32), g: i32, open: bool) {
     let b = Rect::new(cx - 4 * g, mid - 4 * g, 9 * g, 9 * g);
     let ring = if crate::schemes::is_high_contrast(cs) {
@@ -1125,8 +1102,8 @@ pub fn draw_group_box(
     }
 }
 
-/// A single-line edit's `access` part; `first` is the scroll offset the last draw kept. A masked
-/// field passes `secret`, so a reader hears bullets, never the value.
+/// `first` is the scroll offset the last draw kept. A masked field passes `secret`, so a reader
+/// hears bullets, never the value.
 #[allow(clippy::too_many_arguments)]
 pub fn access_edit(
     edit: &TextEdit,

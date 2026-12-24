@@ -116,7 +116,6 @@ pub fn vertices(strokes: &[Stroke]) -> Vec<f32> {
     out
 }
 
-/// The stroke program and where its inputs are, for one renderer.
 #[derive(Clone, Copy, Debug)]
 pub struct StrokeFx {
     program: u32,
@@ -204,8 +203,7 @@ fn link(gl: &ffi::Gles2) -> Option<StrokeFx> {
     })
 }
 
-/// One drawing's element Id and commit; after [`Strokes::changed`] its elements damage their whole
-/// area.
+/// One drawing's element Id and commit.
 #[derive(Debug)]
 pub struct Strokes {
     id: Id,
@@ -229,7 +227,6 @@ impl Strokes {
         self.commit.set(c);
     }
 
-    /// `strokes` over `geometry` (physical, on the output) at `alpha`.
     pub fn element(
         &self,
         fx: &StrokeFx,
@@ -248,7 +245,6 @@ impl Strokes {
     }
 }
 
-/// The strokes for one frame; see [`Strokes::element`].
 #[derive(Debug)]
 pub struct StrokeElement {
     id: Id,

@@ -1,5 +1,4 @@
-//! Reprise Glass: translucent chrome over a blurred backdrop. The colour,
-//! its intensity and whether it is translucent at all come from `[glass]`.
+//! Reprise Glass: translucent chrome over a blurred backdrop, set by `[glass]`.
 
 pub mod art;
 mod balloon;
@@ -77,8 +76,8 @@ use crate::style::{
 use crate::taskbar::{ClockBox, LabelledButton, OrbRise, StartMenuDock, TaskbarShape};
 use crate::theme::{CaptionGroup, Color, ColorScheme, FontConfig, GroupPlace, Metrics};
 
-/// `[glass] mode`: the controls, dialogs, menus and text under the glass in their
-/// light or dark faces. The glass itself keeps its colour either way, but opaque glass lies over a dark colour in Dark.
+/// `[glass] mode`: the faces of the controls, dialogs and text. The glass keeps its colour, but
+/// opaque glass lies over a dark colour in Dark.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Mode {
     #[default]
@@ -101,9 +100,8 @@ impl Mode {
     }
 }
 
-/// `[glass] material`: how the glass treats what lies behind it. Frosted blurs
-/// and tints; Smoked lets less through, darker, with white titles in either mode;
-/// Molten bends it near the edges under a bright rim. Only the chrome changes.
+/// `[glass] material`: how the glass treats what lies behind it. Smoked takes white titles in
+/// either mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Material {
     #[default]
@@ -128,8 +126,7 @@ impl Material {
     }
 }
 
-/// `[glass] notification_style`: the notification sheet's shape. Halo breaks the
-/// app icon out of the top-left edge in its colour; Droplet is one row until hovered.
+/// `[glass] notification_style`: the notification sheet's shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum NotifyStyle {
     #[default]
@@ -158,9 +155,7 @@ impl NotifyStyle {
     }
 }
 
-/// `[glass] frame`: the window decorations' shape. Rounded has a caption with
-/// rounded corners and joined glossy buttons; Square has square corners and flat,
-/// separate caption buttons.
+/// `[glass] frame`: the window decorations' shape.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Frame {
     #[default]
@@ -183,9 +178,8 @@ impl Frame {
     }
 }
 
-/// `[glass] style`: the look the glass is drawn in. Onyx has a near-black
-/// taskbar under labelled buttons and sets its own `[taskbar]` defaults
-/// (`repriseconf`'s `TaskbarConfig::default_for_style`). Frames are shared.
+/// `[glass] style`. Onyx sets its own `[taskbar]` defaults (`repriseconf`'s
+/// `TaskbarConfig::default_for_style`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Style {
     #[default]
@@ -208,63 +202,51 @@ impl Style {
     }
 }
 
-/// The environment variable a compositor hands its clients `[glass] material` in.
+/// Where a compositor hands its clients `[glass] material`.
 pub const MATERIAL_ENV: &str = "REPRISE_GLASS_MATERIAL";
-/// The environment variable a compositor hands its clients `[glass] style` in.
+/// Where a compositor hands its clients `[glass] style`.
 pub const STYLE_ENV: &str = "REPRISE_GLASS_STYLE";
-/// The environment variable a compositor hands its clients `[glass] opaque_when_maximized` in,
-/// `true` or `false`.
+/// Where a compositor hands its clients `[glass] opaque_when_maximized`: `true` or `false`.
 pub const OPAQUE_MAX_ENV: &str = "REPRISE_GLASS_OPAQUE_MAXIMIZED";
 
-/// `[glass]`: the colour, its intensity (0..100), translucency, `blur`, the
-/// reflection streaks, `fast_drag`, `blur_frames`, `blur_rate`, `orb_glow`,
-/// `transmission`, `inactive_lift`, `mode`, `material`, `frame`, `style`,
-/// `opaque_when_maximized` and `onyx_menu`. Opaque glass needs no backdrop. Defaults: Sky
-/// at 42, translucent, blur 2 with streaks, fast drag, frames behind glass shown, 30
-/// re-blurs a second, full orb glow, [`TRANSMISSION`], [`INACTIVE_LIFT`], light, Frosted,
-/// Rounded, Glass, glass when maximized, an Onyx Start panel in `mode`.
+/// `[glass]`. Styles are shared across every field that [`style_key`] resets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Settings {
     pub color: Color,
     pub intensity: u8,
     pub transparency: bool,
-    /// How strongly the backdrop blurs, from 1 to [`BLUR_MAX`]. Draws nothing of its
-    /// own, so styles are shared across it (`cached`).
+    /// The backdrop's blur, 1 to [`BLUR_MAX`].
     pub blur: u8,
-    /// The reflection streaks ([`streak`]); drawn with the backdrop (over the
-    /// glass under Onyx), so styles are shared across it too.
+    /// Drawn with the backdrop, over the glass under Onyx ([`streak`]).
     pub streaks: bool,
-    /// While a window is dragged or sized, blur with fewer passes and show the glass
-    /// a frame behind; full blur again once let go. Styles are shared across it.
+    /// While a window is dragged or sized, blur with fewer passes and show the glass a frame
+    /// behind.
     pub fast_drag: bool,
-    /// Glass over another window's frame, a dialog's or the taskbar shows it blurred,
-    /// at the cost of a blur of its own; off, glass shows what lies under that chrome.
+    /// Glass over another window's frame or the taskbar shows it blurred, at the cost of a blur of
+    /// its own.
     pub blur_frames: bool,
-    /// At most how many times a second what clients draw near the glass, or desktop
-    /// water, re-blurs it; 0 for every frame.
+    /// At most how many times a second clients' drawing near the glass, or desktop water, re-blurs
+    /// it; 0 for every frame.
     pub blur_rate: u16,
-    /// How strongly the Start orb's icon glows, 0 to 100 percent; 0 draws none.
-    /// Drawn by the taskbar (`TaskbarState::orb_glow`), so styles are shared.
+    /// Percent; the taskbar draws it (`TaskbarState::orb_glow`).
     pub orb_glow: u8,
-    /// How much of each channel (red, green, blue) of the backdrop translucent glass lets
-    /// through, 0 to 100 percent ([`tint::lift`]); drawn by the compositor's glass shader.
+    /// Percent of the backdrop's red, green and blue that translucent glass lets through
+    /// ([`tint::lift`]).
     pub transmission: [u8; 3],
-    /// How far an unfocused frame's glass brightens a light backdrop, 0 to
-    /// [`INACTIVE_LIFT_MAX`] percent at white; none under Smoked.
+    /// Percent an unfocused frame's glass brightens a white backdrop, to [`INACTIVE_LIFT_MAX`];
+    /// none under Smoked.
     pub inactive_lift: u8,
     pub mode: Mode,
     pub material: Material,
     pub frame: Frame,
     pub notification: NotifyStyle,
     pub style: Style,
-    /// A maximized window's frame is opaque ([`frame::maximized`]), and so is the taskbar of
-    /// an output showing one, which its host draws with [`opaque_bar`].
+    /// Also the taskbar of an output showing a maximized window, which its host draws with
+    /// [`opaque_bar`].
     pub opaque_when_maximized: bool,
-    /// The mode Onyx's Start panel draws in; None follows `mode`. Only the panel's draw
-    /// ([`crate::interfaces::draw_start_panel`]) reads it; `cached` ignores it.
+    /// The mode of Onyx's Start panel; None follows `mode`.
     pub onyx_menu: Option<Mode>,
-    /// A High Contrast scheme worn in place of the glass's colours ([`contrast`]); every other
-    /// colour, material and mode key is then left aside.
+    /// Worn in place of the glass's colours; colour, material and mode are then left aside.
     pub contrast: Option<contrast::Contrast>,
 }
 
@@ -332,19 +314,17 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Whether the glass lets the backdrop show: transparency on and no High Contrast scheme.
     pub fn see_through(&self) -> bool {
         self.transparency && self.contrast.is_none()
     }
 
-    /// The colour programs accent with: the glass colour, or the highlight of the scheme worn.
+    /// The colour programs accent with.
     pub fn accent(&self) -> Color {
         self.contrast.map_or(self.color, |c| c.colors().hilight)
     }
 }
 
-/// The settings the taskbar of an output showing a maximized window is drawn with under
-/// `opaque_when_maximized`: `s` with transparency off.
+/// For the taskbar of an output showing a maximized window under `opaque_when_maximized`.
 pub fn opaque_bar(s: &Settings) -> Settings {
     Settings {
         transparency: false,
@@ -352,7 +332,7 @@ pub fn opaque_bar(s: &Settings) -> Settings {
     }
 }
 
-/// The settings a Start menu of `style`'s shape is drawn with under `s`, where it can be glass.
+/// The settings a Start menu of `style`'s shape is drawn with under `s`.
 pub(crate) fn start_menu(s: &Settings, style: Style) -> Settings {
     Settings {
         style,
@@ -364,29 +344,25 @@ pub(crate) fn start_menu(s: &Settings, style: Style) -> Settings {
     }
 }
 
-/// Reprise Glass's style for `s`, built on first use and shared while among the
-/// last few asked for (`cached`).
+/// Built on first use and shared while among the last few asked for.
 pub fn style(s: &Settings) -> Arc<crate::style::Style> {
     cached(s, false)
 }
 
-/// The style for `s` under the small 30 px bar (`[taskbar] small_icons`); the
-/// bar's parts at its height ([`paint::small_bar`]).
+/// For the bar under `[taskbar] small_icons`.
 pub fn small_bar_style(s: &Settings) -> Arc<crate::style::Style> {
     cached(s, true)
 }
 
-/// How many styles `cached` keeps. A style holds about half a megabyte of art;
-/// the live theme holds its own, so a dropped one is only rebuilt when asked for.
-/// Styles built for a scaled output are kept with it ([`crate::style::Style::at_scale`]).
+/// A style holds about half a megabyte of art. The live theme holds its own, so a dropped one is
+/// only rebuilt when asked for.
 const STYLES_KEPT: usize = 8;
 
 type Styles = Kept<(Settings, bool), Arc<crate::style::Style>>;
 
 static STYLES: Mutex<Styles> = Mutex::new(Kept::new(STYLES_KEPT));
 
-/// Drops the styles, the notification area's pictures, the title and label glows and the Start
-/// panel's parts kept for Glass; what still holds a style or a glow keeps it.
+/// What still holds a style or a glow keeps it.
 pub(crate) fn forget() {
     lock(&STYLES).entries.clear();
     trayart::SET.forget();
@@ -394,13 +370,13 @@ pub(crate) fn forget() {
     startparts::forget();
 }
 
-/// Drops the styles nothing holds, but for the ones `s`, its opaque bars and its Start menu draw
-/// with: a bar asks for its style at each draw, the menu at each open.
+/// Keeps the styles something holds and those `s`, its opaque bars and its Start menu draw with: a
+/// bar asks for its style at each draw, the menu at each open.
 pub(crate) fn forget_unused(s: &Settings) {
     lock(&STYLES).drop_unused(s);
 }
 
-/// The settings [`cached`] keys `s`'s style on: those its art depends on.
+/// `s` without what its art does not depend on.
 fn style_key(s: &Settings) -> Settings {
     let key = Settings {
         blur: Settings::default().blur,
@@ -413,7 +389,7 @@ fn style_key(s: &Settings) -> Settings {
         onyx_menu: None,
         ..*s
     };
-    // A scheme discards the glass colour, mode and material, so they key nothing then.
+    // A scheme discards the glass colour, mode and material.
     match key.contrast {
         Some(_) => Settings {
             contrast: key.contrast,
@@ -537,8 +513,7 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
     }
 }
 
-/// `st` with Onyx's Start orb ([`onyxorb`]) in place of Glass's: wider, standing
-/// [`onyxorb::RISE`] px over the bar on either bar, flat in `scheme` when given.
+/// `st` with Onyx's Start orb, which stands [`onyxorb::RISE`] px over either bar.
 fn onyx_orb(
     mut st: crate::style::Style,
     small_bar: bool,
@@ -600,11 +575,7 @@ impl<V> Kept<(Settings, bool), Arc<V>> {
     }
 }
 
-/// `full` with the small bar's parts in place of the 40 px bar's, its
-/// buttons lit by the spot on their own frames, at the small pitch, its
-/// orb standing above the bar. Its labelled buttons have no art of their
-/// own: they draw its task button, spaced as elsewhere. Its drawn parts
-/// are painted at `scale`, as [`build_at`]'s.
+/// Labelled buttons have no art of their own here: they draw the small bar's task button.
 fn small(full: crate::style::Style, s: &Settings, scale: i32) -> crate::style::Style {
     let mut st = paint::small_bar(s, scale)
         .into_iter()
@@ -629,10 +600,8 @@ pub(crate) fn build(s: &Settings) -> crate::style::Style {
     build_at(s, 1)
 }
 
-/// [`build`] with the window frame, its caption buttons, the taskbar, the
-/// orb and its task buttons, the Start panel and the popups painted at
-/// `scale` device pixels per design pixel; every other part is drawn at
-/// the design's size and magnified by the draw.
+/// The glass chrome is painted at `scale` device px per design px; every other part is drawn at the
+/// design's size and magnified by the draw.
 fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     let is_dark = s.mode == Mode::Dark;
     let tint = navrow::Tint::new(s);
@@ -642,9 +611,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         move || paint(&s, scale)
     };
     let owned = *s;
-    // Dark Glass remaps only the control art; the glass keeps its colour, and so do the progress
-    // bar's green fill and its glint, the share bar's teal fill, and the help mark's white ? on
-    // its blue disc.
+    // Dark Glass remaps only the control art, except the coloured fills and the help mark.
     let ink = move |(part, img): (Part, PartImage)| {
         let remap = is_dark
             && !matches!(
@@ -886,7 +853,6 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         .with_max_title_from(max_title(s))
 }
 
-/// A maximized frame's title over [`frame::ONYX_MAX_BAND`]: dark glass's white ink and black edge.
 fn max_title(s: &Settings) -> Option<([Color; 2], Option<TitleGlow>)> {
     frame::onyx_max(s).then(|| {
         let (ink, title) = caption_ink(Material::Smoked, Mode::Dark);
@@ -894,10 +860,10 @@ fn max_title(s: &Settings) -> Option<([Color; 2], Option<TitleGlow>)> {
     })
 }
 
-/// A group of control parts and the painter that draws them together at a scale.
+/// Parts drawn together, and their painter at a scale.
 type Group = (&'static [Part], fn(i32) -> Vec<(Part, PartImage)>);
 
-/// Glass's control parts, each group painted the first time one of its parts is drawn.
+/// Each group is painted the first time one of its parts is drawn.
 const GROUPS: [Group; 14] = [
     (&[Part::CheckBox, Part::Radio], |d| {
         controls::parts(d).into()
@@ -998,14 +964,8 @@ const GROUPS: [Group; 14] = [
     ),
 ];
 
-/// Glass's caption tabs for titles inked `ink` (the focused window's, the
-/// others'): rounded 3 px washes over the glass, white under dark titles
-/// and black under light ones, so a title keeps its contrast in any
-/// material; alphas out of FF. Under dark titles the selected tab takes 80
-/// of white in a line of 50 of black, the one under the pointer 50, the
-/// rest 28 and a window held over the strip 60 in the line; the close box
-/// (14 px) A0 of white under the pointer. Under light titles each wash is
-/// black (60, 40, 20, 50) and the line white.
+/// Washes over the glass, white under dark titles and black under light ones, so a title keeps its
+/// contrast in any material.
 fn caption_tabs(ink: [Color; 2]) -> crate::style::CaptionTabLook {
     let white = Color::rgb(0xFF, 0xFF, 0xFF);
     let black = Color::rgb(0, 0, 0);
@@ -1030,7 +990,6 @@ fn caption_tabs(ink: [Color; 2]) -> crate::style::CaptionTabLook {
     }
 }
 
-/// A command bar's ink in `mode`: dark mode turns it light as it turns the bar's art dark.
 fn command_ink(mode: Mode, light: Color) -> Color {
     match mode {
         Mode::Light => light,
@@ -1038,20 +997,13 @@ fn command_ink(mode: Mode, light: Color) -> Color {
     }
 }
 
-/// Dark Glass's text: EFEEEF.
 pub const DARK_TEXT: Color = Color::rgb(0xEF, 0xEE, 0xEF);
 
-/// Glass's system colours over Reprise Standard's: an EFEEEF dialog face,
-/// 9D9E9E shadows (a greyed static label's grey over its white copy, and
-/// a separator line), and a 1A6EE0 selection. The 3D light line and the
-/// menus take the face too, so a raised or sunken edge has no line darker
-/// than the face inside it and a menu bar matches its dropdowns. The rest
-/// stay Standard's, links (`hot_light`) in its 000080 navy among them.
+/// Glass's system colours over Reprise Standard's. The 3D light line and the menus take the face
+/// too, so an edge has no line darker than the face inside it and a menu bar matches its dropdowns.
 ///
-/// The dark ones take their face and window from the light face and white
-/// through the control art's remap, so a control's baked face meets the
-/// painted face without a seam; EFEEEF text, 878787 greyed text, 62A8FF
-/// links, the same 1A6EE0 selection.
+/// The dark face and window go through the control art's remap, so a control's baked face meets the
+/// painted one without a seam.
 fn colors(mode: Mode) -> ColorScheme {
     let light = ColorScheme {
         button_face: DIALOG_FACE,
@@ -1088,17 +1040,15 @@ fn colors(mode: Mode) -> ColorScheme {
 
 const SELECTION: Color = Color::rgb(0x1A, 0x6E, 0xE0);
 
-/// The least share of [`SELECTION`]'s colour the accent keeps, so a grey or faint glass still
-/// marks its focused item apart from the rest.
+/// The least share of [`SELECTION`]'s colour kept, so a grey or faint glass still marks its focused
+/// item.
 const ACCENT_GAIN: f64 = 0.8;
 
-/// The least OKLab distance between the accent and a free item on the panel
-/// ([`snappicker::free_tile`]).
+/// The least OKLab distance to [`snappicker::free_tile`].
 const ACCENT_APART: f32 = 0.16;
 
-/// [`SELECTION`] turned to `s`'s glass colour by `tint` ([`navrow::Tint`]), keeping at least
-/// [`ACCENT_GAIN`] of its colour, then moved in lightness away from a free item on the panel until
-/// [`ACCENT_APART`] from it: [`SELECTION`] itself under Sky at the default intensity.
+/// [`SELECTION`] turned to `s`'s glass colour, then moved in lightness until [`ACCENT_APART`] from
+/// a free item on the panel.
 fn accent(s: &Settings, tint: navrow::Tint) -> Color {
     use crate::oklab::{color_of, lab_of};
     let v = tint.at_least(ACCENT_GAIN).ink(SELECTION.argb() & 0xFF_FFFF);
@@ -1121,7 +1071,6 @@ fn accent(s: &Settings, tint: navrow::Tint) -> Color {
     c
 }
 
-/// A tooltip's text in `mode`: `popups::TOOLTIP_INK`, remapped when dark.
 fn tooltip_ink(mode: Mode) -> Color {
     match mode {
         Mode::Light => popups::TOOLTIP_INK,
@@ -1129,7 +1078,6 @@ fn tooltip_ink(mode: Mode) -> Color {
     }
 }
 
-/// The trackbar's ticks in `mode`.
 fn track_marks(mode: Mode) -> TrackMarks {
     match mode {
         Mode::Light => TRACK_MARKS,
@@ -1141,9 +1089,6 @@ fn track_marks(mode: Mode) -> TrackMarks {
     }
 }
 
-/// The trackbar's track on the layout's channel, one row under the
-/// thumb's cap; C1C2C2 ticks 21 rows under the trackbar's top, 3 px long
-/// and 4 px at the ends, under every `tick_every`th position.
 pub const TRACK_MARKS: TrackMarks = TrackMarks {
     drop: 0,
     tick_y: 21,
@@ -1155,13 +1100,11 @@ pub const TRACK_MARKS: TrackMarks = TrackMarks {
     boost: Color::rgb(0xE0, 0x5E, 0x2C),
 };
 
-/// The dialog and sheet face.
 pub const DIALOG_FACE: Color = Color::rgb(0xEF, 0xEE, 0xEF);
 
-/// The rule over a dialog's button band: a shade under the face.
+/// The rule over a dialog's button band.
 pub const BAND_RULE: Color = Color::rgb(0xDF, 0xDF, 0xDF);
 
-/// [`BAND_RULE`] in `mode`, remapped when dark like the face it tops.
 fn band_rule(mode: Mode) -> Color {
     match mode {
         Mode::Light => BAND_RULE,
@@ -1169,15 +1112,13 @@ fn band_rule(mode: Mode) -> Color {
     }
 }
 
-/// A greyed check box's, radio's, edit's or combo's text: inked once,
-/// flat, in 6B6B6B, with no white copy under it. A greyed static label
+/// A greyed check box's, radio's, edit's or combo's text: inked once, flat. A greyed static label
 /// stays etched in light mode.
 pub const GREYED_CHOICE_TEXT: Color = Color::rgb(0x6B, 0x6B, 0x6B);
 
-/// A greyed push button's label: inked once, flat.
+/// Inked once, flat.
 pub const GREYED_BUTTON_TEXT: Color = Color::rgb(0x7F, 0x80, 0x80);
 
-/// A greyed check box's, radio's, edit's or combo's text in `mode`: 6B6B6B, 878787 dark.
 fn greyed_choice_text(mode: Mode) -> Color {
     match mode {
         Mode::Light => GREYED_CHOICE_TEXT,
@@ -1185,14 +1126,13 @@ fn greyed_choice_text(mode: Mode) -> Color {
     }
 }
 
-/// Dark Glass's greyed text, a greyed static label's among it: over 3:1 on the dark face.
+/// Over 3:1 on the dark face.
 pub const DARK_GREYED_TEXT: Color = Color::rgb(0x87, 0x87, 0x87);
 
-/// Dark Glass's dimmed text on a selected item box, focused or not: between [`DARK_TEXT`] and
-/// the grey text the box would swallow. Light Glass keeps `gray_text`.
+/// For a selected item box, which would swallow [`DARK_GREYED_TEXT`]. Light Glass keeps
+/// `gray_text`.
 pub(crate) const DARK_DIMMED_ON_SELECTION: Color = Color::rgb(0xC4, 0xC8, 0xCD);
 
-/// A greyed push button's label in `mode`.
 fn greyed_button_text(mode: Mode) -> Color {
     match mode {
         Mode::Light => GREYED_BUTTON_TEXT,
@@ -1200,24 +1140,10 @@ fn greyed_button_text(mode: Mode) -> Color {
     }
 }
 
-/// The rounded corners of a Glass window, all four alike: from the outer
-/// row inward, 5, 3, 2, 1, 1 and 1 px of each row lie outside the frame.
-/// The corner is aliased: the first pixel inside is a full outline pixel.
+/// Per row from the outer one inward, the px that lie outside the frame. Aliased: the first pixel
+/// inside is a full outline pixel.
 pub const CORNER: &[i32] = &[5, 3, 2, 1, 1, 1];
 
-/// Glass's control sizes: Classic's, but for a 17 px scrollbar whose
-/// thumb is never shorter than its two 5 px ends, upright or lying, the
-/// radio's circle in the check box's column (a pixel left of Classic's
-/// circle), and a check box's and a radio's label 16 px right of the
-/// box's or circle's left edge. A check box label that runs onto a second
-/// line sits a pixel higher, both lines, its second line under its first.
-/// A list header is 24 px with its sort arrow over the title, and a
-/// status bar 23 px. An open combo list's rows are 15 px. A places bar tile is
-/// 63 px, its icon 2 px down and its label 1 px under it. The clock popup
-/// has a 129 px analog clock beside its month.
-/// The rebar starts flush with the client's top, draws no line over its
-/// first band, and closes off with its own line in the row under it; the
-/// row after that is the view's, where a list's header starts.
 fn controls() -> ControlMetrics {
     ControlMetrics {
         scroll: 17,
@@ -1252,9 +1178,6 @@ fn controls() -> ControlMetrics {
     }
 }
 
-/// Glass's pixel metrics: 8 px borders under a 22 px caption, a dialog's
-/// as wide as a window's, the caption buttons joined into one strip, and a
-/// 40 px taskbar.
 fn metrics() -> Metrics {
     Metrics {
         frame_width: 8,
@@ -1267,11 +1190,8 @@ fn metrics() -> Metrics {
     }
 }
 
-/// The caption buttons, 105x20 with their halo: cells 30, 28 and 49 px
-/// wide sharing 1 px dividers, the strip's right edge 6 px in from the
-/// frame's and its top 1 px down, on the frame's light line. Maximized,
-/// the strip loses its top row to the screen's edge: 19 px tall at the
-/// top, 2 px in from the right.
+/// The strip's top lies on the frame's light line. Maximized, it loses its top row to the screen's
+/// edge.
 pub const CAPTION_GROUP: CaptionGroup = CaptionGroup {
     widths: [30, 28, 49],
     divider: 1,
@@ -1287,12 +1207,7 @@ pub const CAPTION_GROUP: CaptionGroup = CaptionGroup {
     },
 };
 
-/// The caption's icon and title. Restored, the 16 px icon's top-left is
-/// at window (8, 7) and the title starts at x 30 with its baseline under
-/// row 18 (its capitals' last row), a white glow under it. Maximized, the
-/// band loses the 8 px border left and 4 rows of the top, so both sit that
-/// much further up and left: the icon at (0, 3), the title at x 22 over
-/// row 14.
+/// Restored, then maximized, where the band loses the left border and 4 rows of the top.
 pub const CAPTION_TITLE: CaptionTitle = CaptionTitle {
     icon: [(0, -1), (0, 3)],
     text_x: 22,
@@ -1300,20 +1215,13 @@ pub const CAPTION_TITLE: CaptionTitle = CaptionTitle {
     glow: Some(paint::TITLE_GLOW),
 };
 
-/// [`CAPTION_TITLE`] with [`paint::TITLE_GLOW_DARK`]'s soft black edge
-/// under the white title in place of the white glow.
 pub const CAPTION_TITLE_DARK: CaptionTitle = CaptionTitle {
     glow: Some(paint::TITLE_GLOW_DARK),
     ..CAPTION_TITLE
 };
 
-/// The caption title's ink, focused and not, and its title placement with
-/// the glow under it, by how bright the glass is: black over
-/// [`CAPTION_TITLE`]'s white glow on light glass (Frosted and Molten in
-/// light mode), white (DEDFDF unfocused, a grey that still reads over the
-/// paler glass of a window that is not the focused one) over
-/// [`CAPTION_TITLE_DARK`]'s black edge on dark glass (dark mode, and
-/// Smoked in either mode).
+/// The caption title's ink, focused and not, and its placement and glow, by how bright the glass
+/// is. Unfocused white is greyed a little, so it still reads over that window's paler glass.
 pub fn caption_ink(material: Material, mode: Mode) -> ([Color; 2], CaptionTitle) {
     if light_glass(material, mode) {
         ([Color::rgb(0, 0, 0); 2], CAPTION_TITLE)
@@ -1325,8 +1233,7 @@ pub fn caption_ink(material: Material, mode: Mode) -> ([Color; 2], CaptionTitle)
     }
 }
 
-/// The halo under labels a client inks in [`caption_ink`] over its frame's glass: the title's
-/// white glow on light glass, [`paint::LABEL_HALO_DARK`] under white labels on dark glass.
+/// The halo under labels a client inks in [`caption_ink`] over its frame's glass.
 pub fn label_glow(material: Material, mode: Mode) -> TitleGlow {
     match light_glass(material, mode) {
         true => paint::TITLE_GLOW,
@@ -1338,8 +1245,7 @@ fn light_glass(material: Material, mode: Mode) -> bool {
     mode == Mode::Light && material != Material::Smoked
 }
 
-/// The ink of the taskbar's labels, clock, pager and arrows: black or white, whichever contrasts
-/// more with the bar. Translucent glass is judged over black, the paleness its tint alone gives:
+/// Black or white, whichever contrasts more with the bar. Translucent glass is judged over black:
 /// any backdrop only lightens it, and white labels dim a light one ([`tint::LABEL_DIM`]).
 pub fn bar_ink(s: &Settings) -> Color {
     let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF));
@@ -1355,13 +1261,12 @@ pub fn bar_ink(s: &Settings) -> Color {
     }
 }
 
-/// The faces Glass's layouts are drawn for, in order of preference; DejaVu Sans stands in where
-/// none is installed.
+/// The faces Glass's layouts are drawn for, best first; DejaVu Sans stands in where none is
+/// installed.
 pub const FACES: [&str; 3] = ["Segoe UI", "Selawik", "Noto Sans"];
 
-/// Glass's text in programs and dialogs: the first of [`FACES`] installed, at 12 px (9 pt),
-/// antialiased. Noto Sans and DejaVu Sans run wider than Segoe UI and Selawik and draw at 11 px
-/// for each 12, which keeps Segoe UI's widths and x-height.
+/// Noto Sans and DejaVu Sans run wider and draw at 11 px for each 12, which keeps Segoe UI's widths
+/// and x-height.
 pub fn text_font() -> FontConfig {
     FontConfig {
         face_scale: ["Noto Sans", "DejaVu Sans"]
@@ -1371,8 +1276,6 @@ pub fn text_font() -> FontConfig {
     }
 }
 
-/// The window title: Glass's face at 12 px (9 pt), no shadow, in `ink`
-/// focused and not ([`caption_ink`]).
 fn caption_text([color, inactive]: [Color; 2]) -> TextSpec {
     TextSpec {
         family: FACES
@@ -1393,22 +1296,10 @@ fn caption_text([color, inactive]: [Color; 2]) -> TextSpec {
     }
 }
 
-/// The Start label, in the caption's face, white over the bar's glass.
 fn start_text() -> TextSpec {
     caption_text([Color::rgb(0xFF, 0xFF, 0xFF); 2])
 }
 
-/// Glass's taskbar shape: Start is a 54 px orb and every button runs the
-/// bar's full height, the first 5 px after the orb, so at x 59; the
-/// notification well runs to the screen's edge (or the Show desktop
-/// strip). An icon-only task button is 60 px wide at a 62 px pitch; the
-/// Show desktop strip is 15 px wide. Task buttons, labelled or not, show
-/// 32 px icons. The orb shows a 24 px `start-here`;
-/// its disc stays inside the bar, but its lit glow reaches above it
-/// ([`ORB_RISE`]).
-/// On a 40 px bar the clock takes two lines, the time's baseline 17 px
-/// down and the date's 34. The Start menu stands on the bar's top edge and
-/// casts no shadow on the bar. Labelled buttons abut ([`LABELLED`]).
 fn taskbar_shape() -> TaskbarShape {
     TaskbarShape {
         start: Rect::new(0, 0, 0, 0),
@@ -1438,9 +1329,7 @@ fn taskbar_shape() -> TaskbarShape {
     }
 }
 
-/// Glass's labelled task buttons abut, sharing the dark line between
-/// them. The icon is centred in a 32 px box 10 px in, and the title
-/// starts 4 px after the box, 46 px in.
+/// The buttons abut, sharing the dark line between them.
 pub const LABELLED: LabelledButton = LabelledButton {
     gap: 0,
     icon_x: 10,
@@ -1448,25 +1337,20 @@ pub const LABELLED: LabelledButton = LabelledButton {
     text_x: 46,
 };
 
-/// The 40 px bar's height.
+/// Of the bar with large icons.
 pub const BAR_HEIGHT: i32 = 40;
 
-/// The 40 px bar's icon-only task button: its width and pitch.
+/// Width and pitch on the 40 px bar.
 pub const ICON_BUTTON: (i32, i32) = (60, 62);
 
-/// The 40 px bar's task button frame: its width and height.
+/// Width and height on the 40 px bar.
 const BUTTON: (i32, i32) = (ICON_BUTTON.0, BAR_HEIGHT);
 
-/// `[taskbar] small_icons` under Glass: a 30 px bar with icon-only task
-/// buttons 44 px wide at a 46 px pitch, their icons 16 px. Classic and Blue already run their
-/// own small icons at their usual height, so the key changes nothing there;
-/// only Glass has a taller default bar to shrink.
+/// The bar under `[taskbar] small_icons`: only Glass has a taller default bar to shrink.
 pub const SMALL_TASKBAR_HEIGHT: i32 = 30;
-/// The icon-only task button's width and pitch when `SMALL_TASKBAR_HEIGHT`
-/// is in effect.
+/// Width and pitch.
 pub const SMALL_ICON_BUTTON: (i32, i32) = (44, 46);
-/// The 40 px bar's orb: its 36 px disc inside the bar, its art reaching
-/// 6 px above the bar under the pointer and held.
+/// The 40 px bar's orb: its disc stays inside the bar, only its lit glow reaches above.
 pub const ORB_RISE: OrbRise = OrbRise {
     rise: 0,
     diameter: 36,
@@ -1474,9 +1358,7 @@ pub const ORB_RISE: OrbRise = OrbRise {
     see_through: true,
 };
 
-/// The small bar's orb: the 40 px bar's 36 px disc, its top 5 px above the
-/// 30 px bar (its bottom row runs off the bar's foot), its art reaching
-/// 13 px above the bar under the pointer.
+/// The small bar's orb: the disc stands over the bar and its bottom row runs off the bar's foot.
 pub const SMALL_ORB_RISE: OrbRise = OrbRise {
     rise: 5,
     diameter: 36,
@@ -1588,9 +1470,7 @@ mod tests {
         );
     }
 
-    /// Links stay Standard's navy on the light face and turn 62A8FF on
-    /// the dark one; either way a channel differs from the face by at
-    /// least 96, the bar every Classic scheme's text clears.
+    /// 96 is the bar every Classic scheme's text clears.
     #[test]
     fn links_stand_apart_from_the_face_in_both_modes() {
         for (mode, link) in [
@@ -1757,10 +1637,8 @@ mod tests {
         }
     }
 
-    /// The contrast between a Smoked window's title and the edge under it
-    /// over a white backdrop, focused or not, as a WCAG ratio of the
-    /// title box's brightest tenth of pixels (the ink) to its darkest
-    /// tenth (the edge), with that brightest tenth's luma.
+    /// The WCAG ratio of the title box's brightest tenth of pixels (the ink) to its darkest (the
+    /// edge), and the ink's luma.
     fn smoked_title_over_white(active: bool) -> (f64, f64) {
         use crate::frame::{Chrome, FrameGeometry, FrameState, Glow};
         use crate::raster::Canvas;
@@ -2051,7 +1929,6 @@ mod tests {
             11,
         );
         assert!(count(&c, 0x7F8080) > 0, "the greyed label inks 838383");
-        // Inside the button's edges, nothing but the face and the label.
         let inner = (6..20)
             .flat_map(|y| (6..73).map(move |x| (x, y)))
             .filter(|&(x, y)| {
@@ -2150,10 +2027,7 @@ mod tests {
     fn the_style_is_shared_per_settings() {
         let a = Settings::default();
         let b = Settings { intensity: 80, ..a };
-        // A build is deterministic in its settings, so its art is the same
-        // on every ask even if the cache dropped it and built it again in
-        // between (an LRU capped at 8, shared with every other test asking
-        // for a style).
+        // Compares pixels, not pointers: another test may push this entry out of the shared cache.
         assert_eq!(
             style(&a).part(Part::Caption).unwrap().atlas.pixels,
             style(&a).part(Part::Caption).unwrap().atlas.pixels,
@@ -2170,9 +2044,7 @@ mod tests {
     fn the_small_bar_draws_its_own_art_and_the_frames_keep_theirs() {
         let s = Settings::default();
         let (full, small) = (style(&s), small_bar_style(&s));
-        // Same reasoning as above: the cache may have dropped this entry
-        // for another test's style by the time this asks again, so this
-        // pins the settings, not the pointer.
+        // Pixels, not pointers, as above.
         assert_eq!(
             small.part(Part::Caption).unwrap().atlas.pixels,
             small_bar_style(&s)

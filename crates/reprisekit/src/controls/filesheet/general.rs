@@ -1,5 +1,3 @@
-//! The General page: its rows, its form and what a host reads back from it.
-
 use super::{
     ADVANCED, ALLOW_GROUP, ALLOW_INSIDE, ALLOW_OTHERS, APP_ICON_PX, APP_ICON_X, APP_NAME_X, CHANGE,
     CHECK_DY, CHECK_PITCH, CHECK_X, CHOICE_NOTES, COUNT, Choice, ChoiceFacts, EXECUTABLE,
@@ -174,12 +172,10 @@ fn rights_rows(facts: RightsFacts) -> [Row; 2] {
     [Row::Separator, Row::Rights(facts)]
 }
 
-/// The permissions' lines stand this far right of the label over them.
 const RIGHTS_INDENT: i32 = 12;
-/// The choices' fields, wide enough for the longest of their rows; the labels take the rest.
+/// Leaves room for the choices' longest row; the labels take the rest.
 const CHOICE_X: i32 = 166;
 const CHOICE_PITCH: i32 = 25;
-/// A choice's label stands this far under the top of its field.
 const CHOICE_DY: i32 = 4;
 const CHOICE_IDS: [&str; 2] = [ALLOW_GROUP, ALLOW_OTHERS];
 const V_FOLDER: &str = "v_folder";
@@ -189,8 +185,7 @@ pub(super) const V_RIGHTS: [&str; RIGHTS] = [
     "v_right0", "v_right1", "v_right2", "v_right3", "v_right4", "v_right5", "v_right6",
 ];
 
-/// Puts `facts`, with names read since, into the rows of the General `page` built with as many
-/// lines.
+/// Refills the rows with names read since; `facts` has as many lines as `page` was built with.
 pub fn fill_rights(page: &mut Form, facts: &RightsFacts) {
     let lines = V_RIGHTS.into_iter().zip(&facts.lines);
     for (id, (line, keep)) in [(V_OWNER, &facts.owner)].into_iter().chain(lines) {
@@ -206,13 +201,12 @@ pub fn fill_rights(page: &mut Form, facts: &RightsFacts) {
     }
 }
 
-/// Puts `choice` into the combo `id` of the General `page`, [`ALLOW_GROUP`] or [`ALLOW_OTHERS`].
+/// `id` is [`ALLOW_GROUP`] or [`ALLOW_OTHERS`].
 pub fn set_choice(page: &mut Form, id: &str, choice: &Choice) {
     page.set_combo_rows(id, &choice.rows, choice.selected, choice.rows.len());
 }
 
-/// Whether the box that takes the choices of the General `page` to everything inside is `live`: one
-/// that is not stands for nothing, so it is empty.
+/// A box that is not `live` stands for nothing, so it is empty.
 pub fn set_inside(page: &mut Form, live: bool) {
     page.set_enabled(ALLOW_INSIDE, live);
     if !live {
@@ -220,12 +214,11 @@ pub fn set_inside(page: &mut Form, live: bool) {
     }
 }
 
-/// Puts `lines` in the place of the General `page`'s [`super::FolderNote`].
 pub fn set_folder_note(page: &mut Form, lines: &[String]) {
     page.set_lines(V_FOLDER, lines);
 }
 
-/// The choices' fields beside their labels, whose first stands at `y`; where the next line goes.
+/// Returns where the next line goes.
 fn choice_rows(
     items: &mut Vec<Item>,
     facts: &ChoiceFacts,
@@ -430,8 +423,7 @@ pub fn general_page(
                     *read_only,
                     !fixed.read_only,
                 ));
-                // Hidden stands for the dot in front of the name: a host
-                // renames the file to set or clear it.
+                // Hidden stands for the dot in front of the name: a host renames the file.
                 let (hx, hy) = match subject {
                     Subject::File => (FILE_HIDDEN_X, by),
                     _ => (CHECK_X, by + CHECK_PITCH),
@@ -500,7 +492,7 @@ pub fn hidden(page: &Form) -> bool {
     page.checked(HIDDEN).unwrap_or(false)
 }
 
-/// The Executable box's tick; None on a page without one.
+/// None on a page without the Executable box.
 pub fn executable(page: &Form) -> Option<bool> {
     page.checked(EXECUTABLE)
 }

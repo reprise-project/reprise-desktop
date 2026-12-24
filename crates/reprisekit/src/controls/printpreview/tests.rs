@@ -6,7 +6,7 @@ use crate::theme::Theme;
 
 const A4: (i32, i32) = (21000, 29700);
 
-/// A text page's ink: rows of black bars between 20 mm margins, at 300 dpi.
+/// Black bars between 20 mm margins, at 300 dpi.
 fn text_page() -> (Canvas, Rect) {
     let (w, h) = (pagesetup::px(17000, 300), pagesetup::px(25700, 300));
     let mut c = Canvas::new(w as u32, h as u32);

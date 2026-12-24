@@ -1,5 +1,4 @@
-//! A task button's unread badge in Glass: a red glass pill, lit across its upper half, with a dark
-//! rim round white numerals.
+//! A task button's unread badge in Glass.
 
 use crate::raster::Canvas;
 use crate::taskbar::BadgeArt;

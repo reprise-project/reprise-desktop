@@ -4,8 +4,8 @@ use super::TextEdit;
 pub const BULLET: &str = "\u{25cf}";
 
 impl TextEdit {
-    /// The bullets a masked field shows, with caret and anchor mapped by char index. Secret
-    /// itself, so the field shows no preedit and reports no text to an input method.
+    /// Caret and anchor mapped by char index. Secret itself, so the field shows no preedit and
+    /// reports no text to an input method.
     pub fn masked(&self) -> TextEdit {
         let at = |i: usize| self.text[..i].chars().count() * BULLET.len();
         let mut m = TextEdit::secret();

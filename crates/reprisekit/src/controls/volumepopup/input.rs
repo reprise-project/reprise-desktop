@@ -88,7 +88,7 @@ impl Strip for VolumePopup {
             .chain(apps)
     }
 
-    /// Combo `p`; `None` for a program column without one.
+    /// `None` for a program column without one.
     fn pick(&self, p: Pick) -> Option<&Combo> {
         match p {
             Pick::Device(dir) => Some(self.combo(dir)),
@@ -122,7 +122,6 @@ impl Strip for VolumePopup {
         }
     }
 
-    /// A new default device, or a program's output.
     fn picked(&self, p: Pick, i: usize) -> Event {
         match p {
             Pick::Device(dir) => Event::Default(dir, i),
@@ -133,8 +132,6 @@ impl Strip for VolumePopup {
         }
     }
 
-    /// Output, Input, each column's thumb, Mute and output combo, the transport buttons, then the
-    /// settings link.
     fn focus_order(&self) -> Vec<Focus> {
         let mut v = Vec::new();
         for (f, c) in [(Focus::Output, &self.output), (Focus::Input, &self.input)] {
@@ -204,8 +201,8 @@ impl VolumePopup {
         Event::Mute(ch, c.mute)
     }
 
-    /// A reader's Focus on the control at (`x`, `y`): it takes the keyboard as Tab gives it, with
-    /// its focus ring shown, without sliding, muting, playing or dropping anything.
+    /// For a reader: the control takes the keyboard as Tab gives it, its focus ring shown, without
+    /// acting.
     pub fn focus_at(&mut self, lay: &Layout, x: i32, y: i32) -> Event {
         let lay = &self.current(lay);
         let f = match hit(self, lay, x, y) {
@@ -219,7 +216,8 @@ impl VolumePopup {
         self.focus_to(f)
     }
 
-    /// The left button went down at (`x`, `y`). The thumb is where the volume puts it now; a press on the channel steps it one position; focus moves to the pressed part; a combo's field or drop button opens its list. With a list open, a press on it acts there and any other press closes it; outside the panel closes the popup.
+    /// The thumb is where the volume puts it now; a press on the channel steps it one position.
+    /// With a list open, a press off it only closes it; one outside the panel closes the popup.
     pub fn press(&mut self, lay: &Layout, x: i32, y: i32) -> Event {
         let lay = &self.current(lay);
         self.hover.point = Some((x, y));
@@ -267,7 +265,7 @@ impl VolumePopup {
         }
     }
 
-    /// The pointer moved: a held thumb follows it, then the part under it is found again. A held scrollbar thumb scrolls the programs to follow the pointer's x.
+    /// A held thumb follows the pointer, then the part under it is found again.
     pub fn motion(&mut self, lay: &Layout, x: i32, y: i32) -> Event {
         self.hover.point = Some((x, y));
         let moved = match self.ptr.held() {
@@ -288,8 +286,7 @@ impl VolumePopup {
         }
     }
 
-    /// The button came up: on the Mute box it held, the box flips; on the
-    /// transport button or the link it held, that one acts.
+    /// Mute, a transport button or the link acts when it is still held.
     pub fn release(&mut self) -> Event {
         let before = self.ptr.lit();
         match self.ptr.release() {
@@ -333,7 +330,8 @@ impl VolumePopup {
         }
     }
 
-    /// Up / Down, Page Up / Page Down, Home and End move the focused thumb (Up is louder) or pick on the focused combo; Tab and Shift+Tab walk the focus order; Space flips Mute or clicks a transport button or the link (so does Enter); Esc closes. With a list open every key goes to the list. A key on a program scrolled out of view scrolls it back first.
+    /// Up is louder. With a list open every key goes to it. A key on a program scrolled out of view
+    /// scrolls it back first.
     pub fn key(&mut self, lay: &Layout, key: form::Key) -> Event {
         use form::Key as K;
         let reveal = !matches!(key, K::Tab { .. } | K::Escape);

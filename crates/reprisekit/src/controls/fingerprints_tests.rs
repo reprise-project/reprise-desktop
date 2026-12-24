@@ -145,9 +145,8 @@ fn delete_lights_for_the_picked_row_and_names_its_finger() {
     assert_eq!(action(&Event::Default, &form, &s), None);
 }
 
-/// The width of an account sheet's page inside its 16 px margins.
+/// An account sheet's page inside its margins.
 const W: i32 = 366;
-/// Room around the page, so every frame draws whole.
 const M: i32 = 8;
 
 fn states() -> Vec<(&'static str, Facts)> {

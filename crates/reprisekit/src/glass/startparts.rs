@@ -1,8 +1,6 @@
-//! Reprise Glass's Start panel pieces, drawn from parameters; [`parts`] makes them the style's `Part::Start*` parts.
-//! Pieces on the panel's glass are fixed layers the glass shows through; the picture frame is glass of its own ([`Glass::at`]);
-//! pieces on the white pane are the same in every colour, and dark Glass turns them dark through
-//! [`super::dark`], its lit rows taking dark Glass's selection boxes. Each piece is painted at `d`
-//! pixels per design pixel.
+//! Reprise Glass's Start panel pieces. Pieces on the panel's glass are fixed layers it shows
+//! through; the picture frame is glass of its own ([`Glass::at`]). Pieces on the white pane are the
+//! same in every colour, and dark Glass turns them dark through [`super::dark`].
 
 use crate::mutex::lock;
 use std::sync::{Mutex, OnceLock};
@@ -19,8 +17,7 @@ use crate::shape::{self, Px, centre, mix, over, pack, ringed, rounded, smooth};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-/// A colour at an alpha: the alpha in levels, then 0xRRGGBB, not
-/// premultiplied.
+/// Alpha in levels, then 0xRRGGBB, not premultiplied.
 pub(super) type Ink = (f64, u32);
 
 fn rgb(v: u32) -> [f64; 3] {
@@ -35,9 +32,8 @@ pub(super) fn opaque(c: u32) -> Px {
     px((255.0, c))
 }
 
-/// How far row `y` (in design pixels) lies from stop `y0` to stop `y1`,
-/// 0..1: straight between them, but between stops a row apart a step on
-/// the design row, so a band's edge stays sharp at any scale.
+/// How far design row `y` lies from `y0` to `y1`, 0..1. Between stops a row apart it steps on the
+/// design row, so a band's edge stays sharp at any scale.
 fn between(y: f64, y0: i32, y1: i32) -> f64 {
     let t = if y1 - y0 == 1 {
         y.round() - f64::from(y0)
@@ -208,7 +204,7 @@ const HOT_ALL: LightBox = row_box(0x6C92C8, [0xE7EFFD, 0xD6E5FD], [0xD0E3FC, 0xB
 const HOT_JUMP: LightBox = row_box(0x799ACD, [0xE8F2FC, 0xD8E6FC], [0xD8E6FC, 0xBDD6FC]);
 const LIT_RESULT: LightBox = row_box(0x81A5DC, [0xF1F7FF, 0xDEECFF], [0xEBF4FF, 0xCEE2FF]);
 const NEW_PIN: LightBox = row_box(0xF1BD8D, [0xFEFBE2, 0xFFE8D0], [0xFDF4BE, 0xFECC99]);
-/// A new program's amber box on the dark pane: the remap would turn its outline darker than its fill.
+/// Its own inks: the remap would turn the amber box's outline darker than its fill.
 const DARK_NEW_PIN: LightBox = row_box(0xB8863B, [0x5A4A2C, 0x524024], [0x4F4127, 0x46381E]);
 
 pub(super) fn row_part(b: &LightBox, h: i32, d: i32) -> PartImage {
@@ -246,8 +242,7 @@ pub(super) fn rule(rows: &[Ink]) -> Canvas {
 const FIELD: (i32, i32) = (10, 24);
 pub(super) const FIELD_GRID: Insets = Insets::new(4, 11, 4, 11);
 
-/// A search field's white halo's alpha on its top, left, right and bottom, its border's colours
-/// (the sides' running top to bottom) and corner radius.
+/// `halo` is its white's alpha at the top, left, right and bottom.
 pub(super) struct FieldInks {
     pub halo: [f64; 4],
     pub top: u32,
@@ -266,8 +261,8 @@ const GLASS_FIELD: FieldInks = FieldInks {
     radius: 3.0,
 };
 
-/// Which side of ring `i` of a `w` x `h` box (`x`, `y`) lies on: 0 top,
-/// 1 left, 2 right, 3 bottom; the top or bottom where a corner ties.
+/// Which side of ring `i` (`x`, `y`) lies on: 0 top, 1 left, 2 right, 3 bottom; the top or bottom
+/// where a corner ties.
 fn side(x: i32, y: i32, w: i32, h: i32, i: i32) -> usize {
     let d = [y - i, x - i, w - 1 - i - x, h - 1 - i - y];
     let near = *d.iter().min().unwrap();
@@ -413,7 +408,7 @@ const LIGHT: Face = Face {
     ],
 };
 
-/// The light button under the keys, in the lit search result's colours.
+/// In the lit search result's colours.
 const LIGHT_HOT: Face = Face {
     outline: [(255.0, 0x81A5DC), (255.0, 0x81A5DC)],
     top: (255.0, 0xF1F7FF),
@@ -422,7 +417,7 @@ const LIGHT_HOT: Face = Face {
     face: &[(2, (255.0, 0xEBF4FF)), (19, (255.0, 0xCEE2FF))],
 };
 
-/// The same in dark Glass, in the dark lit search result's colours ([`DARK_SELECTED`]).
+/// In the dark lit search result's colours ([`DARK_SELECTED`]).
 const DARK_LIGHT_HOT: Face = Face {
     outline: [(255.0, 0x3A78C4), (255.0, 0x3A78C4)],
     top: (255.0, 0x2D4D74),
@@ -441,7 +436,7 @@ pub(super) const ARROW_WHITE: [(i32, Ink); 4] = [
 pub(super) const ARROW_OUTLINE: f64 = 160.0;
 const ARROW_DARK: u32 = 0x3E3E3E;
 
-/// Shut down's face `f` with its arrow: the glass button's white one, or in `plain` ink on the light button.
+/// Shut down's face with its arrow: white on the glass button, or in `plain` ink on the light one.
 fn button(f: &Face, plain: Option<u32>, d: i32) -> Vec<u32> {
     let glass = plain.is_none();
     let (w, h) = (SHUT_W + ARROW_W, SHUT_H);
@@ -487,7 +482,7 @@ fn button(f: &Face, plain: Option<u32>, d: i32) -> Vec<u32> {
     pixels.into_iter().map(pack).collect()
 }
 
-/// [`button`]'s `frames`, one per state, split into the button and its arrow.
+/// [`button`]'s `frames`, one per state, split at the arrow.
 fn shutdown(frames: &[Vec<u32>], states: &[State], d: i32) -> (PartImage, PartImage) {
     let (w, sw, sh) = ((SHUT_W + ARROW_W) * d, SHUT_W * d, SHUT_H * d);
     let n = frames.len() as i32;
@@ -557,9 +552,7 @@ const RIGHT_END: [(i32, Ink); 14] = [
 ];
 const RIGHT_REACH: f64 = 50.0;
 
-/// A lit place's box: fixed layers, the glass under it its body. Drawn
-/// once at scale 1: the panel's ink is picked against it for every
-/// setting.
+/// A lit place's box at scale 1: the panel's ink is picked against it.
 pub(super) fn hot_right() -> &'static Canvas {
     static HOT: OnceLock<Canvas> = OnceLock::new();
     HOT.get_or_init(|| draw_hot_right(1))
@@ -719,8 +712,7 @@ const CLEAR_INK: [(i32, Ink); 3] = [
 ];
 const BLACK: [(i32, Ink); 1] = [(0, (255.0, 0x000000))];
 
-/// Shut down's halves for a High Contrast style to recolour, at `d`: the light button's solid art
-/// and plain arrow, its lit face held too.
+/// For a High Contrast style to recolour: the light button's solid art, its lit face held too.
 pub(super) fn contrast_shutdown(d: i32) -> Vec<(Part, PartImage)> {
     let faces = [&LIGHT, &LIGHT_HOT, &LIGHT_HOT].map(|f| button(f, Some(ARROW_DARK), d));
     let (main, arrow) = shutdown(&faces, &[State::Normal, State::Hot, State::Pressed], d);
@@ -730,7 +722,7 @@ pub(super) fn contrast_shutdown(d: i32) -> Vec<(Part, PartImage)> {
     ]
 }
 
-/// The parts [`contrast_marks`] paints.
+/// What [`contrast_marks`] paints.
 pub(super) const CONTRAST_MARKS: [Part; 9] = [
     Part::StartMagnifier,
     Part::StartClear,
@@ -743,8 +735,6 @@ pub(super) const CONTRAST_MARKS: [Part; 9] = [
     Part::StartRuleRight,
 ];
 
-/// The Start panel's glyphs and rules under a High Contrast scheme at `d`: the glyphs solid in the
-/// window text, a rule on the pane a row of it, the right column's rule a row of the face's text.
 pub(super) fn contrast_marks(cs: &crate::theme::ColorScheme, d: i32) -> Vec<(Part, PartImage)> {
     let hex = |c: Color| u32::from_be_bytes([0, c.r, c.g, c.b]);
     let (text, right) = (hex(cs.window_text), hex(cs.button_text));
@@ -767,10 +757,9 @@ pub(super) fn contrast_marks(cs: &crate::theme::ColorScheme, d: i32) -> Vec<(Par
 
 type Fixed = Vec<((i32, Mode), Vec<(Part, PartImage)>)>;
 
-/// [`fixed_parts`] by scale and mode.
+/// By scale and mode.
 static FIXED: Mutex<Fixed> = Mutex::new(Vec::new());
 
-/// Drops the kept parts.
 pub(super) fn forget() {
     *lock(&FIXED) = Vec::new();
 }
@@ -793,9 +782,8 @@ pub(super) fn parts(s: &Settings, d: i32) -> Vec<(Part, PartImage)> {
     parts
 }
 
-/// The pieces that do not follow the glass colour, in `mode`. Dark Glass remaps the pane's
-/// pieces and the light button at rest, and paints the glyphs' inks remapped: a translucent black
-/// edge is the remap's shadow, which it would keep black.
+/// The pieces that do not follow the glass colour. The glyphs are painted in remapped inks, not
+/// remapped: the remap would keep their translucent black edge black, as a shadow.
 fn fixed_parts(d: i32, mode: Mode) -> Vec<(Part, PartImage)> {
     let dark = mode == Mode::Dark;
     let none = Insets::ZERO;
@@ -1355,9 +1343,8 @@ mod tests {
         Color::rgb(ch(16), ch(8), ch(0))
     }
 
-    /// Every ink on the dark pane reads against what it is written on: names at 4.5:1 on the pane
-    /// and on every lit box, titles on the panes, greyed text at 4.5:1 on the pane and 3:1 on a
-    /// lit result (a launcher row's detail).
+    /// Names 4.5:1; greyed text 4.5:1 on the pane and 3:1 on a lit result (a launcher row's
+    /// detail).
     #[test]
     fn dark_text_reads_on_the_pane_and_on_every_lit_box() {
         let inks = crate::glass::startpanel::pane_inks(Mode::Dark);
@@ -1399,7 +1386,6 @@ mod tests {
         reads("a jump list's title", inks.jump_title, jump, 4.5);
     }
 
-    /// A lit row stands off the dark pane by its outline and its blue fill.
     #[test]
     fn a_dark_lit_row_stands_off_the_pane() {
         let all = parts(&dark(), 1);
@@ -1424,8 +1410,6 @@ mod tests {
         }
     }
 
-    /// On the dark pane the light button goes dark and Shut down keyed turns blue, its text reading
-    /// on both and its arrow light.
     #[test]
     fn the_dark_light_button_reads_at_rest_and_keyed() {
         let inks = crate::glass::startpanel::pane_inks(Mode::Dark);
@@ -1459,8 +1443,7 @@ mod tests {
         }
     }
 
-    /// The glyphs on the dark pane are drawn in light ink to their soft edges, no dark fringe (the
-    /// faintest edge pixels, under 1/8 alpha, round too coarsely to say).
+    /// Edge pixels under 1/8 alpha round too coarsely to say.
     #[test]
     fn dark_glyphs_are_light_to_their_edges() {
         for d in [1, 2] {

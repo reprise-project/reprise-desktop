@@ -69,9 +69,7 @@ fn balloon_tip_has_a_stem_a_bubble_and_wraps_long_bodies() {
     assert!(lh >= h + 2 * BALLOON_LINE_H);
     let c = draw_balloon_tip(&theme, &text, "Turn Off", body);
     assert_eq!((c.width as i32, c.height as i32), (w, h));
-    // The apex: ink at (STEM_X, 0), clear left of it and clear above
-    // the bubble elsewhere; the stem's right side reaches STEM_W at the
-    // bubble.
+    // The apex; the stem's right side reaches STEM_W at the bubble.
     assert_eq!(c.get(STEM_X, 0), TIP_INK.argb());
     assert_eq!(c.get(STEM_X - 1, 0), 0);
     assert_eq!(c.get(STEM_X + 5, 4), 0);
@@ -80,8 +78,7 @@ fn balloon_tip_has_a_stem_a_bubble_and_wraps_long_bodies() {
     // The join is open; the bubble's border runs left of the stem.
     assert_eq!(c.get(STEM_X + 4, STEM_H), TIP_BG.argb());
     assert_eq!(c.get(STEM_X - 4, STEM_H), TIP_INK.argb());
-    // Bubble corners are rounded: the corner pixel is clear, the middle
-    // of the left border is ink, the inside is yellow.
+    // The corner is clear, the left border ink, the inside yellow.
     assert_eq!(c.get(0, STEM_H), 0);
     assert_eq!(c.get(0, STEM_H + 20), TIP_INK.argb());
     assert_eq!(c.get(w - 1, h - 1), 0);
@@ -142,7 +139,6 @@ fn tip_is_text_plus_padding_inside_a_one_pixel_border() {
     assert_eq!(c.get(w - 1, h - 1), TIP_INK.argb());
     assert_eq!(c.get(1, 1), TIP_BG.argb());
     assert_eq!(c.get(w - 2, h - 2), TIP_BG.argb());
-    // Ink somewhere in the middle row.
     assert!((1..w - 1).any(|x| c.get(x, h / 2) == TIP_INK.argb()));
 }
 
@@ -162,15 +158,11 @@ fn a_multi_line_tip_stacks_its_lines() {
     let text = TextRenderer::load(&FontConfig::default());
     let label = "Local Area Connection 2\nSpeed: 100.0 Mbps\nStatus: Connected";
     let (w, h) = tip_size(&text, &theme, label);
-    // A one-line tip's own height (17 px) plus the 13 px line pitch
-    // for each further line.
+    // 17 px is a one-line tip.
     assert_eq!(h, 17 + 2 * INFO_LINE_H);
     let c = draw_tip(&theme, &text, label);
     assert_eq!((c.width as i32, c.height as i32), (w, h));
-    // Line 2 begins exactly one pitch below line 1's own ink row (found
-    // rather than assumed, since a font's ascent nudges it down from the
-    // padding edge), and line 3 one pitch below that; the row right
-    // above each is blank.
+    // A font's ascent moves line 1's ink off the padding edge, so its row is found, not assumed.
     let has_ink = |y: i32| (1..w - 1).any(|x| c.get(x, y) == TIP_INK.argb());
     let line1 = (1..h - 1).find(|&y| has_ink(y)).expect("line 1 has ink");
     assert!(
@@ -315,11 +307,9 @@ fn a_tip_draws_at_most_tip_lines_of_tip_chars() {
 #[test]
 fn placed_above_the_pointer_and_kept_on_screen() {
     let screen = Rect::new(0, 0, 1920, 1080);
-    // Near the bottom-left corner the box starts one pixel left of
-    // the pointer, its bottom `ABOVE_POINTER` above it.
+    // One pixel left of the pointer, `ABOVE_POINTER` over it.
     assert_eq!(place((28, 1066), (94, 17), screen, false), (27, 1041));
-    // Near the right edge the box is pushed left to end one pixel
-    // before the screen's last column.
+    // Pushed left to end one pixel before the screen's last column.
     assert_eq!(place((1885, 1066), (156, 17), screen, false), (1763, 1041));
     // Never left of, or above, the screen.
     assert_eq!(place((0, 5), (50, 17), screen, false), (0, 0));
@@ -331,7 +321,7 @@ fn placed_above_the_pointer_and_kept_on_screen() {
 #[test]
 fn on_a_top_bar_a_tip_opens_under_the_pointer() {
     let screen = Rect::new(0, 0, 1920, 1080);
-    // Its top 21 px under the hotspot, one pixel left of the pointer.
+    // 21 px under the hotspot, one pixel left of it.
     assert_eq!(place((28, 14), (94, 17), screen, true), (27, 35));
     assert_eq!(
         place((1885, 14), (156, 17), screen, true),
@@ -391,8 +381,6 @@ fn notify_height(text: &TextRenderer, theme: &Theme, body: &str) -> u32 {
     balloon(theme, text, "Hi", body).height
 }
 
-/// A body of bare newlines would size the balloon by its line count, so
-/// the count is capped; past the cap the balloon stops growing.
 #[test]
 fn notify_body_lines_are_capped() {
     let t = TextRenderer::load(&FontConfig::default());
@@ -480,7 +468,7 @@ fn under_a_top_bar_the_notify_balloon_sits_top_right_its_tail_rising() {
     assert_eq!(notify_hit(&top, b.x + 3, b.y + 3), NotifyHit::Button(0));
     let up = draw_notify_balloon(&theme, &t, &top, None, &[], None, None, None);
     let down = draw_notify_balloon(&theme, &t, &bottom, None, &[], None, None, None);
-    // The bubble inside its top and bottom border rows, 12 px lower.
+    // The bubble's inside, 12 px lower.
     for y in 1..bottom.bubble_h - 1 {
         for x in 0..bottom.bubble_w {
             assert_eq!(up.get(x, y + dy), down.get(x, y), "bubble ({x}, {y})");
@@ -519,16 +507,12 @@ fn action_buttons_sit_right_aligned_in_a_row_under_the_body() {
         None,
         false,
     );
-    // The row adds its 8 px gap and a 23 px button to the bubble.
     assert_eq!(lay.bubble_h, plain.bubble_h + NOTIFY_ROW_GAP + BUTTON_H);
     assert_eq!(lay.height, lay.bubble_h + NOTIFY_TAIL_H);
     assert_eq!(lay.more, None);
     let [open, reply] = lay.buttons[..] else {
         panic!("two buttons: {:?}", lay.buttons);
     };
-    // Short labels get the standard 75x23 button, 6 px apart, the last
-    // one 10 px in from the right edge and 10 px up from the bubble's
-    // bottom.
     assert_eq!((open.width, open.height), (BUTTON_W, BUTTON_H));
     assert_eq!(reply.right(), lay.bubble_w - NOTIFY_PAD);
     assert_eq!(reply.x - open.right(), BUTTON_GAP);
@@ -564,7 +548,6 @@ fn action_buttons_sit_right_aligned_in_a_row_under_the_body() {
     assert_eq!(c.get(reply.x + 5, reply.y), cs.button_hilight.argb());
 }
 
-/// An opaque 16 px square at `s` device px per px, for an action's icon.
 fn swatch(s: i32) -> Canvas {
     let side = (crate::look::widgets::BUTTON_ICON * s) as u32;
     let mut c = Canvas::new(side, side);
@@ -678,7 +661,7 @@ const LONG_ACTS: [&str; 4] = [
     "Remind me tomorrow",
 ];
 
-/// Each button's rect, `...` last, and the rows they stand on.
+/// The `...` button last, and the number of rows.
 fn button_rows(lay: &NotifyLayout) -> (Vec<Rect>, usize) {
     let all: Vec<Rect> = lay.buttons.iter().copied().chain(lay.more).collect();
     let mut ys: Vec<i32> = all.iter().map(|b| b.y).collect();
@@ -750,7 +733,6 @@ fn the_reply_row_takes_the_first_of_several_rows_and_the_size_stays() {
 
 use crate::pins::fnv;
 
-/// Three long buttons on two rows: Classic and Blue at scale 1 and 2, and at 200% text.
 #[test]
 fn wrapped_button_rows_pins() {
     use crate::interface::Interface;
@@ -780,8 +762,6 @@ fn wrapped_button_rows_pins() {
     crate::pins::check("controls/balloon_wrapped_buttons", &got);
 }
 
-/// A balloon tip's and a notification balloon's title, lines, wrapped buttons and reply row keep
-/// their ink at every text size and scale under every interface.
 #[test]
 fn balloons_keep_their_ink_at_every_text_size_and_scale() {
     use crate::interface::Interface;
@@ -826,8 +806,6 @@ fn balloons_keep_their_ink_at_every_text_size_and_scale() {
     );
 }
 
-/// Blue's tip, in every variant, is a black 1 px frame round info_bk
-/// with its ink from 3 px in and 4 px down.
 #[test]
 fn a_blue_tip_is_black_round_its_info_colour_in_every_variant() {
     use crate::theme::Color;
@@ -881,9 +859,6 @@ const REPLY: NotifyReply = NotifyReply {
     send: "Send",
 };
 
-/// The expanded reply row takes the button row's place at its height:
-/// a 21 px field from the left padding to 6 px short of a 75x23 Send
-/// button that ends 10 px in from the right.
 #[test]
 fn the_reply_row_stands_where_the_buttons_stood() {
     let t = TextRenderer::load(&FontConfig::default());
@@ -925,9 +900,6 @@ fn the_reply_row_stands_where_the_buttons_stood() {
     assert_eq!(top.send.map(|b| b.y), Some(send.y + NOTIFY_TAIL_H));
 }
 
-/// An empty field shows the grey hint and a greyed Send; typed text
-/// replaces the hint in button-text ink, Send comes alive, and a
-/// focused field draws its caret in the blink's shown half only.
 #[test]
 fn the_reply_field_shows_its_hint_until_there_is_text() {
     let t = TextRenderer::load(&FontConfig::default());
@@ -985,7 +957,6 @@ fn the_reply_field_shows_its_hint_until_there_is_text() {
     assert!(inks(&c, inside, cs.button_text), "the text inks the field");
     assert!(!inks(&c, inside, cs.gray_text), "the hint has gone");
     assert!(inks(&c, send, cs.button_text), "Send is live");
-    // The caret: a 1 px bar right after the text.
     let w = t.measure("Sure", false, theme.fonts.size_px);
     let cx = field.x + 3 + w;
     let bar = |c: &Canvas| (field.y..field.bottom()).any(|y| c.get(cx, y) == cs.button_text.argb());
@@ -1003,9 +974,6 @@ fn the_reply_field_shows_its_hint_until_there_is_text() {
     assert!(!bar(&hidden), "the blink's hidden half");
 }
 
-/// An input method's preedit draws underlined after the typed text,
-/// and the focused field reports its spot for the candidate popup;
-/// an unfocused one shows no preedit and reports nothing.
 #[test]
 fn the_reply_field_shows_the_preedit_and_reports_its_spot() {
     let t = TextRenderer::load(&FontConfig::default());
@@ -1082,9 +1050,6 @@ fn the_reply_field_shows_the_preedit_and_reports_its_spot() {
     assert!(!hint, "the hint goes while a preedit is composed");
 }
 
-/// Blue and Glass draw the reply row through their own field and
-/// button parts at the same places: the field's inside is the window
-/// colour and the send button covers the balloon's yellow.
 #[test]
 fn every_interface_draws_the_reply_row() {
     use crate::interface::Interface;
@@ -1140,8 +1105,6 @@ fn enter_sends_the_trimmed_reply_and_escape_collapses() {
     assert_eq!(f.key(ReplyKey::Escape), ReplyEvent::Collapse);
 }
 
-/// A click focuses the field and puts the caret at the boundary
-/// nearest the pointer: before the text left of it, after it right.
 #[test]
 fn a_click_on_the_field_focuses_it_and_places_the_caret() {
     let t = TextRenderer::load(&FontConfig::default());
@@ -1373,9 +1336,7 @@ fn the_reply_row_reads_as_a_field_and_send() {
     );
 }
 
-/// Every tip box keeps its text's ink, descenders and `|` included, at 100%, 125% and 150% text,
-/// in every interface, at scale 1 and 2: the compositor's tips on a scaled theme, programs' on a
-/// scale 2 canvas.
+/// The compositor's tips draw on a scaled theme, programs' on a scale 2 canvas.
 #[test]
 fn every_tip_keeps_its_ink_at_every_text_size_and_scale() {
     use crate::controls::{form, infotip, regionselect};
@@ -1531,7 +1492,6 @@ fn a_title_past_its_line_cap_ends_its_last_line_in_dots() {
     assert_eq!(empty.body_y, done.body_y, "an empty title keeps its line");
 }
 
-/// "Screen recording saved" and a long title in Classic and Blue at 200% text, scale 1 and 2.
 #[test]
 fn long_title_pins() {
     use crate::interface::Interface;
@@ -1554,7 +1514,7 @@ fn long_title_pins() {
     crate::pins::check("controls/balloon_long_titles", &got);
 }
 
-/// A picture with a red left half and a blue right half, so a stretch or a crop shows.
+/// Red left, blue right, so a stretch or a crop shows.
 fn photo((w, h): (u32, u32)) -> Canvas {
     let mut c = Canvas::new(w, h);
     let half = (w / 2) as i32;
@@ -1649,7 +1609,6 @@ fn a_picture_rides_with_the_bubble_under_a_top_bar() {
     );
 }
 
-/// A Classic and a Blue balloon with no picture, a wide one and a tall one, at scale 1 and 2.
 #[test]
 fn balloon_picture_pins() {
     use crate::interface::Interface;
@@ -1710,8 +1669,6 @@ fn a_form_tip_at_the_window_corner_keeps_its_shadow_inside() {
     }
 }
 
-/// The tip, the balloon tip and the notification balloon in Blue's navy scheme and its dark twin,
-/// at scale 1 and 2.
 #[test]
 fn blue_tips_and_balloons_pin_light_and_dark() {
     crate::pins::fonts();
@@ -1743,7 +1700,6 @@ fn blue_tips_and_balloons_pin_light_and_dark() {
     crate::pins::check("controls/blue_tips", &got);
 }
 
-/// Each High Contrast scheme's notification balloon wears its window colours, at scale 1 and 2.
 #[test]
 fn high_contrast_notify_balloons_take_the_window_colours() {
     crate::pins::fonts();

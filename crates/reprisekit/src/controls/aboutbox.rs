@@ -1,5 +1,3 @@
-//! The About box. Client coordinates throughout: the 413x324 client area.
-
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
 use crate::raster::{Canvas, Rect};
@@ -9,7 +7,7 @@ use crate::theme::{Color, TextUnits};
 pub const BANNER_W: i32 = 413;
 pub const BANNER_H: i32 = 77;
 
-/// The client area the box draws into; the compositor draws the frame and caption.
+/// The compositor draws the frame and caption round it.
 pub const CLIENT: (i32, i32) = (413, 324);
 
 pub const OK: &str = "ok";
@@ -19,40 +17,35 @@ const BASE: Color = Color::rgb(98, 134, 225);
 const PEAK: Color = Color::rgb(158, 186, 245);
 const EDGE: Color = Color::rgb(112, 146, 230);
 const ORANGE: Color = Color::rgb(247, 150, 56);
-/// The bottom bar's gradient: blue at both ends, an orange plateau over x 194..226.
+/// The bottom bar runs from blue to orange at `ORANGE_X` and back.
 const BAR_LEFT: Color = Color::rgb(99, 126, 212);
 const BAR_RIGHT: Color = Color::rgb(107, 140, 228);
 const ORANGE_X: i32 = 210;
 
-/// The banner's own strings. Every About box paints the same banner, so the wordmark and
-/// copyright belong to the box, not `Fields`.
+/// Every About box paints the same banner, so its wordmark and copyright are not in `Fields`.
 pub const BANNER_MARK: &str = "Reprise";
-/// The banner copyright's two lines: years, then the organisation; never the string the body
-/// row shows.
+/// Years, then the organisation; not the copyright row under the banner.
 pub fn banner_copyright() -> [String; 2] {
     [tr!("about-banner-years"), tr!("about-banner-holder")]
 }
 
-/// The Reprise mark before the wordmark: its size, and the gap to the wordmark's ink.
+/// The logo's size, and the gap to the wordmark's ink.
 const BANNER_LOGO: i32 = 24;
 const BANNER_LOGO_GAP: i32 = 8;
 
 const FLAT_X: i32 = 100;
 const PEAK_X: i32 = 300;
 const ORANGE_TOP: i32 = 72;
-/// The copyright's left margin and rect tops that put its ink on banner rows 49 and 60.
+/// The copyright's left margin and rect tops.
 const CR_X: i32 = 7;
 const CR_Y: [i32; 2] = [47, 58];
 
-/// Paint the banner: blue field with highlight, orange bar, copyright lower left, mark and
-/// wordmark right.
 pub fn banner(text: &TextRenderer, px: u32) -> Canvas {
     banner_wide(text, px, BANNER_W, TextUnits::ONE)
 }
 
-/// [`banner`] for text at `px` (its 100% size) grown by `u`, `w` px wide (at least
-/// [`BANNER_W`] grown): its layout in text units, its text and mark at the grown size. The
-/// right-hand falloffs stretch to the new edge; everything left of the peak stays.
+/// `px` is the text's 100% size and `w` at least [`BANNER_W`] grown. A wider banner stretches only
+/// its right-hand falloffs.
 pub fn banner_wide(text: &TextRenderer, px: u32, w: i32, u: TextUnits) -> Canvas {
     let w = w.max(u.len(BANNER_W));
     let h = u.len(BANNER_H);
@@ -102,8 +95,8 @@ pub fn banner_wide(text: &TextRenderer, px: u32, w: i32, u: TextUnits) -> Canvas
         Align::Right,
         mark_px,
     );
-    // The logo before it, its last solid column the gap before the wordmark and its
-    // last solid row on the wordmark's last inked row.
+    // Its last solid column is the gap before the wordmark, its last solid row on the wordmark's
+    // foot.
     let left = mark.right() - text.measure(BANNER_MARK, true, mark_px);
     let foot = text
         .baseline(mark, true, mark_px)
@@ -120,8 +113,8 @@ pub fn banner_wide(text: &TextRenderer, px: u32, w: i32, u: TextUnits) -> Canvas
     c
 }
 
-/// `r`, a 100% rect for text at `px`, grown by `u` and moved so the grown text's baseline lands on
-/// `to` of the 100% baseline: a font's ascent and descent do not grow in step with its px.
+/// `r` grown by `u`, its text's baseline on `to` of the 100% baseline: a font's ascent and descent
+/// do not grow in step with its px.
 fn grown_text(
     text: &TextRenderer,
     r: Rect,
@@ -140,7 +133,7 @@ fn grown_text(
     }
 }
 
-/// The last column and row where the `n` px logo is at least half covered.
+/// The last column and row at least half covered.
 fn solid_extent(n: i32) -> (i32, i32) {
     let m = crate::art::logo::coverage_any(n as usize);
     let solid = |i: usize| m[i] >= 128;
@@ -170,8 +163,7 @@ const SEP_X1: i32 = 403;
 const SEP_Y: i32 = 240;
 const OK_X: i32 = 330;
 const OK_Y: i32 = 290;
-// Baselines. The top three are about 16.5 px apart, rounding alternately to 17 and 16, so they
-// are explicit.
+// Baselines; the top three are about 16.5 px apart, rounded to 17 and 16.
 const PRODUCT_BASE: i32 = 100;
 const VERSION_BASE: i32 = 117;
 const COPYRIGHT_BASE: i32 = 133;
@@ -184,22 +176,21 @@ pub struct Fields {
     pub product: String,
     pub version: String,
     pub copyright: String,
-    /// Three free rows. An empty entry leaves its row blank, so the separator does not move.
+    /// An empty entry leaves its row blank, so the separator does not move.
     pub facts: [String; 3],
     pub memory_label: String,
-    /// Drawn at its own column; a label too wide for its column moves it right.
+    /// A label too wide for its column moves it right.
     pub memory_value: String,
-    /// 32x32, left of the product name.
+    /// 32x32.
     pub icon: Option<Canvas>,
 }
 
-/// A text row's height; `baseline_offset` must use the same one.
+/// `baseline_offset` must use the same height.
 fn row_h(px: u32) -> i32 {
     px as i32 + 4
 }
 
-/// Row-top offset that puts a row's last inked pixel on its `*_BASE` row (the renderer's
-/// baseline minus 1). 0 without a font.
+/// Puts a row's last inked pixel on its `*_BASE` row; 0 without a font.
 fn baseline_offset(text: &TextRenderer, px: u32) -> i32 {
     text.baseline(Rect::new(0, 0, 200, row_h(px)), false, px)
         .map_or(0, |raw| raw - 1)
@@ -255,8 +246,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32) -> Form {
     Form::new(items)
 }
 
-// The system view: the banner, then the distribution's logo left and the machine as a table of
-// groups right, with Copy and OK under a separator. It grows down with the number of lines.
+// The system view, which grows down with the number of lines.
 
 pub const SYSTEM_W: i32 = 500;
 pub const COPY: &str = "copy";
@@ -268,14 +258,12 @@ const LINE_X: i32 = 204;
 const RIGHT: i32 = 12;
 const PITCH: i32 = 16;
 const GROUP_GAP: i32 = 6;
-/// The separator's distance under the last row, the buttons' under the separator, and the
-/// bottom margin.
 const SEP_GAP: i32 = 10;
 const BUTTON_GAP: i32 = 12;
 const BOTTOM: i32 = 11;
 const BUTTON_SPACE: i32 = 6;
 
-/// Item ids for group labels and lines: a view shows at most this many of each.
+/// A view shows at most this many group labels and lines.
 const GROUP_IDS: [&str; 12] = [
     "group0", "group1", "group2", "group3", "group4", "group5", "group6", "group7", "group8",
     "group9", "group10", "group11",
@@ -287,8 +275,7 @@ const LINE_IDS: [&str; 32] = [
     "line28", "line29", "line30", "line31",
 ];
 
-/// One group of the table: its label beside the first of its lines. Strings are set in labels,
-/// so a literal `&` is doubled.
+/// Strings are set in labels, so a literal `&` is doubled.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub label: String,
@@ -298,12 +285,10 @@ pub struct Group {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct System {
     pub logo: Option<Canvas>,
-    /// In order. A group with no lines, and anything past [`GROUP_IDS`] or [`LINE_IDS`], is
-    /// left out.
+    /// A group with no lines, and anything past [`GROUP_IDS`] or [`LINE_IDS`], is left out.
     pub groups: Vec<Group>,
 }
 
-/// Each shown line's group index and row top, and the table's bottom.
 fn system_rows(s: &System) -> (Vec<(usize, i32)>, i32) {
     let mut rows = Vec::new();
     let mut y = TABLE_Y;
@@ -329,14 +314,12 @@ fn system_footer(s: &System) -> (i32, i32) {
     (sep, sep + 2 + BUTTON_GAP)
 }
 
-/// [`SYSTEM_W`] wide, as tall as its lines.
 pub fn system_size(s: &System) -> (i32, i32) {
     let (_, buttons) = system_footer(s);
     (SYSTEM_W, buttons + BUTTON_H + BOTTOM)
 }
 
-/// Build the system view over its [`system_size`] for text at `px` (its 100% size) grown by
-/// `u`. A line too long for its column at that size ends in an ellipsis.
+/// `px` is the text's 100% size. A line too long for its column ends in an ellipsis.
 pub fn system_form(s: &System, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let (w, h) = system_size(s);
     let mut items = vec![Item::picture(
@@ -426,8 +409,6 @@ mod tests {
         assert_eq!(c.height, BANNER_H as u32);
     }
 
-    /// The Reprise mark stands white before the wordmark, its foot on the wordmark's last inked
-    /// row, 8 px between them.
     #[test]
     fn the_mark_stands_before_the_wordmark_on_its_foot() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -444,9 +425,7 @@ mod tests {
         assert_ne!(c.get(x + 3, foot + 1), 0xFFFF_FFFF, "banner under the stem");
     }
 
-    /// The bottom bar occupies banner rows 72..76 and is a gradient: blue at both ends, orange
-    /// over the plateau. Both ends are checked because the middle alone cannot tell it from
-    /// flat orange.
+    /// Both ends are checked because the middle alone cannot tell the gradient from flat orange.
     #[test]
     fn the_bottom_bar_is_a_gradient_over_the_bottom_five_rows() {
         const BAR_TOP: i32 = 72;
@@ -469,14 +448,12 @@ mod tests {
                 "row {y} is blue at x412"
             );
         }
-        // The blue field above differs from the bar's left end, so the bar starts on row 72.
         assert_ne!(c.get(0, BAR_TOP - 1), EXPECTED_LEFT.argb());
         // It ramps rather than steps: halfway to the plateau the red channel is far from orange.
         let red = |x: i32, y: i32| (c.get(x, y) >> 16) & 0xff;
         assert!(red(100, 74) < 200, "the bar ramps into the orange");
     }
 
-    /// The three colour anchors across the banner; the ramp between them is not pinned.
     #[test]
     fn the_gradient_hits_its_anchor_colours() {
         const EXPECTED_BASE: Color = Color::rgb(98, 134, 225);
@@ -484,20 +461,15 @@ mod tests {
         const EXPECTED_EDGE: Color = Color::rgb(112, 146, 230);
         let text = TextRenderer::load(&FontConfig::default());
         let c = banner(&text, 11);
-        // Row 5 is above the text and below the top edge.
+        // Row 5 is above the text.
         assert_eq!(c.get(0, 5), EXPECTED_BASE.argb());
         assert_eq!(c.get(50, 5), EXPECTED_BASE.argb());
         assert_eq!(c.get(300, 5), EXPECTED_PEAK.argb());
         assert_eq!(c.get(BANNER_W - 1, 5), EXPECTED_EDGE.argb());
     }
 
-    /// The copyright's two ink tops, banner rows 49 and 60, found by scanning the x7..45 band
-    /// for the first inked row. A single column could land mid-glyph rather than on a capital's
-    /// top.
-    ///
-    /// Each line is scanned on its own canvas: in the UI face line 1's descenders and line 2's
-    /// ascenders touch, so no scan of the finished picture says where one stops. Line 1's top is
-    /// also checked on the banner.
+    /// In the UI face line 1's descenders and line 2's ascenders touch, so each line is scanned on
+    /// its own canvas; line 1 is also checked on the banner.
     #[test]
     fn copyright_ink_tops_land_on_rows_49_and_60() {
         crate::pins::fonts();
@@ -505,7 +477,7 @@ mod tests {
         const BLUE_BASE: Color = Color::rgb(98, 134, 225);
         let px = 11;
         let text = TextRenderer::load(&FontConfig::default());
-        // The copyright's columns, all left of where the highlight starts.
+        // Left of where the highlight starts.
         let first_ink =
             |c: &Canvas| (40..72).find(|&y| (7..46).any(|x| c.get(x, y) != BLUE_BASE.argb()));
         for (i, line) in banner_copyright().iter().enumerate() {
@@ -528,9 +500,7 @@ mod tests {
         );
     }
 
-    /// The two-line copyright spans rows 49..66 and must not reach the bar at row 72. The bar
-    /// is a gradient, so check for ink: no white pixel in the copyright's columns over the
-    /// bar's rows.
+    /// The bar is a gradient, so this looks for white ink over its rows.
     #[test]
     fn the_copyright_does_not_bleed_into_the_bottom_bar() {
         const BAR_TOP: i32 = 72;
@@ -544,7 +514,7 @@ mod tests {
         }
     }
 
-    /// Every row lands on its baseline. Compares against literals, not the constants `form` uses.
+    /// Compares with literals, not the constants `form` uses.
     #[test]
     fn rows_land_on_their_baselines() {
         const EXPECTED_PRODUCT: i32 = 100;
@@ -568,8 +538,6 @@ mod tests {
         assert_eq!(top("memvalue") + off, EXPECTED_MEMORY);
     }
 
-    /// The banner's wordmark and copyright keep their ink at every text size: drawn grown by
-    /// the text size, and drawn at the grown px.
     #[test]
     fn the_banner_text_keeps_its_ink_at_every_text_size() {
         crate::pins::fonts();
@@ -592,7 +560,6 @@ mod tests {
         );
     }
 
-    /// Every text row starts at x53, the memory value at x252.
     #[test]
     fn text_columns_start_at_53_and_252() {
         const EXPECTED_TEXT_X: i32 = 53;
@@ -624,9 +591,7 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    /// The OK button's rect, and the separator's span and etched row order. The order is
-    /// asserted on a render: rect arithmetic would not notice a bottom-etched separator or
-    /// swapped colours.
+    /// The etched row order is read off a render: rect arithmetic would not notice swapped colours.
     #[test]
     fn the_button_and_separator_sit_in_place() {
         const EXPECTED_OK: (i32, i32, i32, i32) = (330, 290, 75, 23);
@@ -678,7 +643,6 @@ mod tests {
         assert!(with.item("icon").is_some());
     }
 
-    /// An empty fact leaves its row blank, so the separator and everything below stay put.
     #[test]
     fn an_empty_fact_does_not_move_the_separator() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -694,8 +658,7 @@ mod tests {
         assert_eq!(y(&full, "fact2"), y(&thin, "fact2"));
     }
 
-    /// `form` subtracts a single offset from a baseline to get a rect top, which holds only if
-    /// the renderer's baseline tracks the rect's y one-for-one.
+    /// `form` subtracts one offset from every baseline, which holds only if this does.
     #[test]
     fn the_baseline_tracks_the_rect() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -709,12 +672,8 @@ mod tests {
         assert_eq!(at(250) - at(0), 250);
     }
 
-    /// A render that checks where the ink lands. `rows_land_on_their_baselines` cannot: `row`
-    /// is `BASE - off`, so the offset cancels and it would pass with a wrong `baseline_offset`.
-    ///
-    /// Every field is capital-only text without ascenders, descenders or digits, so a full-row
-    /// scan cannot pick up a taller neighbour. The last inked row must land on the `*_BASE`
-    /// constants.
+    /// `rows_land_on_their_baselines` cannot see a wrong `baseline_offset`, as the offset cancels
+    /// there. Capitals alone keep a taller neighbour out of the scan.
     #[test]
     fn the_ink_lands_on_the_base_rows() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -736,8 +695,7 @@ mod tests {
         c.fill_rect(c.bounds(), cs.button_face);
         crate::controls::form::draw(&mut c, &text, &classic_paint(cs, 1), &built, false, px);
         let bg = cs.button_face.argb();
-        // The last inked row in a narrow window at the row's text start (TEXT_X..TEXT_X+15
-        // covers the "A" only).
+        // These columns cover the "A" only.
         let last_ink_near = |base: i32| -> Option<i32> {
             (base - 12..=base + 2)
                 .rev()
@@ -772,8 +730,6 @@ mod tests {
         );
     }
 
-    /// The banner is the same in every box: `Fields` differing only in `product` paint a
-    /// byte-identical banner.
     #[test]
     fn the_product_does_not_change_the_banner() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -808,7 +764,6 @@ mod tests {
         assert_eq!(row(&other), "Notepad");
     }
 
-    /// With no font loaded the box still builds and draws, without ink.
     #[test]
     fn a_fontless_renderer_still_builds_and_draws_the_box() {
         let text = TextRenderer::fontless();
@@ -841,15 +796,11 @@ mod tests {
         );
     }
 
-    /// The 24 px logo is solid through row and column 22, which puts it where the 100% banner
-    /// keeps it.
     #[test]
     fn the_24_px_logo_is_solid_through_22() {
         assert_eq!(solid_extent(24), (22, 22));
     }
 
-    /// At 150% and 200% the banner is the system view's grown width and its grown height, and
-    /// its bar, gradient anchors and copyright margin sit at their grown places.
     #[test]
     fn the_banner_grows_with_the_text_size() {
         const WHITE: u32 = 0xFFFF_FFFF;
@@ -892,9 +843,6 @@ mod tests {
         }
     }
 
-    /// At every text size the logo is drawn at the grown size, its last solid row on the
-    /// wordmark's last inked row and its last solid column the grown gap clear of the
-    /// wordmark's ink; the wordmark keeps its grown right margin.
     #[test]
     fn the_mark_and_wordmark_grow_together() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -938,8 +886,6 @@ mod tests {
         }
     }
 
-    /// The copyright's first and last inked rows at each text size: its baselines grow with the
-    /// text, and its descenders stay clear of the bar.
     #[test]
     fn the_copyright_ink_grows_with_the_text_size() {
         crate::pins::fonts();
@@ -962,7 +908,6 @@ mod tests {
         }
     }
 
-    /// The banner fills the window's width at every text size and ends above the table.
     #[test]
     fn the_banner_fits_the_window_at_every_text_size() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -992,8 +937,7 @@ mod tests {
         }
     }
 
-    /// Three groups of 2, 1 and 3 lines, a 64 px one-colour logo, and a line too long for its
-    /// column.
+    /// Groups of 2, 1 and 3 lines, one of them too long for its column.
     fn system_sample() -> System {
         let mut logo = Canvas::new(LOGO as u32, LOGO as u32);
         logo.fill_rect(logo.bounds(), Color::rgb(200, 30, 40));
@@ -1041,9 +985,8 @@ mod tests {
         (c, built, theme)
     }
 
-    /// Pinned layout of the sample: 6 lines in 3 groups make the table 6 * 16 + 2 * 6 = 108 px
-    /// from row 94, so the separator is on row 212, the buttons on 226, the client 500x260. The
-    /// empty group takes no room.
+    /// Six lines in three groups make the table 6 * 16 + 2 * 6 = 108 px tall; the empty group takes
+    /// no room.
     #[test]
     fn the_system_view_grows_with_its_lines() {
         const EXPECTED_SIZE: (i32, i32) = (500, 260);
@@ -1073,8 +1016,6 @@ mod tests {
         );
     }
 
-    /// The table is at least the logo's height, so one line still leaves the logo clear of the
-    /// separator.
     #[test]
     fn a_short_table_still_fits_the_logo() {
         let s = System {
@@ -1088,8 +1029,6 @@ mod tests {
         assert_eq!(sep, TABLE_Y + LOGO + SEP_GAP);
     }
 
-    /// A render of the sample: logo at (16, 94), banner stretched to 500 px, ink in every
-    /// column where it belongs, the long line cut before the margin, and the separator.
     #[test]
     fn the_system_view_draws_in_place() {
         let (c, built, theme) = render_system(&system_sample());
@@ -1137,8 +1076,6 @@ mod tests {
         assert_eq!(c.get(11, 212), bg, "the separator starts at x12");
     }
 
-    /// A line that just fits its column at 100% text still fits the grown column at every text
-    /// size: it is cut at the grown size, not at 100%.
     #[test]
     fn lines_fit_their_grown_column() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -1177,8 +1114,6 @@ mod tests {
         }
     }
 
-    /// A long line is cut with an ellipsis and tips its whole text, and a doubled `&` still
-    /// draws as one.
     #[test]
     fn long_lines_end_in_an_ellipsis_tip_their_text_and_ampersands_survive() {
         let (_, mut built, _) = render_system(&system_sample());

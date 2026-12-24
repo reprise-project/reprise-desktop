@@ -103,8 +103,8 @@ pub fn render_task_progress(scale: i32) -> Canvas {
     c
 }
 
-/// Task buttons coming and going on each interface's bar, halfway: a new button fading in, then a
-/// closed one fading out while the button after it slides into its place.
+/// Halfway: a new button fading in, then a closed one fading out while the next slides into its
+/// place.
 pub fn render_task_fade(scale: i32) -> Canvas {
     use reprisekit::taskbar::{TaskEntry, TaskGhost, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
@@ -194,8 +194,8 @@ pub fn render_task_fade(scale: i32) -> Canvas {
     c
 }
 
-/// Task buttons wanting attention on each interface's bar: at rest, lit (a flash's lit half, or
-/// steady), a flash's dark half, and active; Glass also as icon buttons.
+/// At rest, lit (a flash's lit half, or steady), a flash's dark half, and active; Glass also as
+/// icon buttons.
 pub fn render_task_attention(scale: i32) -> Canvas {
     use reprisekit::taskbar::{
         Attention, TaskEntry, TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState,
@@ -303,9 +303,8 @@ pub fn render_task_attention(scale: i32) -> Canvas {
     c
 }
 
-/// Onyx's bar in light and dark mode and with transparency off, over a striped backdrop: one bar
-/// with buttons at rest, hot, active and lit for attention, one held, active and hot, and in a
-/// flash's dark half.
+/// Light, dark and with transparency off: one bar with buttons at rest, hot, active and lit for
+/// attention, one held, active and hot, and in a flash's dark half.
 pub fn render_onyx_taskbar(scale: i32) -> Canvas {
     use reprisekit::glass::{Mode, Settings, Style};
     use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
@@ -541,7 +540,7 @@ pub fn render_taskbar_top() -> Canvas {
     c
 }
 
-/// Each interface's bar along every edge over the stripes: 640 px along the bottom and top, then up the left and right of a 360 px output, each followed by its hidden columns.
+/// Each interface's bar along every edge, each followed by its hidden columns.
 pub fn render_taskbar_edges() -> Canvas {
     use reprisekit::taskbar::{
         Bands, BarSpan, ClockText, Edge, PagerButton, TaskEntry, TaskbarCounts, TaskbarLayout,
@@ -728,7 +727,8 @@ pub fn render_taskbar_edges() -> Canvas {
     c
 }
 
-/// The » and ^ cells at rest, lit and with their popup open, on unlocked bars in each look: 520 px bars along the bottom, then columns up the left of a 360 px output, whose » also shows a window behind it asking for attention.
+/// The » and ^ cells at rest, lit and with their popup open; on the left bars » also shows a window
+/// behind it asking for attention.
 pub fn render_taskbar_cells() -> Canvas {
     use reprisekit::taskbar::{
         Bands, BarSpan, ClockText, Edge, PopupCell, TaskEntry, TaskbarCounts, TaskbarLayout,
@@ -886,7 +886,8 @@ pub fn render_taskbar_cells() -> Canvas {
     c
 }
 
-/// A Quick Launch band dragged shorter than its five buttons, ending in its » at rest, lit and with its menu open, in each look: along the bottom and the top, along the bottom at scale 2, then down left and right columns.
+/// A Quick Launch band shorter than its buttons, ending in its » at rest, lit and with its menu
+/// open.
 pub fn render_quick_more() -> Canvas {
     use reprisekit::taskbar::{
         Bands, BarSpan, ClockText, Edge, PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState,
@@ -1030,7 +1031,8 @@ pub fn render_quick_more() -> Canvas {
     c
 }
 
-/// The tray arrow on Classic and Blue bars with one shown and two hidden icons: along the bottom in each state, then down a left bar.
+/// On Classic and Blue bars with one shown and two hidden icons: along the bottom, then down a left
+/// bar.
 pub fn render_tray_arrow() -> Canvas {
     use reprisekit::taskbar::{
         Bands, BarSpan, ClockText, Edge, PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState,
@@ -1157,7 +1159,7 @@ pub fn render_tray_arrow() -> Canvas {
     c
 }
 
-/// The Blue tray arrow in every colour scheme, a row each, at `n` device px per design px.
+/// A row each, at `n` device px per design px.
 pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
     use reprisekit::taskbar::{
         PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState, reveal_width,
@@ -1267,7 +1269,7 @@ pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
     c
 }
 
-/// Glass's Start orb at rest, lit and held on a 120 px bar at scale `n`, on Sky and dark glass.
+/// At rest, lit and held, on Sky and dark glass.
 pub fn render_orb_glow(n: i32) -> Canvas {
     // Rows are 80 px apart so a lit glow's rows above the bar land on the stripes.
     let (w, gap, row_h) = (120, 10, 80);
@@ -1310,8 +1312,7 @@ pub fn render_orb_glow(n: i32) -> Canvas {
     c
 }
 
-/// Onyx's Start orb at rest, lit and held on its 30 px bar at scale `n`: with the mark, with an
-/// icon, and with `orb_glow = 0`.
+/// At rest, lit and held: with the mark, with an icon, and with `orb_glow = 0`.
 pub fn render_onyx_orb(n: i32) -> Canvas {
     let (w, gap, row_h) = (120, 10, 60);
     let onyx = reprisekit::glass::Settings {
@@ -1350,8 +1351,7 @@ pub fn render_onyx_orb(n: i32) -> Canvas {
     c
 }
 
-/// A `w` px bar of `one` at scale `n` with only its orb, lit, held and glowing as `look` says,
-/// drawn with the orb's own buffer at device (`x`, `y`) of `c`.
+/// Drawn with the orb's own buffer at device (`x`, `y`) of `c`.
 fn draw_orb_cell(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -1418,7 +1418,7 @@ fn draw_orb_cell(
     }
 }
 
-/// A `px` square test icon of four rounded panes: red, green, blue, yellow clockwise from the top left.
+/// Four rounded panes: red, green, blue, yellow clockwise from the top left.
 fn four_colour_icon(px: i32) -> Canvas {
     let mut c = Canvas::new(px as u32, px as u32);
     let inks = [0xFFE0_3020_u32, 0xFF30_B030, 0xFF20_70E0, 0xFFF0_C020];
@@ -1446,7 +1446,7 @@ fn four_colour_icon(px: i32) -> Canvas {
     c
 }
 
-/// The taskbar with keyboard focus rings (Super+T) in Classic, Blue and Glass.
+/// The keyboard focus rings of Super+T.
 pub fn render_taskbar_keys() -> Canvas {
     use reprisekit::taskbar::{TaskEntry, TaskbarCounts, TaskbarHit, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
@@ -1541,7 +1541,7 @@ pub fn render_taskbar_keys() -> Canvas {
     c
 }
 
-/// The line an auto-hidden bar leaves on screen in each look, along the bottom then the top.
+/// The line an auto-hidden bar leaves on screen, along the bottom then the top.
 pub fn render_taskbar_hidden() -> Canvas {
     use reprisekit::taskbar::{Edge, TaskbarCounts, TaskbarLayout, TaskbarState};
     const BAND: i32 = 16;
@@ -1630,7 +1630,7 @@ pub fn render_taskbar_hidden() -> Canvas {
     c
 }
 
-/// The 2 px outline an edge drag shows where the bar would land, on each edge of a small output.
+/// The outline an edge drag shows where the bar would land.
 pub fn render_taskbar_drag() -> Canvas {
     use reprisekit::taskbar::Edge;
     let (w, h, gap) = (200, 130, 10);
@@ -1657,7 +1657,7 @@ pub fn render_taskbar_drag() -> Canvas {
     c
 }
 
-/// Each interface's bar with its clock turned off: the tray and its well run to the bar's end.
+/// The tray and its well run to the bar's end.
 pub fn render_taskbar_clock_off() -> Canvas {
     use reprisekit::taskbar::{Bands, BarSpan, Edge, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
@@ -1702,9 +1702,8 @@ pub fn render_taskbar_clock_off() -> Canvas {
     c
 }
 
-/// Each interface's tray at scale `n` with its first icon dragged: past the third, where the icon
-/// dims and a line marks the gap; then over the ^ cell or arrow, offered for the drag and drawn
-/// held, where a release hides it.
+/// The first icon dragged: past the third, dimmed with a line at the gap, then over the ^ cell or
+/// arrow, where a release hides it.
 pub fn render_tray_drag(n: i32) -> Canvas {
     use reprisekit::taskbar::{PopupCell, TaskbarCounts, TaskbarLayout, TaskbarState, TrayDrag};
     let text = TextRenderer::load(&FontConfig::default());
@@ -1759,8 +1758,8 @@ pub fn render_tray_drag(n: i32) -> Canvas {
     c
 }
 
-/// Each interface's bar (Glass also with small icons, and Onyx) at one, two and three rows, at
-/// scale `n`: Quick Launch and the tray wrap into the rows, the task buttons fill the top row first.
+/// At one, two and three rows: Quick Launch and the tray wrap into the rows, the task buttons fill
+/// the top row first.
 pub fn render_taskbar_rows(n: i32) -> Canvas {
     use reprisekit::glass;
     use reprisekit::taskbar::{

@@ -1,6 +1,4 @@
-//! Page Setup: the paper a program prints on, its orientation and margins, a text's header and
-//! footer or a picture's scaling, the page's geometry at a printer's resolution, and the dialog
-//! that picks them with a preview of the page.
+//! Page Setup: paper, orientation, margins, and a text's header and footer or a picture's scaling.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -12,8 +10,7 @@ use crate::theme::Color;
 use accesskit::{NodeId, Role};
 use serde::{Deserialize, Serialize};
 
-/// A paper size: its PWG media name and its portrait width and height in hundredths of a
-/// millimetre.
+/// `media` is the PWG media name; `size` is portrait, in hundredths of a millimetre.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Paper {
     pub media: &'static str,
@@ -21,7 +18,6 @@ pub struct Paper {
 }
 
 impl Paper {
-    /// What the Size box calls it.
     pub fn label(&self) -> String {
         match PAPERS.iter().position(|p| p == self) {
             Some(0) => tr!("paper-letter"),
@@ -59,7 +55,7 @@ const LETTER_TERRITORIES: [&str; 12] = [
     "US", "CA", "MX", "PR", "PH", "CO", "VE", "CL", "CR", "GT", "PA", "SV",
 ];
 
-/// The paper a locale (`en_US.UTF-8`, as LC_PAPER or LANG hold it) prints on.
+/// `locale` is LC_PAPER's or LANG's form (`en_US.UTF-8`).
 pub fn paper_for_locale(locale: &str) -> &'static Paper {
     let territory = locale
         .split(['.', '@'])
@@ -72,20 +68,19 @@ pub fn paper_for_locale(locale: &str) -> &'static Paper {
     }
 }
 
-/// One millimetre in the hundredths a [`PageSetup`] measures in.
+/// Hundredths of a millimetre, a [`PageSetup`]'s unit.
 pub const MM: i32 = 100;
-/// Hundredths of a millimetre in an inch.
 const INCH: i32 = 2540;
-/// The least room the margins leave for the text or picture, each way.
+/// The least room between the margins, each way.
 pub const MIN_BODY: i32 = 25 * MM;
-/// The widest margin a box takes, a metre: wider than any paper, and far from overflowing.
+/// Wider than any paper, and far from overflowing.
 pub const MAX_MARGIN: i32 = 1000 * MM;
 const DEFAULT_MARGINS: [i32; 4] = [20 * MM, 20 * MM, 25 * MM, 25 * MM];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PageSetup {
-    /// The paper's PWG media name; one not in [`PAPERS`] reads as A4.
+    /// A PWG media name; one not in [`PAPERS`] reads as A4.
     pub paper: String,
     pub landscape: bool,
     /// Left, right, top and bottom, in hundredths of a millimetre.
@@ -116,7 +111,6 @@ impl Scaling {
     }
 }
 
-/// What a program prints, which decides the dialog's last rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// Header and Footer boxes.
@@ -154,13 +148,13 @@ impl PageSetup {
             .unwrap_or(A4)
     }
 
-    /// The page's width and height as it lies, hundredths of a millimetre.
+    /// As the page lies, in hundredths of a millimetre.
     pub fn size(&self) -> (i32, i32) {
         let (w, h) = self.paper().size;
         if self.landscape { (h, w) } else { (w, h) }
     }
 
-    /// The part of the page inside the margins, hundredths of a millimetre from its top left.
+    /// The part inside the margins, in hundredths of a millimetre.
     pub fn body(&self) -> Rect {
         let (w, h) = self.size();
         let [l, r, t, b] = self.margins;
@@ -172,14 +166,11 @@ impl PageSetup {
         )
     }
 
-    /// Each margin is within `0..=MAX_MARGIN` and together they leave at least [`MIN_BODY`]
-    /// each way.
     pub fn fits(&self) -> bool {
         self.crowded().is_none()
     }
 
-    /// The box of a margin out of range, else of the larger margin on a side that leaves no
-    /// room; `None` when [`PageSetup::fits`].
+    /// The margin box at fault: one out of range, else the larger of the side without room.
     fn crowded(&self) -> Option<&'static str> {
         if let Some(i) = (0..4).find(|&i| !(0..=MAX_MARGIN).contains(&self.margins[i])) {
             return Some(MARGIN_IDS[i]);
@@ -198,13 +189,13 @@ pub fn px(v: i32, dpi: i32) -> i32 {
     ((v as i64 * dpi as i64 + INCH as i64 / 2) / INCH as i64) as i32
 }
 
-/// `v` device pixels at `dpi` in hundredths of a millimetre, held to `i32`'s range.
+/// The reverse of [`px`], held to `i32`'s range.
 pub fn from_px(v: i32, dpi: i32) -> i32 {
     let dpi = dpi.max(1) as i64;
     ((v as i64 * INCH as i64 + dpi / 2) / dpi).clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-/// `v` hundredths of a millimetre in points (1/72 inch).
+/// Hundredths of a millimetre in points (1/72 inch).
 pub fn points(v: i32) -> f64 {
     v as f64 * 72.0 / INCH as f64
 }
@@ -240,8 +231,6 @@ const HEADER_Y: i32 = 276;
 const ROW_GAP: i32 = 26;
 const SCALING_GROUP: Rect = Rect::new(PAD, 272, WIDE, 44);
 
-/// The dialog's form for `s`: Size, Orientation and the four margins in millimetres, then a
-/// text's Header and Footer boxes or a picture's Scaling.
 pub fn form(s: &PageSetup, kind: Kind) -> Form {
     let labels: Vec<String> = PAPERS.iter().map(Paper::label).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -340,9 +329,8 @@ fn mm_text(v: i32) -> String {
     }
 }
 
-/// A margin box's text in hundredths of a millimetre: a number of millimetres with up to two
-/// decimals, after a point or a comma, up to [`MAX_MARGIN`]. Anything else, or a negative, is
-/// `None`.
+/// A margin box's text in hundredths of a millimetre, with a point or a comma. `None` past
+/// [`MAX_MARGIN`] or two decimals.
 pub fn parse_mm(s: &str) -> Option<i32> {
     let s = s.trim().replace(',', ".");
     let (whole, frac) = s.split_once('.').unwrap_or((&s, ""));
@@ -360,13 +348,11 @@ pub fn parse_mm(s: &str) -> Option<i32> {
     (v <= MAX_MARGIN).then_some(v)
 }
 
-/// Why OK left the dialog open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// The margin box with this id holds no number of millimetres.
     Number(&'static str),
-    /// The margins leave less than [`MIN_BODY`] for the page's text or picture; the larger
-    /// margin of the side that ran out.
+    /// Less than [`MIN_BODY`] is left; the larger margin of that side.
     NoRoom(&'static str),
 }
 
@@ -378,7 +364,6 @@ impl Refusal {
         }
     }
 
-    /// The box the user is sent back to.
     pub fn field(&self) -> &'static str {
         match self {
             Refusal::Number(id) | Refusal::NoRoom(id) => id,
@@ -386,7 +371,6 @@ impl Refusal {
     }
 }
 
-/// What the form says, refused when a margin is not a number or the margins leave no room.
 pub fn read(f: &Form) -> Result<PageSetup, Refusal> {
     let mut margins = [0; 4];
     for (m, id) in margins.iter_mut().zip(MARGIN_IDS) {
@@ -402,9 +386,7 @@ pub fn read(f: &Form) -> Result<PageSetup, Refusal> {
     }
 }
 
-/// What the preview draws: the paper and orientation picked, and each margin whose box holds a
-/// number (else none). The header and footer as typed; empty without their boxes, and the
-/// scaling actual size without its buttons.
+/// A box that holds no number counts as no margin.
 fn shown(f: &Form) -> PageSetup {
     let paper = f.combo_selected(PAPER).unwrap_or(A4).min(PAPERS.len() - 1);
     PageSetup {
@@ -420,14 +402,11 @@ fn shown(f: &Form) -> PageSetup {
     }
 }
 
-/// Send the user back to the box `r` names with its text selected.
 pub fn refused(f: &mut Form, r: Refusal) {
     f.focus_id(r.field());
     f.select_edit_text(r.field());
 }
 
-/// The form, then the preview: the page as it lies, its shadow, and grey lines filling the part
-/// inside the margins.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, px: u32) {
     form::draw(c, text, p, f, true, px);
     if let Some(r) = f.rect(PREVIEW) {
@@ -438,7 +417,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, px: u32) {
 const SHADOW: i32 = 3;
 const PREVIEW_INSET: i32 = 6;
 const LINE_GAP: i32 = 3;
-/// The sheet is paper in every scheme, its text lines grey ink.
+/// Paper is white in every scheme.
 const SHEET: Color = Color::rgb(255, 255, 255);
 const INK: Color = Color::rgb(160, 160, 160);
 
@@ -482,7 +461,7 @@ pub fn draw_preview(c: &mut Canvas, p: &Paint, s: &PageSetup, r: Rect) {
     }
 }
 
-/// The form's nodes and the preview as an image; the focused node, as [`Form::access`] gives it.
+/// The focused node, as [`Form::access`] gives it.
 pub fn access(
     f: &Form,
     tree: &mut Tree,

@@ -1,6 +1,3 @@
-//! The capacity pie: a glossy blue used share over a pale violet free one, outlined dark on a
-//! light sheet and light on a dark one.
-
 use super::Mode;
 use crate::pieart::Palette;
 use crate::theme::Color;

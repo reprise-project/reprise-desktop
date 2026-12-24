@@ -65,7 +65,6 @@ fn long_pills_show_whole_on_wrapped_rows_on_every_shape_and_scale() {
     }
 }
 
-/// A pill wider than the text column reaches left under the icon to the sheet's padding.
 #[test]
 fn a_pill_wider_than_the_text_column_shows_whole_out_to_the_padding() {
     let t = text();
@@ -132,7 +131,7 @@ fn a_reply_takes_the_first_pill_row_and_the_sheet_keeps_its_height() {
     }
 }
 
-/// Three long pills on two rows on each shape, expanded, at scale 1 and 2.
+/// Three long pills.
 #[test]
 fn wrapped_pill_rows_pins() {
     crate::pins::fonts();

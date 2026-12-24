@@ -16,8 +16,7 @@ fn as_built(_: &mut Form, _: (i32, i32)) -> (i32, i32) {
     SIZE
 }
 
-/// The note and the group narrow to the room they get, down to 150, and the buttons move left
-/// with them.
+/// The note and the group narrow, down to 150, and the buttons move left with them.
 fn narrowing(form: &mut Form, room: (i32, i32)) -> (i32, i32) {
     let w = room.0.clamp(150, SIZE.0);
     let by = SIZE.0 - w;
@@ -87,7 +86,6 @@ fn classic() -> Theme {
     crate::interfaces::theme_for(Interface::Classic)
 }
 
-/// `f` fitted to `client` px under `theme` at `pct`% text.
 fn fit_form(
     mut f: Form,
     theme: &Theme,
@@ -294,7 +292,7 @@ fn a_fit_shows_the_focused_control() {
     assert!(fs.offset().1 > 0);
 }
 
-/// `f` fitted at 100% to `client`, its `head` shown above the focus.
+/// At 100%, `head` shown above the focus.
 fn fit_under(mut f: Form, head: &'static [&'static str], client: (i32, i32)) -> (Form, FormScroll) {
     let t = classic();
     f.drawn_with(&t.paint());
@@ -439,7 +437,7 @@ fn at_grown_text_the_view_ends_at_the_bar_and_over_the_buttons_in_px() {
     assert!(cancel.y > view.bottom());
 }
 
-/// Three radios over [`form`]'s buttons, the last checked and focused.
+/// The last is checked and focused.
 fn radios() -> Form {
     let kept = form().items.into_iter().filter(|it| KEEP.contains(&it.id));
     let mut items = vec![
@@ -454,7 +452,7 @@ fn radios() -> Form {
     f
 }
 
-/// The lowest row of `c` from `top` down to `below` that differs from `face`, within `cols`.
+/// The lowest row that differs from `face`.
 fn lowest_ink(c: &Canvas, face: u32, cols: (i32, i32), top: i32, below: i32) -> Option<i32> {
     (top..below)
         .rev()

@@ -1,6 +1,3 @@
-//! The block progress bar: a thin sunken frame and hilight blocks with a 2 px gap. Blocks are two
-//! thirds as wide as they are tall.
-
 use crate::paint::Paint;
 use crate::raster::{Canvas, EdgeStyle, Rect};
 
@@ -8,7 +5,6 @@ const GAP: i32 = 2;
 /// The 1 px frame plus 1 px of face before the first block.
 const INSET: i32 = 2;
 
-/// The block rects for `fraction` of the bar's width.
 pub fn blocks(r: Rect, fraction: f64) -> Vec<Rect> {
     let inner = r.inset(INSET);
     let bh = inner.height;

@@ -1,13 +1,9 @@
-//! Pages to print: a text cut into pages of wrapped rows, each page's rows drawn black on white
-//! with its header and footer, and a picture's place on a page.
+//! Pages to print: a text cut into pages of wrapped rows with a header and footer, and a picture's
+//! place on a page.
 //!
-//! A header or footer is one row in the text's font, centred top to bottom in its margin, from
-//! the left margin to the right one; a margin thinner than the row prints none. Its left, centre
-//! and right parts each keep to their own room ([`band_rooms`]), and control characters print as
-//! spaces. Its codes, which take either case:
-//! `&f` the file name, `&p` the page number, `&d` the date, `&t` the time, `&&` an ampersand;
-//! `&l`, `&c` and `&r` put what follows at the row's left, centre or right. Text before any of
-//! them is centred, and an unknown code prints as typed.
+//! A header or footer's codes, in either case: `&f` the file name, `&p` the page number, `&d` the
+//! date, `&t` the time, `&&` an ampersand; `&l`, `&c` and `&r` put what follows at the row's left,
+//! centre or right. Text before any of them is centred, and an unknown code prints as typed.
 
 use crate::controls::multiedit::{self, Metrics, Row};
 use crate::controls::pagesetup::{self, Scaling};
@@ -15,8 +11,7 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
-/// The rows of `lines` wrapped at `width` px in `m`'s font, `m.line_h` apart, cut into pages
-/// `height` px tall: a page holds at least one row, and an empty text is one empty page.
+/// A page holds at least one row, and an empty text is one empty page.
 pub fn text_pages(
     text: &TextRenderer,
     m: &Metrics,
@@ -50,7 +45,6 @@ pub fn text_pages(
 const PAPER: Color = Color::rgb(255, 255, 255);
 const INK: Color = Color::rgb(0, 0, 0);
 
-/// One page of [`text_pages`] on a white canvas `size` px, its rows from the top left.
 pub fn draw_text_page(
     text: &TextRenderer,
     m: &Metrics,
@@ -61,9 +55,8 @@ pub fn draw_text_page(
     draw_page(text, m, &row_runs(m, lines, rows, 0, size.0), size)
 }
 
-/// A piece of text on a printed page: `text` aligned `align` in `rect`, in the text's font. A
-/// row of the text (`tall`) keeps ink above and below its rect; a header or footer part is cut
-/// at its rect.
+/// A `tall` run (a row of the text) keeps ink above and below its rect; a header or footer part
+/// is cut at it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub rect: Rect,
@@ -72,7 +65,6 @@ pub struct Run {
     pub tall: bool,
 }
 
-/// The rows of one page of [`text_pages`], `width` px wide, the first at `top`.
 pub fn row_runs(m: &Metrics, lines: &[String], rows: &[Row], top: i32, width: i32) -> Vec<Run> {
     let line = |row: &Row| lines.get(row.line).map(|l| &l[row.start..row.end]);
     (rows.iter().enumerate())
@@ -87,7 +79,6 @@ pub fn row_runs(m: &Metrics, lines: &[String], rows: &[Row], top: i32, width: i3
         .collect()
 }
 
-/// `runs` in ink on a white canvas `size` px.
 pub fn draw_page(text: &TextRenderer, m: &Metrics, runs: &[Run], size: (i32, i32)) -> Canvas {
     let mut c = Canvas::new(size.0.max(1) as u32, size.1.max(1) as u32);
     let page = c.bounds();
@@ -126,7 +117,6 @@ impl Band {
     }
 }
 
-/// `codes` (a header or footer as Page Setup holds it) on the page `s` describes.
 pub fn band(codes: &str, s: &Stamp) -> Band {
     let mut b = Band::default();
     let mut at = Align::Center;
@@ -169,10 +159,8 @@ pub fn band(codes: &str, s: &Stamp) -> Band {
     b
 }
 
-/// The room each part of a band takes in a row `width` px wide, as (x, width), given the parts'
-/// widths: the centre part centred, the left part up to `gap` before it and the right part from
-/// `gap` after it. With no centre part the right one keeps its width and the left one ends
-/// `gap` before it. A part is drawn only inside its room, so long parts are cut, never overprinted.
+/// Each part's (x, width) in a row `width` px wide, given the parts' widths. The centre part is
+/// placed first, the others stay `gap` from it, and a long part is cut at its room.
 pub fn band_rooms(width: i32, gap: i32, [_, centre, right]: [i32; 3]) -> [(i32, i32); 3] {
     let right_room = |from: i32| (from, width - from);
     if centre > 0 {
@@ -187,8 +175,7 @@ pub fn band_rooms(width: i32, gap: i32, [_, centre, right]: [i32; 3]) -> [(i32, 
     [(0, width), (0, 0), (width, 0)]
 }
 
-/// A text page with its header and footer: a page `height` px tall whose margins above and below
-/// the text are `top` and `bottom` px.
+/// `top` and `bottom` are the margins above and below the text, px.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub width: i32,
@@ -198,12 +185,11 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// The header's row, `line_h` tall; none when the top margin is thinner than a row.
+    /// None when the margin is thinner than a row.
     pub fn header(&self, line_h: i32) -> Option<Rect> {
         centred_row(Rect::new(0, 0, self.width, self.top.max(0)), line_h)
     }
 
-    /// The footer's row; none when the bottom margin is thinner than a row.
     pub fn footer(&self, line_h: i32) -> Option<Rect> {
         let bottom = self.bottom.clamp(0, self.height);
         centred_row(
@@ -224,8 +210,6 @@ fn centred_row(margin: Rect, line_h: i32) -> Option<Rect> {
     })
 }
 
-/// One page of [`text_pages`] on a white canvas the frame's size: its rows below the top margin,
-/// `header` in that margin and `footer` in the bottom one.
 pub fn draw_framed_page(
     text: &TextRenderer,
     m: &Metrics,
@@ -239,7 +223,6 @@ pub fn draw_framed_page(
     draw_page(text, m, &runs, (frame.width, frame.height))
 }
 
-/// The runs [`draw_framed_page`] draws: the rows, then the header's parts and the footer's.
 pub fn framed_runs(
     text: &TextRenderer,
     m: &Metrics,
@@ -279,9 +262,8 @@ pub fn framed_runs(
     runs
 }
 
-/// Where a picture `size` px at `dpi` goes in `room` (hundredths of a millimetre), centred: at
-/// the size its resolution gives it unless `scaling` fits it to the room or it is larger than
-/// the room, then as large as fits.
+/// `size` is in px, `room` and the result in hundredths of a millimetre, centred. A picture larger
+/// than `room` is shrunk to fit it.
 pub fn place(size: (u32, u32), dpi: u32, room: Rect, scaling: Scaling) -> Rect {
     let own = |n: u32| pagesetup::from_px(n.min(i32::MAX as u32) as i32, dpi as i32).max(1);
     let (w, h) = (own(size.0), own(size.1));
@@ -297,7 +279,7 @@ pub fn place(size: (u32, u32), dpi: u32, room: Rect, scaling: Scaling) -> Rect {
     )
 }
 
-/// Where a picture `w` by `h` goes in `room`: as large as fits with its shape kept, centred.
+/// As large as fits with its shape kept, centred.
 pub fn fit(w: i32, h: i32, room: Rect) -> Rect {
     let (w, h) = (w.max(1) as i64, h.max(1) as i64);
     let (rw, rh) = (room.width as i64, room.height as i64);

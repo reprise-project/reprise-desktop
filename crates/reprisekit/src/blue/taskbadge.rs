@@ -1,6 +1,3 @@
-//! A task button's unread badge in Blue: an orange-to-red pill with a white rim round white
-//! numerals.
-
 use crate::raster::Canvas;
 use crate::taskbar::BadgeArt;
 use crate::theme::{Color, ColorScheme};

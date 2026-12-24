@@ -1,5 +1,5 @@
 //! The login screen's transitions a quarter of their way apart, a row each, then Glass's ring at
-//! five steps; written to `target/reprisekit-gallery-logon-motion@<scale>.png`.
+//! five steps.
 
 use crate::interfaces::{default_wallpaper, theme_with};
 use reprisekit::blue::Variant;
@@ -46,7 +46,6 @@ fn changes() -> Vec<Row> {
     ]
 }
 
-/// `m` drawn at `scale` as a cell: Glass over its wallpaper, Blue opaque.
 fn cell(m: &Logon, scale: i32, draw: impl FnOnce(&mut Canvas)) -> Canvas {
     let (w, h) = (
         (OUTPUT.width * scale) as u32,

@@ -981,9 +981,8 @@ fn glass_bar_with_idle_pin(hover: Hover, scale: i32) -> (Canvas, Rect) {
     (c, l.tasks[0])
 }
 
-/// What an idle pinned slot `r` lit in `state` draws at scale `sc` on a `w` x `h` bar through
-/// `s`: the bar, the band (if held) between the 2 px edges, the edges at both ends, the `light`
-/// (design px) foot light, then a `px` white icon at `icon`.
+/// The bar, the band (if held) between the 2 px edges, the edges, the `light` (design px) foot
+/// light, then a `px` white icon at `icon`.
 #[allow(clippy::too_many_arguments)]
 fn idle_pin_want(
     s: &Style,
@@ -1466,9 +1465,7 @@ fn a_hot_glass_button_glows_in_its_icons_colour() {
 
 #[test]
 fn the_spot_follows_the_pointer() {
-    // The third button, clear of the denser glass under the orb, so
-    // the bar under it is even. At scale 2, over the frames painted at
-    // 2, it lies where it does at 1, in device px twice over.
+    // The third button, clear of the denser glass under the orb, so the bar under it is even.
     let (_, s2) = glass_at_1_and_2();
     let one = crate::glass::build(&Default::default());
     let yellow = crate::theme::Color::rgb(0xF0, 0xC8, 0x40);
@@ -1783,7 +1780,6 @@ fn a_checked_glass_buttons_icon_and_title_are_not_pushed_in() {
     assert_eq!(ink(l.tasks[0]), ink(l.tasks[1]));
 }
 
-/// Glass or Onyx worn in High Contrast scheme `c`.
 fn contrast_theme(look: crate::glass::Style, c: crate::glass::contrast::Contrast) -> Theme {
     let settings = crate::glass::Settings {
         style: look,

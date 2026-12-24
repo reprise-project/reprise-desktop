@@ -1,13 +1,12 @@
-//! Crop frame: the part of a picture a crop keeps, as a dashed line with eight handles while the
-//! rest of the picture dims. The frame starts on the whole picture. A drag on a handle or an edge
-//! moves the sides it is on, a drag inside a smaller frame moves it, and any other drag on the
-//! picture draws a new one. The arrows move the frame [`KEY_STEP`] screen px a press, with Shift
-//! they move its right and bottom edges, and with Ctrl either goes one picture px. The frame is in
-//! picture px as the picture faces on screen; the layout is in device px.
+//! Crop frame: the part of a picture a crop keeps, starting on the whole of it. A drag on a handle
+//! or an edge moves the sides it is on, a drag inside a smaller frame moves it, and any other drag
+//! draws a new one. The arrows move the frame, with Shift its right and bottom edges, by
+//! [`KEY_STEP`] screen px or with Ctrl one picture px. The frame is in picture px as the picture
+//! faces on screen; the layout is in device px.
 //!
-//! A frame of a fixed [`Aspect`] keeps it through all of these, to the nearest picture px. It lies
-//! or stands as it is drawn: a new frame and a corner's drag turn to the side the pointer went
-//! farther, an edge and the keys leave it, and a picked shape takes the way of the frame there.
+//! A frame of a fixed [`Aspect`] keeps it through all of these, to the nearest picture px. A new
+//! frame and a corner's drag lie or stand by the side the pointer went farther; an edge, the keys
+//! and a picked shape keep the way the frame is.
 
 use crate::access::{self, Tree, accesskit};
 use crate::pointer::Shape;
@@ -16,15 +15,15 @@ use crate::textedit::keysym;
 use crate::theme::Color;
 use accesskit::{NodeId, Role};
 
-/// A handle's side, logical px.
+/// Logical px.
 pub const HANDLE: i32 = 7;
 /// How far from an edge a press still takes it, logical px.
 const SLOP: i32 = 4;
 /// How far the pointer goes before a press on the picture draws a new frame, logical px.
 const DRAG: i32 = 4;
-/// Screen px an arrow key moves the frame or its edges by.
+/// In screen px.
 pub const KEY_STEP: i32 = 10;
-/// The dashed line's dashes, logical px.
+/// Logical px.
 const DASH: i32 = 4;
 
 /// Over what the crop leaves out, premultiplied ARGB.
@@ -32,11 +31,9 @@ const DIM: u32 = 0x8000_0000;
 const BLACK: Color = Color::rgb(0, 0, 0);
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-/// What a press takes hold of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
-    /// The sides a handle or edge moves: -1 the left or top one, 1 the right or bottom one, 0
-    /// neither.
+    /// -1 moves the left or top side, 1 the right or bottom one, 0 neither.
     Side(i8, i8),
     Inside,
     /// The picture outside the frame, or anywhere on it while the frame holds all of it.
@@ -56,7 +53,7 @@ const HANDLES: [(i8, i8); 8] = [
 ];
 
 impl Part {
-    /// The pointer over the part and through its drag.
+    /// Over the part and through its drag.
     pub fn shape(self) -> Shape {
         match self {
             Part::Side(0, _) => Shape::NsResize,
@@ -69,7 +66,6 @@ impl Part {
     }
 }
 
-/// The shapes a frame can keep.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Aspect {
     #[default]
@@ -82,7 +78,7 @@ pub enum Aspect {
 }
 
 impl Aspect {
-    /// A frame's width over its height, lying or `upright`; None for one of any shape.
+    /// Width over height; None for a frame of any shape.
     fn ratio(self, upright: bool) -> Option<f64> {
         let lying = match self {
             Aspect::Free => return None,
@@ -99,7 +95,7 @@ impl Aspect {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drag {
     part: Part,
-    /// The pointer at the press, picture px.
+    /// In picture px.
     start: (f64, f64),
     from: Rect,
     /// The pointer went past [`DRAG`], so a [`Part::Picture`] press draws.
@@ -117,12 +113,11 @@ pub struct CropFrame {
     drag: Option<Drag>,
 }
 
-/// Where the frame shows, device px of the host's box.
+/// In device px of the host's box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
     /// The part of the box the picture shows in.
     pub view: Rect,
-    /// The whole picture.
     pub picture: Rect,
     pub frame: Rect,
     /// Device px per picture px.
@@ -145,8 +140,8 @@ impl CropFrame {
         }
     }
 
-    /// Keeps the frame in `aspect` from here on; the frame there takes it around its middle, and
-    /// stays for [`Aspect::Free`]. True when the frame changed.
+    /// The frame there takes `aspect` around its middle, and stays for [`Aspect::Free`]. True when
+    /// it changed.
     pub fn keep(&mut self, aspect: Aspect) -> bool {
         self.aspect = aspect;
         let r = self.drawn;
@@ -158,12 +153,12 @@ impl CropFrame {
         std::mem::replace(&mut self.rect, to) != to
     }
 
-    /// The width over the height this frame keeps, if any, lying or standing as it does now.
+    /// Lying or standing as the frame does now.
     fn ratio(&self) -> Option<f64> {
         (self.aspect).ratio(self.rect.height > self.rect.width)
     }
 
-    /// Takes the frame to `to`; true when that changed it.
+    /// True when the frame changed.
     fn set(&mut self, to: Rect) -> bool {
         let changed = std::mem::replace(&mut self.rect, to) != to;
         if changed {
@@ -172,12 +167,12 @@ impl CropFrame {
         changed
     }
 
-    /// The frame in picture px, never empty.
+    /// In picture px, never empty.
     pub fn rect(&self) -> Rect {
         self.rect
     }
 
-    /// The frame holds the whole picture, so a crop would leave nothing out.
+    /// A crop would leave nothing out.
     pub fn whole(&self) -> bool {
         (self.rect.width, self.rect.height) == self.size
     }
@@ -186,7 +181,7 @@ impl CropFrame {
         self.drag.is_some()
     }
 
-    /// The part under device px `at`; None off the picture.
+    /// `at` is in device px; None off the picture.
     pub fn hit(&self, lay: &Layout, at: (i32, i32)) -> Option<Part> {
         if !lay.view.contains(at.0, at.1) {
             return None;
@@ -211,7 +206,7 @@ impl CropFrame {
         (lay.picture.contains(at.0, at.1)).then_some(Part::Picture)
     }
 
-    /// The pointer's shape over device px `at`, or through a drag.
+    /// Over device px `at`, or through a drag.
     pub fn shape(&self, lay: &Layout, at: (i32, i32)) -> Shape {
         let part = self.drag.map(|d| d.part).or_else(|| self.hit(lay, at));
         part.map_or(Shape::Default, Part::shape)
@@ -228,7 +223,7 @@ impl CropFrame {
         self.drag.is_some()
     }
 
-    /// The pointer at device px `at` during a drag; true when the frame changed.
+    /// True when the frame changed.
     pub fn motion(&mut self, lay: &Layout, at: (i32, i32)) -> bool {
         let Some(d) = &mut self.drag else {
             return false;
@@ -289,8 +284,8 @@ impl CropFrame {
         self.anchored(f, (x, y), w, k)
     }
 
-    /// A frame about `w` wide and `k` times as wide as high, growing from `f` toward `(x, y)` with
-    /// the sides opposite held; 0 grows both ways from the middle, as far as the picture goes.
+    /// A frame about `w` wide, `k` times as wide as high, growing from `f` toward `(x, y)`; 0 grows
+    /// both ways from the middle, as far as the picture goes.
     fn anchored(&self, f: Rect, (x, y): (i8, i8), w: f64, k: f64) -> Rect {
         let room = |side: i8, lo: i32, hi: i32, len: i32| match side {
             0 => len,
@@ -313,12 +308,12 @@ impl CropFrame {
         )
     }
 
-    /// The left button's release; true when a drag ended.
+    /// True when a drag ended.
     pub fn release(&mut self) -> bool {
         self.drag.take().is_some()
     }
 
-    /// An arrow key with `shift` and `ctrl` held; None for a key the frame does not take.
+    /// None for a key the frame does not take.
     pub fn key(&mut self, sym: u32, (shift, ctrl): (bool, bool), lay: &Layout) -> Option<bool> {
         let (dx, dy) = match sym {
             keysym::LEFT | keysym::KP_LEFT => (-1, 0),
@@ -446,8 +441,7 @@ pub fn layout(m: &CropFrame, view: Rect, origin: (i32, i32), scale: f64, d: f64)
     }
 }
 
-/// The dimmed rest of the picture, the frame and its handles over the picture drawn on `c`, whose
-/// (0, 0) is device px `origin` of the layout and which counts in device px.
+/// Over the picture drawn on `c`, whose (0, 0) is device px `origin` of the layout.
 pub fn draw(c: &mut Canvas, lay: &Layout, origin: (i32, i32)) {
     let at = |r: Rect| Rect::new(r.x - origin.0, r.y - origin.1, r.width, r.height);
     c.with_clip(at(lay.view), |c| {

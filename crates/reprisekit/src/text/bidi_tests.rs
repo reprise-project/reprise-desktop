@@ -286,7 +286,6 @@ fn a_long_arabic_field_keeps_every_caret_in_view() {
     }
 }
 
-/// The glyph each piece of `text` draws, shaped in Tahoma.
 fn gids(r: &TextRenderer, text: &str) -> Vec<u32> {
     (r.pieces(text, false))
         .map(|(_, _, p)| match p {

@@ -32,8 +32,8 @@ use crate::theme::{Color, ColorScheme, Metrics, TextUnits};
 #[derive(Clone)]
 pub struct Style {
     pub name: &'static str,
-    /// Tells apart styles that share a name but were built from different settings; 0 when the
-    /// name alone says which style it is. [`crate::paint::Look`] compares both.
+    /// Tells apart styles that share a name but not their settings ([`crate::paint::Look`] compares
+    /// both); 0 when the name alone says which style it is.
     pub key: u64,
     pub colors: ColorScheme,
     pub metrics: Metrics,
@@ -43,13 +43,12 @@ pub struct Style {
     pub taskbar: TaskbarShape,
     pub glass: Option<GlassSpec>,
     pub caption_title: CaptionTitle,
-    /// A maximized frame's title ink, focused then not, and the glow under it, where they
-    /// differ from [`Style::caption_text`]'s and [`Style::caption_title`]'s.
+    /// A maximized frame's title ink, focused then not, and its glow, where they differ from
+    /// [`Style::caption_text`]'s and [`Style::caption_title`]'s.
     pub max_title: Option<([Color; 2], Option<TitleGlow>)>,
     /// The halo under labels a client draws over its frame's glass ([`Part::ClientGlass`]).
     pub label_glow: Option<TitleGlow>,
-    /// The halo under the white text of a panel that must read over any backdrop
-    /// ([`Part::InkPanel`]).
+    /// The halo under white text that must read over any backdrop ([`Part::InkPanel`]).
     pub panel_halo: Option<TitleGlow>,
     pub task_glow: Option<TaskGlow>,
     pub(crate) task_progress: Option<crate::taskbar::ProgressPainter>,
@@ -58,7 +57,6 @@ pub struct Style {
     pub task_nudge: bool,
     pub greyed_field_frame: bool,
     pub combo_edit_border: bool,
-    /// The wash over a hung window's client area.
     pub hung_veil: crate::frame::Veil,
     parts: HashMap<Part, Art>,
     pub controls: ControlMetrics,
@@ -66,16 +64,14 @@ pub struct Style {
     pub group_label: GroupLabel,
     pub smooth_progress: bool,
     pub track_marks: TrackMarks,
-    /// The help frames hold the ? box and the close box joined, the ? box at the left as wide as
-    /// the frame lays it out.
+    /// The help frames hold the ? box and the close box joined, the ? box at the left.
     pub joined_help: bool,
     /// A scroll arrow held at its end of travel draws Hot, not Pressed.
     pub held_arrow_hot_at_end: bool,
     pub flat_menus: bool,
     pub buttons_over_caption: bool,
-    /// Whether the caption title is centred across the frame, moved left
-    /// as far as it must to end before the first caption button but never
-    /// left of [`CaptionTitle::text_x`]. Unset, it starts at `text_x`.
+    /// Centred across the frame, moved left to end before the first caption button but never left
+    /// of [`CaptionTitle::text_x`], where an uncentred title starts.
     pub centred_title: bool,
     pub page: Option<PageInks>,
     /// The UI font px the look's one-line rows are drawn for at 100% text.
@@ -85,46 +81,43 @@ pub struct Style {
     pub balloon: Option<BalloonLook>,
     pub notify: Option<NotifyLook>,
     pub menu: Option<MenuLook>,
-    /// The Start panel's popups (Shut down options, a program's context menu, Recent Items), when
-    /// they differ from [`Style::menu`].
+    /// The Start panel's popups, when they differ from [`Style::menu`].
     pub start_popup: Option<MenuLook>,
     pub selection_box: Option<SelectionBox>,
     /// How far a selected desktop label's 1 px edge darkens the highlight toward black
     /// ([`Color::toward`](crate::theme::Color::toward)); None fills the label edge to edge.
     pub desktop_label_edge: Option<u8>,
-    /// A dialog's content in the window colour over its button band, which a 1 px rule of this
-    /// colour tops; None keeps the dialog one face.
+    /// A 1 px rule of this colour tops a dialog's button band, its content in the window colour;
+    /// None keeps the dialog one face.
     pub dialog_band: Option<Color>,
     /// Dimmed text (a list row's detail) on a selected item box; None keeps `gray_text`.
     pub dimmed_on_selection: Option<Color>,
-    /// A program's work area round its document (a picture editor's canvas surround), top and
-    /// foot of a gradient; None fills it with the scheme's button shadow.
+    /// A gradient, top and foot, round a program's document; None fills it with the scheme's button
+    /// shadow.
     pub workspace: Option<[Color; 2]>,
     pub flyout: Option<FlyoutLook>,
     pub caption_tabs: Option<CaptionTabLook>,
-    /// The shell window's navigation and details panes and the view's group headings; None
-    /// draws them in the scheme's colours.
+    /// None draws the shell window's panes and group headings in the scheme's colours.
     pub panes: Option<PaneLook>,
     pub(crate) tray_arrow: Option<Arc<trayarrow::TrayArrowArt>>,
     tray_arrow_paint: Option<ArrowPaint>,
     pub(crate) start_bloom: Option<Arc<startbloom::StartBloom>>,
     pub(crate) clock_face: Option<ClockPainter>,
     pub(crate) copy_flight: Option<crate::copyart::FlightPainter>,
-    /// The capacity pie's colours; None draws Classic's.
+    /// None draws Classic's.
     pub(crate) pie: Option<crate::pieart::Palette>,
     /// The copy dialog drawn as a page with a throughput graph instead of the flight.
     pub copy_graph: Option<crate::copyart::GraphLook>,
-    /// The performance graphs and meters; None draws Classic's.
+    /// None draws Classic's.
     pub(crate) perf: Option<crate::perfart::PerfLook>,
-    /// The inside of a peak meter; None draws Classic's.
+    /// None draws Classic's.
     pub(crate) peak: Option<crate::perfart::PeakPainter>,
     pub(crate) client_glass_edges: Option<ClientGlassEdges>,
     pub chrome_colors: Option<ColorScheme>,
-    /// Drawn in a High Contrast scheme (`colors`): art painted at its size, outside the parts,
-    /// recolours itself to match.
+    /// Art painted at its size, outside the parts, recolours itself to `colors` when set.
     pub(crate) high_contrast: bool,
     rescale: Option<Rescale>,
-    /// The scale [`Style::at_scale`] built this style at; 1 for the style `rescale` came with.
+    /// 1 for the style `rescale` came with.
     built_at: i32,
     rescaled: Rescaled,
     button_side: Option<ButtonSide>,
@@ -143,9 +136,8 @@ pub struct Warm {
     parts: Vec<Part>,
     spot: bool,
     start_icon: Option<Arc<Canvas>>,
-    /// The orb's blooms round `start_icon`, by state and strength.
+    /// By state and strength.
     blooms: Vec<(State, u8)>,
-    /// Caption button sides to build ([`Style::at_button_side`]).
     sides: Vec<i32>,
 }
 
@@ -178,45 +170,37 @@ impl Clone for Rescaled {
 
 type Rescale = Arc<dyn Fn(i32) -> Style + Send + Sync>;
 
-/// Paints a look's caption and ? buttons, or its check box and radio button, `side` design px
-/// square at the style's scale.
+/// Caption and ? buttons, or a check box and radio button, of this side in design px.
 type ButtonSide = Arc<dyn Fn(i32) -> Vec<(Part, PartImage)> + Send + Sync>;
-/// Redraws a part's art ([`Style::with_parts_mapped`]).
 pub(crate) type MapPart = Arc<dyn Fn(Part, PartImage) -> PartImage + Send + Sync>;
-/// Paints the task pane's [`Part::TaskCollapseMark`] and [`Part::TaskExpandMark`] at a factor of
-/// their design size, at the style's scale ([`Style::with_task_marks`]).
+/// [`Part::TaskCollapseMark`] and [`Part::TaskExpandMark`] at a factor of their design size.
 type TaskMarks = Arc<dyn Fn(f64) -> Vec<(Part, PartImage)> + Send + Sync>;
 
-/// Paints a part `width` x `height` design px at the style's scale.
+/// Width and height in design px.
 type SizedPaint = Arc<dyn Fn(i32, i32) -> PartImage + Send + Sync>;
 
-/// Paints the tray arrow's frames so many design px larger than at 100% text, at the style's scale
-/// ([`Style::with_tray_arrow`]).
+/// Takes how many design px larger than at 100% text the frames are.
 type ArrowPaint = Arc<dyn Fn(i32) -> trayarrow::TrayArrowArt + Send + Sync>;
 
-/// A labelled Start button drawn afresh at any size ([`Style::with_start_pill`]).
 #[derive(Clone)]
 struct StartPill {
-    /// The room from the label's left to the button's end at 100% text, design px: it grows by
-    /// the text size, so the button keeps room for any face's label.
+    /// Design px from the label's left to the button's end at 100% text; it grows with the text, so
+    /// any face's label fits.
     label: i32,
     paint: SizedPaint,
 }
 
-/// Draws a look's client glass edges ([`crate::glass::frame::client_glass_edges`]): canvas,
-/// band, client height, state, scale.
+/// Canvas, band, client height, state, scale.
 pub(crate) type ClientGlassEdges = Arc<dyn Fn(&mut Canvas, Rect, i32, State, i32) + Send + Sync>;
 
-/// Paints an analog clock at `time` (hour 0..23, minute, second), its second hand only with
-/// `seconds`, `side` design px square, at scale `d`.
+/// `time` is (hour 0..23, minute, second); `side` is design px at scale `d`.
 pub(crate) type ClockPainter =
     fn(time: (u32, u32, u32), seconds: bool, side: i32, d: i32) -> Canvas;
 
-/// A part's art, painted the first time it is asked for; clones share it.
+/// Painted the first time it is asked for; clones share it.
 pub(crate) type Art = Arc<LazyLock<PartImage, Box<dyn FnOnce() -> PartImage + Send>>>;
 type Ink = Arc<LazyLock<Color, Box<dyn FnOnce() -> Color + Send>>>;
 
-/// The lit task buttons' art, painted the first time it is asked for; clones share it.
 type Spot = Arc<LazyLock<TaskSpot, Box<dyn FnOnce() -> TaskSpot + Send>>>;
 
 impl Style {
@@ -313,8 +297,7 @@ impl Style {
         self
     }
 
-    /// Caption buttons (and the ? box) that `paint` draws at any side, for a caption grown with the
-    /// text size ([`Style::at_button_side`]).
+    /// For a caption grown with the text size ([`Style::at_button_side`]).
     pub(crate) fn with_button_side(
         mut self,
         paint: impl Fn(i32) -> Vec<(Part, PartImage)> + Send + Sync + 'static,
@@ -323,8 +306,7 @@ impl Style {
         self
     }
 
-    /// A check box and radio button that `paint` draws at any side, for boxes grown with the text
-    /// size ([`Style::at_choice_side`]).
+    /// For boxes grown with the text size ([`Style::at_choice_side`]).
     pub(crate) fn with_choice_side(
         mut self,
         paint: impl Fn(i32) -> Vec<(Part, PartImage)> + Send + Sync + 'static,
@@ -333,9 +315,8 @@ impl Style {
         self
     }
 
-    /// This style with its check box and radio button `side` design px square, built once per
-    /// side and painted at first use; `None` when they already are or the style draws them at one
-    /// size only.
+    /// Built once per side and painted at first use; `None` when the boxes already are `side`
+    /// design px or the style draws them at one size only.
     pub fn at_choice_side(&self, side: i32) -> Option<Arc<Style>> {
         let paint = self.choice_side.clone()?;
         let own = self.part(Part::CheckBox)?;
@@ -354,8 +335,8 @@ impl Style {
         Some(st)
     }
 
-    /// A Start button that `paint` draws at any width and height, for a bar grown with the text
-    /// size ([`Style::with_text_size`]); `label` is the room its label has at 100% text.
+    /// For a bar grown with the text size ([`Style::with_text_size`]); `label` is the room its
+    /// label has at 100% text.
     pub(crate) fn with_start_pill(
         mut self,
         label: i32,
@@ -368,8 +349,7 @@ impl Style {
         self
     }
 
-    /// The task pane's fold marks drawn afresh at a factor of their size: a text size that grows
-    /// the icons grows them alike ([`Style::with_text_size`]).
+    /// For icons grown with the text size ([`Style::with_text_size`]).
     pub(crate) fn with_task_marks(
         mut self,
         paint: impl Fn(f64) -> Vec<(Part, PartImage)> + Send + Sync + 'static,
@@ -378,8 +358,7 @@ impl Style {
         self
     }
 
-    /// The Explorer bar's Close box drawn afresh at the size a text size grows it to
-    /// ([`Style::with_text_size`]).
+    /// For a bar grown with the text size ([`Style::with_text_size`]).
     pub(crate) fn with_bar_close(
         mut self,
         paint: impl Fn(i32, i32) -> PartImage + Send + Sync + 'static,
@@ -388,8 +367,8 @@ impl Style {
         self
     }
 
-    /// This style with its caption buttons `side` design px square, built once per side; `None`
-    /// when they already are or the style draws them at one size only.
+    /// Built once per side; `None` when the buttons already are `side` design px or the style draws
+    /// them at one size only.
     pub fn at_button_side(&self, side: i32) -> Option<Arc<Style>> {
         let paint = self.button_side.as_ref()?;
         let close = self.part(Part::CloseButton)?;
@@ -411,8 +390,8 @@ impl Style {
         Some(st)
     }
 
-    /// Whether [`Style::at_button_side`] would build `side` now: a side other than the metrics'
-    /// own, not built yet. Reads no art, so the host may ask on its loop.
+    /// Whether [`Style::at_button_side`] would build `side` now. Reads no art, so the host may ask
+    /// on its loop.
     fn builds_side(&self, side: i32) -> bool {
         self.button_side.is_some() && side != crate::frame::button_side(&self.metrics) && {
             let kept = lock(&self.sided.0);
@@ -420,8 +399,8 @@ impl Style {
         }
     }
 
-    /// This style built at scale `n`. A style already built at a scale above 1 builds again at
-    /// another, as a small control grown with the text asks for ([`crate::look::Paint::small`]).
+    /// A style already at a scale above 1 builds again at another, as a small control grown with
+    /// the text asks for ([`crate::look::Paint::small`]).
     pub fn at_scale(self: &Arc<Style>, n: i32) -> Arc<Style> {
         self.rebuilt_at(n).unwrap_or_else(|| self.clone())
     }
@@ -496,8 +475,7 @@ impl Style {
         })
     }
 
-    /// The art of `parts` a first draw at scale `n` would paint: those this style draws at `n`
-    /// and has not painted there yet. None when there is nothing to paint.
+    /// What a first draw of `parts` at scale `n` would paint; None when there is nothing.
     pub fn warm_parts(self: &Arc<Style>, n: i32, parts: &[Part]) -> Option<Warm> {
         let at_n = self.at_scale(n);
         let parts: Vec<Part> = (parts.iter().copied())
@@ -515,8 +493,7 @@ impl Style {
     }
 
     /// The caption buttons a first frame at scale `n` would build at `sides`
-    /// ([`crate::frame::caption_button_sides`]): those this style grows and has not built there
-    /// yet. None when there is nothing to build.
+    /// ([`crate::frame::caption_button_sides`]); None when there is nothing to build.
     pub fn warm_button_sides(self: &Arc<Style>, n: i32, sides: &[i32]) -> Option<Warm> {
         let at_n = self.at_scale(n);
         let sides: Vec<i32> = (sides.iter().copied())
@@ -533,15 +510,14 @@ impl Style {
         })
     }
 
-    /// Drops the styles [`Style::at_scale`] kept for the scales `keep` turns down.
+    /// Drops the scales `keep` turns down.
     pub fn keep_scales(&self, keep: impl Fn(i32) -> bool) {
         let mut kept = lock(&self.rescaled.0);
         kept.retain(|(n, _)| keep(*n));
     }
 
-    /// This style with its text at `pct` percent, which grows a layout by `text`, and the bar's
-    /// lines `grow` px taller: the caption text grows, and a Start pill ([`Style::with_start_pill`]) is drawn again `grow` px taller
-    /// and as much wider as its label's room grows, its label grown alike.
+    /// The layout grows by `text`, the bar's lines by `grow` px. A Start pill is drawn again that
+    /// much taller and as much wider as its label's room grows.
     pub fn with_text_size(self: &Arc<Style>, pct: u32, grow: i32, text: TextUnits) -> Arc<Style> {
         if pct == 100 {
             return self.clone();
@@ -640,7 +616,7 @@ impl Style {
         }
     }
 
-    /// The lit task buttons drawn by `paint`, which runs the first time they are asked for.
+    /// `paint` runs the first time the lit task buttons are asked for.
     pub fn with_painted_task_spot(
         mut self,
         paint: impl FnOnce() -> TaskSpot + Send + 'static,
@@ -713,8 +689,7 @@ impl Style {
         self
     }
 
-    /// The round tray arrow, drawn afresh as much larger as a text size grows the tray icons
-    /// ([`Style::with_text_size`]).
+    /// For tray icons grown with the text size ([`Style::with_text_size`]).
     pub(crate) fn with_tray_arrow(
         mut self,
         paint: impl Fn(i32) -> trayarrow::TrayArrowArt + Send + Sync + 'static,
@@ -833,8 +808,7 @@ impl Style {
         self.with_painted(part, move || img)
     }
 
-    /// `part` drawn by `paint`, which runs the first time the part is asked for:
-    /// a program draws only a few of the parts its style holds.
+    /// `paint` runs the first time the part is asked for: a program draws only a few of them.
     pub fn with_painted(
         mut self,
         part: Part,
@@ -845,8 +819,7 @@ impl Style {
         self
     }
 
-    /// `parts` drawn together by `paint`, which runs the first time any of them is
-    /// asked for and must yield each of them.
+    /// `paint` runs the first time any of `parts` is asked for and must yield each of them.
     pub fn with_painted_group(
         self,
         parts: &[Part],
@@ -866,8 +839,8 @@ impl Style {
         })
     }
 
-    /// Every part's art, and the art the style paints afresh at a size (caption buttons, check
-    /// boxes, the Start pill, fold marks), passed through `f` as it is painted.
+    /// `f` takes every part's art as it is painted, also what the style paints afresh at a size
+    /// (caption buttons, check boxes, the Start pill, fold marks).
     pub(crate) fn with_parts_mapped(mut self, f: MapPart) -> Style {
         for (part, art) in std::mem::take(&mut self.parts) {
             let f = f.clone();
@@ -909,12 +882,12 @@ impl Style {
         self.parts.get(&part).map(|art| LazyLock::force(art))
     }
 
-    /// `part`'s art itself, which a cache of pictures drawn from it holds as their key.
+    /// A cache of pictures drawn from it holds it as their key.
     pub(crate) fn part_art(&self, part: Part) -> Option<Art> {
         self.parts.get(&part).cloned()
     }
 
-    /// Every part this style draws, in no particular order.
+    /// In no particular order.
     pub fn part_keys(&self) -> impl Iterator<Item = Part> + '_ {
         self.parts.keys().copied()
     }
@@ -939,7 +912,7 @@ impl Style {
         self.with_picked_text_color(part, state, move || c)
     }
 
-    /// The text colour for `part` in `state`, picked by `pick` the first time it is asked for.
+    /// `pick` runs the first time the colour is asked for.
     pub fn with_picked_text_color(
         mut self,
         part: Part,
@@ -951,14 +924,12 @@ impl Style {
         self
     }
 
-    /// [`Style::with_text_color`] for each (part, state, colour).
     pub fn with_text_colors(self, inks: Vec<(Part, State, Color)>) -> Style {
         inks.into_iter().fold(self, |st, (part, state, c)| {
             st.with_text_color(part, state, c)
         })
     }
 
-    /// Every part and state this style gives a text colour of its own.
     pub(crate) fn text_color_keys(&self) -> Vec<(Part, State)> {
         self.text_colors.keys().copied().collect()
     }

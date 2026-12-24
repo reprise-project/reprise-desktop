@@ -1,14 +1,9 @@
-//! The colour picker: a loupe beside the point being picked on a still of
-//! the screens. The loupe is a black box, 110 x 132: a 9 x 9 grid of 12 px
-//! cells, one per device pixel of the still around the point, inside a 1 px
-//! frame, the centre cell ringed white inside black; under it a readout
-//! strip with a 15 px swatch of the centre pixel in a white ring and its
-//! `#RRGGBB` in white. It sits 20 px below right of the point, on the other
-//! side of each axis where it would leave the output.
+//! The colour picker: a loupe beside the point being picked on a still of the screens, each of its
+//! cells one device pixel. It sits below right of the point, on the other side of each axis where
+//! it would leave the output.
 //!
-//! The picker takes every pointer event: motion moves the point, a primary
-//! press picks the pixel under it, a secondary press cancels. Enter picks,
-//! Escape cancels and the arrow keys nudge the point a pixel.
+//! Motion moves the point, a primary press or Enter picks the pixel under it, a secondary press or
+//! Escape cancels, and the arrow keys nudge the point a pixel.
 
 use crate::access::{self, Tree};
 use crate::raster::{Canvas, Rect};
@@ -29,8 +24,8 @@ pub const H: i32 = W + READOUT_H;
 const BLACK: Color = Color::rgb(0, 0, 0);
 const WHITE: Color = Color::rgb(255, 255, 255);
 
-/// One output's picture as the picker opened: opaque ARGB, row-major,
-/// `width` x `height` device pixels showing `logical` px of output.
+/// One output as the picker opened: opaque ARGB, row-major, `width` x `height` device pixels
+/// showing `logical` px.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Still {
     pub logical: (i32, i32),
@@ -40,7 +35,7 @@ pub struct Still {
 }
 
 impl Still {
-    /// The device pixel logical (x, y) falls in, clamped into the still.
+    /// Clamped into the still.
     pub fn device_point(&self, (x, y): (i32, i32)) -> (i32, i32) {
         let along = |v: i32, logical: i32, device: u32| {
             let d = i64::from(v) * i64::from(device) / i64::from(logical.max(1));
@@ -52,14 +47,13 @@ impl Still {
         )
     }
 
-    /// Device pixel (x, y), clamped to the nearest edge.
+    /// Clamped to the nearest edge.
     pub fn pixel(&self, x: i32, y: i32) -> u32 {
         let x = x.clamp(0, self.width as i32 - 1) as usize;
         let y = y.clamp(0, self.height as i32 - 1) as usize;
         self.pixels[y * self.width as usize + x]
     }
 
-    /// The pixel under logical (x, y), clamped into the still.
     pub fn sample(&self, p: (i32, i32)) -> u32 {
         let (x, y) = self.device_point(p);
         self.pixel(x, y)
@@ -68,8 +62,7 @@ impl Still {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ColorPick {
-    /// The point being picked, in the overlay's logical px; None until
-    /// the pointer is over it or a key places it.
+    /// In the overlay's logical px; None until the pointer is over it or a key places it.
     point: Option<(i32, i32)>,
 }
 
@@ -78,7 +71,6 @@ pub enum Event {
     None,
     Redraw,
     Cancel,
-    /// Pick the pixel under this logical point.
     Pick((i32, i32)),
 }
 
@@ -92,7 +84,7 @@ impl ColorPick {
         Event::Redraw
     }
 
-    /// The pointer left the overlay: no loupe until it is back.
+    /// No loupe until the pointer is back.
     pub fn leave(&mut self) -> Event {
         self.point = None;
         Event::Redraw
@@ -107,8 +99,7 @@ impl ColorPick {
         }
     }
 
-    /// Keysym `sym` on an overlay of logical `size`. An arrow with no
-    /// point yet starts from the middle.
+    /// `size` is the overlay's, logical. An arrow with no point yet starts from the middle.
     pub fn key(&mut self, sym: u32, size: (i32, i32)) -> Event {
         let (dx, dy) = match sym {
             keysym::LEFT | keysym::KP_LEFT => (-1, 0),
@@ -138,7 +129,7 @@ pub struct Layout {
     pub label: Rect,
 }
 
-/// The loupe for `point` on an output of logical `size`, placed beside it.
+/// Beside `point` on an output of logical `size`.
 pub fn layout(point: (i32, i32), size: (i32, i32)) -> Layout {
     let place = |p: i32, len: i32, room: i32| {
         if p + GAP + len <= room {
@@ -155,7 +146,6 @@ pub fn layout(point: (i32, i32), size: (i32, i32)) -> Layout {
     ))
 }
 
-/// The parts of a loupe drawn at `loupe`.
 fn parts(loupe: Rect) -> Layout {
     let grid = Rect::new(loupe.x + 1, loupe.y + 1, CELL, CELL);
     let half = CELLS / 2;
@@ -192,8 +182,8 @@ fn color(argb: u32) -> Color {
     Color::rgb(r, g, b)
 }
 
-/// The loupe for logical point `p` of `still`, filling `c` (`W` x `H`
-/// logical, at any scale): a cell is a device pixel of the still at every scale.
+/// Fills `c` ([`W`] x [`H`] logical, at any scale): a cell is one device pixel of the still at
+/// every scale.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, px: u32, still: &Still, p: (i32, i32)) {
     let lay = parts(Rect::new(0, 0, W, H));
     let (cx, cy) = still.device_point(p);
@@ -213,9 +203,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, px: u32, still: &Still, p: (i32
     text.draw(c, lay.label, &hex(argb), false, WHITE, Align::Left, px);
 }
 
-/// The picker's `access` part: the loupe as a focused colour well named and valued by
-/// the pixel under the point as `#rrggbb` (AT-SPI shows a colour well's name, not its
-/// value). Nothing without a point.
+/// A focused colour well named and valued `#rrggbb`: AT-SPI shows a colour well's name, not its
+/// value.
 pub fn access(
     m: &ColorPick,
     still: &Still,
@@ -238,7 +227,7 @@ mod tests {
     use super::*;
     use crate::theme::FontConfig;
 
-    /// A `w` x `h` still whose pixel (x, y) is 0xff_00_yy_xx.
+    /// Pixel (x, y) is 0xff_00_yy_xx.
     fn ramp(logical: (i32, i32), w: u32, h: u32) -> Still {
         let pixels = (0..h)
             .flat_map(|y| (0..w).map(move |x| 0xff00_0000 | (y << 8) | x))
@@ -257,7 +246,6 @@ mod tests {
         let s = ramp((100, 50), 200, 100);
         assert_eq!(s.device_point((10, 5)), (20, 10));
         assert_eq!(s.sample((10, 5)), 0xff00_0a14);
-        // Past the edge clamps to it.
         assert_eq!(s.device_point((100, -3)), (199, 0));
         assert_eq!(s.pixel(-5, 500), 0xff00_6300);
     }
@@ -279,7 +267,6 @@ mod tests {
         );
     }
 
-    /// The count of pure white pixels in device rect `r` of `c`.
     fn lit(c: &Canvas, r: Rect) -> usize {
         let w = c.device_size().0 as i32;
         (r.y..r.bottom())
@@ -294,16 +281,15 @@ mod tests {
         let still = ramp((200, 190), 200, 190);
         let mut c = Canvas::new(W as u32, H as u32);
         draw(&mut c, &text, 11, &still, (40, 30));
-        // The frame is black; cell (0, 0) is the pixel 4 up and 4 left.
+        // Cell (0, 0) is the pixel 4 up and 4 left.
         assert_eq!(c.get(0, 0), 0xff00_0000);
         assert_eq!(c.get(1, 1), 0xff00_1a24);
         assert_eq!(c.get(1 + 8 * CELL + 11, 1 + 8 * CELL + 11), 0xff00_222c);
-        // The centre cell: white ring, black ring outside it, the point's
-        // pixel inside.
+        // The centre cell's rings, then the point's pixel inside.
         assert_eq!(c.get(49, 49), 0xffff_ffff);
         assert_eq!(c.get(48, 48), 0xff00_0000);
         assert_eq!(c.get(50, 50), 0xff00_1e28);
-        // The swatch: white ring round the point's pixel, on black.
+        // The swatch's ring, then the point's pixel.
         assert_eq!(c.get(4, 113), 0xffff_ffff);
         assert_eq!(c.get(5, 114), 0xff00_1e28);
         assert_eq!(c.get(3, 112), 0xff00_0000);
@@ -321,12 +307,11 @@ mod tests {
         let at = |x: i32, y: i32| c.pixels[(y * 2 * W + x) as usize];
         assert_eq!(c.device_size(), (220, 264));
         assert_eq!(at(1, 1), 0xff00_0000, "the frame is 2 device px");
-        // Logical (20, 15) is device (40, 30): cell (0, 0) is device (36, 26),
-        // 24 device px a side, the next cell the next device pixel.
+        // Logical (20, 15) is device (40, 30), so cell (0, 0) is device (36, 26).
         assert_eq!(at(2, 2), 0xff00_1a24);
         assert_eq!(at(25, 25), 0xff00_1a24);
         assert_eq!(at(26, 2), 0xff00_1a25);
-        // The centre cell: a 2 px white ring inside a 2 px black one.
+        // The centre cell's rings are 2 px each.
         assert_eq!(at(97, 97), 0xff00_0000);
         assert_eq!(at(98, 98), 0xffff_ffff);
         assert_eq!(at(99, 99), 0xffff_ffff);
@@ -341,7 +326,7 @@ mod tests {
     #[test]
     fn keys_nudge_pick_and_cancel() {
         let mut m = ColorPick::default();
-        // Enter with no point picks nothing; an arrow starts mid-output.
+        // An arrow with no point starts mid-output.
         assert_eq!(m.key(keysym::RETURN, (100, 50)), Event::None);
         assert_eq!(m.key(keysym::RIGHT, (100, 50)), Event::Redraw);
         assert_eq!(m.point(), Some((51, 25)));

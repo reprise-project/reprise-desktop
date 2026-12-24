@@ -1,6 +1,4 @@
-//! Mini views in Classic, Blue and Glass light and dark, at rest and with the pointer on them
-//! (close box shown), over a stand-in picture, written to
-//! `target/reprisekit-gallery-mini-view@<scale>.png`.
+//! Mini views at rest and with the pointer on them (close box shown), over a stand-in picture.
 
 use crate::interfaces;
 use reprisekit::controls::miniview;
@@ -34,7 +32,7 @@ fn looks() -> Vec<Theme> {
     out
 }
 
-/// A window's picture letterboxed into `r` as the host's would be: a light page with dark lines.
+/// A light page with dark lines, letterboxed into `r` as the host's would be.
 fn picture(c: &mut Canvas, r: Rect, s: i32) {
     let page = Rect::new(r.x, r.y + 8 * s, r.width, r.height - 16 * s);
     c.fill_rect(page, Color::rgb(0xF4, 0xF4, 0xF0));

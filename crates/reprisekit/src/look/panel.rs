@@ -1,8 +1,5 @@
-//! A panel floating over the desktop (the media keys' panel, the launcher)
-//! under a look with glass: the style's [`Part::PreviewFrame`] at the panel's
-//! size with its shadow, and white text over it, or under High Contrast the
-//! scheme's text over its face ([`ink`]). The host puts the blurred backdrop
-//! under the panel's rect, corners cut by [`PanelSpec::corner`].
+//! A panel floating over the desktop (the media keys' panel, the launcher) under a look with glass.
+//! The host puts the blurred backdrop under its rect, corners cut by [`PanelSpec::corner`].
 
 use super::Paint;
 use crate::raster::{Canvas, Insets};
@@ -17,7 +14,6 @@ pub fn in_contrast(p: &Paint) -> bool {
     p.look.style().is_some_and(|s| s.high_contrast)
 }
 
-/// The ink of text on a glass panel.
 pub fn ink(p: &Paint) -> Color {
     match in_contrast(p) {
         true => p.cs.button_text,
@@ -25,7 +21,7 @@ pub fn ink(p: &Paint) -> Color {
     }
 }
 
-/// [`ink`] for text that cannot be used, and for rules.
+/// For text that cannot be used, and for rules.
 pub fn dim_ink(p: &Paint) -> Color {
     match in_contrast(p) {
         true => p.cs.gray_text,
@@ -33,19 +29,19 @@ pub fn dim_ink(p: &Paint) -> Color {
     }
 }
 
-/// The style a panel in `theme` draws its glass with, and the panel's spec; None without glass.
+/// None in a look without glass.
 pub fn glass(theme: &Theme) -> Option<(&Style, PanelSpec)> {
     let style = theme.look.style()?;
     Some((style, style.glass?.panel))
 }
 
-/// How far a panel's canvas reaches past the panel at scale 1: the shadow under glass, else nothing.
+/// How far a panel's canvas reaches past it for its shadow, logical px.
 pub fn margin(theme: &Theme) -> Insets {
     glass(theme).map_or(Insets::ZERO, |(_, p)| p.shadow)
 }
 
-/// A `w`x`h` panel at scale `s` (logical): glass and shadow, with `body` drawn over the glass
-/// in panel coordinates on a clear canvas. The canvas reaches `spec.shadow` past the panel on each side.
+/// `w` and `h` are logical; `body` draws in panel coordinates on a clear canvas. The result reaches
+/// `spec.shadow` past the panel on each side.
 pub fn draw(
     style: &Style,
     spec: PanelSpec,
@@ -57,8 +53,8 @@ pub fn draw(
     paint(style, spec, (w, h), s, Part::PreviewFrame, false, body)
 }
 
-/// [`draw`] for a panel that is all text and must read over any backdrop: denser glass
-/// ([`Part::InkPanel`]) and the style's [`Style::panel_halo`] under everything `body` draws.
+/// [`draw`] for a panel that is all text: denser glass ([`Part::InkPanel`]) and the style's
+/// [`Style::panel_halo`] under `body`, so it reads over any backdrop.
 pub fn draw_inked(
     style: &Style,
     spec: PanelSpec,
@@ -95,7 +91,7 @@ fn paint(
     c
 }
 
-/// `ink` over a soft dark halo following its coverage, so white ink reads on a pale backdrop.
+/// `ink` over a soft dark halo, so white ink reads on a pale backdrop.
 fn haloed(ink: &Canvas, halo: TitleGlow, s: i32) -> Canvas {
     let (w, h) = (ink.width as usize, ink.height as usize);
     let coverage: Vec<u8> = ink.pixels.iter().map(|&px| (px >> 24) as u8).collect();
@@ -146,7 +142,6 @@ mod tests {
         crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
     }
 
-    /// `px` (premultiplied) laid over opaque white, as its grey level.
     fn over_white(px: u32) -> u32 {
         let a = px >> 24;
         let g = (px >> 8) & 0xFF;

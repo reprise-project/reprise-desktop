@@ -19,8 +19,8 @@ pub fn split_mnemonic(label: &str) -> (String, Option<usize>) {
     (out, mnemonic)
 }
 
-/// `s` as a label [`split_mnemonic`] reads back unchanged: every `&` doubled,
-/// so a file or program name never turns a letter into an access key.
+/// So a file or program name never turns a letter into an access key ([`split_mnemonic`] reads it
+/// back).
 pub fn escape_mnemonic(s: &str) -> String {
     s.replace('&', "&&")
 }

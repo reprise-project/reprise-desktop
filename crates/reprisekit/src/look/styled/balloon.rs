@@ -1,10 +1,5 @@
-//! A balloon drawn as a look's [`BalloonLook`] says: the bubble with its
-//! stepped corners, shaded fill, tail and shadow, and the close cross
-//! with its box under the pointer ([`Part::BalloonClose`]). The shadow is
-//! cast by the outline at the output scale; the bubble keeps its steps.
-//!
-//! Rects are device px, already scaled by `s`; the look's steps are drawn
-//! `s` px square.
+//! A balloon as a look's [`BalloonLook`] says. Rects are device px, already scaled by `s`; the
+//! look's corner steps are drawn `s` px square, and the shadow is cast at the output scale.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,9 +9,8 @@ use crate::shape;
 use crate::style::{BalloonLook, BalloonShadow, Part, State, Style};
 use crate::theme::Color;
 
-/// Where a bubble's tail goes: its straight side's column (device px),
-/// whether the tail widens to the right of it (else to the left), and
-/// whether it hangs under the bubble (else rises over it).
+/// `x` is the column of the straight side, device px; `right` widens the tail to its right, `down`
+/// hangs it under the bubble.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tail {
     pub x: i32,
@@ -30,9 +24,8 @@ fn fill_at(b: &BalloonLook, y: i32, h: i32, s: i32) -> Color {
     b.fill.0.toward(b.fill.1, k as u8)
 }
 
-/// How far the frame's outer edge stands in on logical row `y` of a
-/// bubble `h` rows tall, and where the frame ends on that row (the row
-/// nearer the edge's start, or the same for a straight row).
+/// On logical row `y` of a bubble `h` rows tall: how far the frame's outer edge stands in, and
+/// where the frame ends.
 fn row_edge(b: &BalloonLook, y: i32, h: i32) -> (i32, i32) {
     let n = b.corner.len() as i32;
     let at = |y: i32| -> i32 {
@@ -52,8 +45,7 @@ fn row_edge(b: &BalloonLook, y: i32, h: i32) -> (i32, i32) {
     (o, outer.max(o))
 }
 
-/// Draw `b`'s bubble filling `r` with its tail at `tail` and its shadow
-/// past `r`'s right and bottom edges.
+/// The bubble fills `r`; the shadow falls past `r`'s right and bottom edges.
 pub fn draw_bubble(b: &BalloonLook, c: &mut Canvas, r: Rect, tail: Tail, s: i32) {
     if let Some(sh) = &b.shadow {
         draw_shadow(b, sh, c, r, tail, s);
@@ -65,8 +57,6 @@ pub fn draw_bubble(b: &BalloonLook, c: &mut Canvas, r: Rect, tail: Tail, s: i32)
     for y in 0..h {
         let (o, end) = row_edge(b, y, h);
         let end = end.min(w / 2);
-        // The frame from the outer edge to `end` on either side, the
-        // fill between, one device row at a time.
         let row = Rect::new(r.x + o * s, r.y + y * s, (w - 2 * o) * s, s);
         for dy in 0..s {
             let fill = fill_at(b, y * s + dy, r.height, s);
@@ -78,9 +68,7 @@ pub fn draw_bubble(b: &BalloonLook, c: &mut Canvas, r: Rect, tail: Tail, s: i32)
         }
     }
 
-    // The tail: the frame row opens over its width less its two sides;
-    // row k past the frame keeps its straight side, the fill, and the 2 px
-    // slope closing in by one each row.
+    // Each row past the frame keeps the tail's straight side; its slope closes in by one.
     let (_, tail_w, tail_h) = b.tail;
     let tx = (tail.x - r.x) / s;
     let dir = if tail.right { 1 } else { -1 };
@@ -104,9 +92,9 @@ pub fn draw_bubble(b: &BalloonLook, c: &mut Canvas, r: Rect, tail: Tail, s: i32)
     }
 }
 
-/// `sh` cast by the bubble filling `r` and its tail: their coverage at device px, moved, blurred
-/// and laid in black from the outline's top-left to [`BalloonShadow::REACH`] past its right and
-/// bottom. The corners round over as many px as the look's corner has steps.
+/// The outline's coverage at device px, moved, blurred and laid in black, to
+/// [`BalloonShadow::REACH`] past its right and bottom. The corners round over as many px as the
+/// look's corner has steps.
 fn draw_shadow(b: &BalloonLook, sh: &BalloonShadow, c: &mut Canvas, r: Rect, tail: Tail, s: i32) {
     let unit = s * c.scale();
     let d = f64::from(unit);
@@ -119,8 +107,7 @@ fn draw_shadow(b: &BalloonLook, sh: &BalloonShadow, c: &mut Canvas, r: Rect, tai
         (dev.width + reach).max(0) as usize,
         (bottom - top).max(0) as usize,
     );
-    // The outline from the bubble's top-left, device px: the tail's straight side on its column,
-    // its far end `tail_w` along the bubble's edge, its one-px tip `tail_h` out.
+    // The outline from the bubble's top-left, device px.
     let (bw, bh) = (f64::from(dev.width), f64::from(dev.height));
     let side = f64::from(tail.x * c.scale() - dev.x);
     let (near, far) = match tail.right {
@@ -163,9 +150,7 @@ fn draw_shadow(b: &BalloonLook, sh: &BalloonShadow, c: &mut Canvas, r: Rect, tai
     c.blit_mask(dev.x, top, w, h, &mask, Color::rgb(0, 0, 0), true, clip);
 }
 
-/// What a balloon's shadow mask depends on: the bubble's device size, the tail's column from the
-/// bubble's left and its direction, the device px per design px, and the look's corner, tail and
-/// shadow.
+/// All a balloon's shadow mask depends on, in device px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ShadowKey {
     size: (i32, i32),
@@ -184,8 +169,8 @@ thread_local! {
     static SHADOWS: RefCell<Vec<(ShadowKey, Rc<[u8]>)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The mask `make` draws for `key`, kept for the last few keys since a balloon tip over a text
-/// field redraws with each key and caret blink.
+/// A balloon tip over a text field redraws with each key and caret blink, so the last few masks are
+/// kept.
 fn kept_mask(key: ShadowKey, make: impl FnOnce() -> Vec<u8>) -> Rc<[u8]> {
     SHADOWS.with_borrow_mut(|kept| {
         if let Some((_, m)) = kept.iter().find(|(k, _)| *k == key) {
@@ -200,8 +185,7 @@ fn kept_mask(key: ShadowKey, make: impl FnOnce() -> Vec<u8>) -> Rc<[u8]> {
     })
 }
 
-/// The close box `r` and its cross, each cross pixel `u` device px (the scale times the text's
-/// growth for small controls).
+/// `u` is the device px of one cross pixel: the scale times the text's growth for small controls.
 pub fn draw_close(st: &Style, b: &BalloonLook, c: &mut Canvas, r: Rect, hot: bool, s: i32, u: i32) {
     if hot && st.part(Part::BalloonClose).is_some() {
         st.draw(c, r, Part::BalloonClose, State::Hot, s);

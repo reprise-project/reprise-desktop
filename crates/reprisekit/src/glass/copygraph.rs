@@ -1,5 +1,5 @@
-//! The copy dialog's throughput graph: the rate across the put so far as a filled area in the
-//! glass colour over a faint grid, and a rule at the current rate.
+//! The copy dialog's throughput graph: the rate across the put so far, and a rule at the current
+//! rate.
 
 use super::Mode;
 use crate::copyart::{Graph, GraphLook};

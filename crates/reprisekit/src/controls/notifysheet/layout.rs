@@ -12,8 +12,7 @@ use crate::theme::{TextUnits, Theme};
 
 use super::{SheetContent, SheetLayout, notify_look};
 
-/// The parts every shape shares, design px at 100% text; the fonts, the heights that hold a
-/// line, the pill sizes and the text column grow with the text size ([`Grown`]).
+/// Design px at 100% text; [`Grown`] has those that grow with it.
 const APP_PX: u32 = 12;
 const BODY_PX: u32 = 14;
 const APP_H: i32 = 16;
@@ -57,7 +56,7 @@ struct Frame {
     /// The side of a round picture at `text`, pushing the title right of it. `None` puts the
     /// picture in the slot with the app icon as a badge.
     picture: Option<i32>,
-    /// The reply field's left; pills may reach the padding.
+    /// The reply field's left.
     row_x: i32,
 }
 
@@ -105,7 +104,7 @@ struct Grown {
     pills: Pills,
 }
 
-/// What a pill holds: its label font in device px, the rest design px.
+/// The font in device px, the rest design px.
 struct Pills {
     px: u32,
     h: i32,
@@ -150,7 +149,6 @@ pub fn sheet_layout(
     expanded: bool,
 ) -> Option<SheetLayout> {
     let look = notify_look(theme)?;
-    // A title that repeats the app line's name says nothing the line does not.
     let title = match c.title.trim() {
         t if t.is_empty() || t == c.app.trim() => "",
         _ => c.title,
@@ -172,16 +170,15 @@ fn app_line(c: &SheetContent) -> String {
     }
 }
 
-/// The pills right-aligned between `left` and `right` from `y`, design px, or with `reply` the
-/// reply field from `field_left` and its send pill. Pills that overrun the row wrap onto rows
-/// under it; the reply row stands on the first, the rows keeping the height the pills give them.
+/// The pills right-aligned in the row, wrapping onto rows under it, or with `reply` the field and
+/// its send pill on the first row, the rows keeping the height the pills give them.
 struct ActionRow {
     buttons: Vec<Rect>,
     labels: Vec<Option<Cut<'static>>>,
     more: Option<Rect>,
     field: Option<Rect>,
     send: Option<Rect>,
-    /// The rows' bottom, design px; `None` with neither pills nor a reply.
+    /// `None` with neither pills nor a reply.
     bottom: Option<i32>,
 }
 
@@ -237,8 +234,7 @@ fn action_row(
     row
 }
 
-/// Pill widths, design px: label plus padding, or for an action `icons` marks its icon plus
-/// padding.
+/// Design px: the label, or the icon of an action `icons` marks, plus padding.
 fn pill_widths(
     text: &TextRenderer,
     labels: &[&str],
@@ -379,10 +375,8 @@ fn column_layout(
     }
 }
 
-/// The Droplet at 100% text, design px: a capsule row of round slot, title and app line, one
-/// body line and the picture; expanded, the body wraps and the pills follow. A title too long
-/// for the head row wraps under the app line. Text taller than the slot makes the row taller,
-/// the slot, picture and close centred on it.
+/// The Droplet at 100% text, design px. A title too long for the head row wraps under the app line,
+/// and text taller than the slot makes the row taller, the slot, picture and close centred on it.
 const DROPLET_W: i32 = 360;
 const DROPLET_H: i32 = 68;
 const DROPLET_SLOT: i32 = 48;
@@ -393,7 +387,7 @@ const DROPLET_END: i32 = 34;
 const DROPLET_PICTURE_END: i32 = 16;
 const DROPLET_TITLE_PX: u32 = 15;
 const APP_GAP: i32 = 8;
-/// The title keeps at least this share of the head row from a long app line, fifths.
+/// The title's least share of the head row, in fifths.
 const TITLE_SHARE: i32 = 3;
 const DROPLET_PAD: i32 = 14;
 const DROPLET_OPEN_CLOSE_Y: i32 = 12;

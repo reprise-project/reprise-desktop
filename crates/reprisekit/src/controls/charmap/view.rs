@@ -1,6 +1,4 @@
-//! Character Map's window: the font and block pickers and the search over the grid, the
-//! picked character large with its name and code under it, and the characters to copy. The
-//! grid and the large character draw over the form's blank items.
+//! Character Map's window. The grid and the large character draw over the form's blank items.
 
 use super::{CharMap, Layout, code, layout, name};
 use crate::access::Tree;
@@ -38,7 +36,7 @@ const SEARCH_X: i32 = 322;
 const EDIT_H: i32 = 21;
 const GRID_Y: i32 = 70;
 const GRID_H: i32 = 268;
-/// The grid's least height when [`fit_height`] shortens it: four rows of cells at 100% and 150%.
+/// Four rows of cells at 100% and 150%, for [`fit_height`].
 const GRID_MIN: i32 = 88;
 const PREVIEW_Y: i32 = GRID_Y + GRID_H + 8;
 const PREVIEW_W: i32 = 52;
@@ -46,7 +44,7 @@ const COPY_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const COPY_LABEL_W: i32 = 112;
 const GAP: i32 = 6;
 
-/// The window with `fonts` to pick from (`font` picked) over `map`'s characters.
+/// `font` is the picked index of `fonts`.
 pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
     let right = CLIENT.0 - MARGIN;
     let fonts: Vec<&str> = fonts.iter().map(String::as_str).collect();
@@ -135,9 +133,8 @@ pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
     f
 }
 
-/// Shortens the grid so the window's rows fit a client `height` px tall at text size `u`, and
-/// moves what sits under the grid up with its edge; a taller client gives the rows back. The grid
-/// keeps [`GRID_MIN`].
+/// Shortens the grid, down to [`GRID_MIN`], so the window's rows fit a client `height` px tall, and
+/// moves what sits under it up. A taller client gives the rows back.
 pub fn fit_height(f: &mut Form, u: TextUnits, height: i32) {
     let most = GRID_H - GRID_MIN;
     let cut = (0..most)
@@ -166,8 +163,8 @@ pub fn follow(f: &mut Form, map: &CharMap) {
     f.set_text(CODE, &k);
 }
 
-/// Says which font has the most characters answering `map`'s search that this one lacks, and how
-/// many (`found`), or that none has any when the grid is empty too.
+/// Names the font with the most (`found`) matches this one lacks, or says none has any when the
+/// grid is empty too.
 pub fn say_others(f: &mut Form, map: &CharMap, found: Option<&(String, usize)>) {
     let said = match found {
         _ if map.query.trim().is_empty() => String::new(),
@@ -182,12 +179,11 @@ pub fn say_others(f: &mut Form, map: &CharMap, found: Option<&(String, usize)>) 
     f.set_text(OTHERS, &escape_mnemonic(&said));
 }
 
-/// The block the block list picks: `None` for all of them.
+/// `None` for all of them.
 pub fn picked_block(f: &Form) -> Option<usize> {
     f.combo_selected(BLOCK)?.checked_sub(1)
 }
 
-/// Adds `ch` to the end of the characters to copy.
 pub fn append(f: &mut Form, ch: char) {
     if let Some(Control::Edit { edit, .. }) = f.item_mut(TO_COPY).map(|i| &mut i.control) {
         edit.key(EditKey::End { select: false });
@@ -195,12 +191,11 @@ pub fn append(f: &mut Form, ch: char) {
     }
 }
 
-/// The grid's layout where the form placed it.
 pub fn grid_layout(f: &Form, cm: &crate::metrics::ControlMetrics) -> Option<Layout> {
     f.rect(GRID).map(|r| layout(r, cm))
 }
 
-/// Draws the form, the grid in `glyphs` and the picked character large.
+/// The picked character goes large in the preview.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_window(
     c: &mut Canvas,
@@ -223,7 +218,7 @@ pub fn draw_window(
     crate::controls::form::draw_popups(c, text, p, f, px);
 }
 
-/// The window's access part; returns the focused node.
+/// Returns the focused node.
 #[expect(clippy::too_many_arguments)]
 pub fn access_window(
     f: &Form,

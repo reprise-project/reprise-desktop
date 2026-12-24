@@ -1,16 +1,5 @@
-//! The rebar: the stack of bands Explorer hangs its menu bar, toolbar and
-//! address bar from.
-//!
-//! Each band is a line along its top ([`BAND_LINE`] rows) with its content
-//! under it, except the first band in a look whose
-//! [`RebarMetrics::first_line`] is off. The content sits
-//! [`RebarMetrics::band_top`] rows under the line (none in Classic).
-//! Explorer stacks three: the menu band 22 px tall, the toolbar band (30 px
-//! in Classic, 38 in Blue) and the address band 22 px, so the rebar is 80 px
-//! in Classic and 86 in Blue. Classic etches every line on `button_face`
-//! ([`crate::classic::rebar`]); a style with rebar parts draws its own
-//! background behind every band and its band line on the bands that wear one
-//! ([`crate::look::widgets::rebar`]). Band grippers are not drawn.
+//! The rebar: the stack of bands Explorer hangs its menu bar, toolbar and address bar from. Each
+//! band is a line ([`BAND_LINE`] rows) with its content under it. Band grippers are not drawn.
 
 use crate::look::Paint;
 use crate::look::widgets::rebar as widgets;
@@ -31,12 +20,10 @@ fn line_above(i: usize, m: &RebarMetrics) -> i32 {
     if i > 0 || m.first_line { BAND_LINE } else { 0 }
 }
 
-/// The rows above band `i`'s content: its line, then [`RebarMetrics::band_top`].
 fn above(i: usize, m: &RebarMetrics) -> i32 {
     line_above(i, m) + m.band_top
 }
 
-/// Each band's content rect inside `r`, top to bottom in `rb.bands` order.
 pub fn layout(rb: &Rebar, r: Rect, m: &RebarMetrics) -> Vec<Rect> {
     let mut y = r.y;
     rb.bands
@@ -59,7 +46,6 @@ pub fn height(rb: &Rebar, m: &RebarMetrics) -> i32 {
         .sum()
 }
 
-/// The background behind the whole stack, then the line along each band that wears one.
 pub fn draw(c: &mut Canvas, p: &Paint, rb: &Rebar, r: Rect) {
     let s = p.s;
     let m = p.look.controls_at_100().rebar;
@@ -72,9 +58,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, rb: &Rebar, r: Rect) {
     widgets::draw(c, p, r.scaled(s), &lines);
 }
 
-/// The line that closes the rebar off at `y`, from `x0` to `x1` (unscaled):
-/// Classic's etched line; nothing under a style whose rebar background runs
-/// to its own bottom edge.
+/// Unscaled px. Classic's alone: other looks' rebar background ends in its own edge.
 pub fn draw_closing_line(c: &mut Canvas, p: &Paint, x0: i32, x1: i32, y: i32) {
     let s = p.s;
     widgets::draw_closing_line(c, p, x0 * s, x1 * s, y * s);
@@ -94,7 +78,6 @@ mod tests {
     const HEIGHTS: [i32; 3] = [22, 30, 22];
     const HEIGHT: i32 = 80;
 
-    /// Blue's: no line on the menu band, a 38 px toolbar band, lines at 22 and 62.
     const BLUE_LINES: [i32; 2] = [22, 62];
     const BLUE_CONTENT: [i32; 3] = [0, 24, 64];
     const BLUE_HEIGHTS: [i32; 3] = [22, 38, 22];
@@ -138,9 +121,6 @@ mod tests {
         assert_eq!(height(&rb, &m), BLUE_HEIGHT);
     }
 
-    /// In Slate, Sapphire, Obsidian and Cobalt each band's content sits 2 px under
-    /// its line: the menu band at 2, the lines at 24 and 66, 92 px in all.
-    /// Ember keeps navy's bands.
     #[test]
     fn a_band_top_lowers_every_bands_content() {
         let rb = bands(BLUE_HEIGHTS);
@@ -167,7 +147,6 @@ mod tests {
         }
     }
 
-    /// Every line is a `shadow` row over a `white` one, full width.
     #[test]
     fn draw_etches_a_line_above_each_band() {
         let theme = Theme::default();
@@ -190,9 +169,6 @@ mod tests {
         assert_eq!(c.get(400, CONTENT[1]), cs.button_face.argb());
     }
 
-    /// Under Blue behind an 800 px folder window's three bands, the rebar
-    /// is the background, with the beige-over-white band line on the second
-    /// and third bands and none on the first (navy, olive green, silver, steel).
     #[test]
     fn blue_draws_its_background_and_band_lines() {
         const MARK: Color = Color::rgb(1, 2, 3);
@@ -227,7 +203,6 @@ mod tests {
         }
     }
 
-    /// Under Blue the closing line draws nothing; Classic etches it.
     #[test]
     fn the_closing_line_is_classics_alone() {
         const MARK: Color = Color::rgb(1, 2, 3);
@@ -244,7 +219,6 @@ mod tests {
         assert_eq!(c.get(20, 2), cs.button_hilight.argb());
     }
 
-    /// Blue's rebar at scale 2 is its scale-1 pixels doubled.
     #[test]
     fn blue_rebar_doubles_at_scale_2() {
         assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(

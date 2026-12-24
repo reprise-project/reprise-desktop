@@ -1,9 +1,7 @@
-//! Classic's 3D edges for the generated GTK theme ([`crate::toolkit`]): `gtk3.css` and `gtk4.css` with their
-//! placeholders filled in for a colour scheme, and the pictures they read (GTK3 reads no `data:` URLs, so
-//! they are files in `gtk-3.0/`). An edge is a stack of 1 px inset box shadows; each ring's bottom-right
-//! colour lies over its top-left one. GTK grows only its text with the text size, so the check boxes
-//! and radio buttons are drawn, and their nodes sized, with the text ([`TextUnits::len`]); the menu
-//! marks grow by its whole multiple ([`TextUnits::small`]), as Reprise's own menus do.
+//! Classic's 3D edges for the generated GTK theme ([`crate::toolkit`]): `gtk3.css` and `gtk4.css`
+//! filled in for a colour scheme, and the pictures they read (files, as GTK3 reads no `data:`
+//! URLs). GTK grows only its text with the text size, so check boxes, radio buttons and menu marks
+//! are drawn for it.
 
 use crate::art::glyph::Glyph;
 use crate::classic::trackbar::draw_thumb;
@@ -20,7 +18,7 @@ use crate::trackbar::{CHANNEL_Y, THUMB_H, THUMB_W};
 const RULES: &str = include_str!("gtk3.css");
 const GTK4_RULES: &str = include_str!("gtk4.css");
 
-/// GTK4 reads the pictures from the GTK3 half of the theme, beside its own `gtk-4.0/`.
+/// GTK4 reads the pictures of the GTK3 half of the theme.
 const GTK4_ASSETS: &str = "../gtk-3.0/assets";
 
 pub fn bevels(cs: &ColorScheme, u: TextUnits) -> String {
@@ -34,7 +32,7 @@ pub fn gtk4_bevels(cs: &ColorScheme, u: TextUnits) -> String {
     )
 }
 
-/// [`gtk4_bevels`] with each picture inline as a `data:` URL, for a sheet with no theme beside it.
+/// For a sheet with no theme beside it: each picture is inline as a `data:` URL.
 pub fn gtk4_inline_bevels(cs: &ColorScheme, u: TextUnits) -> String {
     let pictures = assets(cs, u);
     let url = |file: &str| {
@@ -66,7 +64,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// `rules` with each `%name%` naming one of `fills` replaced by its text; any other `%` stays.
+/// Replaces each `%name%` in `fills` with its text; any other `%` stays.
 fn filled(rules: &str, fills: &[(&str, String)]) -> String {
     let mut out = String::from("\n");
     let mut rest = rules;
@@ -98,7 +96,7 @@ const CHECK: i32 = 13;
 /// The radio menu item's dot inset in its check-sized node, so it sits where the check does.
 const BULLET_AT: i32 = 4;
 
-/// The placeholders' texts; `url` gives a picture file's URL.
+/// `url` gives a picture file's URL.
 fn fills(
     cs: &ColorScheme,
     url: &dyn Fn(&str) -> String,
@@ -122,7 +120,7 @@ fn fills(
         ("thin_raised", stack(&edge_rings(cs, EdgeStyle::ThinRaised))),
         ("thin_sunken", stack(&edge_rings(cs, EdgeStyle::ThinSunken))),
         ("etched", stack(&etched_rings(cs))),
-        // Greyed text as `greyed_passes` draws it: etched on a light face, `gray_text` on a dark one.
+        // As `greyed_passes`: etched on a light face, `gray_text` on a dark one.
         ("greyed", greyed_ink(cs).into()),
         ("greyed_etch", greyed_etch(cs).into()),
         (
@@ -132,7 +130,6 @@ fn fills(
                 (cs.button_shadow, cs.button_shadow),
             ]),
         ),
-        // The default button: a text-coloured ring round the raised edge.
         ("default", {
             let mut rings = vec![(cs.button_text, cs.button_text)];
             rings.extend(edge_rings(cs, EdgeStyle::ButtonRaised));
@@ -173,9 +170,8 @@ const SCALE_PAD: i32 = 12;
 /// 2 px shorter than its field's padded height, is odd too.
 const FIELD_H: i32 = 15;
 
-/// A scale thumb's size and margins at `k` times its 100% size: the pointed thumb's top lies
-/// [`CHANNEL_Y`] rows above the trough, as on the trackbar; a square thumb is centred on it. The
-/// side margins leave GTK a thumb at least 1 px long, which it draws at its full width.
+/// The pointed thumb's top lies [`CHANNEL_Y`] rows above the trough; a square thumb is centred on
+/// it. The side margins leave GTK a thumb at least 1 px long, which it draws at its full width.
 fn thumb_fills(k: i32) -> [(&'static str, String); 8] {
     let (w, h) = (k * THUMB_W, k * THUMB_H);
     let side = (w - 1) / 2;
@@ -275,7 +271,7 @@ fn rings_of(draw: impl FnOnce(&mut Canvas, Rect)) -> Vec<(Color, Color)> {
         .collect()
 }
 
-/// `rings` as a `box-shadow` list, innermost ring first, each ring's bottom-right after its top-left.
+/// Innermost ring first, each ring's bottom-right colour after its top-left.
 fn stack(rings: &[(Color, Color)]) -> String {
     rings
         .iter()
@@ -438,7 +434,7 @@ fn rgba_png(c: &Canvas) -> Vec<u8> {
     let mut enc = png::Encoder::new(&mut bytes, w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
-    // Writing a few hundred bytes into a Vec cannot fail.
+    // Writing into a Vec cannot fail.
     let mut wr = enc.write_header().expect("png header");
     wr.write_image_data(&rgba).expect("png data");
     wr.finish().expect("png end");
@@ -1043,8 +1039,6 @@ mod tests {
         );
     }
 
-    /// At 200% text the check boxes, radio buttons and menu marks are their 100% pictures doubled
-    /// pixel for pixel, in nodes twice as large; the arrows and the dither keep their size.
     #[test]
     fn at_200_percent_the_check_boxes_and_radios_double() {
         let cs = ColorScheme::default();
@@ -1174,7 +1168,6 @@ mod tests {
         crate::pins::check("classic/gtk_choices_150", &got);
     }
 
-    /// Decodes picture `name` of `files` into its width, height and straight RGBA bytes.
     fn decoded(files: &[(String, Vec<u8>)], name: &str) -> (u32, u32, Vec<u8>) {
         let bytes = &files.iter().find(|(n, _)| n == name).unwrap().1;
         let mut r = png::Decoder::new(std::io::Cursor::new(bytes))

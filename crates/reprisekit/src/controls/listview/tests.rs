@@ -2,7 +2,6 @@ use super::*;
 use crate::look::classic_paint;
 use crate::theme::{FontConfig, Theme};
 
-/// The header strip's top row, Name column's left edge, title ink start and sort arrow box.
 const HEADER_Y: i32 = 83;
 const COL0_X: i32 = 204;
 const TITLE_X: i32 = 210;
@@ -58,7 +57,6 @@ fn a_second_press_on_a_row_in_time_and_place_activates_it() {
     assert_eq!(press(&mut lv, x, y, 9200), None, "the background between");
 }
 
-/// The vertical bar answers page and thumb hits; `top_at` maps a dragged thumb back to a row.
 #[test]
 fn the_track_pages_and_the_thumb_drags() {
     let mut lv = view(40);
@@ -94,7 +92,7 @@ fn the_track_pages_and_the_thumb_drags() {
     );
 }
 
-/// With groups the bar counts slots, headers included; `top_at` stays within `max_top`.
+/// The bar counts slots, headers included.
 #[test]
 fn a_grouped_thumb_drags_to_rows_within_max_top() {
     let mut lv = view(20);
@@ -128,7 +126,6 @@ fn a_grouped_thumb_drags_to_rows_within_max_top() {
     assert_eq!(lv.top_at(&lay, thumb.y, 0), 12, "the thumb stays put");
 }
 
-/// `follow` scrolls a grouped list just far enough that the focused row and its header fit.
 #[test]
 fn follow_brings_a_grouped_row_just_into_view() {
     let mut lv = view(20);
@@ -332,7 +329,6 @@ fn render(lv: &ListView, r: Rect) -> (Canvas, Layout, Theme) {
     (c, lay, theme)
 }
 
-/// The sorted column's band is the window colour 8/255 toward the window text.
 #[test]
 fn the_sort_band_tints_the_schemes_window() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -356,7 +352,6 @@ fn the_sort_band_tints_the_schemes_window() {
     }
 }
 
-/// A group's rule fades into the window colour, so on a dark window its far end is dark.
 #[test]
 fn the_group_rule_fades_into_a_dark_window() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -443,7 +438,6 @@ fn layout_hits_and_scrolls() {
     );
 }
 
-/// Scrolled columns, highlight, rename box and check box stay inside the rows' box and header strip.
 #[test]
 fn scrolled_contents_stay_inside_the_body_and_header() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -558,8 +552,6 @@ fn columns_lay_out_grown_by_the_text_size() {
     assert_eq!(lv.columns[0].width, 120, "laying out keeps the 100% width");
 }
 
-/// A title or cell wider than its column widens it to show whole when drawn, a cell only up
-/// to the cap; columns that fit keep their width.
 #[test]
 fn columns_widen_to_their_titles_and_cells() {
     crate::pins::fonts();
@@ -584,8 +576,6 @@ fn columns_widen_to_their_titles_and_cells() {
     assert_eq!(lv.columns[0].width, 130, "held to the cap");
 }
 
-/// A column fitted to its title with the sort arrow gives the arrow's room back when the sort
-/// moves to another column, which takes the room for its own arrow.
 #[test]
 fn a_column_the_sort_leaves_gives_back_its_arrow_room() {
     crate::pins::fonts();
@@ -651,7 +641,6 @@ fn a_column_filled_beside_the_bar_leaves_a_scrolled_list_one_bar() {
     assert_eq!(lv.columns[1].width, 300 - 16 - 120);
 }
 
-/// A look with a 17 px scrollbar lays both bars 17 px thick; the body gives up 17 px to each.
 #[test]
 fn a_17_px_scrollbar_takes_17_px_off_the_body_each_way() {
     let mut lv = view(20);
@@ -670,8 +659,6 @@ fn a_17_px_scrollbar_takes_17_px_off_the_body_each_way() {
     assert_eq!(hb.bottom(), r.bottom() - 2);
 }
 
-/// A Blue list lays its bar 17 px thick with a 10 px thumb at least, draws the thumb on the rows
-/// `hit` answers Thumb on, and pages either side. Classic's thumb stays 8 px.
 #[test]
 fn a_blue_bar_is_drawn_where_it_is_hit() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -721,8 +708,6 @@ fn a_blue_bar_is_drawn_where_it_is_hit() {
     assert_eq!(classic.thumb_min, 8);
 }
 
-/// After scrolling to the far end, a widening list or narrowing column draws and hits as if
-/// scrolled to its new far end (0 once the columns fit): no blank past the last column.
 #[test]
 fn a_wider_list_holds_its_sideways_scroll_to_the_columns() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -826,7 +811,6 @@ fn resizing_a_column_grows_the_total_and_brings_the_hscroll() {
         lv.hit(&lay, hb.right() - 3, hb.y + 3),
         Hit::HBar(BarHit::Forward)
     );
-    // The track pages; the thumb reports its grab offset; dragging it to the end scrolls to the last page.
     let p = scrollbar_parts(
         hb,
         1,
@@ -875,8 +859,6 @@ fn both_bars_leave_each_other_room() {
     assert_eq!(c.get(sb.x + 3, hb.y + 3), theme.colors.button_face.argb());
 }
 
-/// Under Blue the header is 20 rows and the rows start right under it; the pointer's column draws
-/// lit, the held one sunk.
 #[test]
 fn a_blue_header_lights_the_column_the_pointer_is_on() {
     let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
@@ -959,8 +941,7 @@ fn the_sort_arrow_sits_after_the_title() {
     assert_eq!(c.get(ax, ay + arrow_h - 1), cs.button_face.argb());
 }
 
-/// A right-aligned 96 px column, sorted: the arrow ends where the unsorted title's ink did, 7 px
-/// short of the column's end, and the title ends its ink 10 px before the arrow.
+/// The arrow ends where the unsorted title's ink did, 7 px short of the column's end.
 #[test]
 fn a_right_aligned_sorted_column_puts_its_arrow_after_the_title() {
     crate::pins::fonts();
@@ -1048,9 +1029,6 @@ fn blue_header_inks(sort: Option<(usize, bool)>) -> Vec<(Vec<i32>, Vec<i32>)> {
         .collect()
 }
 
-/// Under Blue a sorted left-aligned title sits 3 px further in (ink from 9 to 12 px) with the arrow
-/// 10 px after its ink; a sorted right-aligned one stops its 9 px arrow against the column's 2 px
-/// divider (85..93 of 96) and ends its ink 10 px before it, at 74 (unsorted: 88).
 #[test]
 fn blue_sorted_titles_move_in_and_a_right_aligned_arrow_meets_the_divider() {
     crate::pins::fonts();
@@ -1284,8 +1262,6 @@ fn check_rect_sits_8_px_in_and_3_px_down() {
     );
 }
 
-/// At 150% and 200% the header, rows and group headers grow with the text; the check box
-/// keeps its 13 px, centred down its taller row, and a selected name's highlight fills the row.
 #[test]
 fn grown_text_grows_rows_and_group_headers() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -1401,8 +1377,6 @@ fn toggle_flips_a_row_and_reports_whether_it_could() {
     assert!(!lv.toggle(3), "row out of range");
 }
 
-/// A row's check box acts on release: the press holds it, a release over it toggles, a release
-/// after dragging off changes nothing, and dragging back on re-arms it.
 #[test]
 fn a_row_check_box_toggles_on_the_release_over_it() {
     use crate::pointer::Interaction;
@@ -1438,7 +1412,6 @@ fn a_row_check_box_toggles_on_the_release_over_it() {
     assert_eq!(lv.checks, Some(vec![false; 3]));
 }
 
-/// A held row box draws the Pressed frame with its old state; the release draws the new one at rest.
 #[test]
 fn a_held_blue_row_box_draws_pressed_and_ticks_on_the_release() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -1520,7 +1493,6 @@ fn group_headers_take_a_taller_row() {
     let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
     assert_eq!(lv.slots(), 6, "four rows and a header over each group");
     let at = |y: i32| lv.hit(&lay, 10, lay.body.y + y + 3);
-    // Slots down the body: a 31 px header, two rows, the second header, two more rows.
     assert_eq!(at(0), Hit::Background, "the first group's header");
     assert_eq!(at(GROUP_H), Hit::Row(0));
     assert_eq!(at(GROUP_H + ROW_H), Hit::Row(1));
@@ -1559,7 +1531,6 @@ fn group_headers_take_a_taller_row() {
 
 #[test]
 fn a_borderless_list_lays_out_on_the_rect() {
-    // A borderless list puts the header and body on the rect's own top and left.
     let mut lv = view(4);
     lv.frame = false;
     let r = Rect::new(20, 30, 300, 200);
@@ -1594,7 +1565,6 @@ fn a_group_header_is_bold_over_the_gradient_rule() {
         .find(|&x| c.get(x, mid) == cs.window_text.argb())
         .expect("the title's ink");
     assert_eq!(ink, lay.body.x + GROUP_TEXT_X, "inks 14 px in");
-    // The rule from that edge: three pixels at 0, 150 and 300 px in.
     let ly = lay.body.y + GROUP_RULE_Y;
     assert_eq!(c.get(lay.body.x, ly), LINE_LEFT.argb(), "the left end");
     assert_eq!(c.get(lay.body.x + 150, ly), LINE_MID.argb(), "half way");
@@ -1691,10 +1661,9 @@ fn a_header_at_the_top_pushes_its_own_rows_down() {
         lv.edit_rect(&lay, 1, &text, px).y,
         lay.body.y + GROUP_H + ROW_H
     );
-    // Focus scrolls one row sooner than without the header.
     lv.select(Some(4), &lay);
     assert_eq!(lv.top, 1, "row 4 sits below the header at top 0");
-    // Scrolled past the group's start the header is gone: row 4 is three slots down, row 0 one above.
+    // Past the group's start its header is gone.
     assert_eq!(lv.edit_rect(&lay, 4, &text, px).y, lay.body.y + 3 * ROW_H);
     assert_eq!(lv.edit_rect(&lay, 0, &text, px).y, lay.body.y - ROW_H);
 }
@@ -1706,7 +1675,6 @@ fn render_listview() {
     crate::raster::write_preview(&c, "listview-preview.png");
 }
 
-/// The bar part the host lights draws its Blue Hot frame, a held one Pressed; `Hit::bar` names it.
 #[test]
 fn a_blue_lists_lit_bar_part_draws_hot_or_pressed() {
     use crate::classic::widgets::{Axis, ScrollHit};
@@ -1781,8 +1749,7 @@ impl Rows for Shares {
 
 use crate::pins::fnv;
 
-/// A bar cell fills its share of the cell less 6 px each side (to a whole Classic block), 3 px
-/// clear above and below, in every look and at scale 2.
+/// Classic fills the bar in whole blocks, so the widths have some slack.
 #[test]
 fn a_bar_cell_fills_its_share_in_every_look_and_scale() {
     use crate::interface::Interface;
@@ -1853,10 +1820,6 @@ fn tree_rows_grow_their_icon_column_with_the_text() {
     }
 }
 
-/// Draws icon rows ([`IconRows`]) in each look at 100-200% text, scale 1 and 2: the icon column
-/// grows with the text, each icon stands whole in its row, the name starts 2 px past it with no
-/// ink before it, and no line's ink is cut. A plain `Vec<Row>` keeps the 100% column and icon
-/// rows given no icons keep none. Hashes each list at 200%.
 #[test]
 fn icon_rows_grow_their_icons_with_the_text_and_names_clear_them() {
     use crate::interface::Interface;
@@ -1960,8 +1923,6 @@ fn icon_rows_grow_their_icons_with_the_text_and_names_clear_them() {
     crate::pins::check("controls/listview_icons_200", &hashes);
 }
 
-/// A held Classic title is flat in a shadow outline with its title a pixel down and right, sorted
-/// or not; the arrow follows the title. Pinned at rest, sorted, held and held sorted, at scale 1 and 2.
 #[test]
 fn a_classic_header_draws_its_held_and_sorted_titles_at_both_scales() {
     crate::pins::fonts();
@@ -1986,7 +1947,6 @@ fn a_classic_header_draws_its_held_and_sorted_titles_at_both_scales() {
             c
         };
         let head = lay.header.scaled(s);
-        // Name's title button: its top-left corner and the first title ink column.
         let ink = |c: &Canvas| {
             (head.x..head.x + 60 * s)
                 .find(|&x| (head.y..head.bottom()).any(|y| c.get(x, y) == cs.button_text.argb()))
@@ -2071,7 +2031,7 @@ fn icon_rows_given_no_icons_set_their_names_past_no_icon_column() {
     assert_eq!(name.x, lay.body.x + ICON_X, "the name box 2 px in");
 }
 
-/// Each interface's dark theme, and its light one: Classic in its dark colour scheme.
+/// Classic's dark theme is its dark colour scheme.
 fn dark_and_light(i: crate::interface::Interface) -> [(Theme, bool); 2] {
     let glass = crate::glass::Settings::default();
     let theme = |dark| {
@@ -2410,9 +2370,6 @@ fn collapse_scrolls_an_expander_scrolled_out_sideways_back_in_and_lands_on_it() 
     assert!(!lv.reveal(0, &lay), "an expander in view stays put");
 }
 
-/// The tree sample with an icon per row in each look at scale 1 and 2: a branch's cell holds its
-/// expander (Classic's 9 px box with its plus only while closed), a leaf's cell stays clear and a
-/// leaf's icon lines up with its branch siblings'.
 #[test]
 fn a_tree_draws_expanders_and_indents_down_the_first_column() {
     use crate::interface::Interface;
@@ -2534,8 +2491,7 @@ fn a_list_with_check_boxes_draws_no_tree() {
     );
 }
 
-/// Name 60, Size 40, Type 50 and Date 50 wide, column moves on: their edges sit at x 62, 102,
-/// 152 and 202 inside the 2 px frame.
+/// The columns' edges sit at x 62, 102, 152 and 202, inside the 2 px frame.
 fn movable() -> ListView {
     ListView {
         columns: vec![
@@ -2853,8 +2809,7 @@ fn the_header_is_a_group_of_column_headers_in_their_order() {
     headers(&lv);
 }
 
-/// Pinned per look at scale 1 and 2: Size dragged over Type, and dragged where it would stay,
-/// which draws no mark.
+/// Size dragged over Type, and to where it would stay, which draws no mark.
 #[test]
 fn a_title_held_for_a_move_draws_its_ghost_and_drop_mark_in_every_look() {
     use crate::interface::Interface;
@@ -2924,8 +2879,7 @@ fn a_title_held_for_a_move_draws_its_ghost_and_drop_mark_in_every_look() {
     crate::pins::check("controls/listview_header_move", &pins);
 }
 
-/// A window draws on a canvas that carries its scale, the paint at scale 1: the ghost and the
-/// mark land in device pixels there too.
+/// A window draws on a canvas that carries its scale, the paint at scale 1.
 #[test]
 fn a_title_held_for_a_move_draws_on_a_canvas_at_scale_2() {
     crate::pins::fonts();
@@ -2962,7 +2916,6 @@ fn a_scroll_leaves_no_row_hot_until_the_pointer_moves() {
     assert_eq!(lv.hot, Some(3));
 }
 
-/// Greyed rows of a name and a detail.
 #[derive(Default)]
 struct GreyedRows;
 
@@ -3056,8 +3009,6 @@ fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
     crate::pins::check("controls/listview_glass_greyed_on_selection", &got);
 }
 
-/// Without the keyboard a pick greys to the face colour, unless the scheme's face is its window
-/// colour: there it keeps the highlight.
 #[test]
 fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
     let text = TextRenderer::load(&FontConfig::default());

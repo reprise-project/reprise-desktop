@@ -1,5 +1,4 @@
-//! A task button's progress in Glass: a soft green fill behind the icon and label, growing from
-//! the left; amber while paused.
+//! A task button's progress in Glass: a fill behind the icon and label, amber while paused.
 
 use crate::raster::Canvas;
 use crate::shape::{self, mix, premul};
@@ -10,7 +9,7 @@ const INSET: f64 = 2.0;
 const RADIUS: f64 = 3.0;
 const GREEN: [Color; 2] = [Color::rgb(0x9C, 0xF0, 0x7C), Color::rgb(0x2F, 0xA8, 0x3C)];
 const AMBER: [Color; 2] = [Color::rgb(0xFF, 0xE0, 0x7A), Color::rgb(0xE0, 0x96, 0x12)];
-/// The fill's opacity at its top and bottom rows.
+/// At the top and bottom rows.
 const ALPHA: [u8; 2] = [0x58, 0xA8];
 
 pub(super) fn paint(p: &TaskProgress, _: &ColorScheme, w: i32, h: i32, d: i32) -> Canvas {

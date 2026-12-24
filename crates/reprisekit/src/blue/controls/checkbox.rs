@@ -1,12 +1,7 @@
-//! The check box's [`Part::CheckBox`] atlas: twelve 13x13 frames, Unchecked,
-//! Checked and Mixed in turn, each Normal, Hot, Pressed, Disabled.
-//!
-//! A 1 px rim round a diagonally shaded well. Hot adds a 2 px inner band
-//! round a flat core. Disabled has a grey rim and a flat well, or a clear
-//! one where the scheme's greyed face has no fill (silver). The tick has
-//! 45 degree edges; the mixed mark is a 7x7 square 3 px in. A box grown with
-//! the text ([`sided`]) keeps the rim and band widths; the tick and the mixed
-//! square grow with it.
+//! The check box's [`Part::CheckBox`] atlas: a 1 px rim round a diagonally shaded well. Hot adds a
+//! 2 px inner band round a flat core. Disabled has a flat well, or a clear one where the scheme's
+//! greyed face has no fill (silver). A box grown with the text ([`sided`]) keeps the rim and band
+//! widths; the tick and the mixed square grow with it.
 
 use crate::blue::Tone;
 use crate::blue::scheme::{CheckBoxFaces, Face, Grad};
@@ -18,15 +13,15 @@ const BOX: i32 = 13;
 
 const HOT_BAND: i32 = 2;
 
-/// The tick's and the mixed square's inset and side in a box `side` px square: 3 and 7 in a
-/// 13 px box, the inset rounded so the mark stays centred.
+/// Inset and side in a box `side` px square: 3 and 7 in a 13 px box. The inset is rounded so the
+/// mark stays centred.
 fn mark_square(side: i32) -> (i32, i32) {
     let at = (6 * side + 13) / 26;
     (at, side - 2 * at)
 }
 
-/// The tick's outline in design px in a box `side` px square: a short left arm and a long right
-/// arm, each column a whole number of px tall (3 in a 13 px box).
+/// In design px in a box `side` px square, each column a whole number of px tall (3 in a 13 px
+/// box).
 fn tick(side: i32) -> [(f64, f64); 6] {
     let (at, t) = mark_square(side);
     let h = (3 * t + 3) / 7;
@@ -45,17 +40,15 @@ fn tick(side: i32) -> [(f64, f64); 6] {
 
 const CHECKS: [Check; 3] = [Check::Unchecked, Check::Checked, Check::Mixed];
 
-/// This control's parts in `v`'s colours at `d` device pixels per design pixel.
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     vec![(Part::CheckBox, check_box(v, d))]
 }
 
-/// `v`'s twelve frames at `d` stacked top to bottom, in [`PartImage::new_check`] order.
+/// Stacked top to bottom, in [`PartImage::new_check`] order.
 fn check_box(v: Tone, d: i32) -> PartImage {
     sided(v, BOX, d)
 }
 
-/// [`check_box`] `side` design px square.
 pub(super) fn sided(v: Tone, side: i32, d: i32) -> PartImage {
     let faces = &v.scheme().check_box;
     let frames: Vec<Frame> = CHECKS
@@ -171,8 +164,8 @@ pub(super) struct Well {
 }
 
 impl Well {
-    /// The well a face's `down` spans over a 13 px part; None where no stop falls there (a clear
-    /// well). A grown part takes the same colours.
+    /// None where no stop of `down` falls over the well (a clear well). A grown part takes the same
+    /// colours.
     pub(super) fn of(down: Grad, inset: i32) -> Option<Well> {
         let (first, last) = (inset, BOX - 1 - inset);
         let at = |v: i32| (v as f32 + 0.5) / BOX as f32;
@@ -192,7 +185,6 @@ impl Well {
         })
     }
 
-    /// The well's shade at the design-px centre `cx`, `cy` of a part `side` px square.
     pub(super) fn diagonal(&self, cx: f64, cy: f64, side: i32) -> Px {
         let (a, b) = (f64::from(self.inset), f64::from(side - 1 - self.inset));
         let u = (cx - a + cy - a) / (2.0 * (b - a));
@@ -242,7 +234,6 @@ mod tests {
         }
     }
 
-    /// The rim is the face's rim all round; the box is opaque except where a greyed face has no well.
     #[test]
     fn the_rim_is_the_faces_and_only_a_bare_greyed_well_is_clear() {
         for v in Tone::ALL {
@@ -283,7 +274,6 @@ mod tests {
         );
     }
 
-    /// The tick has solid pixels on both arms at d = 1 and soft edges at d = 2; the mixed square spans (3, 3) to (9, 9).
     #[test]
     fn the_tick_is_solid_at_1_and_smooth_at_2() {
         for v in Tone::ALL {

@@ -24,7 +24,6 @@ fn laser() -> Options {
     }
 }
 
-/// Two-sided and colour only, the rows packed under the note.
 fn two_kinds() -> Options {
     Options {
         quality: Setting::default(),

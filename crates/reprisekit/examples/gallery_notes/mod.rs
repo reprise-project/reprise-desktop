@@ -1,5 +1,4 @@
-//! Sticky notes in every colour under Classic, Blue and Glass, the first with its New button lit
-//! and the second with Delete held, written to `target/reprisekit-gallery-notes@<scale>.png`.
+//! Sticky notes in every colour, the first with its New button lit, the second with Delete held.
 
 use crate::interfaces;
 use reprisekit::controls::multiedit::{self, MultiEdit, View};

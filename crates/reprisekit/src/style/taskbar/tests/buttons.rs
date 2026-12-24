@@ -1,6 +1,5 @@
 use super::*;
 
-/// A task's progress lands inside its own button, under the label, in Blue and Glass.
 #[test]
 fn a_tasks_progress_draws_inside_its_button() {
     use crate::taskbar::{TaskProgress, TaskRow};
@@ -89,7 +88,6 @@ fn blue_and_glass_progress_painters_draw_nan_as_an_empty_bar() {
     }
 }
 
-/// An unread count lands in its button's top-right corner, its numerals white, in Blue and Glass.
 #[test]
 fn a_tasks_badge_draws_in_its_buttons_corner() {
     use crate::taskbar::{BADGE_INSET, TaskRow};

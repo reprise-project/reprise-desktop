@@ -1,8 +1,7 @@
-//! A command bar: a pale band of text commands for what is selected, Views, the preview
-//! pane's toggle and a help mark at its right end. A command lights a box under the pointer and
-//! while held or its menu is open; the keyboard's command takes a focus mark. The commands that
-//! do not fit fold, last first, into a » menu at the end of the left run; the right end always
-//! shows. The help mark is drawn and inert, from the style's art (none in Classic).
+//! A command bar: text commands for what is selected, then Views, the preview pane's toggle and a
+//! help mark at the right end. Commands that do not fit fold, last first, into a » menu; the right
+//! end always shows. The help mark is drawn and inert, and comes from the style's art (none in
+//! Classic).
 
 use crate::access::{self, Tree, accesskit};
 use crate::art::cmdglyph::{self, CmdGlyph};
@@ -19,45 +18,40 @@ use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 use accesskit::{NodeId, Role};
 
-/// The bar's height and a command box's at 100% text; both grow with the text.
+/// At 100% text; both grow with the text.
 pub const HEIGHT: i32 = 31;
 pub const BOX_H: i32 = 24;
-/// From the bar's top to a box's.
 const BOX_TOP: i32 = 3;
-/// From the bar's left edge to the first box, and from the last box to its right edge.
+/// From the bar's edges to the first and the last box.
 const LEAD: i32 = 3;
 const TRAIL: i32 = 12;
-/// From a box's edge to its label; the left boxes sit side by side.
+/// From a box's edge to its label.
 const PAD: i32 = 15;
 /// The least room between the left run and the right end, and between Views and the help mark.
 const CLEAR: i32 = 8;
-/// A drop arrow: 7 x 4, 6 px after the label. Views' drop part is 16 wide.
 const ARROW_W: i32 = 7;
 const ARROW_H: i32 = 4;
 const ARROW_GAP: i32 = 6;
+/// Views' drop part; a split command's is [`SPLIT_DROP_W`].
 const DROP_W: i32 = 16;
-/// A split command's main part ends this far past its label, and its drop part holds the arrow
-/// centred, so the arrow sits [`ARROW_GAP`] after the label as a menu command's does.
+/// A split command's main part ends this far past its label. Its drop part centres the arrow, which
+/// so sits [`ARROW_GAP`] after the label as a menu command's does.
 const SPLIT_GAP: i32 = 3;
 const SPLIT_DROP_W: i32 = ARROW_W + 2 * (ARROW_GAP - SPLIT_GAP);
-/// The » mark (two chevrons, 8 x 6) and its box's width.
+/// The » mark and its box's width.
 const MORE_MARK: (i32, i32) = (8, 6);
 const MORE_W: i32 = 25;
-/// The Views icon's box and the help mark's; both icons are 16 px.
 const VIEWS_W: i32 = 22;
 const HELP_W: i32 = 25;
-/// The preview pane toggle's box; its glyph is 16 px too.
 const PANE_W: i32 = 25;
 const ICON: i32 = 16;
-/// The keyboard's focus rectangle sits this far inside a command's box.
+/// How far inside a command's box the focus rectangle sits.
 const FOCUS_INSET: i32 = 3;
 
-/// What pressing a command does beyond running it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drop {
-    /// It runs its command.
     None,
-    /// The whole command opens a menu, shown by an arrow after its label.
+    /// The whole command opens a menu.
     Menu,
     /// The label runs the command; a drop part after it opens a menu of alternatives.
     Split,
@@ -102,7 +96,7 @@ impl Item {
 pub enum RightItem {
     /// The icon cycles the view modes; its arrow opens their list.
     Views,
-    /// Shows or hides the preview pane; held down while it shows ([`Commandbar::pane_shown`]).
+    /// Held down while the pane shows ([`Commandbar::pane_shown`]).
     PreviewPane,
     Help,
     /// A gap this many px wide that the host draws its own control into ([`Layout::room`]),
@@ -110,7 +104,6 @@ pub enum RightItem {
     Room(i32),
 }
 
-/// A part of the bar a press or a key lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Item(usize),
@@ -127,17 +120,16 @@ pub enum Hit {
 pub struct Commandbar {
     pub left: Vec<Item>,
     pub right: Vec<RightItem>,
-    /// The part under the pointer.
     pub hot: Option<Hit>,
     /// The part held, or whose menu is open.
     pub pressed: Option<Hit>,
     /// The part the keyboard is on while the bar has the focus.
     pub focus: Option<Hit>,
-    /// The preview pane shows: its toggle is drawn checked.
+    /// The toggle is then drawn checked.
     pub pane_shown: bool,
 }
 
-/// Keys the bar takes while it has the focus.
+/// Taken while the bar has the focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Prev,
@@ -146,35 +138,33 @@ pub enum Key {
     Last,
     /// Enter or Space.
     Activate,
-    /// Down, or Alt+Down: a part's menu.
+    /// Down or Alt+Down.
     Drop,
 }
 
-/// A shown left command's box, and its drop part's when it is a split command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slot {
     pub main: Rect,
     pub drop: Option<Rect>,
 }
 
-/// Where each part of a [`Commandbar`] lies, in the bar's own px.
+/// In the bar's own px.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub bar: Rect,
-    /// One per shown left command, from the first: the rest are folded into [`Layout::more`].
+    /// One per shown left command; the rest are folded into [`Layout::more`].
     pub items: Vec<Slot>,
     pub more: Option<Rect>,
     /// The Views icon's box and its arrow's.
     pub views: Option<(Rect, Rect)>,
     pub pane: Option<Rect>,
     pub help: Option<Rect>,
-    /// The [`RightItem::Room`] gap, the bar's full height; None when the bar is too narrow for it.
+    /// The bar's full height; None when the bar is too narrow for it.
     pub room: Option<Rect>,
 }
 
 impl Commandbar {
-    /// Shows `left` in place of the commands there were, keeping the keyboard on the part it was on
-    /// when that part is still there, else on the first.
+    /// Keeps the keyboard on the part it was on when that is still there, else on the first.
     pub fn set_left(&mut self, left: Vec<Item>) {
         let n = left.len();
         self.left = left;
@@ -193,9 +183,7 @@ impl Commandbar {
         }
     }
 
-    /// The parts the keyboard steps through, in order: the shown commands that are live, », Views,
-    /// the preview pane's toggle.
-    /// The help mark is left out: it does nothing.
+    /// Where the keyboard stops, in order. The help mark is left out: it does nothing.
     pub fn stops(&self, l: &Layout) -> Vec<Hit> {
         let mut out: Vec<Hit> = (self.left.iter().zip(&l.items).enumerate())
             .filter(|(_, (item, _))| item.enabled)
@@ -207,9 +195,8 @@ impl Commandbar {
         out
     }
 
-    /// Moves the keyboard by `k`, or answers it with the part to act on: [`Hit::Item`] of a
-    /// [`Drop::Menu`] command, [`Hit::ItemDrop`], [`Hit::More`] and [`Hit::ViewsDrop`] ask for a
-    /// menu. `None` when the key moved the focus or does nothing here.
+    /// Moves the keyboard by `k`, or returns the part to act on: [`Hit::Item`] of a [`Drop::Menu`]
+    /// command, [`Hit::ItemDrop`], [`Hit::More`] and [`Hit::ViewsDrop`] ask for a menu.
     pub fn key(&mut self, k: Key, l: &Layout) -> Option<Hit> {
         let stops = self.stops(l);
         let at = self.focus.and_then(|f| stops.iter().position(|&s| s == f));
@@ -246,13 +233,12 @@ impl Commandbar {
         }
     }
 
-    /// The left commands folded into the » menu, as indices into [`Commandbar::left`].
+    /// The commands in the » menu, as indices into [`Commandbar::left`].
     pub fn folded(&self, l: &Layout) -> std::ops::Range<usize> {
         l.items.len()..self.left.len()
     }
 }
 
-/// The bar's height where text grows by `cm.text`.
 pub fn height(cm: &ControlMetrics) -> i32 {
     cm.text.len(HEIGHT)
 }
@@ -268,9 +254,8 @@ fn item_width(item: &Item, text: &TextRenderer, px: u32, cm: &ControlMetrics) ->
     }
 }
 
-/// Lays `bar` out in `r`: the right end first, from its right edge, then the left commands from
-/// its left edge while they fit; when one does not, it and those after it fold into » after the
-/// last that fits.
+/// The right end first, then the left commands while they fit; the first that does not and those
+/// after it fold into ».
 pub fn layout(
     bar: &Commandbar,
     r: Rect,
@@ -352,8 +337,7 @@ pub fn layout(
     }
 }
 
-/// The part under (`x`, `y`): a box's columns over the bar's whole height. A greyed command is no
-/// part.
+/// A box's columns count over the bar's whole height; a greyed command is no part.
 pub fn hit(bar: &Commandbar, l: &Layout, x: i32, y: i32) -> Option<Hit> {
     if !l.bar.contains(x, y) {
         return None;
@@ -387,9 +371,7 @@ pub fn hit(bar: &Commandbar, l: &Layout, x: i32, y: i32) -> Option<Hit> {
     l.help.filter(|&r| across(r)).map(|_| Hit::Help)
 }
 
-/// The box state `part` draws in: Pressed while held or its menu is open, Hot under the pointer,
-/// Focused under the keyboard. A split command lights both its parts while either is hot, as
-/// does Views.
+/// A split command lights both its parts while either is hot, as does Views.
 fn state_of(bar: &Commandbar, part: Hit, twin: Option<Hit>) -> State {
     let either = |h: Option<Hit>| h.is_some_and(|h| h == part || Some(h) == twin);
     if bar.pressed == Some(part) {
@@ -403,8 +385,8 @@ fn state_of(bar: &Commandbar, part: Hit, twin: Option<Hit>) -> State {
     }
 }
 
-/// `part`'s box in `state`. A look without a focused box of its own marks the keyboard's part
-/// with a dotted focus rectangle inside the box, apart from the pointer's hot box.
+/// A look without a focused box of its own marks the keyboard's part with a dotted focus rectangle,
+/// apart from the pointer's hot box.
 fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State, keyed: bool) {
     let own_focus = match p.look.style() {
         Some(st) if let Some(art) = st.part(Part::CommandButton) => {
@@ -426,7 +408,7 @@ fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State, keyed: bool) {
     }
 }
 
-/// The ink of a mark or label on a box in `state`: the style's held ink on a held box.
+/// A held box takes the style's held ink.
 fn ink_on(p: &Paint, state: State) -> Color {
     held_ink(p, state).unwrap_or_else(|| ink(p, state != State::Disabled))
 }
@@ -441,7 +423,7 @@ fn held_ink(p: &Paint, state: State) -> Option<Color> {
         .flatten()
 }
 
-/// The ink of text on the bar, live or greyed, for a label a host draws into [`Layout::room`].
+/// For a label a host draws into [`Layout::room`].
 pub fn ink(p: &Paint, enabled: bool) -> Color {
     let state = if enabled {
         State::Normal
@@ -493,7 +475,7 @@ fn chevrons(x: f64, y: f64, k: f64) -> f64 {
     (one(0.5) + one(4.5)).min(1.0)
 }
 
-/// Draws the bar into `l.bar` (scaled by `p.s`) with labels at `px`.
+/// `px` is the labels' size; `l.bar` is scaled by `p.s`.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l: &Layout, px: u32) {
     let s = p.s;
     // The marks and icons grow by the text's whole multiple, as small controls do.
@@ -620,7 +602,6 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
     }
 }
 
-/// The accessible name of `bar`'s part `h`.
 pub fn name(bar: &Commandbar, h: Hit) -> String {
     let label = |i: usize| {
         bar.left
@@ -639,8 +620,7 @@ pub fn name(bar: &Commandbar, h: Hit) -> String {
     }
 }
 
-/// The tip of `bar`'s part `h`, which wears only a picture: its [`name`]. A command's button and
-/// its drop, which wear its label, have none.
+/// A part that wears only a picture tips its [`name`]; a command shows its label, so it has none.
 pub fn tip(bar: &Commandbar, h: Hit) -> Option<String> {
     match h {
         Hit::Item(_) | Hit::ItemDrop(_) => None,
@@ -648,8 +628,7 @@ pub fn tip(bar: &Commandbar, h: Hit) -> Option<String> {
     }
 }
 
-/// The bar's `access` part: a toolbar named Commands of buttons, those that open a menu saying
-/// so. » stands in for the folded commands; the help mark is a greyed button.
+/// » stands in for the folded commands; the help mark is a greyed button.
 pub fn access(
     bar: &Commandbar,
     l: &Layout,
@@ -703,7 +682,7 @@ pub fn focused_node(bar: &Commandbar, id: NodeId) -> Option<NodeId> {
     Some(Tree::id_of(id, node_key(bar.focus?)))
 }
 
-/// The key [`access`] pushes `hit`'s node under; [`focused_node`] finds it by the same key.
+/// Shared by [`access`] and [`focused_node`].
 fn node_key(hit: Hit) -> (u8, usize) {
     match hit {
         Hit::Item(i) => (0, i),
@@ -814,7 +793,7 @@ mod tests {
                 .unwrap_or(wide.items[n - 1].main)
                 .right()
         };
-        // Room for Organize and Open but not New folder and Eject.
+        // Room for Organize and Open only.
         let w = need(2) + MORE_W + right_end;
         let l = laid(&bar, w, &cm);
         assert_eq!(l.items.len(), 2);
@@ -1148,7 +1127,6 @@ mod tests {
         );
     }
 
-    /// Add a printer and a greyed Pause printing wear the shield, `on` or not.
     fn printer_tasks(on: bool) -> Commandbar {
         Commandbar {
             left: vec![

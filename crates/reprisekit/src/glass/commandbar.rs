@@ -1,13 +1,13 @@
-//! Glass's command bar: a pale blue band, glassy boxes behind a command under the pointer or held,
-//! and the round help mark. Drawn from shapes at the style's scale; dark mode remaps them.
+//! Glass's command bar: the band, the boxes behind a lit command, and the round help mark. Drawn
+//! from shapes at the style's scale; dark mode remaps them.
 
 use crate::raster::Insets;
 use crate::shape::{Px, Stops, centre, draw, ellipse, premul, rounded, shares, stroke};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-/// The band's height at 100% text, and the rows of it that keep their height: the gradient at the
-/// top and the three edge rows at the bottom. The flat rows between stretch.
+/// The band's height at 100% text, and the rows at its top and bottom that keep theirs. The flat
+/// rows between stretch.
 pub const BAR_H: i32 = 31;
 pub(super) const BAR_TOP: i32 = 15;
 pub(super) const BAR_BOTTOM: i32 = 3;
@@ -26,9 +26,9 @@ const BAR_EDGE_ROWS: [Color; 3] = [
     Color::rgb(0xCD, 0xDA, 0xEA),
     FOOT_LINE,
 ];
-/// The band's bottom row, which a document strip under it also stands its tabs on.
+/// A document strip under the band stands its tabs on it too.
 pub(super) const FOOT_LINE: Color = Color::rgb(0xA0, 0xAF, 0xC3);
-/// The end columns take white over the band at this alpha, above the edge rows.
+/// White over the band in its end columns, above the edge rows.
 pub(super) const BAR_END_LIGHT: u8 = 0x80;
 
 /// A command's box at 100% text, and its rows that keep their height.
@@ -38,14 +38,13 @@ pub(super) const BOX_W: i32 = 2 * BOX_END + 1;
 pub(super) const BOX_TOP: i32 = 12;
 pub(super) const BOX_BOTTOM: i32 = 3;
 pub(super) const BOX_RADIUS: f64 = 2.5;
-/// The row where a box's face steps from its pale upper half to its deeper lower half.
+/// Where a box's face steps from its pale upper half to its deeper lower half.
 pub(super) const BOX_STEP: f64 = 12.0;
 
 const BOX_STATES: [State; 3] = [State::Normal, State::Hot, State::Pressed];
 
-/// One state's outline (top and bottom), the light line inside it (top and bottom; none lets the
-/// face run to the outline), the rows of shade under its top, and its face (upper half top and
-/// bottom, lower half top and bottom).
+/// Pairs run top to bottom. Without `inner` the face runs to the outline; `shade` is rows under the
+/// top.
 struct BoxInks {
     outline: [Color; 2],
     inner: Option<[Color; 2]>,
@@ -62,7 +61,7 @@ const HOT: BoxInks = BoxInks {
     lower: [Color::rgb(0xD7, 0xE4, 0xF4), Color::rgb(0xC1, 0xD2, 0xE8)],
 };
 
-/// Held, a box sinks: no light line, two rows of shade under its top, a flatter, deeper face.
+/// Held, a box sinks.
 const PRESSED: BoxInks = BoxInks {
     outline: HOT.outline,
     inner: None,
@@ -71,12 +70,11 @@ const PRESSED: BoxInks = BoxInks {
     lower: [Color::rgb(0xCF, 0xDB, 0xEC), Color::rgb(0xCF, 0xDC, 0xED)],
 };
 
-/// A command's label and arrows; greyed, a muted blue-grey.
+/// A command's label and arrows.
 pub const INK: Color = Color::rgb(0x1E, 0x39, 0x5B);
 pub const GREYED_INK: Color = Color::rgb(0x8D, 0x9A, 0xAB);
 
-/// The help mark: a 16 px disc in a grey rim with a light ring inside it, a blue body lit from
-/// above, and a white question mark.
+/// The help mark's disc.
 pub const HELP: i32 = 16;
 const HELP_RIM: [Color; 2] = [Color::rgb(0x86, 0x88, 0x8C), Color::rgb(0x9C, 0x9E, 0xA2)];
 const HELP_RING: Color = Color::rgb(0xD4, 0xD6, 0xDC);
@@ -85,8 +83,8 @@ const HELP_BODY: Color = Color::rgb(0x2A, 0x52, 0xC4);
 const HELP_BODY_DEEP: Color = Color::rgb(0x12, 0x34, 0x96);
 const HELP_GLOSS: u8 = 0x48;
 const HELP_MARK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
-/// The question mark's hook: a circle's arc round (8, 6.3) of this radius from the left round to
-/// lower right, then a stem down to the row where the dot's gap starts.
+/// The question mark's hook: the radius of its circle round (8, 6.3), and the row where the dot's
+/// gap starts.
 const HOOK_RADIUS: f64 = 2.3;
 const HOOK_STEM_END: f64 = 9.6;
 const HOOK_WIDTH: f64 = 1.7;
@@ -189,8 +187,7 @@ fn boxes(d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The question mark's hook, design pixels: an arc from the left of its circle over the top
-/// round to below its right, then the stem.
+/// Design px: an arc from the left of its circle over the top to below its right, then the stem.
 fn hook() -> Vec<(f64, f64)> {
     let (cx, cy) = (8.0, 6.3);
     let mut pts: Vec<(f64, f64)> = (0..=10)

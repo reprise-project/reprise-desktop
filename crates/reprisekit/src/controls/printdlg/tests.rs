@@ -32,7 +32,6 @@ fn dests() -> Dests {
     d
 }
 
-/// Save as PDF alone, its Comment saying why no printer is listed.
 fn pdf_alone(why: NoDest) -> Dests {
     Dests::new(Dest {
         name: "Save as PDF".into(),
@@ -160,8 +159,6 @@ fn typing_a_page_picks_pages_and_a_range_past_the_end_is_refused() {
     assert_eq!(read(&f, 5), Err(Refusal::BadRange { pages: 5 }));
 }
 
-/// While it looks for printers Enter asks greyed Print and never cancels: the focus is off
-/// Cancel. Once a printer is listed Enter is Print's.
 #[test]
 fn enter_while_looking_asks_greyed_print_and_prints_once_a_printer_is_listed() {
     use crate::controls::form::Event;

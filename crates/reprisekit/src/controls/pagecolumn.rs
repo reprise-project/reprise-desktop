@@ -1,6 +1,5 @@
-//! Page column: a document's pages one under another or two to a row, or a column of page
-//! thumbnails with their numbers. Everything is device px in the column's own space, top-left
-//! at 0; the host scrolls it and adds its view's origin before drawing. Page sizes come in
+//! A document's pages one under another or two to a row, or a column of thumbnails. Everything is
+//! device px in the column's own space, its top-left at 0: the host scrolls it. Page sizes come in
 //! points.
 
 use std::ops::Range;
@@ -18,22 +17,21 @@ use accesskit::{NodeId, Role};
 const PAPER: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 /// A message's ink on the paper when the scheme's window text is too light to read there.
 const PAPER_INK: Color = Color::rgb(0, 0, 0);
-/// How far Classic's hard shadow falls right and down past the frame, logical px.
+/// The reach of Classic's hard shadow, logical px.
 const CLASSIC_SHADOW: i32 = 3;
 /// The highlight frame round a selected thumbnail's picture in Classic, logical px.
 pub const SELECTION_PAD: i32 = 3;
-/// Logical px from a thumbnail's picture to its label, clear of the frame, shadow and highlight.
+/// From a picture to its label, logical px.
 const LABEL_TOP: i32 = 5;
 /// Logical px a label's highlight reaches past its text on each side.
 const LABEL_SIDE: i32 = 2;
 /// Logical px a label's line holds over its font size.
 const LABEL_LEADING: i32 = 3;
-/// The alpha of the highlight tint over a Find hit that is not the current one.
+/// Over a Find hit that is not the current one.
 const HIT_ALPHA: u8 = 0x60;
 
-/// A soft-edged look's page edge: a translucent black frame, and a black shadow `drop` px down
-/// whose alpha falls from `edge` at the frame to nothing `reach` px out, as the square of the
-/// distance left. Px are logical.
+/// A translucent black frame, and a black shadow `drop` px down whose alpha falls from `edge` at
+/// the frame to nothing `reach` px out, as the square of the distance left. Px are logical.
 #[derive(Clone, Copy)]
 struct SoftEdge {
     frame: u8,
@@ -96,8 +94,7 @@ impl Column {
     }
 }
 
-/// How the pages sit in a [`pages`] column: one to a row, or in rows of two that meet at a
-/// spine down the column's middle, the first page on the left.
+/// One page to a row, or two that meet at a spine down the middle, the first page on the left.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Spread {
     #[default]
@@ -118,15 +115,10 @@ fn round(v: f64) -> i32 {
     v.round() as i32
 }
 
-/// Pages at `scale` device px per point, `gap` points apart with `margin` points round the
-/// column. A page's rect is its corners rounded (y0 = round(top_pt * scale), y1 =
-/// round(bottom_pt * scale)), so the column's height is round(total_pt * scale) and abutting
-/// pages never overlap.
-///
-/// [`Spread::One`] centres each page across the widest: the height in points is margin*2 +
-/// sum(h) + gap*(n-1), the width margin*2 + max(w). [`Spread::Two`] puts each pair's left page
-/// against the spine and its right page `gap` past it, both at the row's top, each row as tall
-/// as its taller page: the width is margin*2 + max(w)*2 + gap.
+/// Pages at `scale` device px per point, `gap` and `margin` in points. Page edges are rounded, not
+/// sizes, so abutting pages never overlap. [`Spread::One`] centres each page across the widest;
+/// [`Spread::Two`] puts a pair's left page against the spine and its right page `gap` past it, both
+/// at the row's top.
 pub fn pages(sizes: &[(f32, f32)], spread: Spread, scale: f64, gap: f32, margin: f32) -> Column {
     let (gap, margin) = (f64::from(gap), f64::from(margin));
     let widest = sizes.iter().map(|s| f64::from(s.0)).fold(0.0, f64::max);
@@ -163,7 +155,7 @@ pub fn pages(sizes: &[(f32, f32)], spread: Spread, scale: f64, gap: f32, margin:
     }
 }
 
-/// `(w, h)` points fitted into a `side` px square, aspect kept, at least 1x1.
+/// Aspect kept, at least 1x1.
 fn fitted((w, h): (f32, f32), side: i32) -> (i32, i32) {
     let side = side.max(1);
     if w <= 0.0 || h <= 0.0 {
@@ -177,10 +169,8 @@ fn fitted((w, h): (f32, f32), side: i32) -> (i32, i32) {
     }
 }
 
-/// Thumbnails: each page fitted into a `side` x `side` device-px box (aspect kept, at least
-/// 1x1), centred in a column `width` px wide, with a label row `label_h` px under each box and
-/// `gap` px between entries and above the first and under the last. A picture sits on its box's
-/// foot, so its label row ([`label_height`]) is right under it. `rects` are the fitted pictures.
+/// Pages fitted into `side` x `side` boxes with a label row `label_h` tall under each and `gap`
+/// around the entries, device px. A picture sits on its box's foot, so its label is right under it.
 pub fn thumbs(sizes: &[(f32, f32)], width: i32, side: i32, label_h: i32, gap: i32) -> Column {
     let pitch = side + label_h + gap;
     let rects = sizes
@@ -199,8 +189,7 @@ pub fn thumbs(sizes: &[(f32, f32)], width: i32, side: i32, label_h: i32, gap: i3
     }
 }
 
-/// The pages of the page rows any part of which lies in rows `top..top + height`; empty when
-/// none does.
+/// The pages of the rows that show in `top..top + height`.
 pub fn visible(col: &Column, top: i32, height: i32) -> Range<usize> {
     let (a, n) = (col.across.max(1), col.rects.len());
     let from = (col.first_row(|(_, bottom)| bottom <= top) * a).min(n);
@@ -227,8 +216,8 @@ pub fn near(col: &Column, x: i32, y: i32) -> Option<usize> {
     Some(r * col.across.max(1) + k)
 }
 
-/// The scale that fits the widest row's width, margins included as in [`pages`] and in
-/// [`Spread::Two`] the spine's `gap`, into `width` device px; 1 for no room or no pages.
+/// Fits the widest row with its margins, and in [`Spread::Two`] the spine's `gap`; 1 for no room or
+/// no pages.
 pub fn fit_width(sizes: &[(f32, f32)], spread: Spread, width: i32, gap: f32, margin: f32) -> f64 {
     let widest = sizes.iter().map(|s| f64::from(s.0)).fold(0.0, f64::max);
     if widest <= 0.0 {
@@ -241,8 +230,7 @@ pub fn fit_width(sizes: &[(f32, f32)], spread: Spread, width: i32, gap: f32, mar
     .unwrap_or(1.0)
 }
 
-/// The scale at which any row fits whole into `room` device px, margins included on every side
-/// and in [`Spread::Two`] the spine's `gap`; 1 for no room or no pages.
+/// The scale at which any row fits whole into `room`, as in [`fit_width`].
 pub fn fit_page(
     sizes: &[(f32, f32)],
     spread: Spread,
@@ -272,8 +260,7 @@ fn ratio(px: i32, pt: f64) -> Option<f64> {
     (px > 0 && pt > 0.0 && pt.is_finite()).then(|| f64::from(px) / pt)
 }
 
-/// The colour the host fills round the pages: the look's work area colour, else the scheme's
-/// button shadow.
+/// The colour the host fills round the pages.
 pub fn ground(p: &Paint) -> Color {
     match p.look.style().and_then(|st| st.workspace) {
         Some([top, foot]) => top.toward(foot, 0x80),
@@ -305,7 +292,6 @@ pub fn reach(p: &Paint) -> Insets {
     }
 }
 
-/// Classic's page edge round `r`: a 1 px window-frame line, and a hard shadow down and right.
 fn classic_edge(c: &mut Canvas, p: &Paint, r: Rect) {
     let s = p.s.max(1);
     let (shadow, frame) = (p.cs.button_dk_shadow, p.cs.window_frame);
@@ -323,8 +309,7 @@ fn classic_edge(c: &mut Canvas, p: &Paint, r: Rect) {
     }
 }
 
-/// A soft-edged look's page edge round `r`: the shadow (outside the frame only, so the
-/// translucent frame never doubles it), then the frame.
+/// The shadow falls outside the frame only, so the translucent frame never doubles it.
 fn soft_page_edge(c: &mut Canvas, p: &Paint, r: Rect, e: SoftEdge) {
     let s = p.s.max(1);
     let f = r.inset(-s);
@@ -372,13 +357,10 @@ fn reach_box(f: Rect, e: SoftEdge, s: i32) -> Rect {
     .union(&f)
 }
 
-/// One page at `r` (device px on `c`, which may be at scale 1 or 2): a 1 px frame and a shadow
-/// in the look's colours outside `r` ([`reach`]), white inside, then `picture` (premultiplied
-/// device px on a scale-1 canvas) composed over its rect `at` (device px on `c`), cut to `r`. A
-/// picture of another size than `at` is stretched over it, nearest pixel: a picture drawn at
-/// another zoom stands in until one at this zoom arrives. `message` (font size in device px)
-/// draws centred in the page in the window text colour (black when that is too light for the
-/// paper) in place of the picture, for a page that cannot be shown.
+/// One page at `r` (device px on `c`, at scale 1 or 2) with its edge outside `r` ([`reach`]).
+/// `picture` (premultiplied device px) goes over its rect `at`, stretched when it was drawn at
+/// another zoom, until one at this zoom arrives. `message` (font size in device px) stands in for a
+/// page that cannot be shown.
 pub fn draw_page(
     c: &mut Canvas,
     p: &Paint,
@@ -443,8 +425,7 @@ pub fn draw_sheet(
     });
 }
 
-/// Text picked on a page at `r` (device px on `c`, which may be at scale 1 or 2): `boxes`
-/// (device px) inverted inside `r`, a pixel under two boxes turned once.
+/// Picked text: `boxes` inverted inside the page `r`, device px, a pixel under two boxes once.
 pub fn draw_highlight(c: &mut Canvas, r: Rect, boxes: &[Rect]) {
     c.in_device_px(|c| {
         let area = r.intersect(&c.bounds());
@@ -452,9 +433,8 @@ pub fn draw_highlight(c: &mut Canvas, r: Rect, boxes: &[Rect]) {
     });
 }
 
-/// Find's other hits on a page at `r` (device px on `c`, which may be at scale 1 or 2):
-/// `boxes` (device px) tinted with the look's highlight at [`HIT_ALPHA`] inside `r`, a pixel
-/// under two boxes tinted once. The current hit is picked text ([`draw_highlight`]).
+/// Find's other hits: `boxes` tinted inside the page `r`, device px, a pixel under two boxes once.
+/// The current hit is picked text ([`draw_highlight`]).
 pub fn draw_hits(c: &mut Canvas, p: &Paint, r: Rect, boxes: &[Rect]) {
     let ink = shape::pack(shape::premul(p.cs.hilight, HIT_ALPHA));
     c.in_device_px(|c| {
@@ -503,17 +483,14 @@ fn covered(area: Rect, boxes: &[Rect], mut f: impl FnMut(Rect)) {
     }
 }
 
-/// The rows a thumbnail's label takes under its picture at font size `px` (device px) and `s`
-/// device px per logical px: the `label_h` [`thumbs`] takes.
+/// The `label_h` that [`thumbs`] takes, for font size `px` (device px) at scale `s`.
 pub fn label_height(px: u32, s: i32) -> i32 {
     let s = s.max(1);
     LABEL_TOP * s + px as i32 + LABEL_LEADING * s + s
 }
 
-/// A thumbnail: [`draw_page`] at `r`, then `label` centred in the label row under it at font
-/// size `px` (device px). `selected` marks it with the look's selection: the item box round both
-/// under a look that boxes its items, else a highlight frame round the picture and the label on
-/// the highlight. `focused` adds the look's focus ring.
+/// [`draw_page`] at `r`, then `label` in the row under it at font size `px` (device px). `selected`
+/// marks both as the look marks its items, `focused` adds the focus ring.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_thumb(
     c: &mut Canvas,

@@ -1,18 +1,13 @@
-//! The progress bar through [`Part::ProgressBar`] and [`Part::ProgressChunk`], a share bar
-//! through [`Part::ShareChunk`]: the bar's frame, then the chunk part stepped across `fraction`
-//! of the content rect. A nine-grid part can only tile or stretch both axes at once, so one
-//! chunk frame (a block and the clear gap after it, the content rect's height) is asked for at a
-//! time, stepping by its width and clipping to the fraction, so the last block lands whole or is
-//! cut mid-block. A style with [`Style::smooth_progress`] draws the chunk part once across the
-//! whole run.
+//! The progress and share bars through their chunk parts. A nine-grid part tiles or stretches both
+//! axes at once, so the chunk (a block and the gap after it) is drawn one at a time and clipped to
+//! the fraction. A style with [`Style::smooth_progress`] draws it once across the run.
 
 use crate::anim;
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 
-/// [`crate::look::widgets::draw_progress`] through `st`; `false` when `st`
-/// lacks the bar or the chunk part. `r` is logical, as Classic's.
+/// `r` is logical, as Classic's.
 pub fn draw_progress(
     st: &Style,
     c: &mut Canvas,
@@ -24,8 +19,6 @@ pub fn draw_progress(
     draw_bar(st, c, p, r, fraction, enabled, Part::ProgressChunk)
 }
 
-/// [`crate::look::widgets::draw_share_bar`] through `st`: the progress bar's trough filled
-/// with [`Part::ShareChunk`]; `false` when `st` lacks either.
 pub fn draw_share_bar(
     st: &Style,
     c: &mut Canvas,
@@ -81,9 +74,8 @@ fn draw_bar(
     true
 }
 
-/// A running bar's glint swept over its fill at the host's clock ([`Canvas::clock`]), for a
-/// style with a [`Part::ProgressGlint`]; the bar asks for its next frame, or, while the glint
-/// rests, for its next run. `r` is logical, as [`draw_progress`]'s.
+/// The glint at the host's clock ([`Canvas::clock`]). The bar asks for its next frame, or for the
+/// glint's next run while it rests. `r` is logical, as [`draw_progress`]'s.
 pub fn draw_glint(st: &Style, c: &mut Canvas, p: &Paint, r: Rect, fraction: f64) {
     let (Some(t), Some(img)) = (c.clock(), st.part(Part::ProgressGlint)) else {
         return;
@@ -141,7 +133,6 @@ mod tests {
         }
     }
 
-    /// Navy's chunk atlas pixel at (`x`, `y`), Normal frame, scale 1.
     fn chunk_px(x: i32, y: i32) -> u32 {
         let theme = theme_for(Interface::Blue);
         let paint = theme.paint();
@@ -150,9 +141,6 @@ mod tests {
         img.atlas.get(x, y)
     }
 
-    /// The trough's corner is rounded off: its outer tip shows mostly what
-    /// lies under the bar, its rim runs straight along all four sides past
-    /// the curve, and it is white behind the fill.
     #[test]
     fn a_blue_progress_bar_turns_its_own_rounded_corner() {
         let theme = theme_for(Interface::Blue);
@@ -188,8 +176,6 @@ mod tests {
         assert_eq!(at(50, 6), 0xFFFF_FFFF, "white behind the fill");
     }
 
-    /// Neither the trough nor its fill shades any differently when
-    /// disabled, so a disabled bar repeats the enabled one.
     #[test]
     fn a_blue_progress_bar_disabled_frame_repeats_normal() {
         let theme = theme_for(Interface::Blue);
@@ -203,10 +189,7 @@ mod tests {
         );
     }
 
-    /// The fill steps a 6 px block and its 2 px gap across the trough's
-    /// content rect, starting 4 px in from the trough's left; a full bar's
-    /// 95 px run lands its 12th block whole, one pixel of its gap showing
-    /// past it.
+    /// A full bar's 95 px run lands its 12th block whole and one pixel of its gap.
     #[test]
     fn a_blue_progress_chunk_steps_its_block_and_gap() {
         let theme = theme_for(Interface::Blue);
@@ -229,7 +212,6 @@ mod tests {
         assert_eq!(block(94), white, "one pixel of its gap shows past it");
     }
 
-    /// A fraction that ends inside a block cuts it there.
     #[test]
     fn a_blue_progress_chunk_clips_a_block_mid_run() {
         let theme = theme_for(Interface::Blue);
@@ -248,9 +230,7 @@ mod tests {
         assert_eq!(block(10), 0xFFFF_FFFF, "the run's edge cuts it there");
     }
 
-    /// A block stretches its top-to-bottom shading over the content rect's
-    /// height in one sweep, its own top row at the top and its bottom row
-    /// at the bottom, rather than repeating every 7 px.
+    /// In one sweep, rather than repeating its shading every 7 px.
     #[test]
     fn a_blue_progress_chunk_stretches_over_a_taller_bar() {
         let theme = theme_for(Interface::Blue);
@@ -268,8 +248,7 @@ mod tests {
         }
     }
 
-    /// On a dialog's face (the trough's corners are soft, so the face
-    /// shows through them).
+    /// On a dialog's face, which shows through the trough's soft corners.
     #[test]
     fn a_blue_progress_bar_on_a_scale_2_canvas_doubles_every_pixel() {
         let theme = theme_for(Interface::Blue);
@@ -315,9 +294,6 @@ mod tests {
         );
     }
 
-    /// Glass's running bar at the glint's start, mid-run and at rest, at scale 1 and 2: the band
-    /// lights the fill where it is and nowhere else, and the bar asks for frames while the band
-    /// runs, for the next run while it rests, and for nothing without a clock.
     #[test]
     fn a_glass_running_bar_sweeps_its_glint_at_the_clock() {
         use crate::anim::{GLINT_FRAME, GLINT_REST, GLINT_SWEEP};

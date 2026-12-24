@@ -1,6 +1,5 @@
-//! Character Map: a font's characters in a grid, narrowed to one Unicode block or to those whose
-//! names hold a search, and the picked one's name and code. The host loads the font and hands
-//! [`CharMap::new`] what it covers; [`view`] lays out the window around the grid.
+//! Character Map: a font's characters in a grid, narrowed to one Unicode block or by a search. The
+//! host loads the font and hands [`CharMap::new`] what it covers; [`view`] lays out the window.
 
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
@@ -18,7 +17,6 @@ pub use view::*;
 #[cfg(test)]
 mod tests;
 
-/// Cells to a row.
 pub const COLS: usize = 20;
 
 /// A Unicode block some of the font's characters are in.
@@ -53,7 +51,7 @@ pub fn blocks_of(chars: &[char]) -> Vec<Block> {
     out
 }
 
-/// `c`'s Unicode name, `LATIN SMALL LETTER A`; `None` for a control or unassigned code point.
+/// `LATIN SMALL LETTER A`; `None` for a control or unassigned code point.
 pub fn name(c: char) -> Option<String> {
     unicode_names2::name(c).map(|n| n.to_string())
 }
@@ -63,9 +61,8 @@ pub fn code(c: char) -> String {
     format!("U+{:04X}", c as u32)
 }
 
-/// A search parsed once for every character it is matched against: one character finds itself in
-/// either case, a code (`U+20AC`, `20ac`) its character, anything else the characters whose names
-/// hold every word.
+/// One character finds itself in either case, a code (`U+20AC`, `20ac`) its character, anything
+/// else the characters whose names hold every word.
 struct Search {
     one: Option<char>,
     code: Option<u32>,
@@ -95,7 +92,7 @@ impl Search {
         Search { one, code, words }
     }
 
-    /// Whether `c` answers the search; `name` is scratch room for `c`'s Unicode name.
+    /// `name` is scratch room for `c`'s Unicode name.
     fn matches(&self, c: char, name: &mut String) -> bool {
         if let Some(q) = self.one {
             return c == q || c.to_lowercase().eq(q.to_lowercase());
@@ -115,11 +112,9 @@ impl Search {
     }
 }
 
-/// The most characters [`others`] lists.
 const MOST_OTHERS: usize = 2000;
 
-/// The characters answering the search `query` that a font with `chars` (sorted) lacks. Goes
-/// through all of Unicode, so it runs on a thread.
+/// What a font with `chars` (sorted) lacks. Goes through all of Unicode, so it runs on a thread.
 pub fn others(query: &str, chars: &[char]) -> Vec<char> {
     let search = Search::new(query);
     let mut name = String::new();
@@ -130,7 +125,6 @@ pub fn others(query: &str, chars: &[char]) -> Vec<char> {
         .collect()
 }
 
-/// A move of the pick in the grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Left,
@@ -145,30 +139,30 @@ pub enum Step {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CharMap {
-    /// Every character the font has, sorted.
+    /// Sorted.
     pub chars: Vec<char>,
     pub blocks: Vec<Block>,
-    /// The block shown; `None` shows them all.
+    /// `None` shows them all.
     pub block: Option<usize>,
     pub query: String,
-    /// The characters in the grid: `chars` in the block and answering the query.
+    /// `chars` in the block that answer the query.
     pub shown: Vec<char>,
-    /// The pick, an index into `shown`.
+    /// An index into `shown`.
     pub selected: Option<usize>,
     /// The first row in view.
     pub top: usize,
 }
 
 impl CharMap {
-    /// The characters `chars` covers, sorted and without controls or unassigned code points.
+    /// Sorts, and drops controls and unassigned code points.
     pub fn new(chars: impl IntoIterator<Item = char>) -> CharMap {
         let mut map = CharMap::default();
         map.set_chars(chars);
         map
     }
 
-    /// Takes another font's characters: the block (by name), the search and the picked character
-    /// carry over where the font has them.
+    /// The block (by name), the search and the picked character carry over where the new font has
+    /// them.
     pub fn set_chars(&mut self, chars: impl IntoIterator<Item = char>) {
         let picked = self.picked();
         let block = self.block.map(|b| self.blocks[b].name);
@@ -217,7 +211,6 @@ impl CharMap {
         self.shown.get(self.selected?).copied()
     }
 
-    /// Picks `c` if shown.
     pub fn pick_char(&mut self, c: char) -> bool {
         match self.shown.iter().position(|&s| s == c) {
             Some(i) => {
@@ -232,8 +225,7 @@ impl CharMap {
         self.shown.len().div_ceil(COLS)
     }
 
-    /// Moves the pick by `step`, a page being `page` rows, and scrolls it into view; false
-    /// when it stays.
+    /// A page is `page` rows. Scrolls the pick into view; false when it stays.
     pub fn step(&mut self, step: Step, page: usize) -> bool {
         let n = self.shown.len();
         if n == 0 {
@@ -273,7 +265,7 @@ impl CharMap {
         }
     }
 
-    /// Scrolls by `rows` within a view `visible` rows tall; false at the end.
+    /// In a view `visible` rows tall; false at the end.
     pub fn scroll(&mut self, rows: i64, visible: usize) -> bool {
         let max = self.rows().saturating_sub(visible);
         let to = (self.top as i64 + rows).clamp(0, max as i64) as usize;
@@ -282,7 +274,6 @@ impl CharMap {
         moved
     }
 
-    /// Scrolls to row `top`, kept in range.
     pub fn scroll_to(&mut self, top: usize, visible: usize) -> bool {
         let to = top.min(self.rows().saturating_sub(visible));
         let moved = to != self.top;
@@ -291,21 +282,18 @@ impl CharMap {
     }
 }
 
-/// A character with no name of its own that still draws: a CJK ideograph or Hangul syllable
-/// has one, so this holds only the private use areas.
+/// Private use areas: they have no name but still draw.
 fn is_unnamed_graphic(c: char) -> bool {
     matches!(c as u32, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD)
 }
 
-/// Where the grid's parts land in `r`: the cells, square, `COLS` to a row, and the scrollbar
-/// down the right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub frame: Rect,
     pub cells: Rect,
     pub bar: Rect,
     pub cell: i32,
-    /// Whole rows in view.
+    /// In view.
     pub rows: usize,
 }
 
@@ -356,7 +344,6 @@ pub enum Hit {
     Bar(BarHit),
 }
 
-/// What lies under (`x`, `y`): a shown character's cell or a part of the scrollbar.
 pub fn hit(map: &CharMap, lay: &Layout, cm: &ControlMetrics, x: i32, y: i32) -> Option<Hit> {
     if lay.bar.contains(x, y) {
         return Some(Hit::Bar(bar_hit(
@@ -375,13 +362,11 @@ pub fn hit(map: &CharMap, lay: &Layout, cm: &ControlMetrics, x: i32, y: i32) -> 
     (i < map.shown.len()).then_some(Hit::Cell(i))
 }
 
-/// The glyph size in a cell `cell` px square.
 fn glyph_px(cell: i32) -> u32 {
     (cell * 2 / 3).max(1) as u32
 }
 
-/// Draws the grid in `lay` (logical, drawn at `p.s`): each character in `glyphs` in its cell
-/// between `button_shadow` lines, the pick highlighted, ringed while `focused`.
+/// `lay` is logical, drawn at `p.s`. The pick is ringed while `focused`.
 pub fn draw(
     c: &mut Canvas,
     glyphs: &TextRenderer,
@@ -437,7 +422,6 @@ pub fn draw(
     draw_scrollbar(c, p, lay.bar.scaled(s), map.top, lay.rows, map.rows(), None);
 }
 
-/// The picked character large in `r`'s sunken box.
 pub fn draw_preview(c: &mut Canvas, glyphs: &TextRenderer, p: &Paint, r: Rect, ch: Option<char>) {
     let r = r.scaled(p.s);
     c.fill_rect(r, p.cs.window);
@@ -456,8 +440,7 @@ pub fn draw_preview(c: &mut Canvas, glyphs: &TextRenderer, p: &Paint, r: Rect, c
     }
 }
 
-/// The grid's access part: a grid under `parent` with a cell per character in view, each
-/// named by its character and name, the pick selected. Returns the grid's node.
+/// A cell per character in view, named by its character and name. Returns the grid's node.
 pub fn access(map: &CharMap, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let mut grid = access::named(Role::Grid, lay.frame, &tr!("charmap-grid"));
     access::focusable(&mut grid, true);

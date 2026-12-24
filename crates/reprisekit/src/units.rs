@@ -1,6 +1,6 @@
-//! Unit conversion for the launcher's answer row: `5 km in mi`, `30 c to f`, `3 ft 4 in = cm`.
-//! The amount in front of each unit is a `calc` expression. Unit names are case-insensitive, so
-//! `mb` and `Mb` are both megabytes; bits are spelled out (`mbit`, `mbps`).
+//! For the launcher's answer row: `5 km in mi`, `30 c to f`, `3 ft 4 in = cm`, each amount a `calc`
+//! expression. Unit names are case-insensitive, so `mb` and `Mb` are both megabytes; bits are
+//! spelled out (`mbit`, `mbps`).
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -17,9 +17,8 @@ enum Kind {
     Power,
 }
 
-/// A unit is `factor` base units per one of it, plus `offset` (only temperatures have one):
-/// metre, kilogram, litre, kelvin, square metre, metre per second, second, byte, pascal,
-/// joule, watt.
+/// `factor` base units per one of it, plus `offset` (temperatures only). The bases: metre,
+/// kilogram, litre, kelvin, square metre, metre per second, second, byte, pascal, joule, watt.
 struct Unit {
     symbol: &'static str,
     names: &'static [&'static str],
@@ -148,8 +147,6 @@ const UNITS: &[Unit] = &[
 ];
 
 /// The answer row's text and the number Enter copies: `("5 km = 3.10686 mi", "3.10686")`.
-/// None unless `text` is amounts with units, a separator (`in`, `to`, `as`, `=`) and one
-/// unit of the same kind.
 pub fn answer(text: &str) -> Option<(String, String)> {
     let text = text.trim().to_lowercase().replace('=', " = ");
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -189,7 +186,7 @@ fn unit_named(name: &str) -> Option<&'static Unit> {
     UNITS.iter().find(|u| u.names.contains(&name))
 }
 
-/// The longest unit name `rest` starts with, ending at a word boundary, and its length.
+/// Ending at a word boundary, with its length.
 fn unit_at(rest: &str) -> Option<(&'static Unit, usize)> {
     UNITS
         .iter()

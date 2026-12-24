@@ -28,8 +28,6 @@ fn a_sets_picture_is_32_px_and_doubles_at_scale_2() {
     assert_eq!(one.get(16, 20) >> 24, 255, "the pages");
 }
 
-/// The Summary page's labels fit their column in DejaVu Sans, which is wider than Tahoma:
-/// the fields move right of "Comments:".
 #[test]
 fn the_summary_labels_fit_in_a_wider_face() {
     let family = "DejaVu Sans";
@@ -220,7 +218,7 @@ fn a_photos_summary_ends_with_when_it_was_taken_and_its_camera() {
     assert_eq!(y(&page(false, false), "sum_sep1"), None);
 }
 
-/// The rights of an item whose owner and group are both `group`, by number while None.
+/// Owner and group are both `group`, or a number while None.
 fn rights(group: Option<&str>) -> RightsFacts {
     let end = ": open, add, delete own items";
     let name = group.unwrap_or("1001");
@@ -240,7 +238,6 @@ fn rights(group: Option<&str>) -> RightsFacts {
     }
 }
 
-/// [`rights`] with choices, a folder's when `inside`.
 fn choices(inside: bool) -> RightsFacts {
     let choice = |selected, enabled| Choice {
         rows: [
@@ -1239,7 +1236,6 @@ fn the_shortcut_page_draws_on_its_grid() {
             "light row {y}"
         );
     }
-    // A label wider than its column under another face moves the fields over.
     let target = s.open().rect(SHORTCUT_IDS[0]).unwrap();
     let (mid_x, mid_y) = (target.x + target.width / 4, target.y + 8);
     assert_eq!(

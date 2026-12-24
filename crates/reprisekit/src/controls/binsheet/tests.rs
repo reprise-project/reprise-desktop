@@ -30,7 +30,6 @@ fn sheet() -> BinSheet {
     BinSheet::new(settings(), vec![drive("home", "Local Disk (/home)")])
 }
 
-/// Focuses `id` on the open page and presses `key` there.
 fn press(s: &mut BinSheet, id: &'static str, key: Key) -> Outcome {
     s.sheet.open_mut().focus_id(id);
     let ev = s.sheet.key(key, None);
@@ -76,12 +75,6 @@ fn every_page_fits_its_text_in_every_look_and_size() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// "Do not move files"'s second line starts a pixel right of the first in
-/// Classic and under it in Blue and Glass, 16 px past the box (Glass's R may
-/// ink a column later). Its "D" tops out 3 px below the box's top in Classic
-/// and 2 px in Blue and Glass, and the second line's "R" 13 px below the "D".
-/// The group's top line runs to x 29 and on past its label: from x 186 in
-/// Classic and Blue, x 195 in Glass's wider face.
 #[test]
 fn the_do_not_move_second_line_follows_the_label_in_every_look() {
     crate::pins::fonts();
@@ -136,9 +129,7 @@ fn the_do_not_move_second_line_follows_the_label_in_every_look() {
     }
 }
 
-/// With drives set apart the Global page greys, and both lines of the "Do not move files" label
-/// take the check box's greyed ink: the same darkest ink, and a highlight lighter than the face
-/// (an etched label's) on both lines or on neither.
+/// An etched label's highlight is lighter than the face, so both lines show one or neither does.
 #[test]
 fn a_greyed_do_not_move_label_greys_both_lines_alike() {
     crate::pins::fonts();
@@ -175,9 +166,6 @@ fn a_greyed_do_not_move_label_greys_both_lines_alike() {
     }
 }
 
-/// The live trackbar's thumb sits at the setting's percentage (10% on the
-/// second tick, 50% on the sixth) with the percentage in the text colour;
-/// greyed with its group, in the shadow colour.
 #[test]
 fn the_trackbar_and_its_percentage_follow_the_setting() {
     crate::pins::fonts();
@@ -208,7 +196,7 @@ fn the_trackbar_and_its_percentage_follow_the_setting() {
         lay.ticks[10],
         "10% on the second tick"
     );
-    // The thumb covers the channel where it sits: 10% and 50% differ on both ticks' columns.
+    // The thumb covers the channel where it sits.
     let mut s = sheet();
     let ten = draw(&s);
     s.pending.global.max_percent = 50;
@@ -233,8 +221,6 @@ fn the_trackbar_and_its_percentage_follow_the_setting() {
     assert!(ink(&c, theme.colors.button_shadow.argb()));
 }
 
-/// Four drives' tabs wrap onto a second row: the sheet grows 18 px, the page
-/// and every control sit 18 px lower, and a rebuild keeps them there.
 #[test]
 fn a_second_row_of_tabs_grows_the_sheet_and_survives_a_rebuild() {
     let theme = Theme::default();
@@ -279,7 +265,6 @@ fn pages_sit_on_their_pixels() {
     assert_eq!(rect("group"), Rect::new(21, 70, 296, 161));
     assert_eq!(rect("no_bin"), Rect::new(30, 93, 13, 13));
     assert_eq!(rect("confirm"), Rect::new(30, 242, 13, 13));
-    // The trackbar's channel runs x 54 to 264 at y 150, 7 rows under the control's top, ticks 59 to 259.
     let bar = g.item("size").unwrap();
     let r = g.rect("size").unwrap();
     let lay = match &bar.control {
@@ -321,7 +306,7 @@ fn pages_sit_on_their_pixels() {
     assert_eq!(rect("ok"), Rect::new(95, 346, 75, 23));
     assert_eq!(rect("cancel"), Rect::new(176, 346, 75, 23));
     assert_eq!(rect("apply"), Rect::new(257, 346, 75, 23));
-    // The drive's page: sizes at x 153, every control greyed while one setting serves every drive.
+    // One setting serves every drive, so the page is greyed.
     let d = &pages[1];
     assert_eq!(label(d, "size_of"), "19.9 GB");
     assert_eq!(label(d, "reserved"), "1.98 GB");
@@ -378,8 +363,6 @@ fn boxes_feed_the_settings_and_ok_applies_them() {
     assert_eq!(s.event(propsheet::Event::Cancel), Outcome::Close);
 }
 
-/// "Delete items older than" turns the days box on at 30; its arrows step the days, which the
-/// box keeps while unticked.
 #[test]
 fn the_age_box_sets_the_days_old_items_are_kept() {
     let days = |s: &BinSheet| match &s.sheet.pages[0].item("days").unwrap().control {
@@ -411,7 +394,6 @@ fn the_age_box_sets_the_days_old_items_are_kept() {
     assert_eq!(days(&BinSheet::new(set, vec![])), (7, true));
 }
 
-/// The trackbar's keys move the cap a percent at a time, ten with Page Down; the labels follow.
 #[test]
 fn the_trackbar_sets_the_percentage() {
     let mut s = sheet();
@@ -423,8 +405,6 @@ fn the_trackbar_sets_the_percentage() {
     assert_eq!(label(&s.sheet.pages[1], "reserved"), "3.78 GB");
 }
 
-/// "Configure drives independently" greys Global's group and makes each
-/// drive's tab live; a drive's setting starts from the global one.
 #[test]
 fn independent_drives_take_their_own_settings() {
     let drives = vec![drive("home", "Local Disk (/)"), drive("5A1F", "STICK")];
@@ -467,7 +447,6 @@ fn the_sheet_is_338x376_with_a_tab_per_drive() {
     assert_eq!(l.tabs.len(), 2);
 }
 
-/// Global as it opens and a drive's tab with the drives set apart, in each look at scale 1 and 2.
 #[test]
 fn the_sheet_draws_its_pins() {
     let drives = vec![drive("home", "Local Disk (/home)"), drive("5A1F", "STICK")];

@@ -1,7 +1,5 @@
-//! An editable combo's path completion ([`Combo::complete`]): typed and pasted text goes through
-//! it, the arrows step its list while the combo's own list is closed, and its list lies under the
-//! field, drawn, hit and read out with the combo's owner. The glue itself lives on
-//! [`PathComplete`] and its free fns, which the file dialog's File name field shares.
+//! An editable combo's path completion ([`Combo::complete`]). The glue lives on [`PathComplete`]
+//! and its free fns, which the file dialog's File name field shares.
 
 use super::Combo;
 use crate::access::{Tree, accesskit::NodeId};
@@ -14,12 +12,11 @@ use crate::text::TextRenderer;
 use crate::textedit::{EditKey, TextEdit};
 
 impl Combo {
-    /// The completion and the edit it completes, for the host's folder listings.
+    /// For the host's folder listings.
     pub fn completion_mut(&mut self) -> Option<(&mut PathComplete, &mut TextEdit)> {
         Some((self.complete.as_deref_mut()?, self.edit.as_mut()?))
     }
 
-    /// Whether the completion's list shows.
     pub fn completing(&self) -> bool {
         self.complete.as_ref().is_some_and(|pc| pc.is_open())
     }
@@ -40,7 +37,7 @@ impl Combo {
         Some(e.text() != before)
     }
 
-    /// `text` pasted into the field, completed as typing is. False when the field is no edit.
+    /// Completed as typing is. False when the field is no edit.
     pub fn paste(&mut self, text: &str) -> bool {
         let Some(e) = self.edit.as_mut() else {
             return false;
@@ -62,8 +59,7 @@ impl Combo {
         }
     }
 
-    /// A press on the completion's list: a row replaces the name being typed; the frame and the
-    /// scrollbar (`None`) close it.
+    /// A row replaces the name being typed; `None`, the frame or the scrollbar, closes the list.
     pub fn take_completion(&mut self, row: Option<usize>) {
         match (self.complete.as_mut(), self.edit.as_mut()) {
             (Some(pc), Some(e)) => pc.take_or_close(e, row),
@@ -72,22 +68,21 @@ impl Combo {
         }
     }
 
-    /// The pointer over the completion's row `Some(i)` or off its rows
-    /// ([`PathComplete::hover`]): whether the highlight moved.
+    /// `None` off the rows. Whether the highlight moved ([`PathComplete::hover`]).
     pub fn hover_completion(&mut self, row: Option<usize>) -> bool {
         self.complete.as_mut().is_some_and(|pc| pc.hover(row))
     }
 
-    /// The wheel turned `lines` rows while `rows` of the completion's list show
-    /// ([`PathComplete::wheel`]): true when the list scrolled.
+    /// `rows` is how many of the list's rows show. True when the list scrolled
+    /// ([`PathComplete::wheel`]).
     pub fn wheel_completion(&mut self, rows: usize, lines: i32) -> bool {
         self.complete
             .as_mut()
             .is_some_and(|pc| pc.wheel(rows, lines))
     }
 
-    /// Closes the completion's list until the next edit, so a listing that lands later opens
-    /// nothing. True when a list showed.
+    /// Closed until the next edit, so a listing that lands later opens nothing. True when a list
+    /// showed.
     pub fn close_completion(&mut self) -> bool {
         let Some(pc) = self.complete.as_mut() else {
             return false;
@@ -98,7 +93,7 @@ impl Combo {
     }
 }
 
-/// The completion's list for the field at `field` while it shows ([`pathcomplete::layout`]).
+/// None while it does not show ([`pathcomplete::layout`]).
 pub fn completion_layout(
     c: &Combo,
     field: Rect,
@@ -108,8 +103,7 @@ pub fn completion_layout(
     pathcomplete::open_layout(c.complete.as_deref()?, field, room, cm)
 }
 
-/// The completion's list at (`x`, `y`): `Some` on the list, holding its row, or `None` on its
-/// frame or scrollbar.
+/// `Some` on the list: its row, or `None` on its frame or scrollbar.
 pub fn completion_hit(
     c: &Combo,
     lay: &pathcomplete::Layout,
@@ -119,7 +113,7 @@ pub fn completion_hit(
     pathcomplete::list_hit(c.complete.as_deref()?, lay, x, y)
 }
 
-/// The completion's open list, unless a host shows it on a popup.
+/// Leaves the list out when a host shows it on a popup.
 pub fn draw_completion(
     c: &Combo,
     canvas: &mut Canvas,
@@ -133,7 +127,7 @@ pub fn draw_completion(
     }
 }
 
-/// The completion's open list under the combo's node `combo`.
+/// Under the combo's node `combo`.
 pub fn access_completion(c: &Combo, lay: &pathcomplete::Layout, tree: &mut Tree, combo: NodeId) {
     if let Some(pc) = c.complete.as_deref() {
         pathcomplete::access(pc, lay, tree, combo);

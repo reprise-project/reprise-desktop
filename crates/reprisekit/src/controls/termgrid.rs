@@ -1,7 +1,6 @@
-//! A terminal's cell grid: a plain snapshot of cells the host fills from its emulator, drawn in
-//! device-pixel cells so the grid stays crisp at every scale, with the scrollback's bar down its
-//! right edge. The bar is always there, greyed while there is no scrollback, so the grid keeps
-//! its columns when the first row scrolls off.
+//! A terminal's cell grid: a snapshot of cells the host fills from its emulator, drawn in
+//! device-pixel cells so it stays crisp at every scale. The scrollback's bar is always there,
+//! greyed while there is none, so the grid keeps its columns when the first row scrolls off.
 
 use std::hash::Hash;
 use std::ops::{BitOr, BitOrAssign};
@@ -21,7 +20,6 @@ use crate::theme::Color;
 
 pub type Rgb = Color;
 
-/// A cell's attributes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Flags(u16);
 
@@ -38,7 +36,7 @@ impl Flags {
     pub const SELECTED: Flags = Flags(1 << 8);
     pub const MATCH: Flags = Flags(1 << 9);
     pub const MATCH_CURRENT: Flags = Flags(1 << 10);
-    /// A hyperlink, dotted underneath; [`Flags::UNDERLINE`] on it draws the solid line instead.
+    /// Dotted underneath; [`Flags::UNDERLINE`] on it draws the solid line instead.
     pub const LINK: Flags = Flags(1 << 11);
     /// On a row's last cell: the row's text goes on in the next row (a soft wrap).
     pub const WRAP: Flags = Flags(1 << 12);
@@ -88,12 +86,12 @@ pub enum CursorShape {
     Block,
     Bar,
     Underline,
-    /// The block's outline, for an unfocused window.
+    /// For an unfocused window.
     HollowBlock,
     Hidden,
 }
 
-/// Colours of the cursor and of selected and found cells (fg, bg).
+/// Pairs are (fg, bg).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Accents {
     pub cursor: Rgb,
@@ -113,8 +111,7 @@ impl Default for Accents {
     }
 }
 
-/// Where the view stands in the scrollback: `history` rows kept above the screen's `rows`, the
-/// view `offset` rows back from the newest.
+/// `history` rows kept above the screen's `rows`, the view `offset` rows back from the newest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Scrollback {
     pub history: usize,
@@ -123,7 +120,7 @@ pub struct Scrollback {
 }
 
 impl Scrollback {
-    /// The bar's position: the view's first row among all the scrollback's, oldest first.
+    /// The view's first row among all the scrollback's, oldest first.
     pub fn at(self) -> RowScroll {
         RowScroll {
             top: self.history.saturating_sub(self.offset),
@@ -138,8 +135,7 @@ impl Scrollback {
     }
 }
 
-/// What the grid shows: `rows` x `cols` cells row by row, and which rows changed since the last
-/// draw.
+/// `rows` x `cols` cells, row by row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     pub cols: usize,
@@ -150,7 +146,7 @@ pub struct Snapshot {
     /// The rows to draw. A changed row whose last cell has or had [`Flags::WRAP`] dirties the
     /// next row too, as a sequence across the two may have come or gone.
     pub dirty: Vec<bool>,
-    /// The default background, drawn at `alpha` where a cell shows it.
+    /// The default background; a cell showing it draws at `alpha`.
     pub bg: Rgb,
     pub alpha: u8,
     pub accents: Accents,
@@ -158,7 +154,6 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Blank cells in `fg` on `bg`, every row dirty.
     pub fn new(cols: usize, rows: usize, fg: Rgb, bg: Rgb) -> Snapshot {
         Snapshot {
             cols,
@@ -181,7 +176,7 @@ impl Snapshot {
         &self.cells[start..(start + self.cols).min(self.cells.len())]
     }
 
-    /// Row `r`'s text: each cell's char and combining chars, spacers skipped, trailing blanks cut.
+    /// Spacers skipped, trailing blanks cut.
     pub fn row_text(&self, r: usize) -> String {
         let mut out = String::new();
         for cell in self.row(r) {
@@ -196,7 +191,7 @@ impl Snapshot {
     }
 }
 
-/// Cell size and baseline (from the cell's top), in device px.
+/// Device px; the baseline is from the cell's top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Metrics {
     pub cell_w: i32,
@@ -204,7 +199,6 @@ pub struct Metrics {
     pub baseline: i32,
 }
 
-/// The cell under a point, and which half of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
     pub col: usize,
@@ -212,15 +206,13 @@ pub struct Hit {
     pub side: Side,
 }
 
-/// Which half of a cell a point lies in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
 }
 
-/// The cell of `text` at `px` on an output at `scale`: the font's own advance and line height at
-/// `px * scale`, never a scale-1 cell multiplied.
+/// The font's own advance and line height at `px * scale`, never a scale-1 cell multiplied.
 pub fn metrics(text: &TextRenderer, px: u32, scale: i32) -> Metrics {
     let size = px * scale.max(1) as u32;
     let cell_w = text.advance('M', false, size).max(1);
@@ -244,21 +236,20 @@ pub fn grid_size(m: &Metrics, area: Rect, scale: i32) -> (usize, usize) {
     (n(area.width, m.cell_w), n(area.height, m.cell_h))
 }
 
-/// `area` split into the cells and the scrollback bar `bar_w` wide down its right edge.
+/// The cells, and the scrollback bar down the right edge.
 pub fn split(area: Rect, bar_w: i32) -> (Rect, Rect) {
     let bar_w = bar_w.clamp(0, area.width.max(0));
     let cells = Rect::new(area.x, area.y, area.width - bar_w, area.height);
     (cells, Rect::new(cells.right(), area.y, bar_w, area.height))
 }
 
-/// The scrollback bar in `bar` (logical px), the part `lit` names in its state.
+/// `bar` is in logical px.
 pub fn draw_bar(c: &mut Canvas, p: &Paint, bar: Rect, sb: Scrollback, lit: Lit<ScrollHit>) {
     let at = sb.at();
     draw_scrollbar(c, p, bar.scaled(p.s), at.top, at.visible, at.total, lit);
 }
 
-/// The part of the scrollback bar `bar` under (`x`, `y`), with the look's shortest thumb
-/// `thumb_min`; `None` off the bar.
+/// `thumb_min` is the look's shortest thumb; `None` off the bar.
 pub fn bar_hit(sb: Scrollback, bar: Rect, thumb_min: i32, x: i32, y: i32) -> Option<BarHit> {
     match bar.contains(x, y) {
         true => sb.at().hit(bar, thumb_min, x, y),
@@ -266,13 +257,13 @@ pub fn bar_hit(sb: Scrollback, bar: Rect, thumb_min: i32, x: i32, y: i32) -> Opt
     }
 }
 
-/// The scroll offset a thumb grabbed `grab` px below its top asks for with the pointer at `y`.
+/// The scroll offset for a thumb grabbed `grab` px below its top.
 pub fn bar_drag(sb: Scrollback, bar: Rect, thumb_min: i32, y: i32, grab: i32) -> usize {
     sb.offset_at(sb.at().top_at(bar, thumb_min, y, grab))
 }
 
-/// Draw the rows marked dirty into `area` (logical px) and return each drawn row's rect (logical
-/// px) for the host to report as damage. The last row's rect reaches `area`'s bottom.
+/// Draws the rows marked dirty and returns their rects (logical px) as damage. The last row's rect
+/// reaches `area`'s bottom.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -323,7 +314,6 @@ pub fn draw(
     drawn
 }
 
-/// Whether row `r` of `snap` soft-wraps into the next row.
 fn wraps(snap: &Snapshot, r: usize) -> bool {
     r + 1 < snap.rows
         && snap
@@ -332,8 +322,8 @@ fn wraps(snap: &Snapshot, r: usize) -> bool {
             .is_some_and(|c| c.flags.contains(Flags::WRAP))
 }
 
-/// Whether an emoji sequence may cross row `r`'s soft wrap: the chars on both sides of it may
-/// draw in colour. A sequence's parts are each such a char with zero-width marks.
+/// The chars on both sides of the wrap may draw in colour: a sequence's parts are each such a char
+/// with zero-width marks.
 fn crosses(snap: &Snapshot, r: usize) -> bool {
     if !wraps(snap, r) {
         return false;
@@ -349,8 +339,7 @@ fn crosses(snap: &Snapshot, r: usize) -> bool {
     })
 }
 
-/// Whether [`draw`] draws row `r`: it is dirty, or a soft wrap joins it to a dirty row, whose
-/// change may move a sequence across the two.
+/// A soft wrap joins a row to a dirty one, whose change may move a sequence across the two.
 fn redraws(snap: &Snapshot, r: usize) -> bool {
     let dirty = |r: usize| snap.dirty.get(r).copied().unwrap_or(false);
     dirty(r)
@@ -359,8 +348,7 @@ fn redraws(snap: &Snapshot, r: usize) -> bool {
             .is_some_and(|up| wraps(snap, up) && dirty(up))
 }
 
-/// Fill `area` (logical px) with `snap`'s default background at its alpha, as the grid's own
-/// margins are; returns the rect to report as damage.
+/// `area` is in logical px, as is the damage it returns.
 pub fn draw_background(c: &mut Canvas, area: Rect, snap: &Snapshot) -> Rect {
     let s = c.scale();
     let (dw, dh) = c.device_size();
@@ -371,14 +359,13 @@ pub fn draw_background(c: &mut Canvas, area: Rect, snap: &Snapshot) -> Rect {
     logical(r, s)
 }
 
-/// The logical rect covering device rect `r` at `s`.
 fn logical(r: Rect, s: i32) -> Rect {
     let (x0, y0) = (r.x.div_euclid(s), r.y.div_euclid(s));
     let (x1, y1) = (-(-r.right()).div_euclid(s), -(-r.bottom()).div_euclid(s));
     Rect::new(x0, y0, x1 - x0, y1 - y0)
 }
 
-/// A cell's (fg, bg) after its attributes, and whether its bg is the default one.
+/// (fg, bg) after the attributes, and whether the bg is the default one.
 fn colours(snap: &Snapshot, cell: &Cell) -> (Rgb, Rgb, bool) {
     let f = cell.flags;
     let (mut fg, mut bg) = (cell.fg, cell.bg);
@@ -405,13 +392,12 @@ fn colours(snap: &Snapshot, cell: &Cell) -> (Rgb, Rgb, bool) {
     }
 }
 
-/// Premultiplied ARGB of `c` at `alpha`.
 fn premul(c: Rgb, alpha: u8) -> u32 {
     let k = |v: u8| (u32::from(v) * u32::from(alpha) + 127) / 255;
     u32::from(alpha) << 24 | k(c.r) << 16 | k(c.g) << 8 | k(c.b)
 }
 
-/// Store `v` in device rect `r` of a scale-1 canvas, cut to `bound`.
+/// Stores, not blends, on a canvas read at scale 1.
 fn fill(c: &mut Canvas, r: Rect, bound: Rect, v: u32) {
     let r = r.intersect(&bound);
     if r.is_empty() {
@@ -424,7 +410,7 @@ fn fill(c: &mut Canvas, r: Rect, bound: Rect, v: u32) {
     }
 }
 
-/// One draw call's inputs; every rect here is in device px on the canvas read at scale 1.
+/// Every rect is in device px, on the canvas read at scale 1.
 struct Grid<'a> {
     text: &'a TextRenderer,
     m: &'a Metrics,
@@ -443,7 +429,7 @@ impl Grid<'_> {
         premul(bg, if default { self.snap.alpha } else { 255 })
     }
 
-    /// Row `r` with its cells from (`ox`, `y`), the rest of `band` in the default background.
+    /// The cells start at (`ox`, `y`); the rest of `band` takes the default background.
     fn row(&self, c: &mut Canvas, r: usize, ox: i32, y: i32, band: Rect) {
         let (m, snap) = (self.m, self.snap);
         let cells = snap.row(r);
@@ -535,8 +521,8 @@ impl Grid<'_> {
         }
     }
 
-    /// `cell`'s glyph in `color`, its cell from (`x`, `y`). A colour glyph in a one-cell char
-    /// (U+2764 U+FE0F) inks the next cell too when `spill` says that one is blank.
+    /// A colour glyph in a one-cell char (U+2764 U+FE0F) inks the next cell too when `spill` says
+    /// that one is blank.
     fn glyph(&self, c: &mut Canvas, cell: &Cell, x: i32, y: i32, color: Rgb, spill: bool) {
         let Some(cell_rect) = glyph_clip(self.m, x, y, cell) else {
             return;
@@ -576,9 +562,9 @@ impl Grid<'_> {
         self.ink(c, s, cell.flags, to, to, color);
     }
 
-    /// Row `r`'s joined sequences, and how many cells at its start finish a sequence the row
-    /// above soft-wraps into it: those draw nothing, as the sequence draws once, in the row it
-    /// starts in. A sequence the row wraps into the next one ends past the row's last cell.
+    /// The row's joined sequences, and how many leading cells finish one the row above wraps into
+    /// it: those draw nothing, as a sequence draws once, in the row it starts in. A sequence the
+    /// row wraps on ends past its last cell.
     fn joins(&self, r: usize) -> (Vec<Joined>, usize) {
         let snap = self.snap;
         let cells = snap.row(r);
@@ -617,8 +603,7 @@ impl Grid<'_> {
         }
     }
 
-    /// `s` in `color` in the face `flags` pick, from the start of `cells` (cells of one row), its
-    /// ink cut to `clip`. A colour glyph wider than `cells` draws smaller to fit them.
+    /// The ink is cut to `clip`. A colour glyph wider than `cells` draws smaller to fit them.
     fn ink(&self, c: &mut Canvas, s: &str, flags: Flags, cells: Rect, clip: Rect, color: Rgb) {
         let clip = clip.intersect(&self.bound);
         if clip.is_empty() {
@@ -689,7 +674,6 @@ impl Grid<'_> {
     }
 }
 
-/// Whether `cell` draws nothing: a space or an empty cell.
 fn blank(cell: &Cell) -> bool {
     matches!(cell.ch, ' ' | '\0') && cell.extra.is_none()
 }
@@ -703,7 +687,6 @@ struct Joined {
 }
 
 impl Joined {
-    /// The device rect of the sequence's cells in a row of `len` cells from (`ox`, `y`).
     fn span(&self, len: usize, ox: i32, y: i32, m: &Metrics) -> Rect {
         let cells = self.end.min(len) - self.start;
         Rect::new(
@@ -715,10 +698,9 @@ impl Joined {
     }
 }
 
-/// The emoji sequences the emulator keeps in several cells (a flag's letters, a skin tone, a
-/// ZWJ family) from cell `from`, each a grapheme cluster that `text` draws as one colour glyph.
-/// The cells keep the widths the emulator gave each char, as programs counting with wcwidth
-/// expect.
+/// The emoji sequences the emulator keeps in several cells (a flag, a skin tone, a ZWJ family),
+/// each one colour glyph. The cells keep the widths the emulator gave each char, as programs
+/// counting with wcwidth expect.
 fn joined(text: &TextRenderer, cells: &[&Cell], from: usize, size: u32) -> Vec<Joined> {
     let next = |i: usize| match cells[i].flags.contains(Flags::WIDE) {
         true => (i + 2).min(cells.len()),
@@ -761,8 +743,7 @@ fn cell_text(cell: &Cell) -> String {
     s
 }
 
-/// Where a glyph whose cell starts at device (`x`, `y`) may ink: two cells for a wide char, none
-/// for its spacer.
+/// Where a glyph may ink: two cells for a wide char, none for its spacer.
 fn glyph_clip(m: &Metrics, x: i32, y: i32, cell: &Cell) -> Option<Rect> {
     if cell.flags.contains(Flags::WIDE_SPACER) {
         return None;
@@ -775,7 +756,7 @@ fn glyph_clip(m: &Metrics, x: i32, y: i32, cell: &Cell) -> Option<Rect> {
     Some(Rect::new(x, y, m.cell_w * cells, m.cell_h))
 }
 
-/// The cell under logical (`x`, `y`); `None` outside the grid.
+/// `x`, `y` are in logical px.
 pub fn hit(m: &Metrics, area: Rect, scale: i32, x: i32, y: i32) -> Option<Hit> {
     if !area.contains(x, y) {
         return None;
@@ -795,8 +776,7 @@ pub fn hit(m: &Metrics, area: Rect, scale: i32, x: i32, y: i32) -> Option<Hit> {
     Some(Hit { col, row, side })
 }
 
-/// A terminal node over `area` holding one text node per row, and the scrollback bar's node over
-/// `bar`: the view's first row, 0 at the oldest.
+/// One text node per row; the bar's value is the view's first row, 0 at the oldest.
 pub fn access(
     snap: &Snapshot,
     area: Rect,
@@ -847,7 +827,6 @@ mod tests {
         }
     }
 
-    /// Device pixel (`x`, `y`) of a canvas.
     fn px(c: &Canvas, x: i32, y: i32) -> u32 {
         c.pixels[(y * c.device_size().0 as i32 + x) as usize]
     }
@@ -1269,7 +1248,6 @@ mod tests {
         assert_eq!(bar_hit(sb, bar, 8, 99, 50), None, "left of the bar");
     }
 
-    /// A 10x6 grid of text over `sb` beside its bar, in `look` at scale `s` as a program draws it.
     fn grid_with_bar(look: Interface, s: i32, sb: Scrollback, lit: Lit<ScrollHit>) -> Canvas {
         let t = tahoma();
         let m = metrics(&t, 11, s);
@@ -1388,8 +1366,7 @@ mod tests {
         }
     }
 
-    /// Emoji sequences as the emulator stores them, each char in the cells its wcwidth gives it
-    /// and zero-width chars over the cell before: (name, sequence, cells, the cells' chars).
+    /// (name, sequence, cells, the chars the emulator stores in each cell).
     const SEQUENCES: [(&str, &str, usize, &[&str]); 4] = [
         ("flag", "\u{1F1EF}\u{1F1F5}", 2, &["\u{1F1EF}", "\u{1F1F5}"]),
         (
@@ -1407,12 +1384,11 @@ mod tests {
         ("keycap", "1\u{FE0F}\u{20E3}", 1, &["1\u{FE0F}\u{20E3}"]),
     ];
 
-    /// Whether the emulator gives `ch` one cell: ASCII and a flag's letters; the rest take two.
+    /// The emulator gives ASCII and a flag's letters one cell, the rest two.
     fn narrow(ch: char) -> bool {
         ch.is_ascii() || ('\u{1F1E6}'..='\u{1F1FF}').contains(&ch)
     }
 
-    /// A 10-cell row holding `parts` from column 0, then "ab"; the cursor at `cursor`.
     fn sequence_row(parts: &[&str], cursor: (usize, CursorShape)) -> Snapshot {
         let mut snap = Snapshot::new(10, 1, FG, BG);
         let mut col = 0;
@@ -1538,8 +1514,8 @@ mod tests {
         crate::pins::check("termgrid_sequences", &got);
     }
 
-    /// Two 10-cell rows: `parts` from column `col` of the first, each part in the cells wcwidth
-    /// gives it and soft-wrapped into the second row where it passes the first, then "ab".
+    /// `parts` from column `col`, soft-wrapped into the second row where they pass the first, then
+    /// "ab".
     fn wrapped_rows(parts: &[&str], col: usize) -> Snapshot {
         let mut snap = Snapshot::new(10, 2, FG, BG);
         let (mut row, mut col) = (0, col);

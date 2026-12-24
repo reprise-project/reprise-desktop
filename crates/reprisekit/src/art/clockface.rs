@@ -37,7 +37,6 @@ fn inks(cs: &ColorScheme) -> (Color, Color, Color) {
     }
 }
 
-/// What the clock shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Face {
     pub h: u32,
@@ -90,10 +89,8 @@ fn angles(f: Face) -> (f64, f64, f64) {
     (h / 12.0 * tau, m / 60.0 * tau, s / 60.0 * tau)
 }
 
-/// Draw the clock in `r` (logical px), worked out afresh for each device pixel at `p`'s scale
-/// times the canvas's. The dots and the hour and minute hands grow with `p.text`; the second
-/// hand, the dots' shade and the hands' bevel keep their px. The second hand inverts what it
-/// crosses.
+/// The dots and the hour and minute hands grow with `p.text`; the second hand, the dots' shade and
+/// the hands' bevel keep their px. The second hand inverts what it crosses.
 pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, face: Face) {
     let k = f64::from(p.s * c.scale());
     let dev = |(x, y): (f64, f64)| (x * k, y * k);
@@ -235,7 +232,6 @@ mod tests {
         height: 100,
     };
 
-    /// The clock drawn at 3:00:00 (or `face`) on the button face of a canvas at `scale`.
     fn drawn(p: &Paint, face: Face, scale: i32) -> Canvas {
         let mut c = Canvas::with_scale(400, 200, scale);
         c.fill_rect(c.bounds(), p.cs.button_face);
@@ -329,8 +325,7 @@ mod tests {
         );
     }
 
-    /// Scale 2 is a drawing of its own: the same device pixels whether the canvas or the paint
-    /// carries the scale, soft edges on the dots and hands, and not scale 1 doubled.
+    /// The same device pixels whether the canvas or the paint carries the scale.
     #[test]
     fn scale_2_draws_soft_edges_afresh() {
         let cs = Theme::default().colors;
@@ -412,7 +407,6 @@ mod tests {
         }
     }
 
-    /// The clock's pixels at two times in Classic and Blue, at scale 1 and 2.
     #[test]
     fn the_clock_pins_at_scale_1_and_2() {
         use crate::interface::Interface;

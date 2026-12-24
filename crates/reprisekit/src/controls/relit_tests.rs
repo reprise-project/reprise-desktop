@@ -16,7 +16,6 @@ use crate::theme::Theme;
 const SIZE: (u32, u32) = (330, 230);
 const VIEW: Rect = Rect::new(10, 8, 306, 212);
 
-/// A control with a pointer over it.
 trait Lit {
     type Lights: Copy + PartialEq + std::fmt::Debug;
     fn lights(&self) -> Self::Lights;
@@ -90,7 +89,6 @@ impl Lit for shellview::ShellView {
     }
 }
 
-/// `look` light and dark, at 100% and 200% text.
 pub(crate) fn themes(look: Interface, settings: &Settings) -> Vec<(String, Theme)> {
     let mut out = Vec::new();
     for dark in [false, true] {
@@ -105,7 +103,6 @@ pub(crate) fn themes(look: Interface, settings: &Settings) -> Vec<(String, Theme
     out
 }
 
-/// Moves the pointer over all of `control` and past its edges, drawing only what it names.
 fn sweep<L: Lit>(what: &str, control: &mut L, theme: &Theme, text: &TextRenderer) {
     for scale in [1, 2] {
         let ground = |c: &mut Canvas| c.fill_rect(c.bounds(), theme.colors.button_face);

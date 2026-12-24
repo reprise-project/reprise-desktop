@@ -1,31 +1,9 @@
-//! Glass's scrollbar parts, drawn at the output scale. The bar is 17 px thick.
-//! Every part is drawn upright; the lying parts are the upright ones turned
-//! over the diagonal (the left arrow is the up arrow, the right the down one).
+//! Glass's scrollbar parts. Every part is drawn upright; the lying parts are the upright ones
+//! turned over the diagonal (the left arrow is the up arrow, the right the down one).
 //!
-//! The track is a light grey groove: a light line along its leading edge, a
-//! darker one along its trailing edge, and a face that starts dark beside the
-//! leading line and lightens over three pixels. A held page is the same
-//! groove, darker. It has no hot look, and greyed it draws at rest.
-//!
-//! An arrow at rest is its dark glyph alone on the track. Under the pointer
-//! it is a pale blue button, held a deeper one; while the pointer is on or
-//! holds another part of the bar it is a grey button like the thumb (BarHot);
-//! greyed, only the glyph shows, in grey. A button is a 15 px wide box with
-//! corners rounded over 2.5 px, a 1 px outline and a 1 px inner line, lit
-//! along the top and left and shaded along the right and bottom; its face is
-//! split down the middle into a light and a deeper half, both shading down.
-//! The glyph is a solid triangle, 7 px across and 4 tall, dark at its top
-//! left and lighter toward its bottom right, with a light 0.6 px halo. The
-//! down arrow's last row is the bar's trailing line.
-//!
-//! The thumb is the grey button 15x9 with a clear pixel at each end and clear
-//! columns beside it; hot and held it turns pale blue, held with the deeper
-//! outline. While the pointer is on another part of the bar its trailing
-//! outline darkens. Thumbs keep 5 px at each end, clear pixel included, and
-//! the body between stretches, so a 10 px thumb is its two ends. The grip,
-//! 9x10 (10x9 lying), sits centred once the thumb is 20 px long and lights
-//! with it: three ridges, each a dark line over a lighter one, fading left
-//! to right.
+//! While the pointer is on or holds another part of the bar, an arrow draws as a grey button
+//! (BarHot) and the thumb's trailing outline darkens. Thumbs keep 5 px at each end, a clear one
+//! included, so a 10 px thumb is its two ends.
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{Px, Stops, centre, draw, mix, over, polygon, premul, ringed, scale, shares};
@@ -49,7 +27,7 @@ const THUMB: i32 = 11;
 const GRIP: (i32, i32) = (9, 10);
 const BUTTON: (i32, i32) = (15, 16);
 const RADIUS: f64 = 2.5;
-/// Where a button's face splits into its light and deep halves, in box pixel middles.
+/// Between the face's light and deep halves, in box pixel middles.
 const SPLIT: f64 = 6.5;
 const LIGHT_FALL: f64 = 0.03;
 const DEEP_FALL: f64 = 0.10;
@@ -58,7 +36,8 @@ const fn grey(v: u8) -> Color {
     Color::rgb(v, v, v)
 }
 
-/// The track's groove: leading line (column 0), trailing line (column 16) and a gradient face at column middles.
+/// The leading line is column 0, the trailing one column 16; the face is a gradient at column
+/// middles.
 struct Groove {
     lead: Color,
     trail: Color,
@@ -87,9 +66,8 @@ const GROOVE_HELD: Groove = Groove {
     ],
 };
 
-/// A button's colours: outline (`lead` top/left, `trail` right/bottom), inner
-/// line (`lit`/`shade` likewise), and the face's light and deep halves, each
-/// at the top, body and bottom.
+/// `lead` and `lit` are top and left, `trail` and `shade` right and bottom; each half of the face
+/// is top, body and bottom.
 struct Face {
     lead: Color,
     trail: Color,
@@ -116,7 +94,7 @@ const GREY: Face = Face {
     ),
 };
 
-/// The grey button with its trailing outline darker, for the thumb while the pointer is elsewhere on the bar.
+/// The thumb while the pointer is elsewhere on the bar.
 const GREY_NEAR: Face = Face {
     trail: grey(0x80),
     ..GREY
@@ -162,7 +140,7 @@ const HELD_THUMB: Face = Face {
     ..HOT
 };
 
-/// An arrow glyph's ink, `dark` at its top left through `mid` to `light` at its bottom right, and its halo.
+/// `dark` at the glyph's top left through `mid` to `light` at its bottom right, and its halo.
 struct Ink {
     dark: Color,
     mid: Color,
@@ -203,7 +181,7 @@ const INK_GREYED: Ink = Ink {
     halo: (grey(0), 0x06),
 };
 
-/// The glyph: 4 rows apex to base, 4 px either side of the middle at the base, and its halo's width.
+/// Rows from apex to base, px either side of the middle at the base, and the halo's width.
 const GLYPH_TALL: f64 = 4.0;
 const GLYPH_HALF: f64 = 4.0;
 const HALO: f64 = 0.6;
@@ -214,7 +192,8 @@ const INK_MID: f64 = 0.7;
 
 const RIDGE: (Color, f64) = (Color::rgb(0x29, 0x27, 0x27), 1.0);
 const RIDGE_LIT: (Color, f64) = (Color::rgb(0x10, 0x43, 0x67), 0.7);
-/// A ridge's dark line alpha from its left end (0) to its right (1); its light line has [`RIDGE_LIGHT`] of that.
+/// The dark line's alpha from its left end (0) to its right (1); the light one has [`RIDGE_LIGHT`]
+/// of it.
 const RIDGE_FADE: [(f64, f64); 4] = [(0.0, 0.9), (0.25, 0.65), (0.65, 0.6), (1.0, 0.25)];
 const RIDGE_LIGHT: f64 = 0.55;
 
@@ -233,9 +212,8 @@ fn groove(g: &Groove, x: f64) -> Px {
     }
 }
 
-/// A `w` x `h` button's face at box pixel middle (`x`, `y`): each half shades
-/// from its top colour to its body colour over two rows, holds it, and shades
-/// to its bottom colour over the last two; the halves darken toward the right.
+/// (`x`, `y`) is a pixel middle in the box. Each half shades over its first and last two rows and
+/// darkens toward the right.
 fn face(f: &Face, x: f64, y: f64, w: i32, h: i32) -> Px {
     let (top, bottom): (f64, f64) = (2.0, f64::from(h) - 3.0);
     let mid = f64::from(h - 1) / 2.0;
@@ -255,7 +233,7 @@ fn face(f: &Face, x: f64, y: f64, w: i32, h: i32) -> Px {
     }
 }
 
-/// A `w` x `h` button at `d`, row by row in device pixels, corners rounded over [`RADIUS`].
+/// Row by row in device px.
 fn button(f: &Face, w: i32, h: i32, d: i32) -> Vec<Px> {
     let (rw, rh) = (f64::from(w), f64::from(h));
     ringed(w, h, RADIUS, 2, d, |x, y, ring| match ring {
@@ -267,7 +245,7 @@ fn button(f: &Face, w: i32, h: i32, d: i32) -> Vec<Px> {
     })
 }
 
-/// A button laid at design (`bx`, `by`) in a part: its pixel at device (`x`, `y`), if it covers it.
+/// A button at a design position in a part.
 struct Laid {
     px: Vec<Px>,
     at: (i32, i32),
@@ -304,7 +282,7 @@ fn arrow(way: Way, state: State, d: i32) -> Canvas {
         State::Disabled => (None, &INK_GREYED),
         _ => (None, &INK),
     };
-    // The button touches the thumb's end of the cell; glyphs sit mirrored about the cell's middle.
+    // The glyphs sit mirrored about the cell's middle.
     let (at, apex, base) = match way {
         Way::Up => ((1, 1), 7.0, 7.0 + GLYPH_TALL),
         Way::Down => ((1, 0), 10.0, 10.0 - GLYPH_TALL),
@@ -354,7 +332,6 @@ fn arrow(way: Way, state: State, d: i32) -> Canvas {
     })
 }
 
-/// The upright thumb's 17x11 frame at `d`: the button 15x9 at (1, 1), clear round it.
 fn thumb(f: &Face, d: i32) -> Canvas {
     let laid = Laid::new(f, (1, 1), (BUTTON.0, THUMB - 2), d);
     draw(BAR, THUMB, d, |x, y| {
@@ -362,7 +339,7 @@ fn thumb(f: &Face, d: i32) -> Canvas {
     })
 }
 
-/// The upright grip's 9x10 frame at `d`: the thumb's middle row under three ridges in whole design pixels.
+/// The thumb's middle row under three ridges in whole design px.
 fn grip(f: &Face, ridge: (Color, f64), d: i32) -> Canvas {
     let fade = RIDGE_FADE.map(|(t, a)| (t, (a, [0.0; 3])));
     let ink = solid(ridge.0);
@@ -410,9 +387,10 @@ fn frames(cells: &[Canvas], lying: bool) -> Canvas {
     }
 }
 
-/// The ten scrollbar parts at `d`, the same in every glass colour.
+/// The same in every glass colour.
 pub fn parts(d: i32) -> [(Part, PartImage); 10] {
-    // Row and column 3 of an arrow are its one seam, so a 16 px bar drops a plain line and keeps the glyph.
+    // Row and column 3 of an arrow are its one seam, so a 16 px bar drops a plain line and keeps
+    // the glyph.
     let arrows = |way| -> Vec<Canvas> { ARROW_STATES.iter().map(|&s| arrow(way, s, d)).collect() };
     let (up, down) = (arrows(Way::Up), arrows(Way::Down));
     let arrow_part = |cells: &[Canvas], lying| {
@@ -441,7 +419,8 @@ pub fn parts(d: i32) -> [(Part, PartImage); 10] {
         (Part::ScrollArrowDown, arrow_part(&down, false)),
         (Part::ScrollArrowLeft, arrow_part(&up, true)),
         (Part::ScrollArrowRight, arrow_part(&down, true)),
-        // 5 fixed rows at each end (clear one included) round one body row; the middle line is the seam for a thinner bar.
+        // 5 fixed rows at each end round one body row; the middle line is the seam for a thinner
+        // bar.
         (
             Part::ScrollThumbV,
             thumb_part(false)
@@ -529,7 +508,7 @@ mod tests {
         }
     }
 
-    /// A 17x421 vertical bar with `visible` of `total` rows in view from `top`: at 31 of 60 the thumb is 200 px.
+    /// 17x421; at 31 of 60 rows the thumb is 200 px.
     fn vbar(top: usize, visible: usize, total: usize, lit: Lit<ScrollHit>) -> Canvas {
         let theme = theme_for(Interface::Glass);
         let mut c = Canvas::new(17, 421);
@@ -545,7 +524,7 @@ mod tests {
         c
     }
 
-    /// A 763x17 horizontal bar, 387 of 729 columns in view from the left: a 387 px thumb.
+    /// 763x17 with a 387 px thumb.
     fn hbar(lit: Lit<ScrollHit>) -> Canvas {
         let theme = theme_for(Interface::Glass);
         let mut c = Canvas::new(763, 17);
@@ -590,7 +569,7 @@ mod tests {
         crate::pins::check("glass/scroll_parts", &got);
     }
 
-    /// At 2 every frame is twice its scale-1 size; nine-grid insets and content margins stay in design pixels.
+    /// Insets and content margins stay in design px.
     #[test]
     fn a_scroll_part_at_2_is_twice_its_size_with_the_same_insets() {
         for p in ALL {
@@ -609,8 +588,8 @@ mod tests {
         );
     }
 
-    /// Every state draws its own frame except the grip, whose held frame is its hot one and bar-lit
-    /// its rest one, and the track, whose greyed frame is its rest one.
+    /// The grip's held frame is its hot one and its bar-lit frame its rest one; the greyed track
+    /// draws at rest.
     #[test]
     fn every_state_of_a_scroll_part_draws_its_own_frame() {
         for d in [1, 2] {
@@ -661,7 +640,6 @@ mod tests {
         }
     }
 
-    /// The thumb's ends and side columns are clear, its corners curve with partial alpha at 2, and a corner on the track is no darker than the outline.
     #[test]
     fn the_thumb_has_clear_ends_and_smooth_corners() {
         for d in [1, 2] {
@@ -706,7 +684,6 @@ mod tests {
         }
     }
 
-    /// Each arrow glyph has solid dark ink at 1 and blended edges at 2, in any state.
     #[test]
     fn each_arrow_glyph_is_solid_at_1_and_smooth_at_2() {
         for p in [Part::ScrollArrowUp, Part::ScrollArrowDown] {
@@ -726,8 +703,6 @@ mod tests {
         }
     }
 
-    /// The up arrow at rest, hot, held with rows above to scroll to, bar-lit by the thumb, and
-    /// greyed: each its own frame.
     #[test]
     fn the_up_arrow_draws_each_state_from_its_own_frame() {
         let hot = |hit, how| Some((hit, how));
@@ -751,7 +726,6 @@ mod tests {
         }
     }
 
-    /// Wherever the pointer rests on a live bar or whatever it holds there, each arrow it is not on draws grey.
     #[test]
     fn a_lit_bar_draws_its_other_arrows_as_grey_buttons() {
         for (hit, how, up, down) in [
@@ -785,7 +759,6 @@ mod tests {
         );
     }
 
-    /// The upright thumb: track above and below it, its top end is its frame's, the grip centred on the 200 px thumb and lit with it.
     #[test]
     fn the_upright_thumb_has_clear_ends_and_a_centred_grip() {
         let track = art(Part::ScrollTrackV, State::Normal, 8, 0);
@@ -814,7 +787,6 @@ mod tests {
         }
     }
 
-    /// The lying thumb at rest and hot, its trailing outline darkening while the pointer rests on an arrow.
     #[test]
     fn the_lying_thumb_darkens_its_trailing_line_while_the_bar_is_lit() {
         let rest = hbar(None);
@@ -851,10 +823,10 @@ mod tests {
         );
     }
 
-    /// A 10 px thumb is its two 5 px ends: every opaque pixel is the frame's own end pixel, so the clear line at each end shows the track.
+    /// The clear line at each end shows the track.
     #[test]
     fn a_10_px_thumb_keeps_both_ends_and_their_clear_lines() {
-        // Thumb line `i` of 10: the first end's 5, then the last end's 5, skipping the body.
+        // Line `i` of 10: the first end's 5, then the last end's 5, skipping the body.
         let src = |i: i32| if i < 5 { i } else { i + 1 };
         let up = vbar(0, 1, 1000, None);
         for y in 0..10 {
@@ -892,7 +864,6 @@ mod tests {
         assert_eq!(c.get(17 + 9, 8), track, "the clear column right");
     }
 
-    /// A held page draws the track pressed from the thumb to that end; the other page stays at rest.
     #[test]
     fn a_held_page_darkens_the_track_up_to_the_thumb() {
         let rest = vbar(50, 31, 361, None);
@@ -924,7 +895,6 @@ mod tests {
         assert_eq!(hot.get(8, 300), rest.get(8, 300), "no hot track");
     }
 
-    /// A bar at scale 2 draws the parts painted at 2: arrows, thumb end and grip are those frames pixel for pixel.
     #[test]
     fn a_glass_bar_at_scale_2_draws_the_parts_painted_at_2() {
         let theme = theme_for(Interface::Glass).scaled(2);

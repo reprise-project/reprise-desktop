@@ -8,7 +8,6 @@ use crate::pointer::{Axis, Shape};
 use crate::raster::Rect;
 use crate::selection::Mods;
 
-/// A pointer event as the list reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     Press(i32, i32),
@@ -18,18 +17,15 @@ pub enum Input {
     Scroll(i32, i32, i32),
 }
 
-/// What the list did with an event it took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Took {
     /// The selection, a held box or the scroll moved.
     Moved,
-    /// Row `i`'s check flipped.
     Toggled(usize),
-    /// Nothing changed.
     Same,
 }
 
-/// How far one arrow press scrolls a list sideways, in every look.
+/// Px one arrow press scrolls sideways.
 pub const NUDGE: i32 = 16;
 
 fn moved(changed: bool) -> Took {
@@ -37,10 +33,8 @@ fn moved(changed: bool) -> Took {
 }
 
 impl<R: Rows> ListView<R> {
-    /// A pointer event on the list laid out as `lay` in `rect`, if it takes it: a press inside
-    /// selects a row, holds its box (when `checks` may flip), steps or pages a bar, grabs its
-    /// thumb or a column's divider; a held box, thumb or divider follows the motion until the
-    /// release; the wheel inside scrolls.
+    /// None when the list does not take the event. A held box, thumb or divider follows the motion
+    /// until the release; `checks` lets a press hold a check box.
     pub fn pointer(&mut self, ev: Input, lay: &Layout, rect: Rect, checks: bool) -> Option<Took> {
         match ev {
             Input::Press(x, y) if rect.contains(x, y) => {
@@ -106,7 +100,7 @@ impl<R: Rows> ListView<R> {
         }
     }
 
-    /// The pointer's shape at (`x`, `y`): the column arrow over a divider and through its drag.
+    /// The column arrow over a divider and through its drag.
     pub fn shape(&self, lay: &Layout, x: i32, y: i32) -> Shape {
         match self.resizing {
             Some(_) => Shape::ColResize,
@@ -114,8 +108,7 @@ impl<R: Rows> ListView<R> {
         }
     }
 
-    /// Esc during a divider drag: the column takes back the width it had at the press. True when
-    /// one was held.
+    /// Gives the column back the width it had at the press. True when a divider was held.
     pub fn cancel_resize(&mut self) -> bool {
         let Some((i, _, width)) = self.resizing.take() else {
             return false;
@@ -124,9 +117,7 @@ impl<R: Rows> ListView<R> {
         true
     }
 
-    /// Let go of the pointer outright, for a host whose window will not see the release: the held
-    /// box, the grabbed thumb, a dragged divider, the held header column, a column move and the
-    /// bar part.
+    /// Lets go of all the pointer holds, for a host whose window will not see the release.
     pub fn cancel_pointer(&mut self) {
         self.held_check.clear();
         self.resizing = None;
@@ -136,10 +127,8 @@ impl<R: Rows> ListView<R> {
         self.bars.clear();
     }
 
-    /// A key on the focused list laid out as `lay`, if it takes it: the arrows, Home / End and the
-    /// Page keys move the selection, a typed character jumps ([`ListView::jump`]), Space flips
-    /// the focused row's check when `checks` may, else goes on with the name typed, and Esc ends a divider drag
-    /// ([`ListView::cancel_resize`]).
+    /// None when the list does not take the key. Space flips the focused row's check when
+    /// `checks` may, else goes on with the name typed.
     pub fn key(&mut self, key: &form::Key, lay: &Layout, checks: bool) -> Option<Took> {
         if *key == form::Key::Escape && self.cancel_resize() {
             return Some(Took::Moved);

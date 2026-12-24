@@ -1,7 +1,5 @@
-//! Glass's picture strip: a pale glass band across a viewer's foot, the clear pill its buttons sit
-//! in, the joined Previous and Next halves, the large round Slide Show button and the glyphs, and
-//! the pale ground behind a picture. Drawn from shapes at the style's scale; dark mode remaps all
-//! but the round button, which keeps its blue as the nav row's round buttons do.
+//! Glass's picture strip and the ground behind a picture. Dark mode remaps all but the round Slide
+//! Show button, which keeps its blue as the nav row's round buttons do.
 
 use super::navrow::{self, Orb};
 use crate::raster::Insets;
@@ -10,7 +8,6 @@ use crate::shape::{rounded, shares, stroke};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-/// The strip's height, its top line and the shine under it, and the row its glass steps at.
 pub const STRIP_H: i32 = 62;
 const STRIP_EDGE: Color = Color::rgb(0x8B, 0xA3, 0xBD);
 const STRIP_SHINE: Color = Color::rgb(0xF5, 0xF9, 0xFD);
@@ -18,8 +15,6 @@ const STRIP_STEP: f64 = 31.0;
 const STRIP_UPPER: [Color; 2] = [Color::rgb(0xDF, 0xEA, 0xF6), Color::rgb(0xD2, 0xE2, 0xF2)];
 const STRIP_LOWER: [Color; 2] = [Color::rgb(0xC6, 0xD9, 0xEE), Color::rgb(0xCF, 0xDF, 0xF1)];
 
-/// The pill: a capsule with a 1 px ring, a shine under its top and white over the band, more at
-/// the top than the bottom.
 pub const PILL_H: i32 = 31;
 const PILL_END: i32 = 15;
 const PILL_RING: (Color, u8) = (Color::rgb(0x55, 0x80, 0x9F), 0xD0);
@@ -28,15 +23,12 @@ const PILL_FILL: [u8; 2] = [0x60, 0x28];
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const BLACK: Color = Color::rgb(0x00, 0x00, 0x00);
 
-/// The Previous and Next halves: a 25 px capsule whose face is glossy over its upper half and
-/// deeper under it, with a light row over its bottom line.
 pub const STEP_H: i32 = 25;
 const STEP_END: i32 = 12;
 const STEP_SPLIT: f64 = 10.5;
 const STEP_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
 
-/// One state of a half: its line (top, bottom), the upper face (top, bottom), the lower face
-/// (top, bottom) and the light row over the bottom line.
+/// Each pair is top and bottom; `foot` is the light row over the bottom line.
 struct StepInks {
     line: [Color; 2],
     upper: [Color; 2],
@@ -72,21 +64,18 @@ const STEP_GREYED: StepInks = StepInks {
     foot: Color::rgb(0xC9, 0xD5, 0xDE),
 };
 
-/// The round Slide Show button: a 45 px glass ball in the nav row's family, a ring, a gloss over
-/// its upper part breaking into a deep blue that lightens downwards, a glow along its lower rim,
-/// and a play mark. It takes the look's nav row ball inks, their stops stretched over its height.
+/// The round Slide Show button takes the look's nav row ball inks, their stops stretched over its
+/// height.
 pub const ORB: i32 = 45;
 const ORB_SPLIT: f64 = 0.44;
 const ORB_RIM: f64 = 5.4;
 const ORB_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
 
-/// The play mark, design px over the ball's box, and how far its shadow drops.
+/// Design px over the ball's box.
 const PLAY: [(f64, f64); 3] = [(18.0, 13.5), (31.5, 22.5), (18.0, 31.5)];
 const MARK_SHADOW: u8 = 0x50;
 
-/// The glyphs' box, their ink, the white halo that keeps them clear of the glass and Delete's
-/// red. On the Previous and Next halves they are darker with a fainter halo; greyed, all take the
-/// greyed ink.
+/// The white halo keeps the glyphs clear of the glass.
 pub const GLYPH: i32 = 16;
 const GLYPH_INK: Color = Color::rgb(0x0E, 0x4F, 0xA8);
 const STEP_INK: Color = Color::rgb(0x18, 0x38, 0x5E);
@@ -96,11 +85,9 @@ const GREYED_INK: Color = Color::rgb(0x8D, 0x9A, 0xAB);
 const HALO: (u8, u8) = (0xB0, 0x60);
 const HALO_GROW: f64 = 2.0;
 
-/// The ground behind a picture.
 const GROUND: Color = Color::rgb(0xEE, 0xF3, 0xFA);
 
-/// The strip's glyphs in their atlas order; `Part::PictureGlyph`'s frame `n` of a state is glyph
-/// `n`.
+/// In atlas order: `Part::PictureGlyph`'s frame `n` of a state is glyph `n`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glyph {
     ZoomIn,
@@ -134,7 +121,7 @@ impl Glyph {
 
 const GLYPH_STATES: [State; 2] = [State::Normal, State::Disabled];
 
-/// The strip's parts but the Slide Show ball, which takes the glass colour ([`slide_show`]).
+/// All but the Slide Show ball, which takes the glass colour ([`slide_show`]).
 pub fn parts(d: i32) -> [(Part, PartImage); 5] {
     [
         (Part::PictureStrip, strip(d)),
@@ -169,8 +156,7 @@ fn strip(d: i32) -> PartImage {
     PartImage::new(atlas, &[State::Normal], Layout::Vertical).at_scale(d)
 }
 
-/// A capsule `w` x `h` design px at `d`: its outline's and the inside's coverage of the pixel at
-/// (`x`, `y`).
+/// The outline's and the inside's coverage of the device pixel at (`x`, `y`).
 fn capsule(x: f64, y: f64, w: i32, h: i32, d: i32) -> (f64, f64) {
     let k = f64::from(d);
     let (w, h) = (f64::from(w), f64::from(h));
@@ -243,7 +229,6 @@ fn step(d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The Slide Show ball in `inks`, a look's nav row ball per state.
 pub(super) fn slide_show(inks: impl Fn(State) -> Orb, d: i32) -> PartImage {
     let k = f64::from(d);
     let fh = ORB * d;
@@ -291,7 +276,7 @@ pub(super) fn slide_show(inks: impl Fn(State) -> Orb, d: i32) -> PartImage {
 
 type Pt = (f64, f64);
 
-/// A glyph's shape: strokes (points, width), filled polygons and rings (centre, radius, width).
+/// Lines are points and width, rings centre, radius and width.
 struct Mark {
     lines: Vec<(Vec<Pt>, f64)>,
     solids: Vec<Vec<Pt>>,
@@ -299,8 +284,8 @@ struct Mark {
 }
 
 impl Mark {
-    /// The share of the device pixel at (`x`, `y`) the mark covers at `k` px per design px, every
-    /// stroke and ring `grow` design px wider and every polygon outlined `grow` wide.
+    /// The share of the device pixel at (`x`, `y`) covered at `k` px per design px, the mark grown
+    /// by `grow` design px.
     fn cover(&self, x: f64, y: f64, k: f64, grow: f64) -> f64 {
         let at = |pts: &[Pt]| -> Vec<Pt> { pts.iter().map(|&(a, b)| (a * k, b * k)).collect() };
         let mut v: f64 = 0.0;
@@ -325,7 +310,6 @@ impl Mark {
     }
 }
 
-/// The magnifier: a ring and a handle to the lower right.
 fn lens() -> Mark {
     Mark {
         lines: vec![(vec![(10.0, 10.0), (14.3, 14.3)], 2.6)],
@@ -334,8 +318,7 @@ fn lens() -> Mark {
     }
 }
 
-/// An arc round (8, 8.5) of radius 5 from just right of its top, clockwise round to just left of
-/// it, with its head at the end pointing on round; mirrored for the left turn.
+/// A clockwise arc from just right of its top round to just left of it, its head at the end.
 fn turn(left: bool) -> Mark {
     let (cx, cy, r) = (8.0, 8.5, 5.0);
     let (from, to) = (-20.0_f64.to_radians(), 280.0_f64.to_radians());
@@ -420,7 +403,7 @@ fn mark(g: Glyph) -> Mark {
     }
 }
 
-/// A glyph's ink and its halo's alpha.
+/// The ink and its halo's alpha.
 fn glyph_ink(g: Glyph, state: State) -> (Color, u8) {
     match (state, g) {
         (State::Disabled, _) => (GREYED_INK, HALO.1),

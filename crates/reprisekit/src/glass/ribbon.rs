@@ -1,8 +1,5 @@
-//! Glass's ribbon ([`Part::RibbonBar`] and the rest): a pale blue band behind the quick access
-//! and tab rows, a near-white panel shading down to blue over the groups, soft tabs rounded at the
-//! top with the current one open into the panel, a faded separator after each group, glassy
-//! command boxes, a blue application button and pale key tip badges. Drawn from shapes at the
-//! style's scale; dark mode remaps all but the application button, which stays blue.
+//! Glass's ribbon ([`Part::RibbonBar`] and the rest). Dark mode remaps all but the application
+//! button, which stays blue.
 
 use super::{Mode, commandbar, dark, doctab};
 use crate::raster::Insets;
@@ -20,12 +17,11 @@ pub const PARTS: [Part; 7] = [
     Part::RibbonKeyTip,
 ];
 
-/// The band behind both rows at 100% text; its last row stretches.
+/// Both rows at 100% text; the last row stretches.
 const BAR_H: i32 = 48;
 const BAR_STOPS: [Color; 2] = [Color::rgb(0xF0, 0xF5, 0xFB), Color::rgb(0xDC, 0xE7, 0xF5)];
 
-/// The panel: a line the tabs stand on, a face shading down, a deeper row and a closing line.
-/// The row over the deeper one stretches.
+/// The row over [`PANEL_FOOT`]'s stretches.
 const PANEL_H: i32 = 94;
 const PANEL_LINE: Color = Color::rgb(0xA7, 0xBC, 0xD6);
 const PANEL_TOP: Color = Color::rgb(0xFB, 0xFD, 0xFF);
@@ -36,8 +32,8 @@ const PANEL_STOPS: [(f64, Color); 3] = [
 ];
 const PANEL_FOOT: Color = Color::rgb(0xC6, 0xD6, 0xEB);
 
-/// A group: its height in the panel, the columns its separator takes at its right edge, the rows
-/// over which the separator fades in at each end, and a lit group's corner radius.
+/// A group's height, its separator's columns, the rows the separator fades in over at each end, and
+/// a lit group's corner radius.
 const GROUP_H: i32 = 88;
 const GROUP_W: i32 = 7;
 const GROUP_FADE: f64 = 12.0;
@@ -47,8 +43,7 @@ const SEPARATOR_LIGHT: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const GROUP_LIT_ALPHA: u8 = 0x48;
 const GROUP_RIM_ALPHA: u8 = 0xA0;
 
-/// A command's box at 100% text, its fixed rows and corner radius, and the row where its face
-/// steps from the pale upper half to the deeper lower half.
+/// At 100% text, with the fixed rows and the row where the face steps to its deeper half.
 const BOX_H: i32 = 22;
 const BOX_END: i32 = 3;
 const BOX_W: i32 = 2 * BOX_END + 1;
@@ -64,8 +59,7 @@ pub const BOX_STATES: [State; 5] = [
     State::CheckedHot,
 ];
 
-/// One state's outline (top and bottom), the light line inside it (none lets the face run to the
-/// outline), the rows of shade under its top, and its face's upper and lower halves.
+/// Pairs are top and bottom; without `inner` the face runs to the outline.
 struct BoxInks {
     outline: [Color; 2],
     inner: Option<[Color; 2]>,
@@ -82,7 +76,6 @@ const HOT: BoxInks = BoxInks {
     lower: [Color::rgb(0xD8, 0xE7, 0xFA), Color::rgb(0xCA, 0xDD, 0xF6)],
 };
 
-/// Held, a box sinks: no light line, two rows of shade, a deeper face.
 const PRESSED: BoxInks = BoxInks {
     outline: [Color::rgb(0x7C, 0x9D, 0xC8), Color::rgb(0x6E, 0x91, 0xBF)],
     inner: None,
@@ -91,7 +84,6 @@ const PRESSED: BoxInks = BoxInks {
     lower: [Color::rgb(0xB7, 0xCD, 0xEB), Color::rgb(0xBC, 0xD1, 0xEE)],
 };
 
-/// Latched down (a picked tool), a box keeps a bluer face; lit, it pales a step.
 const CHECKED: BoxInks = BoxInks {
     outline: [Color::rgb(0x88, 0xA8, 0xD2), Color::rgb(0x7C, 0x9D, 0xC8)],
     inner: Some([Color::rgb(0xEA, 0xF2, 0xFD), Color::rgb(0xDC, 0xE8, 0xF9)]),
@@ -108,7 +100,6 @@ const CHECKED_HOT: BoxInks = BoxInks {
     lower: [Color::rgb(0xC4, 0xD9, 0xF4), Color::rgb(0xCB, 0xDD, 0xF5)],
 };
 
-/// The application button: rounded at the top, a glossy upper half over a deeper lower half.
 const APP_H: i32 = 23;
 const APP_END: i32 = 4;
 const APP_W: i32 = 2 * APP_END + 1;
@@ -118,7 +109,7 @@ const APP_RADIUS: f64 = 3.0;
 const APP_STEP: f64 = 11.0;
 const APP_STATES: [State; 3] = [State::Normal, State::Hot, State::Pressed];
 const APP_OUTLINE: Color = Color::rgb(0x1D, 0x4A, 0x92);
-/// Each state's upper half (top, bottom) and lower half (top, bottom).
+/// Per state: the upper half (top, bottom), then the lower.
 const APP_FACES: [[Color; 4]; 3] = [
     [
         Color::rgb(0x6A, 0xA3, 0xEC),
@@ -141,7 +132,6 @@ const APP_FACES: [[Color; 4]; 3] = [
 ];
 const APP_INK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-/// A key tip's badge: a pale rounded box in a grey line.
 const TIP_H: i32 = 15;
 const TIP_END: i32 = 3;
 const TIP_W: i32 = 2 * TIP_END + 1;
@@ -152,7 +142,6 @@ const TIP_GREYED_ALPHA: u8 = 0x98;
 const TIP_INK: Color = Color::rgb(0x26, 0x26, 0x26);
 const TIP_GREYED_INK: Color = Color::rgb(0x8D, 0x8D, 0x8D);
 
-/// A tab's and a command's label, a group's label, greyed.
 const INK: Color = commandbar::INK;
 const GROUP_INK: Color = Color::rgb(0x3E, 0x5F, 0x8C);
 const GREYED_INK: Color = commandbar::GREYED_INK;
@@ -165,7 +154,6 @@ fn between(pair: [Color; 2], t: f64) -> Px {
     Stops(&[(0.0, c(pair[0])), (1.0, c(pair[1]))]).at(t)
 }
 
-/// The parts in `mode` at `d`.
 pub(super) fn parts(mode: Mode, d: i32) -> Vec<(Part, PartImage)> {
     let remapped = |img: PartImage| match mode {
         Mode::Light => img,
@@ -182,7 +170,6 @@ pub(super) fn parts(mode: Mode, d: i32) -> Vec<(Part, PartImage)> {
     ]
 }
 
-/// The labels' inks in `mode`: (part, state, ink).
 pub(super) fn inks(mode: Mode) -> Vec<(Part, State, Color)> {
     let m = |v: Color| match mode {
         Mode::Light => v,
@@ -221,8 +208,6 @@ fn panel(d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The tab: nothing at rest, a pale lit box under the pointer, and the current tab white at the
-/// top shading into the panel's top row, in the panel's line.
 fn tab_inks(state: State) -> doctab::Inks {
     let a = |v: Color, alpha: u8| premul(v, alpha);
     match state {
@@ -247,8 +232,7 @@ fn tab_inks(state: State) -> doctab::Inks {
     }
 }
 
-/// How much of the separator shows at design row `row`: it fades in over [`GROUP_FADE`] rows at
-/// each end.
+/// The separator's share at design row `row`.
 fn fade(row: f64) -> f64 {
     let from_end = row.min(f64::from(GROUP_H - 1) - row) + 0.5;
     (from_end / GROUP_FADE).clamp(0.0, 1.0)

@@ -3,8 +3,6 @@ use super::*;
 use crate::raster::Canvas;
 use std::fs;
 
-/// At 200% text an icon the theme had only at 16 px for a 32 px slot draws at 32 px, a 48 px
-/// one for a 64 px slot at 64 px; at 100%, or when it already fits, it is kept.
 #[test]
 fn a_smaller_icon_grows_with_the_text_up_to_its_slot() {
     use crate::theme::TextUnits;
@@ -16,8 +14,7 @@ fn a_smaller_icon_grows_with_the_text_up_to_its_slot() {
     assert_eq!(side(16, 32, TextUnits::ONE), 16);
 }
 
-/// A fresh empty directory, a different one on every call so parallel tests never share
-/// one; the caller removes it.
+/// A new directory per call, so parallel tests never share one; the caller removes it.
 fn scratch() -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -27,7 +24,7 @@ fn scratch() -> PathBuf {
     dir
 }
 
-/// A throwaway icon root with one theme; the caller removes it.
+/// The caller removes it.
 fn fixture(theme: &str, index: &str, files: &[&str]) -> PathBuf {
     let root = scratch();
     let dir = root.join(theme);
@@ -43,7 +40,6 @@ fn fixture(theme: &str, index: &str, files: &[&str]) -> PathBuf {
 
 const INDEX: &str = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/apps,32x32/apps,scalable/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\nContext=Applications\n\n[32x32/apps]\nSize=32\nType=Fixed\n\n[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n";
 
-/// A theme whose index carries a byte outside UTF-8 (a Latin-1 comment) still serves its icons.
 #[test]
 fn an_index_with_a_latin1_byte_still_lists_its_directories() {
     let root = fixture("test", "", &["16x16/apps/present.png"]);
@@ -58,8 +54,7 @@ fn an_index_with_a_latin1_byte_still_lists_its_directories() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A lookup lists each directory once and probes the listing after: a file that appears
-/// later is not seen until reload (the cache remembers misses anyway).
+/// A file that appears after the listing is not seen until reload.
 #[test]
 fn lookups_probe_cached_listings() {
     let root = fixture("test", INDEX, &["16x16/apps/present.png"]);
@@ -90,8 +85,7 @@ fn lookups_probe_cached_listings() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A listing names every entry but a directory and never stats one: a symlink is taken by
-/// name even when its target is gone.
+/// A symlink is taken by name even when its target is gone.
 #[test]
 fn listing_skips_directories_without_following_symlinks() {
     let root = fixture("test", INDEX, &["16x16/apps/plain.png"]);
@@ -105,8 +99,6 @@ fn listing_skips_directories_without_following_symlinks() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A root without the theme's `index.theme` still serves the directories another root's
-/// index names, ahead of later roots.
 #[test]
 fn a_root_without_the_index_serves_the_themes_directories() {
     let system = fixture("test", INDEX, &["16x16/apps/both.png"]);
@@ -171,12 +163,12 @@ fn exact_size_beats_closest_size() {
         t.lookup("firefox", 32, 1),
         Some(root.join("test/32x32/apps/firefox.png"))
     );
-    // Both the 16 and 32 directories are at distance 8; 32x32 wins because it scales down.
+    // Both directories are at distance 8; 32x32 wins because it scales down.
     assert_eq!(
         t.lookup("firefox", 24, 1),
         Some(root.join("test/32x32/apps/firefox.png"))
     );
-    // Each size keeps its own search order once the others have been asked.
+    // Each size keeps its own search order.
     assert_eq!(
         t.lookup("firefox", 16, 1),
         Some(root.join("test/16x16/apps/firefox.png"))
@@ -196,7 +188,7 @@ fn a_far_bigger_icon_beats_a_near_smaller_one() {
         t.lookup("net", 32, 1),
         Some(root.join("test/128x128/apps/net.png"))
     );
-    // Nothing bigger: the nearest smaller one still serves.
+    // Nothing bigger: the nearest smaller one serves.
     assert_eq!(
         t.lookup("net", 200, 1),
         Some(root.join("test/128x128/apps/net.png"))
@@ -249,8 +241,7 @@ fn scale_two_prefers_scaled_directory() {
 
 #[test]
 fn themed_larger_icon_beats_inherited_exact_size() {
-    // "test" has only a 22x22 dir but inherits "hicolor" with an exact 16x16 dir: the pass
-    // finishes in "test" first, so 22x22 wins.
+    // "test" is searched whole before "hicolor", so its 22x22 beats the exact 16x16.
     let root = scratch();
     let test_index = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=22x22/apps\n\n[22x22/apps]\nSize=22\nType=Fixed\n";
     let hicolor_index =
@@ -276,8 +267,7 @@ fn themed_larger_icon_beats_inherited_exact_size() {
 
 #[test]
 fn fallback_theme_inherits_are_followed() {
-    // The configured theme is a bare "hicolor"; "Adwaita" only inherits from "Legacy", so
-    // the fallback pass must walk that Inherits line.
+    // "Adwaita" only inherits from "Legacy", so the fallback pass must walk its `Inherits` line.
     let root = scratch();
     let hicolor_index =
         "[Icon Theme]\nName=Hicolor\nDirectories=16x16/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n";
@@ -436,7 +426,7 @@ fn a_peer_svg_embedding_a_raster_image_is_refused() {
     fs::remove_file(&p).unwrap();
 }
 
-/// An 8x8 baseline JPEG of #ff0000.
+/// 8x8 baseline, all #ff0000.
 const RED_JPEG: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAHCf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ADoDFU3/2Q==";
 
 fn base64(s: &str) -> Vec<u8> {
@@ -548,7 +538,6 @@ fn tmp(name: &str) -> PathBuf {
 #[test]
 fn decodes_png_and_premultiplies() {
     let p = tmp("two.png");
-    // Opaque red, half-transparent green, transparent, opaque blue.
     write_png(
         &p,
         2,
@@ -580,8 +569,7 @@ fn decodes_png_and_resamples_to_requested_size() {
 
 #[test]
 fn downscaling_crops_to_the_ink_first() {
-    // 8x8 with a 4x4 opaque blue square in the middle: at 4 px the
-    // square fills the whole icon instead of its centre 2x2.
+    // A 4x4 blue square in the middle of 8x8: at 4 px it fills the whole icon.
     let p = tmp("ink-padded.png");
     let mut rgba = Vec::new();
     for y in 0..8 {
@@ -600,7 +588,7 @@ fn downscaling_crops_to_the_ink_first() {
     assert!((0..4).all(|y| (0..4).all(|x| c.get(x, y) == 0xFF00_00FF)));
     fs::remove_file(&p).unwrap();
 
-    // A wide ink (8x2 at the top of 8x8) keeps its shape: 4x1, centred.
+    // 8x2 ink keeps its shape: 4x1, centred.
     let p = tmp("ink-wide.png");
     let mut rgba = Vec::new();
     for y in 0..8 {
@@ -656,8 +644,6 @@ fn an_svg_icon_drawn_only_in_text_is_no_icon() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Icons a job loaded from the cache's theme answer `get` without a lookup; ones loaded
-/// from a theme the cache no longer looks names up in are dropped.
 #[test]
 fn icons_put_in_from_the_caches_theme_answer_without_a_lookup() {
     let root = fixture("test", INDEX, &[]);
@@ -676,7 +662,6 @@ fn icons_put_in_from_the_caches_theme_answer_without_a_lookup() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// An icon file decoded elsewhere answers `get` without the file being read again.
 #[test]
 fn a_file_put_in_answers_without_reading_the_file() {
     let root = fixture("test", INDEX, &[]);
@@ -726,16 +711,14 @@ fn get_unread_never_reads_a_file_and_wants_each_once() {
 
 const RED_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#f00"/></svg>"##;
 
-/// Writes `bytes` to `root`/`rel`, making its folder.
+/// Makes the file's folder.
 fn put(root: &Path, rel: &str, bytes: &[u8]) {
     let p = root.join(rel);
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, bytes).unwrap();
 }
 
-/// A theme icon drawn from an SVG is never decoded by `get_unread`: it answers None, is wanted
-/// once however often it is asked, and answers from the cache once `put_icons` brings it. A
-/// small PNG still loads in place.
+/// Wanted once however often it is asked. A small PNG still loads in place.
 #[test]
 fn get_unread_leaves_an_svg_theme_icon_to_a_job_and_takes_what_it_puts() {
     let root = fixture("test", INDEX, &["32x32/apps/small.png"]);
@@ -773,8 +756,6 @@ fn get_unread_leaves_an_svg_theme_icon_to_a_job_and_takes_what_it_puts() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// An icon a job loaded at scale 1 lands after the cache moved to scale 2: it answers at scale 1
-/// only, and scale 2 wants the name again.
 #[test]
 fn an_icon_loaded_for_a_scale_the_cache_left_answers_at_that_scale() {
     let root = fixture("test", INDEX, &[]);
@@ -800,8 +781,6 @@ fn an_icon_loaded_for_a_scale_the_cache_left_answers_at_that_scale() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A PNG past a few hundred px of file goes to a job like an SVG; `get_shared` still decodes
-/// both where it is asked.
 #[test]
 fn get_unread_leaves_a_large_png_to_a_job_and_get_shared_still_decodes() {
     let root = fixture("test", INDEX, &[]);
@@ -819,8 +798,7 @@ fn get_unread_leaves_a_large_png_to_a_job_and_get_shared_still_decodes() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// `has_unread` counts a name whose file is an SVG without decoding it; `has` decodes and
-/// finds it broken.
+/// `has` decodes the file and finds it broken.
 #[test]
 fn has_unread_counts_an_svg_without_decoding_it() {
     let root = fixture("test", INDEX, &[]);
@@ -832,9 +810,7 @@ fn has_unread_counts_an_svg_without_decoding_it() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A name `has_unread` counted without decoding is decoded at the probe size once the host takes
-/// the wanted names; one whose files decode at no size stops counting, and `take_refused` names
-/// it once.
+/// The name is decoded once the host takes the wanted names, and `take_refused` names it once.
 #[test]
 fn a_counted_name_whose_files_never_decode_stops_counting() {
     let root = fixture("test", INDEX, &[]);
@@ -865,7 +841,6 @@ fn a_counted_name_whose_files_never_decode_stops_counting() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A new theme forgets the names it had sent off: asked again, they are wanted again.
 #[test]
 fn a_new_theme_wants_its_pending_names_again() {
     let root = fixture("test", INDEX, &[]);
@@ -882,8 +857,7 @@ fn a_new_theme_wants_its_pending_names_again() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// `file_put` answers only what was put in, never reading the file: a size not put in is
-/// None though the file is there to decode.
+/// A size not put in is None though the file is there to decode.
 #[test]
 fn file_put_never_reads_the_file() {
     let root = fixture("test", INDEX, &[]);
@@ -923,8 +897,7 @@ fn a_new_theme_keeps_the_icon_files_and_the_ones_still_wanted() {
     );
 }
 
-/// A file put in and then dropped at the file cap is gone from `file_put`, and `file_drops`
-/// says so; a failed decode put in is a miss and stays.
+/// A failed decode put in is a miss and stays.
 #[test]
 fn a_file_dropped_at_the_file_cap_shows_in_file_drops() {
     let root = fixture("test", INDEX, &[]);
@@ -948,8 +921,7 @@ fn a_file_dropped_at_the_file_cap_shows_in_file_drops() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// One read's files past the file cap all land, and theme lookups past the hit cap leave
-/// them in place.
+/// Theme lookups past the hit cap leave the files in place too.
 #[test]
 fn a_read_past_the_file_cap_keeps_every_file() {
     let root = fixture("test", INDEX, &[]);
@@ -1006,8 +978,7 @@ fn decode_picks_the_format_from_the_content() {
     fs::remove_file(&s).unwrap();
 }
 
-/// Fixed 24 and 48 directories plus a Scalable 16..512 one holding a PNG named `.svg`: a 16
-/// px request is in the scalable range, and its file is scaled down to 16.
+/// The scalable directory holds a PNG named `.svg`.
 #[test]
 fn a_size_only_the_scalable_range_covers_loads_its_file_scaled() {
     let index = "[Icon Theme]\nName=T\nDirectories=24x24/mimetypes,48x48/mimetypes,128x128/mimetypes\n\n[24x24/mimetypes]\nSize=24\nType=Fixed\n\n[48x48/mimetypes]\nSize=48\nType=Fixed\n\n[128x128/mimetypes]\nSize=128\nMinSize=16\nMaxSize=512\nType=Scalable\n";
@@ -1036,8 +1007,7 @@ fn a_size_only_the_scalable_range_covers_loads_its_file_scaled() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// The chain runs through the theme's own parents before `hicolor`, even when `hicolor` has
-/// the exact size.
+/// Even when `hicolor` has the exact size.
 #[test]
 fn inherited_themes_come_before_hicolor() {
     let root = scratch();
@@ -1084,14 +1054,12 @@ fn cache_resolves_by_name_and_absolute_path_and_caches_misses() {
     fs::create_dir_all(icon.parent().unwrap()).unwrap();
     write_png(&icon, 1, 1, &[0, 255, 0, 255]);
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    // By name through the theme.
     let c = cache.get("cached", 16).unwrap();
     assert_eq!((c.width, c.height), (16, 16));
     assert_eq!(c.get(8, 8), 0xFF00_FF00);
-    // By absolute path.
     let c = cache.get(icon.to_str().unwrap(), 8).unwrap();
     assert_eq!(c.width, 8);
-    // A miss is remembered: creating the file afterwards does not change the answer.
+    // A miss is remembered.
     assert!(cache.get("late", 16).is_none());
     write_png(
         &root.join("test/16x16/apps/late.png"),
@@ -1100,10 +1068,9 @@ fn cache_resolves_by_name_and_absolute_path_and_caches_misses() {
         &[0, 0, 0, 255],
     );
     assert!(cache.get("late", 16).is_none());
-    // A hit is remembered too: deleting the file keeps the decoded icon.
+    // A hit is remembered.
     fs::remove_file(&icon).unwrap();
     assert!(cache.get("cached", 16).is_some());
-    // Different size is a different key.
     assert!(cache.get("cached", 32).is_none());
     fs::remove_dir_all(&root).unwrap();
 }
@@ -1216,7 +1183,7 @@ fn a_resampled_png_decode_is_the_box_average_of_the_whole_picture() {
 mod interlaced_png;
 use interlaced_png::interlaced_png;
 
-/// A `w` x `h` RGBA picture whose channels ramp across it, the alpha down it.
+/// The channels ramp across the picture, the alpha down it.
 fn ramp(w: u32, h: u32) -> Vec<u8> {
     (0..w * h)
         .flat_map(|i| {
@@ -1242,7 +1209,6 @@ fn rgba_png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The largest difference of any channel of any pixel.
 fn channel_gap(a: &Canvas, b: &Canvas) -> u32 {
     assert_eq!((a.width, a.height), (b.width, b.height));
     (a.pixels.iter().zip(&b.pixels))
@@ -1307,18 +1273,16 @@ fn an_interlaced_png_up_to_1024_px_keeps_its_whole_decode() {
 
 #[test]
 fn decode_rejects_oversized_images() {
-    // A real, well-formed image past the bound.
     let wide = tmp("wide.png");
     let past = MAX_ICON_DIMENSION as usize + 1;
     write_png(&wide, past as u32, 1, &vec![255u8; past * 4]);
     assert!(decode(&wide, 16).is_none());
     fs::remove_file(&wide).unwrap();
-    // A valid 1x1 file whose IHDR claims 60000x60000: rejected before a 13 GiB buffer is
-    // allocated.
+    // A 1x1 file whose IHDR claims 60000x60000: refused before a 13 GiB buffer is allocated.
     let p = tmp("huge.png");
     write_png(&p, 1, 1, &[255, 0, 0, 255]);
     let mut bytes = fs::read(&p).unwrap();
-    // 8 byte signature, 4 byte length, 4 byte "IHDR", then width, height.
+    // Width and height follow the signature, the length and "IHDR".
     bytes[16..20].copy_from_slice(&60000u32.to_be_bytes());
     bytes[20..24].copy_from_slice(&60000u32.to_be_bytes());
     let crc = crc32(&bytes[12..29]);
@@ -1348,16 +1312,13 @@ fn decodes_paletted_png() {
 fn cache_rejects_paths_that_are_not_decodable_icons() {
     let root = fixture("test", INDEX, &[]);
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    // An absolute path without an icon extension is refused before opening; reading
-    // /dev/zero would never end.
+    // Refused before opening; reading /dev/zero would never end.
     assert!(cache.get("/dev/zero", 16).is_none());
-    // A relative path is not a theme icon name.
     assert!(cache.get("../../dev/zero", 16).is_none());
     assert!(cache.get("apps/cached.png", 16).is_none());
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A FIFO or device with an icon extension is opened but not read.
 #[test]
 fn decode_refuses_files_that_are_not_regular() {
     let dir = scratch();
@@ -1372,7 +1333,6 @@ fn decode_refuses_files_that_are_not_regular() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Peer-chosen names that miss are remembered up to a cap, then dropped together; hits stay.
 #[test]
 fn misses_are_bounded_and_never_evict_hits() {
     let root = fixture("test", INDEX, &["32x32/apps/app.png"]);
@@ -1393,7 +1353,7 @@ fn misses_are_bounded_and_never_evict_hits() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// `has` walks the theme once per name; the answer stays if the root vanishes.
+/// The answer stays if the root vanishes.
 #[test]
 fn has_remembers_its_answer_per_name() {
     let root = fixture("test", INDEX, &["32x32/apps/app.png"]);
@@ -1411,8 +1371,7 @@ fn has_remembers_its_answer_per_name() {
     assert!(!cache.has("nope"));
 }
 
-/// A file that fails to decode gives way to the name's next-best size, then to the next
-/// theme's file; the lookup still names the best file.
+/// The lookup still names the best file.
 #[test]
 fn a_broken_file_gives_way_to_the_next_candidate() {
     let root = fixture(
@@ -1457,8 +1416,7 @@ fn a_broken_file_gives_way_to_the_next_candidate() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A name whose every file fails to decode is not carried, so a caller moves on to its next
-/// name; one broken size among good ones still counts.
+/// One broken size among good ones still counts.
 #[test]
 fn has_answers_no_for_a_name_with_only_broken_files() {
     let root = fixture(
@@ -1486,8 +1444,7 @@ fn has_answers_no_for_a_name_with_only_broken_files() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// The first fetch at the probe size (16 device px, or the host's) takes the image `has`
-/// decoded without reading the file; other sizes still read it.
+/// 16 device px, or the host's; other sizes still read the file.
 #[test]
 fn a_fetch_at_the_probe_size_takes_what_has_decoded() {
     for (set, probe, other) in [(None, 16, 32), (Some(48), 48, 16)] {
@@ -1521,8 +1478,6 @@ fn a_fetch_at_the_probe_size_takes_what_has_decoded() {
     }
 }
 
-/// A listing drawing one size fetches a theme icon at it alone; `draw` adds the sizes a new
-/// view wants and hands the swaps, keeping the canvases already worn.
 #[test]
 fn a_listing_fetches_the_drawn_sizes_and_adds_a_new_views() {
     let root = fixture("test", INDEX, &["16x16/apps/app.png", "32x32/apps/app.png"]);
@@ -1567,8 +1522,6 @@ fn a_listing_fetches_the_drawn_sizes_and_adds_a_new_views() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// With no theme at all, an unread listing's folder and file wear Reprise's own pictures at the
-/// cache's scale instead of empty slots.
 #[test]
 fn an_unread_listing_without_a_theme_wears_reprises_own_pictures() {
     let root = fixture("test", INDEX, &[]);
@@ -1590,8 +1543,7 @@ fn an_unread_listing_without_a_theme_wears_reprises_own_pictures() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// An unread listing wears a blank stand-in for a cold SVG, decodes nothing, and swaps in the icon
-/// once a job puts it; a name whose file decodes at no size comes back for the host to pick again.
+/// A name whose file decodes at no size comes back for the host to pick again.
 #[test]
 fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
     let root = fixture("test", INDEX, &[]);
@@ -1662,8 +1614,7 @@ fn a_shared_hit_is_the_cached_canvas_itself() {
 
 #[test]
 fn cache_keys_on_the_extra_roots_too() {
-    // Two tray items publishing "app" from different IconThemePath directories must not
-    // share an entry.
+    // Two tray items publishing "app" from different IconThemePath directories.
     let root = fixture("test", INDEX, &[]);
     let (a, b) = (root.join("a"), root.join("b"));
     fs::create_dir_all(&a).unwrap();
@@ -1682,7 +1633,7 @@ fn cache_keys_on_the_extra_roots_too() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// `theme` reading every size directory from disk, as without any `icon-theme.cache`.
+/// As without any `icon-theme.cache`.
 fn listing_only(theme: IconTheme) -> IconTheme {
     for home in &theme.homes {
         assert!(home.state.set(HomeState::Direct).is_ok());
@@ -1690,8 +1641,8 @@ fn listing_only(theme: IconTheme) -> IconTheme {
     theme
 }
 
-/// Writes `theme_dir/icon-theme.cache` as `gtk-update-icon-cache` would: every directory
-/// below it holding a regular `.png`, `.svg` or `.xpm` file, symlinks followed.
+/// As `gtk-update-icon-cache` would: every directory holding a regular `.png`, `.svg` or `.xpm`
+/// file, symlinks followed.
 fn write_cache(theme_dir: &Path) {
     use std::collections::BTreeMap;
     let mut dirs: Vec<String> = Vec::new();
@@ -1765,7 +1716,7 @@ fn set_mtime(path: &Path, t: std::time::SystemTime) {
     fs::File::open(path).unwrap().set_modified(t).unwrap();
 }
 
-/// Every directory under `dir`, `dir` included.
+/// `dir` included.
 fn all_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![dir.to_path_buf()];
     let mut i = 0;
@@ -1780,9 +1731,8 @@ fn all_dirs(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// A system root with `test` (fresh cache) inheriting `base` (no cache) inheriting `hicolor`
-/// (cache stale in two directories), and a user root whose `test` has a cache older than
-/// its directory.
+/// A system root with `test` (fresh cache) inheriting `base` (none) inheriting `hicolor` (stale in
+/// two directories), and a user root whose `test` has a cache older than its directory.
 fn cached_fixture() -> (PathBuf, PathBuf) {
     let top = scratch();
     let (system, user) = (top.join("system"), top.join("user"));
@@ -1869,12 +1819,11 @@ fn cached_fixture() -> (PathBuf, PathBuf) {
     ] {
         set_mtime(&theme.join(themecache::FILE), written);
     }
-    // Changed after the caches were written.
     fs::remove_file(system.join("hicolor/16x16/apps/gone.png")).unwrap();
     fs::write(system.join("hicolor/48x48/apps/late.png"), b"").unwrap();
     fs::create_dir_all(system.join("test/22x22/apps")).unwrap();
     fs::write(system.join("test/22x22/apps/new.png"), b"").unwrap();
-    // Backdated like a copy keeping times: only its new parent shows the change.
+    // Like a copy keeping times: only the new parent shows the change.
     set_mtime(&system.join("test/22x22/apps"), before);
     set_mtime(&system.join("test"), before);
     set_mtime(
@@ -1884,7 +1833,7 @@ fn cached_fixture() -> (PathBuf, PathBuf) {
     (system, user)
 }
 
-/// A file a lookup can use: `decode` refuses anything but a regular file.
+/// `decode` refuses anything but a regular file.
 fn regular(p: PathBuf) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
@@ -1943,7 +1892,7 @@ fn a_theme_cache_picks_the_files_the_listings_pick() {
         cached.lookup("u", 16, 1),
         Some(user.join("test/16x16/apps/u.png"))
     );
-    // The listing names a dangling link that never decodes; the cache skips it.
+    // The listing names a dangling link, which never decodes; the cache skips it.
     assert_eq!(
         listed.lookup("dangling", 16, 1),
         Some(system.join("test/16x16/apps/dangling.png"))
@@ -2000,7 +1949,7 @@ fn watched_directories_are_the_roots_homes_and_each_size_directory_or_its_parent
     ] {
         assert!(w.contains(&dir), "{dir:?} watched");
     }
-    // hicolor has no 22x22: a 22x22/apps made later shows in hicolor itself.
+    // A 22x22/apps made later shows in hicolor itself.
     assert!(!w.contains(&system.join("hicolor/22x22")));
     assert!(!w.contains(&user.join("test/48x48/apps")));
     assert!(!w.contains(&user.join("base")), "a root without the theme");
@@ -2248,8 +2197,7 @@ fn a_list_tries_every_name_in_the_configured_theme_before_a_fallback() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Any theme resolves `name` to `set`'s own drawing at 16, 24, 32 and 48 px, and to the 32 and
-/// 48 px drawings doubled at 64 and 96.
+/// At 16, 24, 32 and 48 px, and the last two doubled at 64 and 96, whatever the theme.
 fn draws_own_sizes(name: &str, set: &[&'static crate::art::icons::Icon]) {
     let root = fixture("test", INDEX, &[]);
     let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
@@ -2285,8 +2233,7 @@ fn magnifier_is_reprises_magnifying_glass_in_any_theme() {
     draws_own_sizes(MAGNIFIER_ICON, crate::art::icons::MAGNIFIER);
 }
 
-/// A PDF wears Reprise's labelled page unless the theme has an application-pdf of its own that is
-/// not the generic document's file.
+/// A theme file that is the generic document's does not count.
 #[test]
 fn a_pdf_is_the_themes_own_else_reprises_labelled_page() {
     use crate::art::icons::{PDF_16, PDF_32};
@@ -2311,9 +2258,8 @@ fn a_pdf_is_the_themes_own_else_reprises_labelled_page() {
     assert_eq!(theirs.get(0, 0), 0xFFFF_0000, "the theme's own");
 }
 
-/// A text file wears Reprise's lined page unless the configured theme has a text-plain (or the
-/// legacy gnome-mime-text-plain) of its own: one that is the generic document (through any
-/// chain of links, or a copy), or one only a fallback theme carries, does not count.
+/// One that is the generic document (through links, or a copy), or that only a fallback theme
+/// carries, does not count.
 #[test]
 fn text_plain_is_the_themes_own_else_reprises_lined_page() {
     use crate::art::icons::{TEXT_16, TEXT_32};
@@ -2379,8 +2325,7 @@ fn text_plain_is_the_themes_own_else_reprises_lined_page() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// `printer` is the configured chain's own, else Reprise's; `printer-error` is the chain's own
-/// unless that is the printer's file, else whichever printer the cache answers, badged.
+/// A `printer-error` that is the printer's file does not count.
 #[test]
 fn a_printer_is_the_chains_own_else_reprises_and_its_error_badges_that_printer() {
     use crate::art::icons::{PRINTER_16, PRINTER_32};
@@ -2459,8 +2404,7 @@ fn a_printer_is_the_chains_own_else_reprises_and_its_error_badges_that_printer()
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Glass's printer is the notification area's picture unless the configured chain has its own
-/// `printer`; the fallback themes' printer never stands in.
+/// The fallback themes' printer never stands in.
 #[test]
 fn glass_printer_is_glass_tray_printer_unless_the_chain_has_one() {
     use crate::interface::Interface;
@@ -2527,8 +2471,7 @@ fn run_is_reprises_run_picture_in_any_theme() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// The tray inks a glyph printer, which a colour badge would stop: `printer-error` badges
-/// Reprise's printer instead, on the tray and off it.
+/// The tray inks a glyph, which a colour badge would stop.
 #[test]
 fn a_glyph_printer_gives_way_to_reprises_under_the_badge() {
     use crate::art::icons::PRINTER_16;
@@ -2558,8 +2501,7 @@ fn a_glyph_printer_gives_way_to_reprises_under_the_badge() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A `printer-error` that is any size or spelling of the chain's printer gives way to the badge,
-/// even where the printer the lookup answers is another file.
+/// Even where the printer the lookup answers is another file.
 #[test]
 fn a_printer_error_linked_to_any_printer_file_badges_the_printer() {
     use crate::art::printbadge::{Badge, over_ink};
@@ -2653,8 +2595,7 @@ fn a_printer_error_linked_to_any_printer_file_badges_the_printer() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// Between and beyond its drawings the page stays sharp: the drawing and whole multiple that
-/// fill the most of the slot, centred.
+/// The drawing and whole multiple that fill the most of the slot, centred.
 #[test]
 fn the_lined_page_keeps_whole_pixels_at_every_size() {
     use crate::art::icons::{Icon, TEXT_16, TEXT_32, TEXT_48};
@@ -2696,8 +2637,6 @@ fn a_thumbnail_tile_takes_the_256_px_page_shrunk_at_scale_1_and_2() {
     }
 }
 
-/// Back, Forward, Up and the program icon keep the theme's PNG where it is as big as the slot's
-/// device px, else take Reprise's drawing at that size.
 #[test]
 fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
     use crate::art::goarrow::{self, Arrow};
@@ -2788,8 +2727,7 @@ fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A theme PNG over three quarters of the slot's device px keeps its place; at or under it the
-/// drawing stands in, which a deferring loop past 64 device px leaves to a job.
+/// A deferring loop leaves a drawing past 64 device px to a job.
 #[test]
 fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
     use crate::art::goarrow::{self, Arrow};
@@ -2832,8 +2770,7 @@ fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A FIFO or a link to a device where a go-arrow PNG should be is never opened: the lookup moves
-/// on to the next file.
+/// They are never opened.
 #[test]
 fn a_go_arrow_lookup_passes_a_fifo_or_a_device() {
     use crate::art::goarrow::{self, Arrow};
@@ -2863,7 +2800,7 @@ fn a_go_arrow_lookup_passes_a_fifo_or_a_device() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A `side` px square of one colour at `path`, its folders made.
+/// Makes the file's folders.
 fn solid_png(path: &Path, side: u32, rgb: [u8; 3]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let px = [rgb[0], rgb[1], rgb[2], 255];
@@ -2877,8 +2814,6 @@ fn is_blue(c: &Canvas) -> bool {
     !crate::icon::is_symbolic(c) && c.pixels.iter().any(|&p| p & 0xFF > (p >> 16) & 0xFF)
 }
 
-/// A theme that draws a name's 16 px size as a grey glyph and its 32 px size in colour gives
-/// the colour drawing at 16 px too, at scale 1 and scale 2 alike.
 #[test]
 fn a_small_glyph_gives_way_to_the_same_themes_colour_drawing_at_every_scale() {
     let root = fixture("test", INDEX, &[]);
@@ -2895,8 +2830,7 @@ fn a_small_glyph_gives_way_to_the_same_themes_colour_drawing_at_every_scale() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A glyph stays when its theme has no colour drawing of the name, even where a later theme
-/// in the chain has one; a `-symbolic` name keeps its glyph.
+/// Even where a later theme in the chain has a colour drawing.
 #[test]
 fn a_glyph_stays_without_a_colour_drawing_in_its_theme_and_for_a_symbolic_name() {
     let root = fixture("test", INDEX, &[]);
@@ -2916,8 +2850,7 @@ fn a_glyph_stays_without_a_colour_drawing_in_its_theme_and_for_a_symbolic_name()
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// A tray lookup keeps a theme's or an extra folder's glyph for the bar to ink, while a plain
-/// `get` on the same cache takes the colour drawing.
+/// A plain `get` on the same cache takes the colour drawing.
 #[test]
 fn a_tray_lookup_keeps_the_glyph_from_the_theme_and_an_extra_folder() {
     let root = fixture("test", INDEX, &[]);
@@ -2994,12 +2927,12 @@ fn preferences_other_is_the_chains_own_or_its_preferences_system_else_reprises()
     assert_eq!(get(1), solid(0xFFFF_0000), "the chain's own");
 }
 
-/// Roots named `home` count as under home in the tests below.
+/// Stands in for `reprisexdg::under_home`.
 fn named_home(root: &Path) -> bool {
     root.ends_with("home")
 }
 
-/// A system root with `sys` and a home root with `mine`, both in theme `t`.
+/// `sys` in a system root and `mine` in a home root, both in theme `t`.
 fn system_and_home() -> (PathBuf, PathBuf) {
     let system = fixture("t", INDEX, &["16x16/apps/sys.png"]);
     let home = scratch().join("home");
@@ -3009,7 +2942,7 @@ fn system_and_home() -> (PathBuf, PathBuf) {
     (system, home)
 }
 
-/// A job on `reads` that holds it until the sender is used or dropped.
+/// Holds `reads` until the sender is used or dropped.
 fn hold(reads: &Worker) -> std::sync::mpsc::Sender<()> {
     let (go, gate) = std::sync::mpsc::channel::<()>();
     drop(reads.send(move || gate.recv().is_ok()));
@@ -3029,7 +2962,7 @@ fn a_home_root_that_answers_in_time_is_read_with_the_rest() {
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
 }
 
-/// Blocks until `theme`'s read of home ends; whether it found a theme.
+/// Blocks until the read ends; whether it found a theme.
 fn home_read_ends(theme: &IconTheme) -> bool {
     let read = theme.home_read().expect("a read went on");
     let (tx, rx) = std::sync::mpsc::channel::<()>();
@@ -3042,8 +2975,7 @@ fn home_read_ends(theme: &IconTheme) -> bool {
     read.found()
 }
 
-/// A home that does not answer in time is left out, and later loads of the theme while its read
-/// hangs wait for nothing and share that read; once it ends, each reload takes the whole theme.
+/// Later loads of the theme wait for nothing and share the read that hangs.
 #[test]
 fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
     let (system, home) = system_and_home();
@@ -3099,9 +3031,8 @@ fn stuck_loads_of_other_themes_or_roots_each_keep_their_read() {
     fs::remove_dir_all(home.parent().unwrap()).unwrap();
 }
 
-/// The full-colour names Ubuntu 26.04's `adwaita-icon-theme` 50 and `adwaita-icon-theme-legacy`
-/// 46.2 ship that the program entries or their stand-ins name. Another name needs checking there
-/// before it joins.
+/// The colour icons Ubuntu 26.04's `adwaita-icon-theme` 50 and `adwaita-icon-theme-legacy` 46.2
+/// ship that program entries or their stand-ins name. Check a new name there before adding it.
 const ADWAITA_50: &[&str] = &[
     "accessories-calculator",
     "accessories-character-map",

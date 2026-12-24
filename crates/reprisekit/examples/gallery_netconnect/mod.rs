@@ -1,5 +1,4 @@
-//! Connect to Server connecting and the password box for SMB and SFTP under each look, written to
-//! `target/reprisekit-gallery-netconnect@<scale>.png`.
+//! Connect to Server connecting, and the password box for SMB and SFTP.
 
 use crate::interfaces;
 use reprisekit::controls::form;

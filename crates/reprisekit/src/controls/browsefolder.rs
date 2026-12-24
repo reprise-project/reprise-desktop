@@ -1,10 +1,6 @@
-//! The Move and Copy folder picker: a prompt over a folder tree, a hint, and
-//! three buttons (Make New Folder, accept, Cancel). The host fills tree nodes as
-//! they open and decides what can be picked, greying buttons via `set_enabled`.
-//! A button takes focus on press and acts on release over it. A folder made by
-//! Make New Folder opens in the tree's rename box. The default ring is on the
-//! button Enter presses ([`BrowseFolder::default`]).
-//! Under a look with a button band the buttons sit on it ([`form::BAND_ABOVE`] over them).
+//! The Move and Copy folder picker. The host fills tree nodes as they open and decides what can be
+//! picked ([`BrowseFolder::set_enabled`]). A folder made by Make New Folder opens in the tree's
+//! rename box.
 
 use crate::access::{self, Tree};
 use crate::classic::widgets::BarHit;
@@ -23,16 +19,14 @@ use crate::theme::ColorScheme;
 pub const CLIENT: (i32, i32) = (318, 351);
 pub const MIN: (i32, i32) = (310, 262);
 
-/// The client's opening size with its text grown by `cm.text`.
 pub fn client(cm: &ControlMetrics) -> (i32, i32) {
     cm.text.size(CLIENT)
 }
 
-/// The smallest client with its text grown by `cm.text`.
 pub fn min(cm: &ControlMetrics) -> (i32, i32) {
     cm.text.size(MIN)
 }
-/// The line under the tree, naming what `p`'s look draws on a folder with folders inside.
+/// Names what `p`'s look draws on a folder with folders inside.
 pub fn hint(p: &Paint) -> String {
     let expander = match item::has_expanders(p) {
         true => "arrow",
@@ -81,8 +75,8 @@ pub enum Event {
     Expand(Path),
     Selected(Path),
     NewFolder(Path),
-    /// The rename box closed on this node with this name; the host renames the
-    /// folder, or reopens the box ([`BrowseFolder::reopen_edit`]) when it cannot.
+    /// The rename box closed; the host renames the folder, or reopens the box
+    /// ([`BrowseFolder::reopen_edit`]) when it cannot.
     Rename(Path, String),
     Accept(Path),
     Cancel,
@@ -103,10 +97,9 @@ pub struct BrowseFolder {
     pub accept_enabled: bool,
     pub new_folder_enabled: bool,
     size: (i32, i32),
-    /// The keyboard cues it draws with: none until the host says the dialog was
-    /// opened from the keyboard or [`BrowseFolder::cue`] brings them out.
+    /// None until the host says the dialog was opened from the keyboard or [`BrowseFolder::cue`]
+    /// brings them out.
     cues: Cues,
-    /// `release`.
     thumb: Option<Thumb>,
     buttons: Pointer<Focus>,
     /// Rename boxes opened so far, and the one the last paste ask was made in.
@@ -146,13 +139,13 @@ impl BrowseFolder {
         d
     }
 
-    /// Move the focus, keeping the tree's pick drawn as focused only while the tree has it.
+    /// The tree's pick is drawn as focused only while the tree has the focus.
     pub fn set_focus(&mut self, f: Focus) {
         self.focus = f;
         self.sync_tree();
     }
 
-    /// The button Enter presses: the focused one, accept from the tree.
+    /// The focused button, or accept from the tree.
     fn default(&self) -> Focus {
         match self.focus {
             Focus::Tree => Focus::Accept,
@@ -165,7 +158,7 @@ impl BrowseFolder {
         self.tree.focus_ring = self.focus == Focus::Tree && self.cues.focus;
     }
 
-    /// Make New Folder made the folder at `path`: pick it, focus the tree and open the rename box on it.
+    /// Picks the folder the host made at `path` and opens the rename box on it.
     pub fn new_folder_made(&mut self, path: Path, lay: &Layout) {
         self.tree.selected = Some(path.clone());
         self.tree.follow(&lay.tree);
@@ -174,15 +167,13 @@ impl BrowseFolder {
         self.renames += 1;
     }
 
-    /// The host refused a name for the node at `path`: reopen the box on the kept
-    /// `name`, selected.
+    /// The host refused `name` for the node at `path`: reopens the box on it, selected.
     pub fn reopen_edit(&mut self, path: Path, name: &str) {
         self.tree.edit = Some((path, TextEdit::new(name, true)));
         self.renames += 1;
     }
 
-    /// Notes the rename box the paste key or a middle press asked the clipboard in, as where the
-    /// text it asks for goes ([`BrowseFolder::paste`]).
+    /// The rename box now open is where the clipboard's answer goes ([`BrowseFolder::paste`]).
     pub fn ask_paste(&mut self) {
         self.paste_to = self.tree.edit.is_some().then_some(self.renames);
     }
@@ -197,15 +188,13 @@ impl BrowseFolder {
         }
     }
 
-    /// The text a pick in the rename box settled on, for the host to offer as the primary
-    /// selection on the left release and Shift's key-up.
+    /// The host offers it as the primary selection on the left release and Shift's key-up.
     pub fn settle_pick(&mut self) -> Option<String> {
         self.tree.edit.as_mut()?.1.settle_pick()
     }
 
-    /// A middle press at (`x`, `y`): on the rename box the caret moves to the press and the
-    /// primary selection's text is asked for ([`BrowseFolder::paste`] puts it in). False
-    /// anywhere else.
+    /// On the rename box the caret moves to the press and the primary selection's text is asked for
+    /// ([`BrowseFolder::paste`]); false anywhere else.
     pub fn middle_press(
         &mut self,
         lay: &Layout,
@@ -228,7 +217,6 @@ impl BrowseFolder {
         true
     }
 
-    /// Close the rename box, handing its node and name to the host.
     fn commit_edit(&mut self) -> Event {
         match self.tree.edit.take() {
             Some((path, ed)) => Event::Rename(path, ed.text().to_string()),
@@ -249,8 +237,7 @@ impl BrowseFolder {
         out
     }
 
-    /// Grey or enable the accept and Make New Folder buttons for the current
-    /// pick; greying the focused button hands the focus to the tree.
+    /// For the current pick; greying the focused button hands the focus to the tree.
     pub fn set_enabled(&mut self, accept: bool, new_folder: bool) {
         self.accept_enabled = accept;
         self.new_folder_enabled = new_folder;
@@ -271,7 +258,7 @@ impl BrowseFolder {
         self.size
     }
 
-    /// The host's window took `size`: lay the parts out in it, no smaller than `MIN`.
+    /// No smaller than [`MIN`].
     pub fn set_size(
         &mut self,
         size: (i32, i32),
@@ -345,7 +332,8 @@ impl BrowseFolder {
     }
 
     pub fn click(&mut self, lay: &Layout, hit: Option<Hit>) -> Event {
-        // A click anywhere but the rename box closes it and does nothing else yet: the rename may re-sort the tree. The host then replays the click.
+        // The rename may re-sort the tree, so a click outside the box only closes it; the host then
+        // replays the click.
         if self.tree.edit.is_some() {
             return match hit {
                 Some(Hit::Edit) => Event::None,
@@ -590,8 +578,8 @@ impl BrowseFolder {
         }
     }
 
-    /// Open or close visible row `i`: `Expand` when it opened with no children
-    /// loaded, `Selected` when it closed over the pick.
+    /// `Expand` when the row opened with no children loaded, `Selected` when it closed over the
+    /// pick.
     fn toggle(&mut self, i: usize, tl: &treeview::Layout) -> Event {
         if i >= self.tree.visible().len() {
             return Event::None;
@@ -792,8 +780,6 @@ mod tests {
         assert_eq!((lay.hint.x, lay.hint.y), (15, 287), "hint line");
     }
 
-    /// At 200% text the client and its parts double from the client's corner and the tree's rows
-    /// grow; a window wider than that stretches the tree as at 100%.
     #[test]
     fn a_grown_text_size_grows_the_dialog() {
         let t = text();
@@ -1579,9 +1565,6 @@ mod tests {
         );
     }
 
-    /// Under Glass the buttons sit on a band under a rule, the prompt, tree and hint on the
-    /// window colour above, at 100% and 200% text, and the hint says to click a folder; Classic
-    /// and Blue keep one face and the plus signs.
     #[test]
     fn under_glass_the_buttons_sit_on_a_band_and_the_hint_says_click_a_folder() {
         use crate::glass::{Mode, Settings};
@@ -1652,8 +1635,6 @@ mod tests {
         crate::pins::check("controls/browsefolder_band", &got);
     }
 
-    /// Make New Folder is as wide as its label needs in every look and text size, and stops
-    /// short of the accept button.
     #[test]
     fn make_new_folder_holds_its_label_short_of_the_accept_button() {
         use crate::interface::Interface;

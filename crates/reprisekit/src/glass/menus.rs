@@ -1,6 +1,3 @@
-//! Glass's popup menus and menu bars, drawn from shapes: an opaque menu with an icon gutter, lit
-//! rows and check boxes, and a bar with hot and open title frames.
-
 use std::borrow::Cow;
 
 use super::Mode;
@@ -41,8 +38,7 @@ const LOOK: MenuLook = MenuLook {
     shadow: None,
 };
 
-/// The Start panel's popups (Shut down options, a program's context menu, Recent Items): a thin
-/// frame on a flat face, a light gutter, the shared menu's rows and no shadow.
+/// For the Start panel's popups: Shut down options, a program's context menu, Recent Items.
 const START_POPUP: MenuLook = MenuLook {
     frame: Color::rgb(0xB4, 0xB6, 0xBA),
     ring: None,
@@ -121,7 +117,7 @@ const CHECK_LIT: LightBox = LightBox {
     fade: Fade::Ring,
 };
 
-/// A greyed row's box: the same box in greys, so its row no longer reads as one to pick.
+/// Greyed, so its row does not read as one to pick.
 const CHECK_GREYED: LightBox = LightBox {
     outline: ink(0xC6C8CA, 255),
     line: Some((ink(0xF8F8F8, 255), ink(0xF3F3F3, 255))),
@@ -173,7 +169,6 @@ pub fn parts(d: i32) -> [(Part, PartImage); 6] {
     ]
 }
 
-/// A menu bar's band in `inks` and its hot and open title frames `titles`, at `d`.
 pub(super) fn bar_parts(inks: &BarInks, titles: [&Title; 2], d: i32) -> [(Part, PartImage); 2] {
     let one = |c: Canvas, states: &[State]| PartImage::new(c, states, Layout::Vertical).at_scale(d);
     let mut frames = Canvas::new((TITLE_W * d) as u32, (2 * TITLE_H * d) as u32);
@@ -202,7 +197,7 @@ fn rows<const N: usize>(stops: &[(f64, u32); N]) -> [(f64, Px); N] {
 const BAR_W: i32 = 3;
 const BAR_H: i32 = 20;
 
-/// A menu bar's band: its face down to the line on its 19th row, then the row under the line.
+/// `face` runs down to the line on the 19th row.
 pub(super) struct BarInks {
     pub face: [(f64, u32); 7],
     pub line: u32,
@@ -242,8 +237,7 @@ fn bar(inks: &BarInks, d: i32) -> Canvas {
     })
 }
 
-/// A title's frame: outline, inner line and fill shading down it, and the share of the outline
-/// the line takes along the top and left.
+/// `shadow` is the outline's share in `line` along the top and left.
 pub(super) struct Title {
     pub outline: [(f64, u32); 5],
     pub line: [(f64, u32); 5],
@@ -332,10 +326,9 @@ const BULLET_BODY: [(f64, u32); 3] = [(0.0, 0xC2C1E8), (0.55, 0x6D6CB1), (1.0, 0
 const BULLET_SPOT: (f64, f64) = (4.8, 2.4);
 const BULLET_REACH: f64 = 5.6;
 
-/// A mark's frames: in its own inks, then a greyed row's, flat in the greyed label's colour.
+/// In its own inks, then flat in the greyed label's colour.
 const MARK_STATES: [State; 2] = [State::Normal, State::Disabled];
 
-/// `normal` stacked over `greyed`, one frame each.
 fn mark_frames(normal: Canvas, greyed: Canvas) -> Canvas {
     let mut c = Canvas::new(normal.width, normal.height * 2);
     c.blit_over(0, 0, &normal);
@@ -775,8 +768,7 @@ mod tests {
         theme.scaled(scale).for_start_popup()
     }
 
-    /// A Start popup shaped as the Shut down options, its labels left blank, so its pixels hold no text,
-    /// on white with Restart lit when `lit`.
+    /// Blank labels, so the pixels hold no text.
     fn options(theme: &Theme, lit: bool) -> (Canvas, PopupMenu) {
         let text = TextRenderer::load(&FontConfig::default());
         let mut tree = MenuTree::new();
@@ -871,7 +863,6 @@ mod tests {
         assert_eq!(two.get(22, 60), one.get(11, 30), "then the face");
     }
 
-    /// A title frame `h` design px tall at `d`, 30 wide.
     fn title_at(h: i32, state: crate::style::State, d: i32) -> Canvas {
         let theme = theme_for(Interface::Glass).scaled(d);
         let st = theme.look.style().unwrap();
@@ -1022,8 +1013,6 @@ mod tests {
         assert!(ink(&inactive).is_empty(), "greyed titles");
     }
 
-    /// A program's menu bar band at rest, with Edit hot, with View open and unfocused, light and
-    /// dark, at scale 1 and 2.
     #[test]
     fn the_menu_bar_band_pins_per_state_mode_and_scale() {
         use super::Mode;

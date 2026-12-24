@@ -1,13 +1,6 @@
-//! Recycle Bin Properties: a 338x376 sheet with a Global tab and one tab per drive with a
-//! Recycle Bin, over [`Settings`] the host reads from and writes to `[recycle_bin]`.
-//!
-//! Global holds two radios: "Use one setting for all drives" makes its group
-//! live and greys every drive's tab (which shows the global setting);
-//! "Configure drives independently" greys the group and makes each drive's
-//! tab live. A setting is "Do not move files to the Recycle Bin" (Delete
-//! erases on that drive) and the trackbar, the trash's cap as 0 to 100% of
-//! the drive, greyed while files are not moved. "Display delete confirmation
-//! dialog" and "Delete items older than N days" are global.
+//! Recycle Bin Properties: a Global tab and one tab per drive with a Recycle Bin, over
+//! [`Settings`], which the host keeps in `[recycle_bin]`. "Use one setting for all drives" greys
+//! every drive's tab, "Configure drives independently" Global's group.
 
 use crate::controls::form::{Control, Event as FormEvent, Form, Item};
 use crate::controls::propsheet::{self, PropSheet};
@@ -18,7 +11,6 @@ use crate::text::Align;
 use crate::trackbar::{self, TrackBar};
 use std::collections::BTreeMap;
 
-/// The most "Delete items older than" takes.
 pub const MAX_DAYS: u16 = 3650;
 
 /// A drive's setting: erase on Delete, or keep a trash capped at `max_percent` of the drive.
@@ -41,7 +33,7 @@ pub struct Settings {
     /// Each drive follows its entry in `drives` (the global rule where it has none).
     pub independent: bool,
     pub global: Rule,
-    /// Each drive's own rule by [`Drive::key`], kept while `independent` is off.
+    /// By [`Drive::key`]; kept while `independent` is off.
     pub drives: BTreeMap<String, Rule>,
     /// 0 keeps deleted items however old.
     pub older_than_days: u16,
@@ -56,7 +48,7 @@ impl Settings {
     }
 }
 
-/// A drive's tab: its settings key, label and size in bytes.
+/// A drive's tab; `size` is in bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drive {
     pub key: String,
@@ -64,27 +56,26 @@ pub struct Drive {
     pub size: u64,
 }
 
-/// What a sheet event asks of the host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     None,
     Redraw,
-    /// Cancel: close without saving.
+    /// Without saving.
     Close,
-    /// OK (`close`) or Apply: save `settings`.
+    /// OK (`close`) or Apply.
     Save {
         settings: Settings,
         close: bool,
     },
 }
 
-/// The sheet and what its boxes say against what was last saved, so Apply greys when they agree.
+/// Apply greys when `pending` and `applied` agree.
 #[derive(Clone, Debug)]
 pub struct BinSheet {
     pub pending: Settings,
     pub applied: Settings,
     pub drives: Vec<Drive>,
-    /// The days box's number, kept while the box is unticked and `older_than_days` is 0.
+    /// Kept while the box is unticked and `older_than_days` is 0.
     days: u16,
     pub sheet: PropSheet,
 }
@@ -92,12 +83,9 @@ pub struct BinSheet {
 pub const SIZE: (i32, i32) = (338, 376);
 const STOPS: usize = 101;
 const TICK_EVERY: usize = 10;
-/// What the days box offers before a number was picked.
 const DEFAULT_DAYS: u16 = 30;
 
-/// The "Do not move files" check box (its label two lines), trackbar, percentage and caption
-/// (one label per line, at most two) both pages share, with the page's own x for each
-/// (inside the Global group box; a drive's are 9 px further left). `live` greys the lot when off; the
+/// What Global and a drive's page share, each at its own x. `live` greys the lot when off; the
 /// trackbar and labels also grey while files are not moved.
 #[allow(clippy::too_many_arguments)]
 fn size_controls(
@@ -142,7 +130,6 @@ fn size_controls(
 }
 
 impl BinSheet {
-    /// Opened on Global.
     pub fn new(settings: Settings, drives: Vec<Drive>) -> BinSheet {
         let days = match settings.older_than_days {
             0 => DEFAULT_DAYS,
@@ -171,8 +158,7 @@ impl BinSheet {
             )
             .checked(p.independent),
             Item::group("group", Rect::new(21, 70, 296, 161), ""),
-            // The second radio and its label sit on the group's top line, which breaks
-            // for 156 px from x 30 in every look.
+            // The second radio sits on the group's top line, which breaks for it.
             Item::new("gap", Rect::new(30, 70, 156, 2), Control::Blank),
             Item::radio(
                 "all",
@@ -284,9 +270,8 @@ impl BinSheet {
         sheet
     }
 
-    /// The pages built again from the boxes, keeping the focus and the pointer: the new pages
-    /// start with a bare pointer, so a just-released box would draw Normal until the next motion
-    /// and a dragged thumb would let go.
+    /// Keeps the focus and the pointer: new pages start with a bare pointer, so a just-released box
+    /// would draw Normal until the next motion and a dragged thumb would let go.
     fn rebuild(&mut self) {
         let old = self.sheet.open().clone();
         let focus = old.focus().map(|i| old.items[i].id);
@@ -300,9 +285,8 @@ impl BinSheet {
         page.carry_pointer(&old);
     }
 
-    /// Shows `drives` as the tabs after Global, keeping the open tab when its drive stays and what
-    /// the boxes say. False when the tabs were already these; else the host fits the tabs again
-    /// ([`PropSheet::fit_tabs`]).
+    /// Keeps the open tab when its drive stays, and what the boxes say. False when the tabs were
+    /// already these; else the host fits the tabs again ([`PropSheet::fit_tabs`]).
     pub fn show_drives(&mut self, drives: Vec<Drive>) -> bool {
         if drives == self.drives {
             return false;
@@ -319,7 +303,7 @@ impl BinSheet {
         true
     }
 
-    /// The sheet's event: OK and Apply hand the settings over, Apply keeping the sheet open.
+    /// OK and Apply hand the settings over, Apply keeping the sheet open.
     pub fn event(&mut self, ev: propsheet::Event) -> Outcome {
         match ev {
             propsheet::Event::Redraw => Outcome::Redraw,
@@ -366,7 +350,7 @@ impl BinSheet {
                 if self.pending.older_than_days > 0 {
                     self.pending.older_than_days = self.days;
                 }
-                // The pages stay: rebuilding them would drop the digits being typed.
+                // Rebuilding the pages would drop the digits being typed.
                 let dirty = self.dirty();
                 self.sheet.set_apply_enabled(dirty);
                 return Outcome::Redraw;

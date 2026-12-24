@@ -1,15 +1,9 @@
-//! Glass's flyouts: the panel a tray icon or the clock opens is a small
-//! window, the window's 8 px border round white contents, casting the
-//! active window's shadow (13 px left, 12 up, 18 right and 19 down). With
-//! no blurred backdrop under it the border lies over E9F5FF, the colour
-//! the frame takes with transparency off.
+//! Glass's flyouts: the panel a tray icon or the clock opens is a small window, the window's border
+//! round white contents, casting the active window's shadow. With no blurred backdrop under it the
+//! border lies over the colour the frame takes with transparency off.
 //!
-//! The month grid's parts: today's number stands in a 24x15 box, a 0066CC
-//! line rounded at the corners round a fill shading from ECF5FF to
-//! D0E5FF inside a lighter line, the fill deeper under the pointer. Another
-//! day under the pointer stands in the same box drawn pale. The
-//! arrows that step the month are bare 4x7 triangles, near black shading
-//! darker down the glyph, 0066CC under the pointer.
+//! The month grid's parts are here too: the boxes round today and the day under the pointer, and
+//! the arrows that step the month.
 
 use super::Mode;
 use super::panel::{self, Fade, LightBox};
@@ -21,7 +15,7 @@ use crate::theme::Color;
 
 pub const SHADOW: Insets = shadow::ACTIVE_DESIGN.margins;
 
-/// The flyout look in `mode`: its border lies over the active frame's opaque colour where nothing blurs.
+/// Where nothing blurs, the border lies over the active frame's opaque colour.
 pub fn look(mode: Mode) -> FlyoutLook {
     let [r, g, b] = Surface::Active.opaque_under(mode);
     FlyoutLook {
@@ -30,12 +24,11 @@ pub fn look(mode: Mode) -> FlyoutLook {
     }
 }
 
-/// The frame the shadow part is cut round: wide enough that no two of the
-/// shadow's corners meet, so its middle row and column are the edges'.
+/// Wide enough that no two of the shadow's corners meet, so its middle row and column are the
+/// edges'.
 const FRAME: i32 = 40;
 
-/// The active window's shadow round a `FRAME` square, painted at `d`, as
-/// a nine-grid: the corners fixed, the edges stretched, the middle clear.
+/// The active window's shadow round a `FRAME` square, as a nine-grid.
 pub fn shadow_part(d: i32) -> PartImage {
     let m = SHADOW;
     let frame = Rect::new(0, 0, FRAME, FRAME);
@@ -107,8 +100,7 @@ const HOT_DAY: LightBox = LightBox {
 
 pub const TODAY_SIZE: (i32, i32) = (24, 15);
 
-/// The step-back arrow's rows, one shade each, right-aligned in its 4
-/// columns: 1, 2, 3, 4, 3, 2 and 1 pixels long.
+/// One shade per row of the step-back arrow, right-aligned in its 4 columns.
 const ARROW_SHADES: [u32; 7] = [
     0x3B3B3B, 0x3A3A3A, 0x383838, 0x313131, 0x262626, 0x191919, 0x0B0B0B,
 ];

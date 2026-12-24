@@ -34,7 +34,7 @@ fn bright(px: u32) -> u32 {
     channels(px).iter().sum()
 }
 
-/// Two folders, a program and a greyed row, their labels blank so the pixels hold no text.
+/// Their labels are blank so the pixels hold no text.
 fn rows() -> Vec<MenuItem> {
     vec![
         MenuItem::entry("").submenu(true),

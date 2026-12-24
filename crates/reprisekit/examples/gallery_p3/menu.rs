@@ -1,7 +1,5 @@
-//! Two menu bars, each over a white client: the first with View under the pointer, the second with View
-//! open from the keyboard, its menu showing a submenu arrow, a check, a bullet, separators and its first
-//! row lit. Beside them, a context menu with greyed rows and a lit greyed row, and the Classic-layout
-//! Start menu with its side band.
+//! Two menu bars, one with View open from the keyboard, a context menu with greyed rows, and the
+//! Classic-layout Start menu.
 
 use reprisekit::controls::menu::{MenuItem, MenuLayout, MenuStyle, draw_menu_at};
 use reprisekit::controls::menubar::Bar;

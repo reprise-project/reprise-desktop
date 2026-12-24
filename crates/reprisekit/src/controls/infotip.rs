@@ -5,21 +5,18 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Cut, TextRenderer};
 use crate::theme::Theme;
 
-/// Padding between the border and the text, on every side; the menu infotip
-/// ([`crate::controls::tooltip::draw_info_tip`]) pads the same box by 2.
+/// On every side of the text; [`crate::controls::tooltip::draw_info_tip`] has 2.
 pub const PAD: i32 = 5;
 /// One line of the tip at 100% text; [`line_pitch`] grows it.
 pub const LINE_H: i32 = crate::controls::tooltip::INFO_LINE_H;
-/// Where the box hangs relative to the pointer's hotspot.
+/// From the pointer's hotspot.
 pub const BELOW_POINTER: (i32, i32) = (0, 19);
 
-/// Size of the tip for `lines` in `theme`'s units: the widest line plus the padding and the 1 px
-/// border, a [`line_pitch`] per line.
 pub fn size(text: &TextRenderer, theme: &Theme, lines: &[String]) -> (i32, i32) {
     box_size(text, theme, &whole(lines), PAD, line_pitch(theme))
 }
 
-/// `lines` as texts of their own, each finding its language.
+/// Each line finds its own language.
 fn whole(lines: &[String]) -> Vec<Cut<'_>> {
     (lines.iter())
         .map(|l| Cut {
@@ -29,8 +26,7 @@ fn whole(lines: &[String]) -> Vec<Cut<'_>> {
         .collect()
 }
 
-/// Draw the tip into a canvas of [`size`] at `canvas_scale` (the scale of the canvas it is blitted
-/// onto).
+/// `canvas_scale` is the scale of the canvas the tip is blitted onto.
 pub fn draw(theme: &Theme, text: &TextRenderer, lines: &[String], canvas_scale: i32) -> Canvas {
     draw_box(
         theme,
@@ -41,8 +37,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, lines: &[String], canvas_scale: 
     )
 }
 
-/// Where a tip of `size` goes for a pointer at `cursor`: [`BELOW_POINTER`] from the hotspot, pushed
-/// left and up to stay inside `within`.
+/// [`BELOW_POINTER`] from the hotspot, pushed left and up to stay inside `within`.
 pub fn place(cursor: (i32, i32), size: (i32, i32), within: Rect) -> (i32, i32) {
     let (dx, dy) = BELOW_POINTER;
     place_below((cursor.0 + dx, cursor.1 + dy), size, within)
@@ -80,7 +75,6 @@ mod tests {
             (w - FRAME.width).abs() <= 2,
             "{w} is not within 2 px of 122"
         );
-        // One line less is one LINE_H less; the box never wraps.
         let (_, one) = size(&text, &theme, &lines[..1]);
         assert_eq!(one, h - 2 * LINE_H);
         let long = vec![

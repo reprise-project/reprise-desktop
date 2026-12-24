@@ -1,5 +1,4 @@
-//! Ridges: eight folds of hills recede down a valley toward a low sun, each paler with distance,
-//! with mist in the valley floors and spruce on the nearest folds.
+//! Ridges: folds of hills recede down a valley toward a low sun, mist between them.
 
 use super::land::{Img, SS, Sky, col_min, sil_cov, tops_for, trees};
 use super::noise::land::{Field, fbm, ridged};

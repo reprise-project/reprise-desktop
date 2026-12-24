@@ -1,7 +1,5 @@
 use super::*;
 
-/// A greyed Blue edit fills with what sits behind it inside its line: the page's own
-/// pixels on a page, the face on the dialog.
 #[test]
 fn a_greyed_blue_edit_shows_the_page_or_the_face_behind_it() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -111,10 +109,7 @@ fn a_greyed_blue_edit_inks_its_text_gray_text_in_every_scheme() {
     }
 }
 
-/// In Blue a radio shares a check box's column: for a box at x 10 and
-/// a radio item at x 11 (where Classic's circle is, a pixel right of
-/// the box), the circle starts at x 10 too, and "Read-only" and "Up"
-/// both ink their first column 16 px past it, at 26.
+/// Classic's circle stands a pixel right of a check box's, so the radio item is at x 11.
 #[test]
 fn a_blue_check_box_and_radio_share_a_column() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -140,9 +135,6 @@ fn a_blue_check_box_and_radio_share_a_column() {
     assert_eq!(ink(38..56), Some(26), "the radio label inks from x 26");
 }
 
-/// In Glass too a radio shares a check box's column: for a box at x 10
-/// and a radio item at x 11, the 12 px circle starts at x 10, and
-/// "Read-only" and "Up" both ink their first column 16 px past it.
 #[test]
 fn a_glass_check_box_and_radio_share_a_column() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -168,9 +160,6 @@ fn a_glass_check_box_and_radio_share_a_column() {
     assert_eq!(ink(38..56), Some(26), "the radio label inks from x 26");
 }
 
-/// A greyed plain static label (`Control::Label`, not a check box or
-/// radio) keeps the etched pair under Blue, the same as Classic: a
-/// white copy a pixel down and right under the grey.
 #[test]
 fn a_greyed_blue_static_label_is_etched() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -192,9 +181,6 @@ fn a_greyed_blue_static_label_is_etched() {
     assert!(count(&c, 0xFFFF_FFFF) > 0, "white pixels sit at +1,+1");
 }
 
-/// A greyed Blue check box inks its label once, flat in the greyed ink, with
-/// no white copy under it; the same box in Classic keeps the white
-/// copy a pixel down and right.
 #[test]
 fn a_greyed_blue_check_box_label_is_flat() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -224,8 +210,6 @@ fn a_greyed_blue_check_box_label_is_flat() {
     );
 }
 
-/// A greyed Blue radio button inks its label once, flat in the greyed ink,
-/// the same ink the art uses for a greyed check box label.
 #[test]
 fn a_greyed_blue_radio_label_is_flat() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -247,8 +231,6 @@ fn a_greyed_blue_radio_label_is_flat() {
     assert_eq!(count(&c, 0xFFFF_FFFF), 0, "no white pixel under the label");
 }
 
-/// A greyed Glass check box and radio ink their labels once, flat in
-/// 6B6B6B, with no white copy under them.
 #[test]
 fn greyed_glass_check_box_and_radio_labels_are_flat_6b6b6b() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -280,8 +262,6 @@ fn greyed_glass_check_box_and_radio_labels_are_flat_6b6b6b() {
     }
 }
 
-/// A greyed three-state box in its indeterminate state draws the
-/// look's greyed mixed box: Blue's CAC8BB square 3 px inside the box.
 #[test]
 fn a_greyed_mixed_blue_check_box_shows_its_square() {
     let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -299,9 +279,6 @@ fn a_greyed_mixed_blue_check_box_shows_its_square() {
     assert_ne!(c.get(12, 12), mark, "the well round the square");
 }
 
-/// A Blue radio's label is centred on its 13 px circle, as a check
-/// box's is on its box: "&Up" inks its last row and its underline on
-/// the same rows below either item's top.
 #[test]
 fn a_blue_radio_label_sits_on_the_check_box_labels_row() {
     let text = tr();
@@ -329,8 +306,7 @@ fn a_blue_radio_label_sits_on_the_check_box_labels_row() {
     );
 }
 
-/// Two Glass samples whose looks share a name but not their art (the
-/// glass in another colour) are different controls, and the second renders afresh.
+/// The two looks share a name; their keys tell them apart.
 #[test]
 fn a_sample_in_other_glass_art_renders_afresh() {
     use crate::glass;
@@ -375,10 +351,6 @@ fn a_sample_in_other_glass_art_renders_afresh() {
     assert_ne!(first.pixels, second.pixels, "the ruby glass shows");
 }
 
-/// A monitor's fitted picture and bezel and a sample render once per
-/// input: a redraw with the same control and scale, such as a caret
-/// blink, blits what the first draw rendered, and a changed control or
-/// scale renders afresh.
 #[test]
 fn monitor_and_sample_render_once_per_input() {
     let t = tr();
@@ -472,8 +444,6 @@ fn a_greyed_focused_button_shows_no_ring_until_it_lights_again() {
     }
 }
 
-/// A well and the label on it take the window colours, a dark window here, where a plain label
-/// stays in the face's text colour.
 #[test]
 fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
     let mut theme = Theme::default();
@@ -551,8 +521,6 @@ fn a_focused_task_on_an_onyx_pane_rings_in_the_task_ink() {
     }
 }
 
-/// A running Glass form bar glints over its fill at the canvas's clock and asks for its next
-/// frame; the same bar not running draws still and asks nothing.
 #[test]
 fn a_running_glass_form_bar_glints() {
     let text = TextRenderer::load(&FontConfig::default());

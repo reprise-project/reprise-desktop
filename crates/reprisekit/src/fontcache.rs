@@ -24,16 +24,16 @@ const MAGIC: &[u8; 4] = b"RPF1";
 /// fontdb's font folders outside home, for a system config that names none.
 const SYSTEM_DIRS: [&str; 2] = ["/usr/share/fonts", "/usr/local/share/fonts"];
 
-/// The fonts worker: home's font scan and every font file read whole.
+/// For home's font scan and every font file read whole.
 static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fonts"));
 
-/// The system fonts as `Database::load_system_fonts` finds them, through the cache, with the
-/// stamp they were scanned at.
+/// As `Database::load_system_fonts` finds them, through the cache, with the stamp they were scanned
+/// at.
 pub(crate) fn system_database() -> (Database, Stamp) {
     system_database_at(&Home::session(), true)
 }
 
-/// Where a scan reads home: the cache at `cache`, read by `read` on `reads` within `wait`.
+/// Where a scan reads home.
 struct Home<'a> {
     cache: Option<PathBuf>,
     reads: &'a Worker,
@@ -52,8 +52,7 @@ impl Home<'static> {
     }
 }
 
-/// [`system_database`] read from `home`; past the wait a fallback that reads again once
-/// ([`Stamp::renewed`]) when `retry`.
+/// Past the wait, a fallback that reads again once ([`Stamp::renewed`]) when `retry`.
 fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
     let late: Late = Arc::default();
     if home.reads.stuck() {
@@ -99,8 +98,8 @@ fn system_database_at(home: &Home, retry: bool) -> (Database, Stamp) {
     (db, scan.stamp)
 }
 
-/// Font files read whole whose read ended past its wait, kept by path until an open takes them or
-/// [`UnclaimedFonts`] drops them, each with the [`landed`] count its landing made.
+/// Font files whose read ended past its wait, kept until an open takes them or [`UnclaimedFonts`]
+/// drops them, each with the [`landed`] count its landing made.
 #[derive(Default)]
 struct LateFonts {
     read: HashMap<PathBuf, (u64, FontBytes)>,
@@ -112,11 +111,11 @@ struct LateFonts {
 
 static LATE_FONTS: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
 
-/// Counts the reads that ended past their wait: home's font scan and font files read whole.
+/// Counts the reads that ended past their wait.
 static LANDED: AtomicU64 = AtomicU64::new(0);
 
-/// How many font reads have ended past their wait; a renderer loaded before a bump may
-/// lack a face that opens now.
+/// How many font reads ended past their wait; a renderer loaded before a bump may lack a face that
+/// opens now.
 pub fn landed() -> u64 {
     LANDED.load(Ordering::Acquire)
 }
@@ -125,8 +124,8 @@ type WakeSlot = Mutex<Option<Arc<dyn Fn() + Send + Sync>>>;
 
 static WAKE: WakeSlot = Mutex::new(None);
 
-/// Has `wake` called on the fonts worker after each landing, so a loop asleep in its poll loads
-/// its fonts again at once. One per process: a later call replaces it.
+/// Calls `wake` on the fonts worker after each landing, so a loop asleep in its poll loads its
+/// fonts again at once. One per process: a later call replaces it.
 pub fn wake_on_landing(wake: impl Fn() + Send + Sync + 'static) {
     *lock(&WAKE) = Some(Arc::new(wake));
 }
@@ -139,7 +138,6 @@ fn count_landing(wake: &WakeSlot) {
     }
 }
 
-/// Counts a landing, as a read ending past its wait does.
 #[cfg(test)]
 pub(crate) fn land() {
     count_landing(&WAKE);
@@ -161,9 +159,9 @@ impl UnclaimedFonts {
         self.reloaded = Some(at);
     }
 
-    /// The host drew. Once every redraw its last reload asked for has run (none `put_off`), bytes
-    /// that landed by the reload before it and no open took are dropped. Bytes no face holds any
-    /// more are freed.
+    /// The host drew. Once every redraw its last reload asked for has run (none `put_off`),
+    /// unclaimed bytes that landed by the reload before it are dropped, and bytes no face holds are
+    /// freed.
     pub fn drawn(&mut self, put_off: bool) {
         self.drawn_on(&LATE_FONTS, put_off);
         lock(&HELD).retain(|_, bytes| bytes.strong_count() > 0);
@@ -185,7 +183,6 @@ fn drop_unclaimed_on(late: &Mutex<LateFonts>, upto: u64) {
     lock(late).read.retain(|_, (at, _)| *at > upto);
 }
 
-/// Why [`read_font`] or [`map_font`] has no bytes.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Unread {
     /// The read did not end within the wait; it goes on and bumps [`landed`] when it ends,
@@ -203,7 +200,7 @@ type FileId = Option<(u64, u64, i64, i64)>;
 
 type Held = Mutex<HashMap<(PathBuf, FileId), Weak<dyn AsRef<[u8]> + Send + Sync>>>;
 
-/// A font file's bytes, read whole or mapped, shared by every face and shaper that holds them.
+/// Read whole or mapped, shared by every face and shaper that holds them.
 #[derive(Clone)]
 pub(crate) struct FontBytes(Shared);
 
@@ -252,15 +249,14 @@ impl std::fmt::Debug for FontBytes {
     }
 }
 
-/// The bytes of each font file a face or shaper on any thread holds, so faces of one file share
-/// one copy.
+/// Every file a face or shaper on any thread holds, so faces of one file share one copy.
 static HELD: LazyLock<Held> = LazyLock::new(Mutex::default);
 
-/// Largest font file read whole; a larger one is mapped ([`read_or_map`]).
+/// A larger font file is mapped ([`read_or_map`]).
 const MAX_READ_BYTES: u64 = 128 << 20;
 
-/// The bytes of the font file at `path`, read whole: those a face on any thread holds, else read
-/// on the fonts worker within [`WAIT`], or left by a read that ended past it.
+/// The bytes a face on any thread holds, else the file read whole on the fonts worker within
+/// [`WAIT`], or left by a read that ended past it.
 pub(crate) fn read_font(path: &Path) -> Result<FontBytes, Unread> {
     held_or_read(&HELD, path, file_id(path), |p| {
         read_unmapped_on(&READS, WAIT, &LATE_FONTS, &WAKE, p, |p| {
@@ -269,8 +265,7 @@ pub(crate) fn read_font(path: &Path) -> Result<FontBytes, Unread> {
     })
 }
 
-/// The bytes of the font file at `path`, which a package manager owns: those a face on any thread
-/// holds, else the file mapped.
+/// For a file a package manager owns: the bytes a face on any thread holds, else the file mapped.
 pub(crate) fn map_font(path: &Path) -> Result<FontBytes, Unread> {
     held_or_read(&HELD, path, file_id(path), |p| {
         match std::fs::File::open(p).and_then(|file| map_file(&file)) {
@@ -283,7 +278,6 @@ pub(crate) fn map_font(path: &Path) -> Result<FontBytes, Unread> {
     })
 }
 
-/// Whether a face holds the bytes of the font file at `path`.
 #[cfg(test)]
 pub(crate) fn held(path: &Path) -> bool {
     lock(&HELD)
@@ -308,8 +302,8 @@ fn map_file(file: &std::fs::File) -> std::io::Result<FontBytes> {
     Ok(FontBytes(Arc::new(map)))
 }
 
-/// The file at `path` read whole, or mapped when it is larger than `max`, as such a collection is
-/// installed once rather than rewritten in place.
+/// Mapped when larger than `max`, as such a collection is installed once rather than rewritten in
+/// place.
 fn read_or_map(path: &Path, max: u64) -> std::io::Result<FontBytes> {
     use std::io::Read;
     let mut file = std::fs::File::open(path)?;
@@ -321,8 +315,7 @@ fn read_or_map(path: &Path, max: u64) -> std::io::Result<FontBytes> {
     Ok(bytes.into())
 }
 
-/// The bytes of `path` as `id` in `held`, else `read`'s, which `held` keeps while anything holds
-/// them.
+/// `held`'s bytes of `path` as `id`, else `read`'s, which `held` keeps while anything holds them.
 fn held_or_read(
     held: &Held,
     path: &Path,
@@ -427,28 +420,26 @@ fn read_unmapped_on(
     }
 }
 
-/// What [`read_home`] found under home.
 enum HomeRead {
     Cached(Database, Stamp),
     Scan(Scan),
 }
 
-/// A scan's plan, as `Database::load_system_fonts` reads fontconfig, with the folders under home
-/// already read.
+/// As `Database::load_system_fonts` reads fontconfig, with the folders under home already read.
 struct Scan {
     generic: Vec<(String, String)>,
     roots: Vec<Root>,
     stamp: Stamp,
 }
 
-/// A font folder, in the config's order.
+/// A font folder; a [`Scan`] lists them in the config's order.
 enum Root {
     System(PathBuf),
     /// A folder under home, with the faces read from it.
     Home(Vec<FaceInfo>),
 }
 
-/// The cache at `cache` when its stamp holds under `env`, else the plan of a scan.
+/// The cache when its stamp holds under `env`, else the plan of a scan.
 fn read_home(cache: Option<&Path>, env: String) -> HomeRead {
     if let Some((db, stamp)) = cache.and_then(|p| load(p, &env)) {
         return HomeRead::Cached(db, stamp);
@@ -476,7 +467,7 @@ fn read_home(cache: Option<&Path>, env: String) -> HomeRead {
     })
 }
 
-/// Each generic family `aliases` names, lowercase, with the family it prefers.
+/// Each generic family, lowercase, with the family it prefers.
 fn generic(aliases: &[fontconfig_parser::Alias]) -> Vec<(String, String)> {
     (aliases.iter())
         .filter_map(|a| {
@@ -488,8 +479,7 @@ fn generic(aliases: &[fontconfig_parser::Alias]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The database of `roots`, a face read twice kept once, with `generic`'s families set as
-/// `load_system_fonts` sets them (the last alias of a family wins).
+/// A face read twice is kept once; of a family's aliases the last wins, as in `load_system_fonts`.
 fn build(generic: &[(String, String)], roots: &[Root]) -> Database {
     let mut db = Database::new();
     for (family, name) in generic {
@@ -527,8 +517,8 @@ fn build(generic: &[(String, String)], roots: &[Root]) -> Database {
     db
 }
 
-/// The fonts the fontconfig files outside home name, for a home that does not answer, with a
-/// fallback stamp whose home read lands its fonts in `late`.
+/// The fonts the fontconfig files outside home name; the fallback stamp's home read lands its fonts
+/// in `late`.
 fn without_home(late: Late, retry: bool) -> (Database, Stamp) {
     log::warn!("font cache: home does not answer; its fonts are left out");
     let (generic, dirs) = system_fontconfig();
@@ -539,8 +529,8 @@ fn without_home(late: Late, retry: bool) -> (Database, Stamp) {
     (build(&generic, &roots), Stamp::fallback(late, retry))
 }
 
-/// The generic families and font folders of `$FONTCONFIG_FILE` or `/etc/fonts/fonts.conf`,
-/// passing over every file, include and folder under home.
+/// Of `$FONTCONFIG_FILE` or `/etc/fonts/fonts.conf`, passing over every file, include and folder
+/// under home.
 fn system_fontconfig() -> (Vec<(String, String)>, Vec<PathBuf>) {
     let file = (std::env::var_os("FONTCONFIG_FILE").map(PathBuf::from))
         .filter(|f| !under_home(f))
@@ -609,7 +599,7 @@ fn env_key() -> String {
         .join("\n")
 }
 
-/// The fontconfig config `load_system_fonts` reads, with the files it read.
+/// The config `load_system_fonts` reads, with the files it read.
 fn fontconfig() -> fontconfig_parser::FontConfig {
     let mut config = fontconfig_parser::FontConfig::default();
     if let Some(file) = std::env::var_os("FONTCONFIG_FILE") {
@@ -627,8 +617,8 @@ fn fontconfig() -> fontconfig_parser::FontConfig {
     config
 }
 
-/// What a scan depends on: the font directories `config` names (fontdb's fixed list without
-/// any), the config files it read, their directories and the conf.d directories.
+/// What a scan depends on: the font directories (fontdb's fixed list when `config` names none), the
+/// config files read, their directories and the conf.d directories.
 fn watched(config: &fontconfig_parser::FontConfig) -> Watched {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut roots: Vec<PathBuf> = config
@@ -770,7 +760,7 @@ impl Stamp {
     }
 }
 
-/// Every directory below `dir`, symlinked ones followed once each, as fontdb walks them.
+/// As fontdb walks them: symlinked ones followed once each.
 fn walk(dir: &Path, seen: &mut HashSet<PathBuf>, out: &mut Vec<(PathBuf, Mtime)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -801,7 +791,7 @@ const GENERIC: [Family<'static>; 5] = [
     Family::Monospace,
 ];
 
-/// The database `path` holds, with its stamp, when the stamp still holds under `env`.
+/// None when the stamp no longer holds under `env`.
 fn load(path: &Path, env: &str) -> Option<(Database, Stamp)> {
     let bytes = std::fs::read(path).ok()?;
     let mut r = Reader(&bytes);
@@ -880,13 +870,12 @@ fn stretch(n: u16) -> Option<Stretch> {
     .find(|s| s.to_number() == n)
 }
 
-/// Writes `db`'s file faces under `stamp`; family languages are not kept.
+/// File faces only; family languages are not kept.
 #[cfg(test)]
 fn store(path: &Path, stamp: &Stamp, db: &Database) -> std::io::Result<()> {
     write_cache(path, &encode(stamp, db))
 }
 
-/// [`store`]'s bytes.
 fn encode(stamp: &Stamp, db: &Database) -> Vec<u8> {
     let mut w = Vec::with_capacity(128 << 10);
     w.extend_from_slice(MAGIC);
@@ -1068,7 +1057,6 @@ mod tests {
         );
     }
 
-    /// Home read from `cache` on `reads`, waited on for `wait`.
     fn home(cache: Option<PathBuf>, reads: &Worker, wait: Duration) -> Home<'_> {
         Home {
             cache,
@@ -1130,15 +1118,14 @@ mod tests {
         }
     }
 
-    /// A job on `reads` that holds it until the sender is used or dropped.
+    /// Holds `reads` until the sender is used or dropped.
     fn hold(reads: &Worker) -> std::sync::mpsc::Sender<()> {
         let (go, gate) = std::sync::mpsc::channel::<()>();
         drop(reads.send(move || gate.recv().is_ok()));
         go
     }
 
-    /// A file whose read blocks until a writer comes, as on a mount that stopped answering and
-    /// then answers.
+    /// Its read blocks until a writer comes, as on a mount that stopped answering and then answers.
     fn fifo(path: &Path) {
         let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
         // SAFETY: `c` is a NUL-terminated path that outlives the call.
@@ -1176,8 +1163,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The bytes that landed by a reload and no open took stay through its redraw, for a worker
-    /// that opens a face the redraw did not, and go with the next reload's redraw.
     #[test]
     fn bytes_a_reload_left_unclaimed_go_after_the_next_reload_s_redraw() {
         static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
@@ -1224,7 +1209,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The font file is a FIFO (`fifo`).
     #[test]
     fn a_font_file_read_past_its_wait_is_taken_by_the_next_open_without_reading_it_again() {
         static LATE: LazyLock<Mutex<LateFonts>> = LazyLock::new(Mutex::default);
@@ -1328,8 +1312,7 @@ mod tests {
         std::fs::read(path).map(FontBytes::from)
     }
 
-    /// A read that blocks until `answer` is sent, then gives what was sent, as a mount that hangs
-    /// and then answers.
+    /// A read that blocks until `answer` is sent, as a mount that hangs and then answers.
     #[allow(clippy::type_complexity)]
     fn hanging() -> (
         std::sync::mpsc::Sender<std::io::Result<FontBytes>>,
@@ -1441,8 +1424,6 @@ mod tests {
         );
     }
 
-    /// A home read that outlasts the wait still lands: the worker finishes the scan and writes the
-    /// cache, so only the first start goes without home's fonts.
     #[test]
     fn a_scan_past_the_wait_is_finished_and_cached_by_the_worker() {
         let dir = scratch("slow");
@@ -1461,8 +1442,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A read that ran past its wait hands over what it found: the next lookup reads nothing, so a
-    /// home slow at every read costs one wait.
     #[test]
     fn two_slow_home_reads_in_a_row_cost_one_wait() {
         let dir = scratch("slow-twice");
@@ -1495,8 +1474,7 @@ mod tests {
         panic!("the home read fails");
     }
 
-    /// A home read that ends with nothing, as one that panics or never starts, is tried once
-    /// more; after that the fallback stays, and later lookups read nothing.
+    /// A read ends with nothing when it panics or never starts.
     #[test]
     fn a_failing_home_read_is_tried_once_more_and_no_more() {
         let reads = Worker::new("test");
@@ -1515,8 +1493,7 @@ mod tests {
         assert_eq!(FAILED_READS.load(Ordering::Acquire), 2, "two reads in all");
     }
 
-    /// Fonts read without home's are read again once home answers, even when every family a
-    /// renderer asks for is there: the compositor that fell back at login gets home's fonts.
+    /// Even when every family a renderer asks for is there.
     #[test]
     fn fonts_read_without_home_are_read_again_once_home_answers() {
         let reads = Worker::new("test");

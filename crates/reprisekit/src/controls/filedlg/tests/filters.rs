@@ -67,8 +67,6 @@ fn the_files_of_type_list_opens_above_when_it_would_pass_the_bottom() {
     );
 }
 
-/// A typed `*` or `?` pattern is not accepted: the host applies it, which
-/// filters the view and leaves the pattern in the field.
 #[test]
 fn a_typed_pattern_filters_instead_of_accepting() {
     let mut d = multi(DlgMode::Open, false);

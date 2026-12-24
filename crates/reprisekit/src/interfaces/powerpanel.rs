@@ -1,5 +1,5 @@
-//! The Log Off and Turn Off Computer panels put together: Blue's painter, with Cancel, Restart
-//! Into... and the Install updates check box drawn as Blue's or the active look's.
+//! The Log Off and Turn Off Computer panels: Blue's painter, with Cancel, Restart Into... and the
+//! Install updates check box in Blue's or the active look.
 
 use crate::blue::{self, Tone};
 use crate::cues::Cues;
@@ -11,20 +11,15 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
-/// The check box label's ink on the panel's dark bottom band.
 const ON_BAND: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-/// The Blue scheme a panel drawn under `look` takes: the look's own under Blue, navy otherwise.
+/// Blue's own scheme under Blue, navy under any other look.
 pub fn power_panel_variant(look: &Look) -> Tone {
     Tone::of(look)
 }
 
-/// Panel `p` laid out as `lay` onto `c`, a device-px canvas at scale 1 for output scale `s`, in
-/// `v`'s colours; `text` is the host's renderer for `s` and `px` its device size. Cancel and Restart
-/// Into... are push buttons of `cancel`'s look, Blue's in `v` when it is `None`. Each wears the
-/// default ring while it has the focus, and the dotted rectangle too while `cues` shows it. The
-/// Install updates check box is in the same look. The focused big button's label wears the
-/// dotted rectangle while `cues` shows it.
+/// `c` is a device-px canvas at scale 1 for output scale `s`; `text` and `px` are for `s`. Cancel
+/// and Restart Into... wear `cancel`'s look, Blue's in `v` when it is `None`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_power_panel(
     c: &mut Canvas,
@@ -94,9 +89,7 @@ pub fn draw_power_panel(
     }
 }
 
-/// The Install updates check box across `row`, in logical px, onto `c` at `p.s`: the look's box,
-/// the label in `ink` with its access key underlined while `p.access_keys`, and the dotted
-/// rectangle round the label while `focus`. The framed Turn Off Computer dialog draws it too.
+/// `row` is in logical px, `c` at `p.s`. The framed Turn Off Computer dialog draws it too.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_updates_box(
     c: &mut Canvas,
@@ -128,13 +121,12 @@ pub fn draw_updates_box(
     }
 }
 
-/// Design px the focused label's dotted rectangle reaches past its text on each side.
+/// Design px the dotted rectangle reaches past the text on each side.
 const RING_PAD_X: i32 = 2;
-/// Design px the focused label's dotted rectangle is taller than its line of text.
+/// Design px the dotted rectangle is taller than the line of text.
 const RING_EXTRA_H: i32 = 3;
 
-/// The dotted rectangle round a `w` px wide line of `px` px text centred in `label`, no wider
-/// than `label`, all in device px at scale `s`.
+/// Device px at scale `s`; `w` is the width of the `px` px line centred in `label`.
 fn ring_round(label: Rect, w: i32, px: u32, s: i32) -> Rect {
     let h = px as i32 + RING_EXTRA_H * s;
     let w = (w + 2 * RING_PAD_X * s).min(label.width);
@@ -219,8 +211,7 @@ mod tests {
             focus: true,
             keys: true,
         };
-        // The title's face is whatever the system has; the labels and Cancel are in the pinned
-        // Tahoma.
+        // The title is left out: its face is whatever the system has.
         let untitled = |p: Panel| Panel {
             title: String::new(),
             ..p

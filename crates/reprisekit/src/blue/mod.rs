@@ -1,6 +1,5 @@
-//! Reprise Blue: its colour schemes ([`Variant`], each with a named [`scheme`] of colours and
-//! sizes), the painters that draw every part from them in code at the output scale, and the
-//! style they make.
+//! Reprise Blue: its colour schemes ([`Variant`]), the painters that draw every part from them, and
+//! the style they make.
 
 mod bar;
 mod capbutton;
@@ -36,8 +35,7 @@ use crate::theme::{Color, Metrics};
 /// [`crate::interface::ENV`].
 pub const ENV: &str = "REPRISE_BLUE_VARIANT";
 
-/// One of Blue's colour schemes. Every variant draws the same parts at the same sizes; only
-/// pixels and system colours differ.
+/// Every variant draws the same parts at the same sizes; only pixels and system colours differ.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Variant {
     #[default]
@@ -106,7 +104,6 @@ impl Variant {
         Variant::ALL.into_iter().find(|v| v.as_str() == s)
     }
 
-    /// The scheme `look` draws in: its own under Blue, navy under any other look.
     pub fn of(look: &crate::paint::Look) -> Variant {
         Tone::of(look).variant
     }
@@ -116,8 +113,7 @@ impl Variant {
         v.and_then(Variant::parse).unwrap_or_default()
     }
 
-    /// The light style's name, which tells variants apart ([`crate::look::Look`] compares styles
-    /// by name).
+    /// [`crate::look::Look`] compares styles by name, so it tells variants apart.
     fn style_name(self) -> &'static str {
         match self {
             Variant::Blue => "Blue",
@@ -142,7 +138,7 @@ pub struct Tone {
 }
 
 impl Tone {
-    /// Every variant's light scheme, then every dark twin, each in [`Variant::ALL`] order.
+    /// The light schemes, then the dark twins, each in [`Variant::ALL`] order.
     pub const ALL: [Tone; 2 * Variant::ALL.len()] = {
         let mut all = [Tone::new(Variant::Blue, false); 2 * Variant::ALL.len()];
         let mut i = 0;
@@ -164,14 +160,14 @@ impl Tone {
         scheme::scheme_in(self.variant, self.dark)
     }
 
-    /// The tone `look` draws in: its own under Blue, navy light under any other look.
+    /// Navy light when `look` is not Blue.
     pub fn of(look: &crate::paint::Look) -> Tone {
         look.style()
             .and_then(|st| Tone::ALL.into_iter().find(|t| t.style_name() == st.name))
             .unwrap_or_default()
     }
 
-    /// The style's name, which tells tones apart ([`crate::look::Look`] compares styles by name).
+    /// [`crate::look::Look`] compares styles by name, so it tells tones apart.
     pub(crate) fn style_name(self) -> &'static str {
         const DARK: [&str; Variant::ALL.len()] = [
             "Blue Dark",
@@ -203,7 +199,6 @@ impl From<Variant> for Tone {
     }
 }
 
-/// The variant's name, then ` dark` for a twin.
 impl std::fmt::Debug for Tone {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:?}", self.variant)?;
@@ -214,18 +209,15 @@ impl std::fmt::Debug for Tone {
     }
 }
 
-/// Reprise Blue's style in its navy scheme, built on first use and shared.
 pub fn style() -> Arc<Style> {
     style_for(Variant::Blue)
 }
 
-/// Blue's style in `v`'s scheme, or its dark twin when `dark`.
 pub fn style_in(v: Variant, dark: bool) -> Arc<Style> {
     style_for(Tone::new(v, dark))
 }
 
-/// Blue's style in tone `t` (a [`Variant`] is its light tone), built on first use and shared.
-/// At another scale it is built again ([`Style::at_scale`]).
+/// Built on first use and shared; another scale builds it again ([`Style::at_scale`]).
 pub fn style_for(t: impl Into<Tone>) -> Arc<Style> {
     let t = t.into();
     lock(&STYLES[t.index()])
@@ -236,8 +228,7 @@ pub fn style_for(t: impl Into<Tone>) -> Arc<Style> {
 static STYLES: [Mutex<Option<Arc<Style>>>; Tone::ALL.len()] =
     [const { Mutex::new(None) }; Tone::ALL.len()];
 
-/// Drops the styles and the notification area's pictures kept for Blue; what still holds a style
-/// keeps it.
+/// What still holds a style keeps it.
 pub(crate) fn forget() {
     for style in &STYLES {
         lock(style).take();
@@ -245,7 +236,7 @@ pub(crate) fn forget() {
     trayart::SET.forget();
 }
 
-/// The caption buttons and the ? box `side` design px square at `scale`.
+/// `side` is in design px.
 fn sided_buttons(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
     let mut parts: Vec<(Part, PartImage)> = [
         (Part::MinButton, capbutton::Glyph::Minimize),
@@ -269,10 +260,8 @@ fn sided_buttons(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
 /// through the highlight's own blue, where an unedged box would vanish.
 pub(crate) const DESKTOP_LABEL_EDGE: u8 = 112;
 
-/// `v`'s style at `scale` device pixels per design pixel. Parts painted from geometry are
-/// painted at `scale` and marked so
-/// ([`PartImage::at_scale`](crate::style::PartImage::at_scale)); other parts are design-size
-/// art the draw magnifies.
+/// Parts painted from geometry are painted at `scale` and marked with it; other parts are
+/// design-size art the draw magnifies.
 fn build(v: Tone, scale: i32) -> Style {
     debug_assert!(scale >= 1, "a style for scale {scale}");
     let inks = v.scheme().inks;
@@ -392,11 +381,7 @@ fn build(v: Tone, scale: i32) -> Style {
         .with_tray_arrow(move |g| trayarrow::art(&trayarrow::recipe(v), scale, g))
 }
 
-/// Blue's caption tabs over a band whose titles are inked as `title`: rounded 3 px washes,
-/// white under a light title and black under a dark one (silver's), alphas out of FF. Light:
-/// selected 40 inside a line of 80, pointer 24, held window 30. Dark: 18, line 60, 10, 14.
-/// Other tabs use the band's inactive ink. The close box is 14 px, a wash of 48 (dark 20) under
-/// the pointer and 30 of black held.
+/// `title` is the ink of the band's titles: white washes under a light one, black under a dark one.
 fn caption_tabs(title: &crate::style::TextSpec) -> crate::style::CaptionTabLook {
     let white = Color::rgb(0xFF, 0xFF, 0xFF);
     let black = Color::rgb(0, 0, 0);
@@ -421,9 +406,6 @@ fn caption_tabs(title: &crate::style::TextSpec) -> crate::style::CaptionTabLook 
     }
 }
 
-/// Blue's pixel metrics in `v`: taller caption and taskbar than Classic's, square caption
-/// buttons with a gap, and the Start pill as wide as `v`'s metrics make it
-/// ([`scheme::Metrics::start_width`]).
 fn metrics(v: Tone) -> Metrics {
     Metrics {
         frame_width: 4,
@@ -441,13 +423,6 @@ fn metrics(v: Tone) -> Metrics {
     }
 }
 
-/// Blue's control sizes: 13 px radio and check box with labels 16 px from the box's left edge
-/// (a wrapped check box label a pixel higher), the radio circle in the check box's column, 17
-/// px scrollbar with a 10 px minimum thumb, 15 px combo drop button 3 px clear of the
-/// highlight, 15 px buddy spinner buttons inside the field, 22 px vertical trackbar thumb, 20
-/// px list header, 23 px status bar, `v`'s own task pane, explorer bar, rebar, toolbar strip,
-/// menu bars, address band and places bar, a file dialog with rows a pixel higher, and its own
-/// Start menu borders.
 fn controls(v: Tone) -> ControlMetrics {
     ControlMetrics {
         radio: 13,
@@ -486,10 +461,6 @@ fn controls(v: Tone) -> ControlMetrics {
     }
 }
 
-/// Blue's Start menu: a 1 px line, then a row of `menu` above the rows and nothing on the other
-/// sides, the band right inside the line; a submenu's rows right inside its line. A separator
-/// stops 2 px short of each end. A lit row's submenu arrow stays black (`menu_text`) in every
-/// variant.
 fn start_menu_metrics() -> StartMenuMetrics {
     StartMenuMetrics {
         root: Insets::new(1, 2, 1, 1),
@@ -499,8 +470,6 @@ fn start_menu_metrics() -> StartMenuMetrics {
     }
 }
 
-/// The window title's bold face in `v`: the scheme's title inks with a hard shadow 1 px down
-/// and right, 13 px (11 px in slate and ember).
 fn caption_text(v: Tone) -> TextSpec {
     let s = v.scheme();
     TextSpec {
@@ -523,12 +492,8 @@ fn caption_text(v: Tone) -> TextSpec {
     }
 }
 
-/// The Start pill's italic face with a soft dark shadow (`start_shadow`, black in ember):
-/// Franklin Gothic Medium Italic at 19 px when installed, else Trebuchet MS Bold Italic at 16
-/// px, either inking "start" 37 px wide. `bold` picks the heaviest face and the ink is set
-/// heavier still (coverage to the power 1/2). The shadow spreads each inked pixel over a 4x4
-/// block from 1 px up-left to 2 px down-right, at 3/2 strength. The pill never goes inactive,
-/// so `inactive` is the same label ink.
+/// Either family inks "start" 37 px wide. The pill never goes inactive, so `inactive` is the same
+/// ink.
 fn start_text(v: Tone) -> TextSpec {
     let inks = v.scheme().inks;
     TextSpec {
@@ -558,14 +523,8 @@ fn start_text(v: Tone) -> TextSpec {
     }
 }
 
-/// Blue's taskbar shape: Start fills the bar's height with an 18 px flag, task buttons sit 3 px
-/// down with 2 px below, and the notification well runs the full height to the screen edge,
-/// from 11 px left of the first tray icon. Tray icons are 2 px apart, 8 px down a 30 px bar.
-/// The tray arrow is a 19 px round button 1 px before the first icon, its middle column on the
-/// well's left edge; down a side bar it is centred across the well less its 3 px inner edge,
-/// its middle row 1 px under the well's top, 2 px over the first icon row. The clock is 48 px
-/// wide, room for any 12-hour time, and ends 12 px in. The Start menu reaches 4 px into the
-/// bar.
+/// The tray arrow's middle column lies on the well's left edge. The clock's `min_width` has room
+/// for any 12-hour time.
 fn taskbar_shape() -> TaskbarShape {
     TaskbarShape {
         start: Rect::new(0, 0, 0, 30),
@@ -634,8 +593,7 @@ mod tests {
         }
     }
 
-    /// Parts drawn from shapes pin their own pixels at scale 1 and 2, so the doubling checks
-    /// leave them out.
+    /// Drawn from shapes with pins of their own at scale 1 and 2, so the doubling checks skip them.
     const REDRAWN: &[Part] = &[
         Part::StatusBar,
         Part::StatusPane,
@@ -661,9 +619,6 @@ mod tests {
         Part::TaskExpandMark,
     ];
 
-    /// Every part in every variant, each frame, drawn at s = 2 is its s = 1 draw doubled, at
-    /// the sizes hosts pass: square buttons and arrows of 13, 16, 17 and 21, odd bands, short
-    /// or narrow rects.
     #[test]
     fn every_blue_part_doubles_at_scale_2_in_each_variant() {
         use crate::look::styled::fixture::part_doubles_at_scale_2;
@@ -692,8 +647,6 @@ mod tests {
         }
     }
 
-    /// A Blue style drawn at 2 is rebuilt for scale 2; its remaining design-size art draws as
-    /// the scale-1 part doubled.
     #[test]
     fn blue_style_at_scale_2_matches_doubled_parts() {
         use crate::raster::{Canvas, Rect};
@@ -710,7 +663,6 @@ mod tests {
             assert!(Arc::ptr_eq(&two, &one.at_scale(2)), "{v:?}: kept");
             assert_eq!(sorted(&one), sorted(&two), "{v:?}: the same parts");
             for part in sorted(&one).into_iter().filter(|p| !REDRAWN.contains(p)) {
-                // A part painted at 2 is drawn anew; its own pins hold it.
                 if two.part(part).unwrap().scale > 1 {
                     continue;
                 }
@@ -738,8 +690,6 @@ mod tests {
         }
     }
 
-    /// Each part cuts its atlas into one equal frame per listed state; an unlisted state (push
-    /// button Default and Focused) draws the first frame.
     #[test]
     fn blue_parts_draw_one_equal_frame_per_listed_state() {
         use crate::style::{Layout, State};
@@ -803,7 +753,6 @@ mod tests {
         assert_eq!(Variant::from_env_value(None), Variant::Blue);
     }
 
-    /// Each variant is its own look with every part navy has, so no control falls back to Classic.
     #[test]
     fn every_variant_has_every_navy_part_under_its_own_name() {
         let navy = style();
@@ -834,8 +783,6 @@ mod tests {
         assert_eq!(m.taskbar_height, 30);
     }
 
-    /// The Start pill is as wide as each variant's art: 97 px in navy, olive green and silver,
-    /// 99 px in slate, sapphire, obsidian and ember.
     #[test]
     fn the_start_pill_is_as_wide_as_its_art() {
         for (v, w) in [
@@ -857,8 +804,6 @@ mod tests {
         }
     }
 
-    /// A window title is 13 px (11 px in slate and ember); a group box label inks each
-    /// variant's own colour.
     #[test]
     fn the_start_label_asks_for_franklin_gothic_medium_then_trebuchet_ms() {
         let spec = start_text(Variant::Blue.into());
@@ -870,8 +815,7 @@ mod tests {
         assert!(spec.bold && spec.italic, "the label asks for bold italic");
     }
 
-    /// Width and height of the box "start" inks in `spec`'s face at its size, or `None` when
-    /// that face is not `family`.
+    /// `None` when the face `spec` finds is not `family`.
     fn start_ink(spec: &TextSpec, family: &str) -> Option<(i32, i32)> {
         let t = crate::text::TextRenderer::load(&spec.font());
         if !t.has_face(family) {

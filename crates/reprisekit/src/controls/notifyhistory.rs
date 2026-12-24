@@ -1,43 +1,16 @@
-//! The notification history popup the tray's bell opens: a "Do not disturb"
-//! check box, the notifications grouped per program in a list, and a Clear All
-//! button, on the look's flyout panel ([`crate::flyout`]). The host fills the
-//! entries, says which it can still act on, and decides what a pick does.
+//! The notification history popup the tray's bell opens: a "Do not disturb" check box, the
+//! notifications grouped per program in a [`grouplist`], and Clear All, on the look's flyout panel
+//! ([`crate::flyout`]). The host fills the entries, says which it can still act on, and decides
+//! what a pick does.
 //!
-//! - **Panel**: 380 px wide, 8 px padding, a `WindowRaised` edge; inside
-//!   a wider flyout border the panel grows by the difference each side. It
-//!   narrows to a smaller work area and shows fewer rows in a shorter one.
-//! - **Check box**: the look's box (13 px) centred in its 17 px row, its
-//!   label the look's offset in from the box's left edge (18 px in
-//!   Classic, 16 in Blue). The box, its label's offset and the fold arrows
-//!   grow by the whole multiple the text grows by.
-//! - **List**: a [`grouplist`] 6 px under the check row, ten 25 px rows
-//!   tall. Each program heads its group: its icon, its name and how many
-//!   it sent, an arrow that points down while the group is open and
-//!   right while it is folded, and a 44x23 Clear button at the row's
-//!   right end. The group's notifications follow, newest first: the
-//!   message, its body's first line in grey after it, and the time each
-//!   came right-aligned in grey, after "Replied," once answered from its
-//!   balloon. The group with the newest notification comes first. A
-//!   notification its row cuts short shows whole in an info tip under its row
-//!   (over it near the list's foot) while the pointer rests on the row or the
-//!   tip, or while the keyboard holds the list and selected it last, its
-//!   message and body wrapped, at most [`WHOLE_LINES`] lines. A reader hears
-//!   the message as the row's name and the whole body in its description.
-//! - **Action buttons**: the selected notification, and the one the pointer
-//!   rests on, show the buttons of the actions it can still run in place of
-//!   its time: at most [`ROW_BUTTONS`], each 88x23 (narrower so the
-//!   text keeps 2/5 of the row), 4 px apart, ending where a group's Clear
-//!   ends. They draw over a tip and take a click there. A click on the rest
-//!   of the row still runs its default action. While the pointer rests on a
-//!   button the row shows no tip; a button that cuts its label shows it whole
-//!   in an info tip under the button (over it near the list's foot).
-//! - **Clear All**: a 75x23 push button 8 px under the list, greyed with
-//!   nothing to clear.
-//! - **Keys**: Tab and Shift+Tab walk the check box, the list and Clear All
-//!   (skipped while greyed), the selected notification's action buttons
-//!   between the list and Clear All while its row is in view; the list holds the keyboard as the
-//!   panel opens. Space flips the check box, Enter or Space presses Clear
-//!   All or an action button, and a group's Clear is Delete on its header.
+//! - A notification its row cuts short shows whole in an info tip while the pointer rests on the
+//!   row or the tip, or while the keyboard holds the list and selected it last. A reader hears the
+//!   whole body in the row's description.
+//! - The selected notification and the one the pointer rests on show the buttons of the actions
+//!   they can still run in place of their time, over a tip. While the pointer rests on a button the
+//!   row shows no tip, and a cut button label shows whole in one.
+//! - Tab walks the check box, the list, the selected notification's buttons while its row is in
+//!   view, and Clear All unless greyed. Delete on a group's header is its Clear.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -66,23 +39,21 @@ pub const ROWS: i32 = 10;
 /// A list row: a push button's height and a pixel above and below it, so an action button holds
 /// its label and focus ring at every text size.
 const ROW_H: i32 = BUTTON_H + 2;
-/// A group's Clear button: 44 px wide at 100% text and 2 px shorter than its row, 2 px in from
-/// the row's right end and 1 px down; the fold arrow's 11 px cell 3 px left of it, both
-/// [`TextUnits::small`] times that.
+/// At 100% text; the insets are from the row's right end and top, and the fold arrow's cell sits
+/// left of the button.
 const GROUP_CLEAR_W: i32 = 44;
 const GROUP_CLEAR_INSET: i32 = 2;
 const ARROW_CELL: i32 = 11;
 const ARROW_GAP: i32 = 3;
 const GROUP_TRAIL: i32 = GROUP_CLEAR_INSET + GROUP_CLEAR_W + ARROW_GAP + ARROW_CELL + 4;
-/// A notification's time: right-aligned 4 px in from the row's end, in a
-/// 60 px column its message stays clear of.
+/// The column of the right-aligned time, which the message stays clear of.
 const TIME_W: i32 = 60;
-/// A replied notification's time column, room for "Replied, 12:59 PM".
+/// Room for "Replied, 12:59 PM".
 const REPLIED_TIME_W: i32 = 110;
 const TIME_INSET: i32 = 4;
 /// The most lines a notification's tip takes.
 const WHOLE_LINES: usize = 6;
-/// The most action buttons a notification row shows; its menu lists them all.
+/// The most a row shows; its menu lists them all.
 pub const ROW_BUTTONS: usize = 3;
 const ROW_BUTTON_W: i32 = 88;
 const ROW_BUTTON_GAP: i32 = 4;
@@ -106,7 +77,6 @@ const COLLAPSED_LABEL: &str = "collapsed";
 fn replied_label() -> String {
     tr!("notifyhistory-replied-label")
 }
-/// A group's name when the program gave none.
 fn no_app() -> String {
     tr!("notifyhistory-no-app")
 }
@@ -153,14 +123,12 @@ pub struct History {
     icons: Vec<Option<Rc<Canvas>>>,
     entries: Vec<Entry>,
     folded: BTreeSet<String>,
-    /// The check box, Clear All or a group's Clear the pointer holds down.
     pointer: Pointer<Held>,
     bar: RowBar,
     /// The work area's width the panel narrows to; `None` keeps it whole.
     max_width: Option<i32>,
     /// The list rows in view: [`ROWS`], fewer in a short work area.
     page: usize,
-    /// The notification row the pointer rests on, shown whole in a tip when its row cuts it.
     pointed: Option<Pointed>,
     /// The tipped row and its tip as last drawn, logical px: a click on the tip lands on its row.
     tip: Cell<Option<(usize, Rect)>>,
@@ -174,13 +142,13 @@ pub struct History {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Pointed {
     row: usize,
-    /// The row's action button under the pointer.
+    /// The row's action button.
     button: Option<usize>,
     /// The list's top at the time.
     top: usize,
 }
 
-/// The parts Tab walks, in order.
+/// In Tab's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stop {
     Dnd,
@@ -227,8 +195,7 @@ pub struct Layout {
     pub height: i32,
 }
 
-/// The panel's width in a look with controls `cm`: [`W`] grown with the text, and as much again
-/// as a wider flyout border takes on each side.
+/// [`W`] grown with the text, and as much again as a wider flyout border takes on each side.
 pub fn width(cm: &ControlMetrics) -> i32 {
     cm.text.len(W) + 2 * (cm.flyout_border - flyout::EDGE)
 }
@@ -261,7 +228,6 @@ fn time_w(replied: bool) -> i32 {
     if replied { REPLIED_TIME_W } else { TIME_W }
 }
 
-/// A notification's grey time text, "Replied, " ahead of it once answered.
 fn time_text(time: &str, replied: bool) -> std::borrow::Cow<'_, str> {
     if replied {
         tr!(
@@ -275,7 +241,7 @@ fn time_text(time: &str, replied: bool) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// A header row's Clear button and fold arrow cell, for `row` at text units `u`.
+/// A header row's Clear button and fold arrow cell.
 fn header_parts(row: Rect, u: TextUnits) -> (Rect, Rect) {
     let k = u.small();
     let w = u.len(GROUP_CLEAR_W);
@@ -294,8 +260,7 @@ fn header_parts(row: Rect, u: TextUnits) -> (Rect, Rect) {
     (clear, arrow)
 }
 
-/// A notification row's `n` action buttons, for `row` at text units `u`, and the trail they keep
-/// clear of its text, 100% px.
+/// A notification row's `n` action buttons, and the trail (100% px) they keep clear of its text.
 fn action_parts(row: Rect, n: usize, u: TextUnits) -> (Vec<Rect>, i32) {
     if n == 0 {
         return (Vec::new(), 0);
@@ -335,13 +300,12 @@ pub enum Key {
     PageDown,
     Home,
     End,
-    /// Left folds the group, from its header or any of its rows; Right
-    /// opens a folded one.
+    /// Folds the group from any of its rows; Right opens a folded one.
     Left,
     Right,
     Enter,
     Delete,
-    /// The Menu key: the selected notification's actions menu, or on a header its program's.
+    /// The Menu key.
     Menu,
     Escape,
     Tab {
@@ -356,12 +320,11 @@ pub enum Event {
     Redraw,
     Dnd,
     Clear,
-    /// A group's Clear was released over, or Delete pressed on its
-    /// header: the host dismisses every notification from that program.
+    /// The host dismisses every notification from that program.
     ClearGroup(String),
     Dismiss(u32),
     Invoke(u32),
-    /// Notification `id`'s action `key` from its button.
+    /// From the action's button.
     Action {
         id: u32,
         key: String,
@@ -395,8 +358,8 @@ impl History {
         }
     }
 
-    /// Fits the panel in the work area `room` (logical width, height) at control sizes `cm`: row
-    /// text ellipsizes in a narrower one, the list shows the rows that fit in a shorter one.
+    /// `room` is the work area, logical: a narrower one cuts the row text, a shorter one shows
+    /// fewer rows.
     pub fn fit(&mut self, room: (i32, i32), cm: &ControlMetrics) {
         self.max_width = Some(room.0);
         self.page = ROWS as usize;
@@ -415,11 +378,9 @@ impl History {
         &self.icons
     }
 
-    /// New entries, newest first. The selection stays on its header or notification
-    /// while it is still there, scrolled into view, folded groups folded. A list scrolled
-    /// down keeps its top row in place as rows come and go above it; at its top it shows
-    /// the newest. When its whole group is gone, the selection moves to the next group's
-    /// header (the previous one's after the last group), scrolled into view.
+    /// Newest first. The selection stays on its header or notification while that is there; when
+    /// its whole group is gone it moves to the next group's header, or the previous one's after the
+    /// last. A list scrolled down keeps its top row in place, one at its top shows the newest.
     pub fn set_entries(&mut self, entries: Vec<Entry>) {
         self.entries = entries;
         self.rebuild();
@@ -565,7 +526,7 @@ impl History {
         matches!(self.meta.get(i), Some(Meta::Note { live: true, .. }))
     }
 
-    /// Row `i`'s action buttons when it is a notification, at most [`ROW_BUTTONS`].
+    /// None on a header, at most [`ROW_BUTTONS`].
     fn actions_of(&self, i: usize) -> &[(String, String)] {
         let id = self.note_at(i);
         let all = (self.entries.iter().find(|e| Some(e.id) == id)).map_or(&[][..], |e| &e.actions);
@@ -580,13 +541,13 @@ impl History {
         }
     }
 
-    /// The rows that may show their action buttons: the selected one and the pointed one.
+    /// The selected row and the pointed one.
     fn button_rows(&self) -> impl Iterator<Item = usize> {
         let pointed = self.pointed().filter(|&p| Some(p) != self.list.selected);
         self.list.selected.into_iter().chain(pointed)
     }
 
-    /// Row `i`'s action buttons in view, panel px.
+    /// In panel px.
     fn buttons(&self, i: usize, cm: &ControlMetrics) -> Vec<Rect> {
         let n = self.shown_actions(i).len();
         (self.row_rect(i, cm)).map_or_else(Vec::new, |r| action_parts(r, n, cm.text).0)
@@ -655,8 +616,7 @@ impl History {
         Event::Redraw
     }
 
-    /// Open program `key`'s group and select its newest notification,
-    /// scrolled so the header shows above it: where a click on its "new
+    /// Selects the program's newest notification, its header in view: where a click on its "new
     /// from" balloon lands.
     pub fn reveal(&mut self, key: &str) {
         self.reveal_row(key, |h, i| h.note_at(i).is_some());
@@ -786,9 +746,8 @@ impl History {
         }
     }
 
-    /// A left press at `hit`. The check box, Clear All and a group's
-    /// Clear only hold down here; they act on a release over them
-    /// (`release`). A press on a header folds or opens its group.
+    /// The check box, Clear All and a group's Clear act on [`History::release`]; a header folds or
+    /// opens its group at once.
     pub fn press(&mut self, hit: Hit) -> Event {
         match hit {
             Hit::Dnd => self.focus = Stop::Dnd,
@@ -834,9 +793,8 @@ impl History {
         self.pointer.holding() || self.bar.holding()
     }
 
-    /// The pointer at (`x`, `y`) with the list's bar held: the list follows a held thumb
-    /// wherever the pointer goes, and a held arrow repeats only while the pointer is on it. True
-    /// when the list moved.
+    /// A held thumb follows the pointer anywhere, a held arrow repeats only with the pointer on it.
+    /// True when the list moved.
     pub fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let ll = self.list_layout(cm);
         let on = grouplist::hit(&self.list, &ll, x, y).and_then(grouplist::Hit::bar);
@@ -851,22 +809,18 @@ impl History {
         moved
     }
 
-    /// A host tick at `now`: a held arrow of the list's bar steps once it repeats. True when the
-    /// list moved.
+    /// A held arrow steps once it repeats. True when the list moved.
     pub fn tick(&mut self, now: Instant) -> bool {
         let rows = self.bar.tick(now) as i32;
         rows != 0 && self.scroll_list(rows)
     }
 
-    /// The pointer moved onto `hit` while holding a part, which draws
-    /// pressed only while the pointer is on it. True when that changed.
+    /// A held part draws pressed only while the pointer is on it. True when that changed.
     pub fn motion(&mut self, hit: Hit) -> bool {
         self.pointer.holding() && self.pointer.motion(Held::of(hit))
     }
 
-    /// The pointer let go over `hit`: the held check box flips, or a
-    /// Clear clears, when the release lands on it; off it, it pops back
-    /// up.
+    /// The held part acts when the release lands on it.
     pub fn release(&mut self, hit: Hit) -> Event {
         if self.bar.release() || !self.pointer.holding() {
             return Event::None;
@@ -910,16 +864,14 @@ impl History {
         self.scroll_list(rows)
     }
 
-    /// Scrolls the list by `rows`; an action button scrolled out of view gives the keyboard back
-    /// to the list.
+    /// An action button scrolled out of view gives the keyboard back to the list.
     fn scroll_list(&mut self, rows: i32) -> bool {
         let moved = self.list.scroll(rows, self.page);
         self.keep_focus();
         moved
     }
 
-    /// The pointer moved onto `hit` without a button held, `None` off the panel: a notification
-    /// row under it shows its tip. True when that changed.
+    /// Without a button held; `None` off the panel. True when the pointed row or button changed.
     pub fn hover(&mut self, hit: Option<Hit>) -> bool {
         let part = match hit {
             Some(Hit::List(grouplist::Hit::Row(i))) => Some((i, None)),
@@ -941,9 +893,8 @@ impl History {
         true
     }
 
-    /// The notification row whose tip shows when its row cuts it: the selection while the
-    /// keyboard holds the list and moved after the pointer, else the pointed row unless the
-    /// pointer rests on one of its buttons.
+    /// The row whose tip may show: the selection while the keyboard holds the list and moved after
+    /// the pointer, else the pointed row unless the pointer rests on one of its buttons.
     fn tipped(&self) -> Option<usize> {
         let keyed = self.cues.focus && !self.pointer_last && self.focus() == Stop::List;
         match keyed {
@@ -955,8 +906,7 @@ impl History {
         }
     }
 
-    /// The pointed row and button, while the list has not scrolled since by any path (wheel,
-    /// keys, a press, the bar, a resize): a scroll moves the row away from the pointer.
+    /// None once the list scrolled by any path: the row moved away from the pointer.
     fn pointed_part(&self) -> Option<Pointed> {
         self.pointed.filter(|p| p.top == self.list.top)
     }
@@ -974,7 +924,7 @@ impl History {
         grouplist::row_rect(&self.list, &self.list_layout(cm), i)
     }
 
-    /// Where the Menu key opens the selected row's menu, panel px: under its label's left end.
+    /// Under the selected row's label, panel px.
     pub fn menu_point(&self, cm: &ControlMetrics) -> Option<(i32, i32)> {
         let icons: Vec<Option<&Canvas>> = self.icons.iter().map(|i| i.as_deref()).collect();
         let label = grouplist::label_rect(
@@ -996,8 +946,7 @@ fn same_row(a: &Meta, b: &Meta) -> bool {
     }
 }
 
-/// The row of the first group after `app` in `order` that `row_of` still finds, else of the
-/// nearest one before it.
+/// The first group after `app` in `order` that `row_of` still finds, else the nearest before it.
 fn neighbour_group(
     order: &[String],
     app: &str,
@@ -1056,13 +1005,11 @@ pub fn hit(h: &History, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
             }
         }
         Some(part) => Hit::List(part),
-        // The list's frame, the strip under its rows, or off the list.
         None => Hit::Panel,
     }
 }
 
-/// Draw the panel at `theme`'s scale, as a flyout ([`crate::flyout`]); the
-/// canvas reaches the look's shadow past the panel.
+/// At `theme`'s scale; the canvas reaches the look's shadow past the panel.
 pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     let p = &theme.paint();
     let (cs, s) = (p.cs, p.s);
@@ -1213,9 +1160,8 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     flyout::shadowed(theme, c)
 }
 
-/// The tipped notification's ([`History::tipped`]) message and body, wrapped in an info tip
-/// under its row, over it where the list's foot is nearer, when the row cuts them short; the tip
-/// keeps inside the list. Returns its row and the tip's rect, logical px.
+/// The message and body of [`History::tipped`] in an info tip beside its row, inside the list, when
+/// the row cuts them. Returns the row and the tip's rect, logical px.
 fn draw_whole(
     c: &mut Canvas,
     theme: &Theme,
@@ -1251,8 +1197,7 @@ fn draw_whole(
     Some((i, r))
 }
 
-/// `whole`, the label the pointed action button at `button` cuts, in an info tip under it, over
-/// it where the list's foot is nearer, inside the list's `inner` rect (device px).
+/// `whole` in an info tip beside the action button that cuts it, inside `inner` (device px).
 fn draw_label_tip(
     c: &mut Canvas,
     theme: &Theme,
@@ -1272,8 +1217,7 @@ fn draw_label_tip(
     c.blit_over(x, y, &tip.copy_rect(Rect::new(0, 0, w, tip_h)));
 }
 
-/// `whole` wrapped at `wrap_w` (device px) into at most [`WHOLE_LINES`] lines, fewer where their
-/// info tip would be taller than `room`.
+/// At most [`WHOLE_LINES`] lines, fewer where the tip would be taller than `room`.
 fn tip_lines(
     text: &TextRenderer,
     theme: &Theme,
@@ -1293,7 +1237,7 @@ fn tip_lines(
     }
 }
 
-/// Where a tip `tip_h` tall goes beside `anchor`: under it, else over it, inside `inner`.
+/// Under `anchor`, else over it, inside `inner`.
 fn tip_y(anchor: Rect, tip_h: i32, inner: Rect) -> i32 {
     match anchor.bottom() + tip_h <= inner.bottom() {
         true => anchor.bottom(),
@@ -1301,9 +1245,8 @@ fn tip_y(anchor: Rect, tip_h: i32, inner: Rect) -> i32 {
     }
 }
 
-/// The panel's `access` part: headers hold their Clear, notifications carry their time and their
-/// action buttons while those show. Returns the focused node: the check box, an action button or
-/// Clear All when Tab put the keyboard there, else the selected row, else the list.
+/// Headers hold their Clear, notifications their action buttons while those show. Returns the
+/// focused node.
 pub fn access(
     h: &History,
     cm: &ControlMetrics,
@@ -1406,9 +1349,7 @@ pub fn access(
     }
 }
 
-/// Four notifications from three programs, the older Mail one replied, Updates' with a body,
-/// Calendar's folded, the newest Mail one selected with its two action buttons and Do not disturb
-/// on: what the gallery and preview test draw.
+/// Drawn by the gallery and the preview test.
 pub fn sample() -> History {
     let entry = |id, app: &str, message: &str, time: &str, live| Entry {
         id,
@@ -1630,8 +1571,7 @@ mod tests {
         );
     }
 
-    /// [`long_body`] with its long notice selected and two buttons on it, the second cutting its
-    /// label.
+    /// The long notice has two buttons, the second cutting its label.
     fn cut_button() -> History {
         let mut h = long_body();
         let mut entries = h.entries.clone();
@@ -1922,7 +1862,6 @@ mod tests {
         assert_eq!(empty.key(Key::Menu), Event::None);
     }
 
-    /// The focus boxes on the check box and on Clear All in every look at scale 1 and 2.
     #[test]
     fn the_check_box_and_clear_all_focus_boxes_pin_in_every_look_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -1945,7 +1884,6 @@ mod tests {
         crate::pins::check("notify_history_focus", &got);
     }
 
-    /// The cut button label's tip in every look at scale 1 and 2.
     #[test]
     fn a_cut_button_labels_tip_pins_in_every_look_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -1964,7 +1902,6 @@ mod tests {
         crate::pins::check("notify_history_button_tip", &got);
     }
 
-    /// The long notice's tip in every look at scale 1 and 2.
     #[test]
     fn the_pointed_notifications_tip_pins_in_every_look_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -2033,7 +1970,6 @@ mod tests {
         let lay = layout(&History::new(), &ControlMetrics::CLASSIC);
         assert_eq!(lay.check, Rect::new(8, 10, 13, 13));
         assert_eq!(lay.label.x, 8 + 13 + 5);
-        // Two px of frame each side of ten 25 px rows.
         assert_eq!(lay.list, Rect::new(8, 31, 364, 4 + 10 * 25));
         assert_eq!(
             lay.clear,
@@ -2042,9 +1978,6 @@ mod tests {
         assert_eq!(lay.height, lay.clear.bottom() + 8);
     }
 
-    /// A header per program, the program with the newest notification
-    /// first, each saying how many it holds; a folded group shows its
-    /// header alone.
     #[test]
     fn notifications_group_under_their_program_newest_first() {
         let h = sample();
@@ -2156,9 +2089,6 @@ mod tests {
         assert_eq!(labels(&h), ["Other (1)", "Hi"]);
     }
 
-    /// A press on a header folds its group and another opens it; Left
-    /// folds from any row in it, Right opens, and the selection rests on
-    /// the header.
     #[test]
     fn headers_fold_and_open_their_groups() {
         let mut h = sample();
@@ -2247,8 +2177,6 @@ mod tests {
         assert_eq!(h.group_at(3), Some("mail"));
     }
 
-    /// A group's Clear holds down on the press and clears that program
-    /// on the release over it; dragged off, it does nothing.
     #[test]
     fn a_groups_clear_acts_on_the_release_over_it() {
         let cm = ControlMetrics::CLASSIC;
@@ -2368,9 +2296,6 @@ mod tests {
         );
     }
 
-    /// Clearing the selected program's group moves the selection to the next
-    /// group's header, after the last group to the previous one's, scrolled
-    /// into view; with nothing left there is none.
     #[test]
     fn clearing_the_selected_group_selects_the_next_header() {
         let without = |h: &History, app: &str| -> Vec<Entry> {
@@ -2438,8 +2363,6 @@ mod tests {
         assert!(!empty.holding());
     }
 
-    /// The check box flips on the release over it, as Clear All acts: a
-    /// release after dragging off leaves it, and back on it arms again.
     #[test]
     fn do_not_disturb_flips_on_the_release_over_it() {
         let mut h = History::new();
@@ -2459,8 +2382,6 @@ mod tests {
         assert!(h.dnd);
     }
 
-    /// Under Blue the Do not disturb box stays 13 px and its label starts
-    /// 16 px in from the box's left edge.
     #[test]
     fn a_blue_do_not_disturb_label_starts_16_px_in() {
         let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -2470,10 +2391,6 @@ mod tests {
         assert_eq!(lay.label.x, 8 + 16);
     }
 
-    /// The panel's pixels: a ticked box, an open group's down arrow and a
-    /// folded one's right arrow in button text, each header's Clear a
-    /// raised button, a grey time right-aligned on a notification's row
-    /// and the selected notification's highlight.
     #[test]
     fn the_panel_draws_its_groups() {
         let theme = Theme::default();
@@ -2489,7 +2406,7 @@ mod tests {
         let ll = h.list_layout(&ControlMetrics::CLASSIC);
         let row = |i| grouplist::row_rect(&h.list, &ll, i).unwrap();
         let ink = cs.button_text.argb();
-        // Mail's arrow points down: rows of 7, 5, 3, 1, centred in the row.
+        // Mail's arrow points down.
         let (clear, arrow) = header_parts(row(0), TextUnits::ONE);
         let (ax, ay) = (arrow.x + 2, arrow.y + (ROW_H - 4) / 2);
         assert!(
@@ -2507,13 +2424,10 @@ mod tests {
             "the right arrow's first column"
         );
         assert_ne!(c.get(fx + 3, fy), ink);
-        // The Clear button: a white top edge, its label's ink inside.
         assert_eq!(c.get(clear.x + 5, clear.y), cs.button_hilight.argb());
         assert!(
             (clear.x..clear.right()).any(|x| (clear.y..clear.bottom()).any(|y| c.get(x, y) == ink))
         );
-        // The selected notification (row 1) wears the highlight and shows its buttons where its
-        // time was; the next one's time stays grey on white to the right.
         let r1 = row(1);
         assert_eq!(c.get(r1.x + 44, r1.y + 2), cs.hilight.argb());
         let read = h.buttons(1, &ControlMetrics::CLASSIC)[1];
@@ -2524,8 +2438,7 @@ mod tests {
         let xs: Vec<i32> = (time.x..r2.right())
             .filter(|&x| (time.y..time.bottom()).any(|y| c.get(x, y) == grey))
             .collect();
-        // The advance ends at the column's right edge; the last glyph's
-        // side bearing leaves a pixel or two.
+        // The last glyph's side bearing leaves a pixel or two.
         let last = xs.last().copied().unwrap_or(0);
         assert!(
             (time.right() - 3..time.right()).contains(&last),
@@ -2563,8 +2476,6 @@ mod tests {
         assert_eq!(h.list.trail[1], TIME_W);
     }
 
-    /// Blue and Glass draw the panel through their own button and check
-    /// box parts; the rows sit where Classic's do.
     #[test]
     fn every_interface_draws_the_panel() {
         use crate::interface::Interface;
@@ -2616,7 +2527,6 @@ mod tests {
             (392 + m.left + m.right, lay.height + m.top + m.bottom),
             "the panel and its shadow"
         );
-        // White inside the border, between it and the list.
         assert_eq!(c.get(m.left + 9, m.top + lay.list.y + 20), 0xFFFF_FFFF);
         assert!(
             c.get(m.left + 3, m.top + 100) >> 24 < 0xFF,
@@ -2624,7 +2534,6 @@ mod tests {
         );
     }
 
-    /// Writes target/notifyhistory-preview.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_notify_history() {

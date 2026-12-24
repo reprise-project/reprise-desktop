@@ -1,6 +1,3 @@
-//! The forwarders an explorer bar paints through: the style's `ExplorerBarHeader` and
-//! `ExplorerBarClose` parts when it has them, Classic's drawing otherwise.
-
 use crate::art::glyph::{Glyph, draw_glyph_strokes, mark_px};
 use crate::look::Paint;
 use crate::look::styled;
@@ -21,8 +18,8 @@ pub fn draw_strip(c: &mut Canvas, p: &Paint, bar: Rect, header: Rect) {
     c.fill_rect(Rect::new(x + s, y + s, w - 3 * s, s), cs.button_hilight);
 }
 
-/// The close box in `r`, 16x14 px in Classic at 100% text, its mark centred and grown by
-/// [`mark_px`]; a style's part fills `r`.
+/// Classic's box is 16x14 px at 100% text, its mark centred and grown by [`mark_px`]; a style's
+/// part fills `r`.
 pub fn draw_close(c: &mut Canvas, p: &Paint, r: Rect, ptr: Interaction) {
     if let Some(st) = p.look.style()
         && styled::explorerbar::draw_close(st, c, r, ptr, p.s)

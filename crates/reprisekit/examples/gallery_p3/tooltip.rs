@@ -1,5 +1,3 @@
-//! A one-line tip and a two-line tip over the desktop colour.
-
 use reprisekit::controls::tooltip::draw_tip;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;

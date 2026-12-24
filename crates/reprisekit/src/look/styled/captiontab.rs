@@ -1,9 +1,6 @@
-//! A caption tab through the style's [`crate::style::CaptionTabLook`]:
-//! rounded boxes laid over the caption band, alpha and all, so they work
-//! on opaque bands and on glass alike. Returns `false` when the style has
-//! none, so the caller draws Classic's.
-//!
-//! Rects are device px, already scaled by `s`.
+//! A caption tab through the style's [`crate::style::CaptionTabLook`]: rounded boxes laid over the
+//! caption band, alpha and all, so they work on opaque bands and on glass. Rects are device px,
+//! already scaled by `s`.
 
 use crate::frame::CaptionTab;
 use crate::pointer::Interaction;
@@ -98,9 +95,7 @@ pub fn draw_caption_tab(
     true
 }
 
-/// Lay `color` at `alpha` over `r` with its corners rounded by `radius`:
-/// the whole box, or with `ring` > 0 only a line that thick round its
-/// edge. An alpha of 0 lays nothing.
+/// `ring` > 0 lays only a line that thick round the edge.
 fn lay(c: &mut Canvas, r: Rect, radius: i32, ring: i32, (color, alpha): (Color, u8)) {
     if alpha == 0 || r.is_empty() {
         return;
@@ -136,8 +131,7 @@ fn rounded_has(r: Rect, radius: i32, x: i32, y: i32) -> bool {
     if radius <= 0 {
         return true;
     }
-    // In half pixels: a pixel's centre against the corner circle's, so a
-    // radius of 2 cuts the corner pixel alone.
+    // In half pixels, so a radius of 2 cuts the corner pixel alone.
     let centre = |p: i32, lo: i32, hi: i32| {
         if p < lo + radius {
             Some(2 * (lo + radius))
@@ -156,8 +150,6 @@ fn rounded_has(r: Rect, radius: i32, x: i32, y: i32) -> bool {
     }
 }
 
-/// A cross in `ink`, 2 px strokes (at scale 1) corner to corner of a box
-/// 4 px inside `b`'s smaller side, centred in `b`.
 fn draw_cross(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
     let n = (b.width.min(b.height) - 8 * s).max(2 * s);
     let (x0, y0) = (b.x + (b.width - n) / 2, b.y + (b.height - n) / 2);

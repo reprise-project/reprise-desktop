@@ -1,5 +1,3 @@
-//! Olive green: Blue's olive green scheme as named colours and metrics.
-
 use super::*;
 use crate::theme::Color;
 
@@ -1996,7 +1994,6 @@ pub const OLIVE: Scheme = Scheme {
             mark: None,
         },
     },
-    // The tray arrow's round button: a tan sphere, lit a straw yellow, held a dull brown.
     tray_arrow: ArrowRecipe {
         radius: 9.5,
         rim_width: 1.0,

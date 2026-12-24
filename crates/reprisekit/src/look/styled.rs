@@ -1,7 +1,5 @@
-//! The styled twin of each common widget in `look::widgets`: it paints the
-//! widget through the style's parts and returns `false` when the style has
-//! no part for it, so the forwarder falls back to Classic. One file per
-//! widget.
+//! The styled twin of each widget in `look::widgets`: it returns `false` when the style has no part
+//! for the widget, and the caller falls back to Classic.
 
 pub mod balloon;
 pub mod button;
@@ -35,15 +33,11 @@ use crate::pointer::Interaction;
 use crate::style::{Part, State, Style};
 use crate::theme::Color;
 
-/// A greyed `part`'s text ink: the part's Disabled text colour, or `gray_text` when the style
-/// registers none.
 pub(crate) fn disabled_ink(st: &Style, part: Part, p: &Paint) -> Color {
     st.text_color(part, State::Disabled)
         .unwrap_or(p.cs.gray_text)
 }
 
-/// The frame a one-part widget draws: Disabled over whatever the pointer
-/// does, then Pressed, Hot and Normal.
 pub(crate) fn state(enabled: bool, ptr: Interaction) -> State {
     match (enabled, ptr) {
         (false, _) => State::Disabled,
@@ -53,10 +47,7 @@ pub(crate) fn state(enabled: bool, ptr: Interaction) -> State {
     }
 }
 
-/// The frame a field draws (an edit, an editable combo's field): Disabled
-/// over everything, then Focused while it holds the keyboard focus, then
-/// Hot while the pointer rests on it or holds it (a field has no held
-/// look of its own), then Normal.
+/// A field has no held look of its own: Pressed draws Hot.
 pub(crate) fn field_state(enabled: bool, focused: bool, ptr: Interaction) -> State {
     match (enabled, focused, ptr) {
         (false, _, _) => State::Disabled,
@@ -123,7 +114,9 @@ pub(crate) mod fixture {
                 .all(|y| (0..two.width as i32).all(|x| two.get(x, y) == one.get(x / 2, y / 2)))
     }
 
-    /// Whether `two`, a scale-1 canvas twice `one`'s size, is `one`'s design twice over as a part painted at scale 2 draws it: each pixel within a level either side of the 2x2 pixels of `one` nearest its middle, exactly theirs where `one` is flat. Pixels near one where `skip(x, y)` holds are left out. On a miss, the first pixel that broke.
+    /// Whether `two` is `one`'s design painted at scale 2: each pixel within a level of the nearest
+    /// 2x2 pixels of `one`, and equal where `one` is flat. Skips pixels near one where `skip(x, y)`
+    /// holds; errors with the first pixel that broke.
     pub fn twice_over(
         one: &Canvas,
         two: &Canvas,
@@ -173,7 +166,8 @@ pub(crate) mod fixture {
         Ok(())
     }
 
-    /// Whether every frame of `one` (a part drawn into a `w` x `h` rect at scale 1) is `two` (painted at scale 2) drawn into that rect doubled, per [`twice_over`]; design pixels where `skip(state, nth, x, y)` holds are left out. On a miss, the frame that broke and where.
+    /// [`twice_over`] for every frame of `one`, a part drawn into a `w` x `h` rect at scale 1,
+    /// against `two`, painted at scale 2; `skip` takes (state, nth, x, y).
     pub fn part_twice_over(
         one: &crate::style::PartImage,
         two: &crate::style::PartImage,
@@ -198,7 +192,7 @@ pub(crate) mod fixture {
         Ok(())
     }
 
-    /// Whether every frame of `st`'s `part` drawn at `s = 2` into a `w` x `h` rect `.scaled(2)` is its `s = 1` draw with each pixel a 2x2 block. On a miss, the frame that broke.
+    /// Whether every frame of `part` at `s = 2` is its `s = 1` draw with each pixel a 2x2 block.
     pub fn part_doubles_at_scale_2(st: &Style, part: Part, w: i32, h: i32) -> Result<(), String> {
         let Some(img) = st.part(part) else {
             return Ok(());
@@ -222,7 +216,6 @@ pub(crate) mod fixture {
         Ok(())
     }
 
-    /// [`doubles_at_paint_scale_2`] under Blue.
     pub fn blue_doubles_at_paint_scale_2(
         w: u32,
         h: u32,
@@ -231,7 +224,8 @@ pub(crate) mod fixture {
         doubles_at_paint_scale_2(crate::interface::Interface::Blue, w, h, draw)
     }
 
-    /// Whether `draw` with `look`'s paint at `s = 2` on a `2w` x `2h` scale-1 canvas is its `s = 1` draw with every pixel a 2x2 block, as the compositor makes a scale-2 draw. Panics when the `s = 1` draw leaves the face untouched.
+    /// Whether `draw` at `s = 2` is its `s = 1` draw with every pixel a 2x2 block. Panics when the
+    /// `s = 1` draw leaves the face untouched.
     pub fn doubles_at_paint_scale_2(
         look: crate::interface::Interface,
         w: u32,

@@ -1,5 +1,4 @@
-//! The clock popup's analog clock: a round face in a bezel, minute and hour ticks, hour, minute
-//! and second hands over a soft shadow, and a sheen across the face's top.
+//! The clock popup's analog clock.
 
 use std::cell::RefCell;
 use std::f64::consts::TAU;
@@ -20,16 +19,16 @@ pub const SIDE: i32 = 129;
 
 struct Inks {
     rim: Color,
-    /// The bezel's top and foot.
+    /// Top and foot.
     bezel: (Color, Color),
     bezel_inner: Color,
-    /// The face's middle and edge.
+    /// Middle and edge.
     face: (Color, Color),
     minute_tick: Color,
     hour_tick: Color,
     hand: Color,
     second: Color,
-    /// The sheen's white at its top.
+    /// White at its top.
     sheen: u8,
     shadow: u8,
 }
@@ -60,19 +59,19 @@ const DARK: Inks = Inks {
     shadow: 0x90,
 };
 
-/// Design px: the room left round the bezel for its shadow, the bezel's width, and how far
-/// inside the face the ticks start.
+/// Design px: the room round the bezel for its shadow, the bezel's width, and how far inside the
+/// face the ticks start.
 const MARGIN: f64 = 3.0;
 const BEZEL: f64 = 6.0;
 const TICK_IN: f64 = 3.0;
 
-/// A tick's length and width, design px.
+/// Length and width, design px.
 const MINUTE_TICK: (f64, f64) = (3.0, 1.0);
 const HOUR_TICK: (f64, f64) = (8.0, 2.0);
 const QUARTER_TICK: (f64, f64) = (11.0, 3.0);
 
-/// A hand: its reach past the middle and behind it (shares of the face's radius), and its
-/// width at the middle and at the tip, design px.
+/// `reach` and `tail` are past the middle and behind it, in shares of the face's radius; `base` and
+/// `tip` are widths, design px.
 struct Hand {
     reach: f64,
     tail: f64,
@@ -103,10 +102,10 @@ const SECOND_HAND: Hand = Hand {
 const HUB: f64 = 4.0;
 const PIN: f64 = 1.5;
 
-/// How far the hands' shadow falls right and down, design px.
+/// Right and down, design px.
 const HAND_SHADOW: (f64, f64) = (0.8, 1.6);
 
-/// The bezel's shadow: how far down it falls and over how many design px it fades out.
+/// The bezel's shadow, design px: how far it falls and over how far it fades out.
 const DROP: f64 = 1.0;
 const DROP_FADE: f64 = 2.5;
 
@@ -117,8 +116,7 @@ pub fn painter(mode: Mode) -> ClockPainter {
     }
 }
 
-/// The clock `side` design px across at `d`: its middle and the radii of the bezel and the face,
-/// device px, with the inks.
+/// Device px: the middle, and the radii of the bezel and the face.
 struct Round {
     ink: &'static Inks,
     k: f64,
@@ -161,7 +159,7 @@ impl Round {
         ellipse(x, y, self.mid, self.mid, r, r)
     }
 
-    /// The pixel at (`x`, `y`) under the hands: with the face's coverage when it is on the face.
+    /// The pixel under the hands, with the face's coverage.
     fn under(&self, x: f64, y: f64) -> (Px, f64) {
         let (ink, k, mid, outer, face) = (self.ink, self.k, self.mid, self.outer, self.face);
         let (cx, cy) = (x + 0.5 - mid, y + 0.5 - mid);
@@ -194,7 +192,7 @@ impl Round {
         )
     }
 
-    /// The sheen across the face's top over `px`, a face pixel `on_face` covers.
+    /// Over `px`, a face pixel `on_face` covers.
     fn sheen(&self, x: f64, y: f64, on_face: f64, px: Px) -> Px {
         let (mid, face) = (self.mid, self.face);
         let sheen_top = mid - face * 0.95;
@@ -216,7 +214,7 @@ impl Round {
     }
 }
 
-/// The hands at one time, device px.
+/// Device px.
 struct Hands {
     hands: [[(f64, f64); 4]; 2],
     sweep: [(f64, f64); 2],
@@ -257,7 +255,7 @@ impl Hands {
         }
     }
 
-    /// The hands, their shadow, the second hand and the pin over `px` at (`x`, `y`).
+    /// The hands, their shadow, the second hand and the pin over `px`.
     fn over(&self, r: &Round, x: f64, y: f64, mut px: Px) -> Px {
         let (ink, k) = (r.ink, r.k);
         let shade = |pts: &[(f64, f64)]| polygon(x - HAND_SHADOW.0 * k, y - HAND_SHADOW.1 * k, pts);
@@ -273,8 +271,8 @@ impl Hands {
         over(scale(opaque(ink.hand), r.disc(x, y, PIN * k)), px)
     }
 
-    /// The column ranges of row `y`, device px, outside which [`Hands::over`] adds nothing, a
-    /// pixel's margin round each part; sorted and apart.
+    /// The column ranges of row `y`, sorted and apart, outside which [`Hands::over`] adds nothing;
+    /// with a pixel's margin round each part.
     fn row(&self, r: &Round, y: i32, out: &mut Vec<(i32, i32)>) {
         out.clear();
         let (y0, y1) = (f64::from(y) - 1.0, f64::from(y) + 2.0);
@@ -313,8 +311,7 @@ impl Hands {
     }
 }
 
-/// The columns, device px, where the convex polygon through `pts` meets the rows from `y0` to
-/// `y1`.
+/// The columns where the convex polygon through `pts` meets the rows from `y0` to `y1`.
 fn across(pts: &[(f64, f64)], y0: f64, y1: f64) -> Option<(f64, f64)> {
     let mut range: Option<(f64, f64)> = None;
     let mut take = |x: f64| range = Some(range.map_or((x, x), |(a, b)| (a.min(x), b.max(x))));
@@ -332,8 +329,7 @@ fn across(pts: &[(f64, f64)], y0: f64, y1: f64) -> Option<(f64, f64)> {
     range
 }
 
-/// Everything but the hands, for one mode, side and scale: the pixels under the hands unpacked, and
-/// the clock as it shows with no hands.
+/// For one mode, side and scale: the pixels under the hands unpacked, and the clock with no hands.
 struct Dial {
     under: Vec<Px>,
     bare: Canvas,
@@ -360,7 +356,7 @@ impl Dial {
     }
 }
 
-/// How many dials [`dial`] keeps: the popup's and a desktop clock's, at two scales.
+/// The popup's and a desktop clock's, at two scales.
 const KEPT_DIALS: usize = 4;
 
 type KeptDials = Vec<((Mode, i32, i32), Rc<Dial>)>;
@@ -369,7 +365,7 @@ thread_local! {
     static DIALS: RefCell<KeptDials> = const { RefCell::new(Vec::new()) };
 }
 
-/// The dial for `r`, kept since a clock with a second hand repaints every second.
+/// Kept, since a clock with a second hand repaints every second.
 fn dial(mode: Mode, side: i32, d: i32, r: &Round) -> Rc<Dial> {
     let key = (mode, side, d);
     DIALS.with_borrow_mut(|kept| {
@@ -385,13 +381,12 @@ fn dial(mode: Mode, side: i32, d: i32, r: &Round) -> Rc<Dial> {
     })
 }
 
-/// Drops the kept dials.
 pub fn forget() {
     DIALS.take();
 }
 
-/// The kept dial with the hands laid over it only where they can reach, the layers in the same
-/// order as on the whole clock, so the pixels are the same.
+/// The hands go over the kept dial only where they can reach, the layers in the whole clock's
+/// order, so the pixels are the same.
 fn paint(mode: Mode, time: (u32, u32, u32), seconds: bool, side: i32, d: i32) -> Canvas {
     let r = Round::new(mode, side, d);
     let n = side * d;
@@ -415,8 +410,7 @@ fn paint(mode: Mode, time: (u32, u32, u32), seconds: bool, side: i32, d: i32) ->
     c
 }
 
-/// The tick nearest pixel (`x`, `y`): every minute, longer each hour, longest each quarter,
-/// starting `from` device px out from the middle at `mid`.
+/// The tick nearest pixel (`x`, `y`), starting `from` device px out from the middle at `mid`.
 fn tick(ink: &Inks, x: f64, y: f64, mid: f64, from: f64, k: f64) -> Px {
     let (cx, cy) = (x + 0.5 - mid, y + 0.5 - mid);
     let n = (cx.atan2(-cy) / TAU * 60.0).round().rem_euclid(60.0) as u32;
@@ -464,8 +458,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    /// At 9:30:15 the hour hand points between 9 and 10, the minute hand down and the second
-    /// hand right; each leaves the face plain the other way.
     #[test]
     fn each_hand_points_where_the_time_says() {
         let face = f64::from(SIDE) / 2.0 - MARGIN - BEZEL;
@@ -495,8 +487,6 @@ mod tests {
         }
     }
 
-    /// The face sits in a bezel with a clear outside; every 5th tick is an hour's, darker and
-    /// longer than a minute's; at 2 the bezel's edge is soft.
     #[test]
     fn the_face_has_ticks_in_a_bezel() {
         let face = f64::from(SIDE) / 2.0 - MARGIN - BEZEL;
@@ -530,7 +520,6 @@ mod tests {
         assert!(plain & 0xFF < 0x60, "a dark face: {plain:08X}");
     }
 
-    /// The clock keeps its pixels at three times, light and dark, at scale 1 and 2.
     #[test]
     fn the_clock_pins_at_scale_1_and_2() {
         let mut got = Vec::new();
@@ -546,7 +535,6 @@ mod tests {
         crate::pins::check("glass/clock", &got);
     }
 
-    /// The Date and Time sheet's 132x100 clock: the face, 99 px across, centred, light and dark.
     #[test]
     fn the_sheet_clock_is_the_face_centred_in_its_rect() {
         use crate::art::clockface::Face;
@@ -586,8 +574,6 @@ mod tests {
         crate::pins::check("glass/sheet_clock", &got);
     }
 
-    /// A paint over a dial kept from another time matches one over a fresh dial, and `forget`
-    /// drops the kept dials.
     #[test]
     fn a_kept_dial_paints_what_a_fresh_one_does() {
         for mode in [Mode::Light, Mode::Dark] {
@@ -612,7 +598,6 @@ mod tests {
         assert_eq!(DIALS.with_borrow(Vec::len), 0);
     }
 
-    /// Prints how long a paint takes at 2 over a fresh dial and over a kept one.
     #[test]
     #[ignore = "timing tool, run by hand"]
     fn bench_glass_clock() {
@@ -634,7 +619,6 @@ mod tests {
         println!("glass clock at 2: fresh dial {fresh:?}, kept dial {kept:?}");
     }
 
-    /// Writes target/glass-clock-preview.png: light and dark at 10:09:30, at 1x and 2x.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_clock() {

@@ -1,8 +1,6 @@
-//! The Appearance and Themes tabs' preview: sample windows drawn in the pending colour scheme.
-//! A skinned look hands in its own frame painter ([`Frames`]); sample coordinates count from the
-//! sunken box's inner top-left. The Appearance sample is laid out in 100% px grown by the theme's
-//! [`TextUnits`]; bevels and caption buttons keep the theme's own sizes, and the scrollbar grows as
-//! a small control does ([`Paint::small`]).
+//! The Appearance and Themes tabs' preview. A skinned look hands in its own frame painter
+//! ([`Frames`]); coordinates count from the sunken box's inner top-left. The Appearance sample is
+//! laid out in 100% px grown by the theme's [`TextUnits`]; the Themes sample keeps its size.
 
 use crate::art::glyph::Glyph;
 use crate::classic::frame::{Chrome, caption_buttons};
@@ -104,11 +102,10 @@ pub fn draw_window(
     }
 }
 
-/// How far the menu bar's Selected highlight reaches past its text on each side, px at 100%.
+/// Px at 100% the Selected highlight reaches past its text on each side.
 const SELECTED_PAD: i32 = 6;
 
-/// The highlight behind the menu bar's Selected item, drawn as the look lights a menu bar title;
-/// the ink for its text.
+/// Returns the ink for the item's text.
 fn draw_selected(c: &mut Canvas, p: &Paint, r: Rect) -> Color {
     if let Some(st) = p.look.style()
         && styled::menu::draw_title(st, c, r, State::Hot, p.s)
@@ -127,23 +124,17 @@ fn draw_sample_scrollbar(c: &mut Canvas, p: &Paint, inner: Rect) {
     draw_scrollbar(c, p, sb, 0, w as usize, track, None);
 }
 
-/// The least gap between the message box's client area and its text, px: Classic's at 100%.
+/// Px between the message box's client area and its text, at least.
 const TEXT_GAP: i32 = 3;
 
-/// Under a look with a button band, the sample's band starts this far under where OK would sit
-/// without one.
+/// How far under where OK would sit without a band the band starts.
 const BAND_GAP: i32 = 1;
-/// How far the sample's band starts over OK: shallower than a dialog's, so the box grows little
-/// and still clears the Active Window's text.
+/// How far the band starts over OK: shallower than a dialog's, so the box still clears the Active
+/// Window's text.
 const BAND_OVER_OK: i32 = 3;
 
-/// The sample's message box: a 3 px frame with a caption and X, the text and a plain OK. With
-/// `frames` the frame is the look's, and the text keeps at least [`TEXT_GAP`] inside its client
-/// area. The box grows by however much taller its frame's top is than Classic's 21 px at 100% text, so
-/// the text and OK keep their place under the caption. OK sits 12 px under the caption, or under
-/// the text's ink where that reaches further, the box growing to match, and stays centred in a
-/// box widened for its title. Under a look with a button band OK sits on the band, which starts
-/// [`BAND_GAP`] under where OK would be, and the box grows to hold it.
+/// `frame` grows by [`message_growth`], so the text and OK keep their place under a taller caption,
+/// OK clears the text's ink, and a button band fits with OK on it.
 pub fn draw_message_box(
     c: &mut Canvas,
     theme: &Theme,
@@ -208,10 +199,8 @@ pub fn draw_message_box(
     );
 }
 
-/// The message box's text row and OK button, device px, in a box whose left edge is `x` and
-/// whose caption ends at `top`: the row a line of the font tall (13 px at least), OK [`OK_X`] in
-/// and 12 px down or under the text's ink, `banded` on a band under it. The px are 100% px grown
-/// by `u`.
+/// The text row and OK, device px, in a box whose left edge is `x` and whose caption ends at `top`;
+/// `banded` puts OK on a button band.
 fn message_parts(
     text: &TextRenderer,
     u: TextUnits,
@@ -235,9 +224,9 @@ fn message_parts(
     (body, Rect::new(x + u(OK_X), ok_y, u(72), u(24)))
 }
 
-/// How much taller than its frame the message box draws, device px: its caption's growth past
-/// Classic's 21 px frame top and OK's move under the text, both against their place at 100% px
-/// grown by the text size. Negative where the caption grew less than the text.
+/// Device px the box draws taller than its frame: the caption's growth past Classic's 21 px and
+/// OK's move, both against their place at the text size. Negative when the caption grew less than
+/// the text.
 fn message_growth(theme: &Theme, text: &TextRenderer) -> i32 {
     let (m, s, u) = (&theme.metrics, theme.scale.max(1), theme.text);
     let banded = dialog_banded(&theme.paint());
@@ -255,18 +244,16 @@ fn message() -> String {
 pub fn message_title() -> String {
     tr!("sample-message-title")
 }
-/// The message box's width at 100% text, and OK's left edge in it.
+/// At 100% text: the box's width, and OK's left edge in it.
 const MESSAGE_W: i32 = 207;
 const OK_X: i32 = 67;
 
 pub const APPEARANCE_SIZE: (i32, i32) = (346, 184);
 pub const THEMES_SIZE: (i32, i32) = (346, 218);
 
-/// The Appearance sample at `size` (logical px, no lower than its grown [`APPEARANCE_SIZE`]), its
-/// message box no narrower than `message_w`: the width at which `frames` show the box's title
-/// whole, 0 for Classic's. Narrower than that size, the two windows narrow with it, down to the
-/// width that keeps the message box whole. The windows lie on `desktop` drawn to the sample's
-/// size, else on the theme's desktop colour.
+/// `size` is in logical px, no lower than [`APPEARANCE_SIZE`] grown; narrower, the windows narrow
+/// down to what keeps the message box whole. `message_w` is the box's least width, so `frames`
+/// shows its title whole.
 pub fn draw_appearance(
     theme: &Theme,
     text: &TextRenderer,
@@ -330,8 +317,8 @@ pub fn draw_appearance(
     c
 }
 
-/// `b` drawn `w` x `h` device px. A wallpaper takes tens of ms to draw and the sample redraws on
-/// every pick, so the last two (the light and dark faces) are kept.
+/// A wallpaper takes tens of ms to draw and the sample redraws on every pick, so the last two (the
+/// light and dark faces) are kept.
 fn desktop_picture(b: Builtin, w: u32, h: u32) -> Canvas {
     type Kept = (Builtin, u32, u32);
     thread_local! {
@@ -500,8 +487,6 @@ mod tests {
         }
     }
 
-    /// Inside a frame thicker than Classic's the message text keeps 3 px inside the client area,
-    /// and the box takes the width its title asks for.
     #[test]
     fn the_message_text_keeps_inside_a_thick_frames_client_area() {
         let theme = Theme::default();
@@ -649,8 +634,6 @@ mod tests {
         assert_eq!(c.get(48, 106), cs.menu.argb());
     }
 
-    /// Under Glass the message box holds OK on a band under a rule, its text on the window
-    /// colour above, the box grown to hold it; Classic and Blue keep one face.
     #[test]
     fn under_glass_the_message_boxs_ok_sits_on_a_band() {
         use crate::glass::{Mode, Settings};

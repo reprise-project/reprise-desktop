@@ -1,16 +1,15 @@
-//! The display switcher's geometry and its tile pictures, shared by every look's painter. The
-//! model and Classic's and Blue's painter are [`crate::controls::projector`].
+//! The display switcher's geometry and tile pictures; its model is in
+//! [`crate::controls::projector`].
 
 use crate::projection::Projection;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits};
 
-/// A tile at 100% text, the gap between tiles and the padding round them, logical px.
+/// At 100% text, logical px.
 pub const TILE: (i32, i32) = (96, 78);
 pub const GAP: i32 = 8;
 pub const PAD: i32 = 12;
-/// The sheet's corner table (`backdrop::corner_radius`), the snap layouts panel's.
 pub const PANEL_CORNER: &[i32] = crate::snaplayouts::PANEL_CORNER;
 
 /// From a tile's top-left.
@@ -37,8 +36,8 @@ pub struct ProjectorLayout {
 }
 
 impl ProjectorLayout {
-    /// A row of a tile per [`Projection::ALL`], logical px, at text size `u`: a tile widens with
-    /// its caption and the caption's row grows; the picture keeps its size.
+    /// A tile per [`Projection::ALL`], logical px: tiles widen with their captions and the caption
+    /// row grows, the picture keeps its size.
     pub fn compute(u: TextUnits) -> ProjectorLayout {
         let (w, h) = (
             u.len(TILE.0),
@@ -85,31 +84,29 @@ impl ProjectorLayout {
     }
 }
 
-/// `r` (design px) placed from `outer`'s top-left at scale `s`.
+/// `r` is in design px from `outer`'s top-left.
 fn within(outer: Rect, r: Rect, s: i32) -> Rect {
     let r = r.scaled(s);
     Rect::new(outer.x + r.x, outer.y + r.y, r.width, r.height)
 }
 
-/// The two screens of a picture at `at` (device px, scale `s`), display 1 first.
+/// `at` is device px at scale `s`; display 1 is first.
 pub fn screens(at: Rect, s: i32) -> [Rect; 2] {
     SCREEN_X.map(|x| within(at, Rect::new(x, 0, SCREEN.0, SCREEN.1), s))
 }
 
-/// The colours a tile's picture is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ink {
-    /// The monitors' outlines and stands, and the digit on a dark screen.
+    /// Monitors' outlines and stands, and the digit on a dark screen.
     pub frame: Color,
-    /// A lit screen; None leaves every screen dark.
+    /// None leaves every screen dark.
     pub screen: Option<Color>,
     /// The digit on a lit screen, Extend's band and Duplicate's windows.
     pub mark: Color,
 }
 
-/// `choice`'s picture at `at` (device px, scale `s`): monitors 1 and 2, lit where `choice` shows
-/// the desktop, their digits in `text` at `size_px` (the 100% text's: the picture keeps its size); Extend lays one band across both, Duplicate
-/// the same window on each.
+/// `at` is device px at scale `s`; the digits are at the 100% text's `size_px`, since the picture
+/// keeps its size.
 pub fn draw_picture(
     c: &mut Canvas,
     text: &TextRenderer,

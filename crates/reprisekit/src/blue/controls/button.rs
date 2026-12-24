@@ -1,26 +1,13 @@
-//! The push button's [`Part::PushButton`] atlas: six frames, in order
-//! Normal, Hot, Pressed, Disabled, Default then Focused.
+//! The push button's [`Part::PushButton`] atlas: frames in the order of [`STATES`].
 //!
-//! Each frame is a 75x23 button drawn from shapes at the style's scale in
-//! the scheme's [`PushButtonFaces`] colours: four rounded rings of one
-//! design pixel each, every one a pixel tighter than the last, round a
-//! shaded face.
-//! - The edge: in navy, olive green and silver the scheme's translucent
-//!   halo along the top and sides and a pale lit line along the bottom,
-//!   so the button sits on a dialog, a tab page or a dark band alike;
-//!   sapphire, obsidian and cobalt the halo all round; slate and ember an opaque
-//!   edge in the dialog's face.
-//! - The border, 1 px.
-//! - Two band rings: on the hot and default buttons a 2 px ring in the
-//!   face's edge colours, otherwise part of the face.
+//! Each frame is four rounded rings of one design pixel, every one a pixel tighter than the last,
+//! round a shaded face: the edge (see [`Edge`]), the border, and two rings that take the face's
+//! edge colours on the hot and default buttons.
 //!
-//! A ring pixel takes the colour of the face's profile on its nearest side:
-//! `down` along the top and bottom, `across` down the sides. The face shades
-//! top to bottom (`down`), each column lighter or darker by how far `across`
-//! strays from the middle there. The pressed face runs its shading the other
-//! way; a disabled button has a pale border on a flat face; a focused button
-//! carries the default button's ring. No frame has a label or a focus ring;
-//! the drawer adds both.
+//! A ring pixel takes the colour of the face's profile on its nearest side: `down` along the top
+//! and bottom, `across` down the sides. The face shades top to bottom, each column lighter or
+//! darker by how far `across` strays from the middle there. The pressed face runs its shading the
+//! other way. No frame has a label or a focus ring; the drawer adds both.
 
 use crate::blue::scheme::{Face, stops};
 use crate::blue::{Tone, Variant};
@@ -35,8 +22,7 @@ const H: i32 = 23;
 /// The nine-grid's fixed border; the face between stretches.
 const SIZING: Insets = Insets::new(6, 4, 7, 5);
 
-/// Where the label goes: 4 px in from either side, clear of the focus ring,
-/// and a pixel down from the top (the label's baseline is on row 16).
+/// 4 px in from either side, clear of the focus ring, and a pixel down from the top.
 const CONTENT: Insets = Insets::new(4, 1, 4, 0);
 
 /// The lit line along the bottom edge in navy, olive green and silver: white
@@ -44,8 +30,7 @@ const CONTENT: Insets = Insets::new(4, 1, 4, 0);
 const LIT_EDGE: u8 = 0xA4;
 const DARK_LIT_EDGE: u8 = 0x20;
 
-/// The edge ring's corner radius in design px: navy, olive green and silver
-/// round theirs, the other schemes keep a squarer corner.
+/// The edge ring's corner radius in design px.
 const ROUND: f64 = 4.0;
 const SQUARE: f64 = 3.0;
 
@@ -60,7 +45,6 @@ enum Edge {
     Solid,
 }
 
-/// `v`'s edge and corner radius.
 fn edge(v: Tone) -> (Edge, f64) {
     match v.variant {
         Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel => (Edge::Lit, ROUND),
@@ -80,8 +64,7 @@ const STATES: [State; 6] = [
     State::Focused,
 ];
 
-/// This control's parts in `v`'s colours, painted for a draw at `d`
-/// device px per design px.
+/// Painted for a draw at `d` device px per design px.
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let pixels = STATES.iter().flat_map(|&s| frame(v, s, d).pixels).collect();
     let a = Canvas::from_pixels((W * d) as u32, (H * d) as u32 * STATES.len() as u32, pixels);
@@ -158,9 +141,6 @@ mod tests {
         c.pixels[(y * c.width as i32 + x) as usize] >> 24
     }
 
-    /// Every scheme's frames are 75x23 design px, at d device px each,
-    /// and the nine-grid and label insets stay in design px at every
-    /// scale.
     #[test]
     fn the_push_button_is_75_by_23_with_design_insets_at_every_scale() {
         for v in Tone::ALL {
@@ -179,9 +159,6 @@ mod tests {
         }
     }
 
-    /// The corners are rounded and the edge translucent in the atlas: the
-    /// outermost corner pixel shows little, the face's middle is opaque,
-    /// and at 2 the curves carry partial alpha.
     #[test]
     fn the_corners_are_round_and_smooth_at_2() {
         for v in Tone::ALL {
@@ -199,9 +176,7 @@ mod tests {
         }
     }
 
-    /// Normal, hot, pressed, disabled and default all differ in every
-    /// scheme, except that slate and ember draw the default button with
-    /// the hot button's ring; Focused repeats Default.
+    /// Slate and ember draw the default button with the hot button's ring; Focused repeats Default.
     #[test]
     fn each_state_draws_its_own_frame() {
         for v in Tone::ALL {
@@ -223,8 +198,6 @@ mod tests {
         }
     }
 
-    /// The hot button's ring runs down both sides in its own colour: the
-    /// side columns inside the border differ from the face's middle.
     #[test]
     fn the_hot_ring_shows_down_the_sides() {
         for v in Tone::ALL {
@@ -237,9 +210,7 @@ mod tests {
         }
     }
 
-    /// The border is opaque at 2 all along each straight side, and no
-    /// pixel there is darker than the border inside it: the edge does
-    /// not leave a dark fringe.
+    /// No edge pixel is darker than the border inside it.
     #[test]
     fn the_border_is_solid_with_no_dark_fringe() {
         let lum = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
@@ -257,8 +228,7 @@ mod tests {
         }
     }
 
-    /// A wide button keeps its corners and stretches its middle: drawn
-    /// 150 wide, its left and right 6 columns equal the 75 px frame's.
+    /// Drawn 150 wide, its left and right 6 columns equal the 75 px frame's.
     #[test]
     fn a_wide_button_keeps_its_ends() {
         let st = crate::blue::style_for(Variant::Blue);
@@ -283,7 +253,6 @@ mod tests {
         }
     }
 
-    /// Every scheme's atlas at 1 and 2, pinned.
     #[test]
     fn push_button_pins_at_scale_1_and_2() {
         let got: Vec<_> = Tone::ALL

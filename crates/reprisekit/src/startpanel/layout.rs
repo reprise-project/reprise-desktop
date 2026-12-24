@@ -1,9 +1,9 @@
-//! Where the Start panel's parts go in each mode, and which spot a point falls on. Panel coordinates: the glass's top-left is (0, 0); the user picture stands above it, so the canvas starts above 0.
-//! The Glass panel stands 411x476 at 100% text, the Onyx one 406x498, and both grow with the text size ([`StartPanel::text`]).
-//! Onyx's search field and buttons stand on the frame below its pane, and its pane keeps its width in Search mode, where the places stay.
-//! With both pinned and frequent programs the rule between them adds 4 px and everything from All Programs down moves with it; program rows that do not fit above the All Programs rule are not shown. Onyx's rule takes 8 px.
-//! On a screen too short for the panel ([`StartPanel::room`]) program rows come off the list, 38 px each, and everything from All Programs down moves up with them; the places close up to fit above Shut down.
-//! On a screen too narrow for it, or too short to hold its places at their closest, the text size steps down ([`StartPanel::fit`]); on a narrow one the jump pane narrows too; at 100% the right column narrows by up to 40 px (Onyx's by 8), then the left one by up to 51 px.
+//! Where the Start panel's parts go in each mode, and which spot a point falls on. The glass's
+//! top-left is (0, 0); the user picture stands above it, so the canvas starts above 0.
+//!
+//! On a screen too short for the panel ([`StartPanel::room`]) program rows come off the list, then
+//! the places close up. When that is not enough, or the screen is too narrow, the text size steps
+//! down ([`StartPanel::fit`]); at 100% the right column narrows, then the left one.
 
 use super::{Mode, Shape, Spot, StartPanel};
 use crate::raster::Rect;
@@ -14,7 +14,6 @@ pub const JUMP_W: i32 = 491;
 pub const OVERHANG: i32 = 26;
 const PICTURE_FRAME: Rect = Rect::new(304, -OVERHANG, 64, 62);
 
-// The white left pane: wider in Search mode and while a jump list shows. Its last 45 rows are the band the field stands on.
 const PANE: Rect = Rect::new(9, 9, 250, 458);
 const SEARCH_PANE_W: i32 = 393;
 const JUMP_PANE_W: i32 = 473;
@@ -23,8 +22,7 @@ const ROW_X: i32 = 11;
 const ROW_W: i32 = 246;
 const PROGRAM_TOP: i32 = 10;
 const PROGRAM_H: i32 = 38;
-/// Where a program row with a jump list splits, design px in from the row's left: right of it
-/// is the arrow that opens the list.
+/// Where the jump-list arrow starts, design px in from the row's left.
 pub const SPLIT_X: i32 = 218;
 const PIN_RULE_H: i32 = 4;
 const PIN_RULE_DOWN: i32 = 2;
@@ -32,7 +30,6 @@ const LEFT_RULE_X: i32 = 20;
 const LEFT_RULE_W: i32 = 232;
 const RULE_H: i32 = 1;
 
-// From the bottom up: the rule over All Programs, the All Programs row, the search field and its clear button, Shut down and its arrow.
 const ALL_RULE_Y: i32 = 391;
 const ALL_PROGRAMS: Rect = Rect::new(ROW_X, 395, ROW_W, 23);
 const SEARCH: Rect = Rect::new(21, 434, super::search::FIELD.0, super::search::FIELD.1);
@@ -46,7 +43,6 @@ pub const TREE_INDENT: i32 = 19;
 const TREE_BAR_X: i32 = 242;
 const TREE_BAR_W: i32 = 16;
 
-// Search results: group headers, then rows, down to the bottom of the All Programs row.
 const RESULTS_TOP: i32 = 26;
 const HEADER_X: i32 = 17;
 const HEADER_W: i32 = 375;
@@ -61,7 +57,6 @@ const JUMP_X: i32 = 274;
 const JUMP_ROW_W: i32 = 204;
 const JUMP_HEADER_Y: i32 = 12;
 const JUMP_ROW_H: i32 = 22;
-/// Between one jump section's last row and the next section's title.
 const JUMP_SECTION_GAP: i32 = 6;
 
 const PLACE_X: i32 = 266;
@@ -80,7 +75,7 @@ const NARROW_MOST: i32 = 40;
 /// The most the left column narrows past that: the panel stands 320 px wide.
 const SHIFT_MOST: i32 = 51;
 
-/// A panel's sizes at 100% text, design px: the Glass one's from the constants above, and Onyx's.
+/// At 100% text, design px.
 struct Geo {
     w: i32,
     h: i32,
@@ -94,10 +89,9 @@ struct Geo {
     search: Rect,
     clear: Rect,
     shutdown: Rect,
-    /// Onyx's lock button, between the power button and the arrow.
     lock: Option<Rect>,
     shutdown_arrow: Rect,
-    /// The pane's width in Search mode; a pane that keeps its width keeps the places beside it.
+    /// A pane that keeps its width here keeps the places beside it.
     search_pane_w: i32,
     header_w: i32,
     result_w: i32,
@@ -134,8 +128,6 @@ const GLASS: Geo = Geo {
 };
 
 const ONYX_OVERHANG: i32 = 24;
-// Onyx's bottom band: the field under the pane, then the power, lock and arrow buttons, one
-// outlined group.
 const ONYX_BAND_Y: i32 = 468;
 const ONYX: Geo = Geo {
     w: 406,
@@ -169,12 +161,12 @@ fn geo(p: &StartPanel) -> &'static Geo {
     }
 }
 
-/// The panel's width at 100% text, before it narrows to fit a room.
+/// At 100% text, before it narrows to fit a room.
 pub fn width(p: &StartPanel) -> i32 {
     geo(p).w
 }
 
-/// How far the user picture stands above the panel's top; the Blue panel has none.
+/// How far the user picture stands above the panel's top.
 pub fn overhang(p: &StartPanel) -> i32 {
     match p.shape {
         Shape::Blue => 0,
@@ -182,25 +174,18 @@ pub fn overhang(p: &StartPanel) -> i32 {
     }
 }
 
-/// How much narrower `p`'s place rows are than the Glass panel's, so their arrows keep their
-/// distance from the rows' right edge.
+/// How much narrower the place rows are than Glass's; their arrows move by it to keep their inset.
 pub fn place_inset(p: &StartPanel) -> i32 {
     PLACE_W - geo(p).place_w
 }
 
-/// Whether `p` keeps its places and picture in Search mode, its results in the pane's width.
 pub fn places_in_search(p: &StartPanel) -> bool {
     geo(p).search_pane_w == geo(p).pane.width
 }
 
-/// Where the parts go, in the layout's pixels (`scale` device pixels per
-/// logical one). `spots` lists every spot shown, the clear button before
-/// the field it sits in; `headers` are the result group headers (the
-/// group's index) in Search mode, the jump list's header (0) in Jump mode.
-/// `pane` is the white left pane, `jump_pane` the jump list's light one.
-/// `rules` are the left pane's 1 px rules and the places' 2 px ones.
-/// `picture` is the user picture's frame, in the modes that show it.
-/// `tree_bar` is the tree's scroll bar when its rows overflow.
+/// In the layout's pixels (`scale` device pixels per logical one). `spots` has the clear button
+/// before the field it sits in, so [`hit`] finds it first; a header carries its group's or jump
+/// section's index.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub panel: Rect,
@@ -248,8 +233,7 @@ pub fn hit(l: &Layout, x: i32, y: i32) -> Option<Spot> {
         .map(|&(s, _)| s)
 }
 
-/// The Glass program row whose jump-list arrow holds `(x, y)`: the part of a row with a jump list
-/// right of its split ([`SPLIT_X`]).
+/// The Glass program row whose jump-list arrow (right of [`SPLIT_X`]) holds `(x, y)`.
 pub fn hit_arrow(p: &StartPanel, l: &Layout, x: i32, y: i32) -> Option<usize> {
     let Some(Spot::Program(i)) = hit(l, x, y) else {
         return None;
@@ -263,9 +247,8 @@ pub fn hit_arrow(p: &StartPanel, l: &Layout, x: i32, y: i32) -> Option<usize> {
     (p.shape == Shape::Glass && p.program(i)?.jump && x >= split).then_some(i)
 }
 
-/// How far the parts from All Programs down sit below their place in a
-/// 476 tall panel: the pinned rows' rule, when there is one, less the program
-/// rows taken off to fit [`StartPanel::room`].
+/// How far the parts from All Programs down move: down by the pinned rows' rule, up by the rows
+/// cut.
 fn grow(p: &StartPanel) -> i32 {
     pin_rule(p) - PROGRAM_H * rows_cut(p)
 }
@@ -278,8 +261,7 @@ fn pin_rule(p: &StartPanel) -> i32 {
     }
 }
 
-/// How many program rows come off the bottom of the list so the panel stands in
-/// [`StartPanel::room`] at its text size; one row always stays.
+/// How many program rows come off to fit [`StartPanel::room`]; one always stays.
 fn rows_cut(p: &StartPanel) -> i32 {
     let Some((_, room)) = p.room else {
         return 0;
@@ -291,8 +273,7 @@ fn rows_cut(p: &StartPanel) -> i32 {
         .unwrap_or(most)
 }
 
-/// The panel's height at 100% text with the most program rows taken off that still leaves its
-/// places room at their closest pitch: what [`StartPanel::fit`] steps the text down to fit.
+/// At 100% text with every program row cut that the places' closest pitch allows.
 pub fn least_height(p: &StartPanel) -> i32 {
     let n = p.places.len() as i32;
     let rules = p.places.iter().skip(1).filter(|pl| pl.rule_before).count() as i32;
@@ -307,8 +288,7 @@ pub fn least_height(p: &StartPanel) -> i32 {
     g.h + pin_rule(p) - cut * PROGRAM_H
 }
 
-/// The places' pitch: 35, closer on a panel too short to stack them all above Shut down, but
-/// never under 22; places that still do not fit are not shown.
+/// Closer on a panel too short to stack them all; places that still do not fit are not shown.
 fn place_pitch(p: &StartPanel) -> i32 {
     let n = p.places.len() as i32;
     let rules = p.places.iter().skip(1).filter(|pl| pl.rule_before).count() as i32;
@@ -322,8 +302,7 @@ pub fn place_lift(p: &StartPanel) -> i32 {
     (PLACE_PITCH - place_pitch(p)) / 2
 }
 
-/// How much narrower the right column is so the panel stands in [`StartPanel::room`]'s width once
-/// the text is down to 100%; never more than [`NARROW_MOST`], Onyx's 8.
+/// How much narrower the right column is to fit [`StartPanel::room`] at 100% text.
 pub fn narrow(p: &StartPanel) -> i32 {
     let Some((room, _)) = p.room else {
         return 0;
@@ -332,9 +311,8 @@ pub fn narrow(p: &StartPanel) -> i32 {
     (g.w - p.text.within(room)).clamp(0, g.narrow_most)
 }
 
-/// How much narrower the left column is, and how far left everything right of it moves, so the
-/// panel stands in [`StartPanel::room`]'s width once the right column is as narrow as it gets;
-/// never more than [`SHIFT_MOST`].
+/// How much narrower the left column is, and how far left the rest moves, once the right column is
+/// at its narrowest.
 pub fn shift(p: &StartPanel) -> i32 {
     let Some((room, _)) = p.room else {
         return 0;
@@ -343,8 +321,7 @@ pub fn shift(p: &StartPanel) -> i32 {
     (g.w - g.narrow_most - p.text.within(room)).clamp(0, SHIFT_MOST)
 }
 
-/// How much narrower the jump pane is so the Jump panel stands in [`StartPanel::room`]'s width;
-/// the panel never gets narrower than the Home one.
+/// How much narrower the jump pane is to fit [`StartPanel::room`], at most down to Home's width.
 fn jump_squeeze(p: &StartPanel) -> i32 {
     let Some((room, _)) = p.room else {
         return 0;
@@ -409,9 +386,8 @@ fn jump_pane(p: &StartPanel) -> Rect {
     )
 }
 
-/// The jump sections shown: each section's index and the [`Spot::Jump`] indices of its rows that
-/// show, a section with none left out. Short of room, rows come off the end of the first section
-/// first, so the Tasks under Recent keep theirs, then off the end of the last.
+/// Each shown section's index and its rows' [`Spot::Jump`] indices. Short of room, rows come off
+/// the first section first, so the Tasks under Recent keep theirs.
 pub fn jump_sections(p: &StartPanel) -> Vec<(usize, std::ops::Range<usize>)> {
     let room = jump_pane(p).bottom() - JUMP_HEADER_Y;
     let mut counts: Vec<usize> = p.jump.iter().map(|g| g.rows.len()).collect();
@@ -446,8 +422,8 @@ pub fn jumps_shown(p: &StartPanel) -> impl Iterator<Item = usize> {
 
 type Placed = Vec<(Spot, Rect)>;
 
-/// The Search mode's result headers (each group's index) and rows at 100% text, down to the rule
-/// over See more results; rows past it are not shown.
+/// The result headers (each with its group's index) and the rows that fit above See more results,
+/// at 100% text.
 fn results_placed(p: &StartPanel) -> (Vec<(usize, Rect)>, Placed) {
     let at = geo(p);
     let shift = shift(p);
@@ -481,15 +457,12 @@ fn results_placed(p: &StartPanel) -> (Vec<(usize, Rect)>, Placed) {
     (headers, rows)
 }
 
-/// The [`Spot::Result`]s shown in Search mode, top to bottom.
 pub fn results_shown(p: &StartPanel) -> impl Iterator<Item = Spot> {
     results_placed(p).1.into_iter().map(|(s, _)| s)
 }
 
-/// Where the parts go at the panel's text size: the 100% layout with every rect grown
-/// ([`crate::theme::TextUnits::rect`]). Rules keep their thickness, the tree's bar grows by
-/// [`crate::theme::TextUnits::small`] at the rows' right, and the user picture's frame keeps its
-/// size, centred where the grown frame would be.
+/// The 100% layout grown by [`crate::theme::TextUnits::rect`]; rules and the user picture's frame
+/// keep their size, the tree's bar grows by [`crate::theme::TextUnits::small`].
 pub fn layout(p: &StartPanel) -> Layout {
     let l = match p.shape {
         Shape::Glass | Shape::Onyx => layout_100(p),
@@ -553,8 +526,7 @@ fn layout_100(p: &StartPanel) -> Layout {
     let narrow = narrow(p);
     let shift = shift(p);
     let at = geo(p);
-    // Results wider than the pane leave the right column; in a pane that keeps its width they
-    // keep it too.
+    // Results that take the right column's place narrow with it.
     let wide = !places_in_search(p);
     let result_narrow = if wide { narrow } else { 0 };
     let panel = Rect::new(
@@ -617,8 +589,6 @@ fn layout_100(p: &StartPanel) -> Layout {
             let (heads, rows) = results_placed(p);
             headers.extend(heads);
             spots.extend(rows);
-            // The rule and See more results keep their inset from the pane's right edge as the
-            // pane widens.
             let widened = pane_w - (at.pane.width - shift);
             rules.push(Rect::new(
                 all_rule.x,
@@ -1286,8 +1256,6 @@ mod tests {
         assert_eq!(hit(&l, 2, 2), None, "the glass edge");
     }
 
-    /// At 200% every part's rect doubles and as many rows show; the rules keep their pixel, the
-    /// picture's frame its 64x62 centred where the doubled frame would be.
     #[test]
     fn at_200_percent_the_panel_grows_and_its_rules_and_picture_keep_their_size() {
         let mut p = StartPanel::new();
@@ -1308,7 +1276,6 @@ mod tests {
         assert_eq!(hit(&l, 30, 100), Some(Spot::Program(1)));
     }
 
-    /// The tree's bar doubles to 32 px at the grown rows' right, and the rows reach it.
     #[test]
     fn at_200_percent_the_tree_bar_doubles_its_width() {
         let mut p = StartPanel::new();

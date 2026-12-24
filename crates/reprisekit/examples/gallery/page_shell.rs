@@ -1,5 +1,3 @@
-//! The main page's shell and desk sections.
-
 use super::cued;
 use super::page::swatch16;
 use super::popups::{LONG_DEVICE, display_lines, display_panel};
@@ -31,7 +29,6 @@ use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{Caret, EditKey, Preedit, TextEdit};
 use reprisekit::theme::{Color, Theme};
 
-/// OSD panels, launcher, pickers, notifications, frames, menu bar and status bar.
 pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: bool) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
@@ -633,7 +630,6 @@ pub fn page_shell(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: 
     c
 }
 
-/// Tile list, device art, wizard, clock and calendar, hot key, indicators, switcher and IME.
 pub fn page_desk(
     mut c: Canvas,
     theme: &Theme,

@@ -1,27 +1,13 @@
-//! Reprise Glass's window frame, drawn from the glass settings: the caption
-//! band (restored and maximized), the side borders and the bottom border, for
-//! the focused window and for the others.
+//! Reprise Glass's window frame, drawn from the glass settings.
 //!
-//! The frame is one piece of [`tint::plain`] glass round the client, with the
-//! caption's sheen at each end of the band and down the top of each side, a
-//! dark outline and a light line inside it, corners cut by [`CORNER`] (square
-//! on the Square frame), and the client's light and dark edges. Each line is a
-//! layer over the glass (the light ones over the sheened glass, so they
-//! brighten where the sheen does) that puts the line on [`art::LINES`] over
-//! Sky's plain glass. The sheen is [`art::SHEEN`]'s, the same in every glass
-//! colour, its alpha stopping at [`DENSE_CEILING`] ([`Glass`]). With
-//! transparency off the frame is made opaque.
+//! The frame is one piece of [`tint::plain`] glass round the client with the caption's sheen. Each
+//! line on it is a [`layer`] that lands on [`art::LINES`] over Sky's plain glass; the light ones
+//! lie over the sheened glass, so they brighten where the sheen does.
 //!
-//! Parts are painted at the draw scale and nine-gridded: the caption's ends
-//! fixed and its middle stretched, each side stretched whole so its sheen ends
-//! a quarter of the way down at any height, the bottom's corners fixed. At a
-//! finer scale the frame is the scale-1 design that many times over: lines
-//! that many pixels wide, sheens sampled at each pixel's own place, and cut
-//! corners the round curve ([`corner_radius`]) scaled too, each ring covering
-//! each pixel as far as it reaches. The title, its glow and the caption
-//! buttons are laid over the band by the frame's host.
-//!
-//! [`DENSE_CEILING`]: super::panel::DENSE_CEILING
+//! The caption's ends are fixed and its middle stretches; a side stretches whole, so its sheen ends
+//! at the same share of any height. At a finer scale lines are that many pixels wide, sheens are
+//! sampled per pixel and a cut corner becomes the curve of [`corner_radius`]. The host lays the
+//! title, its glow and the caption buttons over the band.
 
 use crate::mutex::lock;
 use std::ops::Range;
@@ -36,28 +22,25 @@ use crate::shape::{self, Px, centre, mix, over, pack, smooth};
 use crate::style::{Layout, PartImage, State};
 use crate::theme::Color;
 
-/// A hung window's client area fades toward white, a little less than the opaque looks so the
-/// glass round it still reads as the same window.
+/// Less than the opaque looks fade, so the glass round it still reads as the same window.
 pub const HUNG_VEIL: crate::frame::Veil = crate::frame::Veil {
     color: Color::rgb(255, 255, 255),
     alpha: 112,
 };
 
-/// The caption band's rows: outline, light line, 26 glass rows, the client's two edges.
+/// Outline, light line, 26 glass rows, the client's two edges.
 pub const BAND: i32 = 30;
 
-/// A maximized window's caption band: 20 glass rows over the client's two edges.
+/// 20 glass rows over the client's two edges.
 pub const MAX_BAND: i32 = 22;
 
-/// The side and bottom borders' width: outline, light line, 4 px of glass, the client's two edges.
+/// Outline, light line, 4 px of glass, the client's two edges.
 pub const SIDE: i32 = 8;
 
 /// Each fixed end of the caption band, wide enough to hold its sheen whole.
 pub const END: i32 = 240;
 
-/// The caption's sheen at both ends: half strength `147 - 1.7·y` px in from
-/// either end on row `y`, fading from full to none across 180 px. Both ends
-/// alike, so a band narrower than both meets its halves without a seam.
+/// Both ends alike, so a band narrower than both meets its halves without a seam.
 const CAPTION_SHEEN: Ends = Ends {
     reach: 147.0,
     slope: 1.7,
@@ -65,19 +48,18 @@ const CAPTION_SHEEN: Ends = Ends {
     fade: (BAND as f64, BAND as f64 + 1.0),
 };
 
-/// The first glass row under the light line catches 0.3 more at the end, none 64 px in.
+/// Extra sheen at the end of the first glass row, and the px in from it where that is gone.
 const TOP_ROW_SHEEN: (f64, f64) = (0.3, 64.0);
 
-/// A side border's sheen down its height, as shares of the caption's: `top`
-/// from the band down to `from` of the height, then rising (or falling) as
-/// the 1.5th power of the way to `end` at [`SIDE_EDGE`], where it stops.
+/// Shares of the caption's sheen down a side: `top` until `from` of the height, then towards `end`
+/// at [`SIDE_EDGE`], where it stops.
 struct SideSheen {
     top: f64,
     end: f64,
     from: f64,
 }
 
-/// The focused side sheen brightens to twice the caption's before it stops; an unfocused one's fades.
+/// Focused, unfocused.
 const SIDE_SHEEN: [SideSheen; 2] = [
     SideSheen {
         top: 0.94,
@@ -91,13 +73,13 @@ const SIDE_SHEEN: [SideSheen; 2] = [
     },
 ];
 
-/// Where a side's sheen stops, as a share of the side's height, in a hard edge.
+/// Where a side's sheen stops, as a share of the side's height.
 const SIDE_EDGE: f64 = 0.245;
 
-/// Under its edge the side's sheen leaves 0.08 of the caption's, easing out over a tenth of the height.
+/// The caption's share left under [`SIDE_EDGE`], and the share of the height it fades over.
 const SIDE_TAIL: (f64, f64) = (0.08, 0.1);
 
-/// The side strip's design height; it stretches whole to the window's.
+/// Design height; it stretches whole to the window's.
 const SIDE_ROWS: i32 = 462;
 
 impl SideSheen {
@@ -112,7 +94,7 @@ impl SideSheen {
     }
 }
 
-/// How much of the light line shows where it turns along a cut corner's diagonal, over the outline.
+/// The light line's share over the outline in [`Ring::Turn`].
 const TURN: f64 = 0.6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,23 +102,18 @@ enum Ring {
     Off,
     Outline,
     Light,
-    /// The light line where it turns along a cut corner's diagonal: [`TURN`] over the outline.
+    /// The light line where it turns along a cut corner's diagonal.
     Turn,
-    /// Glass in the step of a cut corner's light line: half light line.
+    /// The glass in the step of a cut corner's light line.
     Inner,
     Glass,
     ClientLight,
     ClientDark,
-    /// Where the client's light and dark edges meet at a corner: half of each.
+    /// Where the client's light and dark edges meet at a corner.
     ClientCorner,
 }
 
-/// Pixel (`x`, `y`) of a `w` x `h` frame whose corners `cut` cuts and whose
-/// client starts `band` rows down: outline, light line, glass, and round the
-/// client its dark edge with its light edge outside. Where the light line
-/// touches a cut corner only across a diagonal it turns, partly outline, and
-/// the glass in each step is half light line. The light edge leaves out its
-/// corner pixels, the dark edge's corners are half light.
+/// Pixel (`x`, `y`) of a `w` x `h` frame with corners `cut`, its client starting `band` rows down.
 fn ring(cut: &'static [i32], band: i32, x: i32, y: i32, w: i32, h: i32) -> Ring {
     let corners = Corners::Cut {
         rows: cut,
@@ -176,8 +153,7 @@ fn ring(cut: &'static [i32], band: i32, x: i32, y: i32, w: i32, h: i32) -> Ring 
     client_ring(out(x, SIDE, w - SIDE), out(y, band, h - SIDE))
 }
 
-/// The ring `dx` columns and `dy` rows outside the client (0 inside it): its dark edge with its
-/// light edge outside, the light edge's corner pixel left out and the dark edge's half light.
+/// The ring `dx` columns and `dy` rows outside the client, 0 being inside it.
 fn client_ring(dx: i32, dy: i32) -> Ring {
     match (dx.max(dy), dx == dy) {
         (0, _) => Ring::Off,
@@ -188,10 +164,8 @@ fn client_ring(dx: i32, dy: i32) -> Ring {
     }
 }
 
-/// The layer that, laid over `plain`, gives `line`. Its colour is left as it
-/// works out (a level below 0 where the line is darker than a layer can be),
-/// so over `plain` it lands on `line` exactly and over other glass it moves
-/// by the share of the glass it lets through.
+/// The layer that gives `line` over `plain`. Its colour stays unclamped (below 0 where the line is
+/// darker than a layer can be), so over other glass it moves by the share it lets through.
 fn layer(line: u32, plain: u32) -> Px {
     let ((la, lp), (pa, pp)) = (tint::split(line), tint::split(plain));
     let a = ((la - pa) / (1.0 - pa / 255.0)).clamp(0.0, 255.0);
@@ -199,9 +173,7 @@ fn layer(line: u32, plain: u32) -> Px {
     (a, std::array::from_fn(|i| lp[i] - pp[i] * keep))
 }
 
-/// The whole window frame the parts are cut from, in design pixels: `w` x `h`,
-/// corners cut by `cut` (none on Square), client `band` rows down. Without
-/// `client` it is a sheet: glass where the client and its edges would be.
+/// The whole frame the parts are cut from, in design px; without `client` it is all glass.
 #[derive(Clone, Copy)]
 struct Whole {
     cut: &'static [i32],
@@ -212,7 +184,6 @@ struct Whole {
 }
 
 impl Whole {
-    /// The frame's [`ring`] at design pixel (`x`, `y`), glass over the client on a sheet.
     fn ring(&self, x: i32, y: i32) -> Ring {
         let r = ring(self.cut, self.band, x, y, self.w, self.h);
         if self.client {
@@ -236,7 +207,7 @@ impl Whole {
 
 struct Paint {
     glass: Glass,
-    /// The outline, the light line, the client's light and dark edges, each as a layer.
+    /// The outline, the light line, the client's light and dark edges.
     layers: [Px; 4],
     finish: Recolour,
     side: &'static SideSheen,
@@ -253,7 +224,7 @@ impl Paint {
         }
     }
 
-    /// A pixel that is `ring`, over glass carrying `sheen` of the caption's sheen.
+    /// `sheen` is a share of the caption's.
     fn px(&self, ring: Ring, sheen: f64) -> u32 {
         let plain = self.glass.plain;
         let glass = || self.glass.at(sheen, 0.0);
@@ -272,11 +243,8 @@ impl Paint {
         self.finish.finish(pack(px))
     }
 
-    /// Pixel (`x`, `y`) of frame `f` painted at `d` pixels per design pixel,
-    /// over glass carrying `sheen` of the caption's sheen. At `d` = 1 the
-    /// frame's own [`ring`]. Finer, each line is `d` px wide and a cut corner
-    /// is the curve of [`corner_radius`] times `d`, each ring laid as far as
-    /// it covers the pixel, so the edge is antialiased.
+    /// Pixel (`x`, `y`) of `f` at `d` device px per design px. Past `d` = 1 a cut corner is a
+    /// curve, each ring laid as far as it covers the pixel.
     fn px_at(&self, f: Whole, d: i32, x: i32, y: i32, sheen: f64) -> u32 {
         if d == 1 {
             return self.px(f.ring(x, y), sheen);
@@ -301,7 +269,6 @@ impl Paint {
         let plain = self.glass.plain;
         let glass = self.glass.at(sheen, 0.0);
         let [outline, light, client_light, client_dark] = self.layers;
-        // Inside the light line: the square frame's rings, a design pixel each.
         let inner = match ring(&[], f.band, x / d, y / d, f.w, f.h) {
             _ if !f.client => glass,
             Ring::Off => (0.0, [0.0; 3]),
@@ -315,7 +282,7 @@ impl Paint {
             (over(light, glass), l - g),
             (inner, g),
         ];
-        // As if the frame covered it whole, opaque if transparency is off, then cut to its coverage.
+        // Finished as if wholly covered (opaque with transparency off), then cut to its coverage.
         let whole: Px = (
             layers.iter().map(|(p, c)| p.0 * c).sum::<f64>() / o,
             std::array::from_fn(|i| layers.iter().map(|(p, c)| p.1[i] * c).sum::<f64>() / o),
@@ -336,14 +303,12 @@ fn cut(s: &Settings) -> &'static [i32] {
     }
 }
 
-/// The focused window's surface, then every other window's, with their frame states.
 const SURFACES: [(Surface, State); 2] = [
     (Surface::Active, State::Normal),
     (Surface::Inactive, State::Inactive),
 ];
 
-/// One frame per surface, Normal then Inactive, each `w` x `h` design pixels
-/// painted at `d` per design pixel, stacked; pixel (`x`, `y`) counted at `d` from `px`.
+/// `w` x `h` design px per surface, stacked; `px` takes device px.
 fn frames(
     s: &Settings,
     (w, h): (i32, i32),
@@ -363,8 +328,7 @@ fn frames(
     PartImage::new(c, &SURFACES.map(|(_, st)| st), Layout::Vertical).at_scale(d)
 }
 
-/// The caption's sheen at (`x`, `y`) of a band `w` wide: the stronger of its
-/// two ends', plus the extra row 2 catches.
+/// The stronger end's sheen at (`x`, `y`), plus row 2's extra.
 fn caption_sheen(x: f64, y: f64, w: i32) -> f64 {
     let far = f64::from(w - 1) - x;
     let ends = CAPTION_SHEEN
@@ -379,11 +343,10 @@ fn caption_sheen(x: f64, y: f64, w: i32) -> f64 {
     ends + top
 }
 
-/// What lies under the caption buttons (`super::buttons`): a caption band for
-/// one setting, unrounded and not yet opaque.
+/// What lies under the caption buttons (`super::buttons`), unrounded and not yet opaque.
 pub(super) struct Under {
     paint: Paint,
-    /// A maximized band's opaque colour, where it is drawn in one ([`onyx_band`]).
+    /// A maximized band's opaque colour, when [`onyx_band`] draws one.
     band: Option<u32>,
 }
 
@@ -395,10 +358,7 @@ impl Under {
         }
     }
 
-    /// The band `d` design px in from its right end at row `y`, both anywhere
-    /// between design pixels: its glass with the sheen from that end (row 2
-    /// catching its extra), the light line on row 1. With `maximized`, a
-    /// maximized band's plain glass.
+    /// The band `d` design px in from its right end at row `y`, both possibly between pixels.
     pub(super) fn at(&self, d: f64, y: f64, maximized: bool) -> Px {
         let p = &self.paint;
         if maximized {
@@ -422,9 +382,7 @@ impl Under {
     }
 }
 
-/// The caption band, [`BAND`] rows, Normal then Inactive, painted at `d`:
-/// drawn [`END`] px at each end and 2 in the middle. Ends stay fixed and the
-/// plain middle stretches; in a rect narrower than both ends they share it.
+/// Ends stay fixed and the middle stretches; a rect narrower than both ends shares them.
 pub fn caption(s: &Settings, d: i32) -> PartImage {
     let w = 2 * END + 2;
     let f = Whole {
@@ -442,9 +400,8 @@ pub fn caption(s: &Settings, d: i32) -> PartImage {
     .split_ends()
 }
 
-/// A maximized window's caption band, [`MAX_BAND`] rows, Normal then Inactive,
-/// painted at `d`, stretched across. With `opaque_when_maximized` it is opaque:
-/// Onyx's [`ONYX_MAX_BAND`], Glass's glass with transparency off.
+/// Opaque under `opaque_when_maximized`: [`ONYX_MAX_BAND`] on Onyx, else glass with transparency
+/// off.
 pub fn max_caption(s: &Settings, d: i32) -> PartImage {
     let onyx = onyx_band(s);
     frames(&maximized(s), (2, MAX_BAND), d, |p, _, y| {
@@ -464,26 +421,21 @@ pub fn max_caption(s: &Settings, d: i32) -> PartImage {
     })
 }
 
-/// Onyx's maximized band under `opaque_when_maximized`, focused or not: deep
-/// navy glass rows over the client's light and dark edges.
+/// Glass rows, then the client's light and dark edges, focused or not.
 pub const ONYX_MAX_BAND: [Color; 3] = [
     Color::rgb(0x0C, 0x1F, 0x32),
     Color::rgb(0x96, 0x9F, 0xA7),
     Color::rgb(0x13, 0x1C, 0x24),
 ];
 
-/// Whether `s` draws a maximized band in [`ONYX_MAX_BAND`].
 pub(super) fn onyx_max(s: &Settings) -> bool {
     s.opaque_when_maximized && s.style == Style::Onyx
 }
 
-/// [`ONYX_MAX_BAND`] as opaque pixels when `s` draws it.
 fn onyx_band(s: &Settings) -> Option<[u32; 3]> {
     onyx_max(s).then(|| ONYX_MAX_BAND.map(Color::argb))
 }
 
-/// The settings a maximized window's frame is drawn with: transparency off under
-/// `opaque_when_maximized`.
 pub fn maximized(s: &Settings) -> Settings {
     Settings {
         transparency: s.transparency && !s.opaque_when_maximized,
@@ -491,8 +443,6 @@ pub fn maximized(s: &Settings) -> Settings {
     }
 }
 
-/// A side border, [`SIDE`] px wide, Normal then Inactive, on the `right` or
-/// left, painted at `d`: [`SIDE_ROWS`] tall, stretched whole to the window's height.
 fn side(s: &Settings, right: bool, d: i32) -> PartImage {
     let (w, h) = (2 * SIDE + 2, BAND + SIDE + 2);
     let x0 = if right { w - SIDE } else { 0 };
@@ -511,8 +461,6 @@ pub fn frame_right(s: &Settings, d: i32) -> PartImage {
     side(s, true, d)
 }
 
-/// The window's bottom border, [`SIDE`] rows, Normal then Inactive, painted at
-/// `d`: corners [`SIDE`] px each and fixed, the middle stretched.
 pub fn frame_bottom(s: &Settings, d: i32) -> PartImage {
     let (w, h) = (2 * SIDE + 2, BAND + SIDE + 2);
     let f = Whole {
@@ -529,10 +477,7 @@ pub fn frame_bottom(s: &Settings, d: i32) -> PartImage {
     .clip_ends()
 }
 
-/// A window's sheet, [`SHEET`] px square, Normal then Inactive, painted at
-/// `d`: plain glass with outline and light line and cut corners, no caption,
-/// sheen or client edges. Its [`SIDE`] px edges stay fixed, the middle
-/// stretches. A peek at one window shows each other window as one.
+/// Plain glass with no caption, sheen or client edges: a peek at one window shows the others so.
 pub fn sheet(s: &Settings, d: i32) -> PartImage {
     let f = Whole {
         cut: cut(s),
@@ -547,17 +492,14 @@ pub fn sheet(s: &Settings, d: i32) -> PartImage {
 
 pub const SHEET: i32 = 2 * SIDE + 1;
 
-/// [`outline`]'s dark rim: faint enough to sit on a light wallpaper without boxing it in.
+/// Faint enough to sit on a light wallpaper without boxing it in.
 const OUTLINE_RIM: (Color, u8) = (Color::rgb(0, 3, 8), 96);
-/// [`outline`]'s light line inside the rim, the edge that reads on a dark wallpaper.
+/// The edge that reads on a dark wallpaper.
 const OUTLINE_LIGHT: (Color, u8) = (Color::rgb(240, 245, 250), 150);
-/// Alpha of [`outline`]'s wash of glass colour, in levels.
+/// Alpha, in levels.
 const OUTLINE_WASH: f64 = 20.0;
 
-/// A window's outline, [`SHEET`] px square, Normal then Inactive, painted at
-/// `d`: the frame's shape as a rim and a light line round a faint wash of the
-/// surface's glass colour, with nothing blurred behind it. Edges fixed, middle
-/// stretched, as [`sheet`]. A desktop peek shows each window as one.
+/// The frame's shape over a faint wash with no blur behind it: a desktop peek shows windows so.
 pub fn outline(s: &Settings, d: i32) -> PartImage {
     let corners = Corners::Cut {
         rows: cut(s),
@@ -573,14 +515,14 @@ pub fn outline(s: &Settings, d: i32) -> PartImage {
     .sizing(Insets::new(SIDE, SIDE, SIDE, SIDE))
 }
 
-/// The client's light and dark edges inside the frame, in design px.
+/// Rows of the client's light and dark edges, design px.
 pub(super) const CLIENT_EDGES: i32 = 2;
 
-/// Rows of [`client_glass`], its outset row included: the caption's sheen carried down under
-/// the client is gone by the last, which a deeper band stretches.
+/// Rows of [`client_glass`], its outset included: the caption's sheen is gone by the last, which a
+/// deeper band stretches.
 pub const CLIENT_ROWS: i32 = 110;
 
-/// [`CAPTION_SHEEN`] carried on down under the client's top, no longer cut at the band's foot.
+/// [`CAPTION_SHEEN`] not cut at the band's foot.
 const CLIENT_SHEEN: Ends = Ends {
     fade: (
         (BAND - CLIENT_EDGES + CLIENT_ROWS) as f64,
@@ -589,10 +531,8 @@ const CLIENT_SHEEN: Ends = Ends {
     ..CAPTION_SHEEN
 };
 
-/// The frame's glass under a restored window's top, Normal then Inactive, painted at `d`: the
-/// caption's glass and the sheen at each end carried down past the band, [`CLIENT_ROWS`] tall,
-/// laid [`CLIENT_EDGES`] past the left, top and right over the client's edges to give way to
-/// the glass there. Like the caption, its ends stay fixed and its plain middle stretches.
+/// The glass under a restored window's top: the caption's carried down past the band. It covers the
+/// client's edges at the left, top and right, which give way to it.
 pub fn client_glass(s: &Settings, d: i32) -> PartImage {
     let w = 2 * END + 2;
     let (left, top) = (SIDE - CLIENT_EDGES, BAND - CLIENT_EDGES);
@@ -612,8 +552,7 @@ pub fn client_glass(s: &Settings, d: i32) -> PartImage {
     .outset(client_outset())
 }
 
-/// A maximized window's glass under its top: [`max_caption`]'s plain glass, one design pixel
-/// stretched, Normal then Inactive, painted at `d`.
+/// The glass under a maximized window's top.
 pub fn max_client_glass(s: &Settings, d: i32) -> PartImage {
     let onyx = onyx_band(s);
     frames(&maximized(s), (1, 1), d, |p, _, _| match onyx {
@@ -623,17 +562,13 @@ pub fn max_client_glass(s: &Settings, d: i32) -> PartImage {
     .outset(client_outset())
 }
 
-/// How far in from each side the glass under a restored window's top turns from the side
-/// border's sheen to the caption's.
+/// Design px in from each side over which the side border's sheen turns into the caption's.
 const EDGE_FADE: f64 = 24.0;
 
-/// What draws, over [`client_glass`] in `band` (a restored window's top rows, device pixels at
-/// `d` per design pixel, the client `client_h` device pixels tall), each side's
-/// [`EDGE_FADE`] px and the client edges beside them: the side border's sheen on that row,
-/// which runs down the window's height, turning into [`client_glass`]'s own. Under Glass, where
-/// the band ends above the client's foot the side edges turn in along it into the
-/// [`client_top_edge`] the client draws there. The last [`EDGES_KEPT`] strips painted are kept,
-/// so a frame redrawn at its size only copies them.
+/// Paints each side's [`EDGE_FADE`] px over [`client_glass`] in `band`, a restored window's top
+/// rows in device px, the client `client_h` tall: the side border's sheen turns into the glass's
+/// own. Under Glass, a band ending above the client's foot turns the side edges in along it, into
+/// the [`client_top_edge`]. Keeps the last [`EDGES_KEPT`] strips.
 pub fn client_glass_edges(s: &Settings) -> impl Fn(&mut Canvas, Rect, i32, State, i32) + use<> {
     let paints = SURFACES.map(|(surface, _)| Paint::new(s, surface));
     let turns = s.style == Style::Glass;
@@ -668,14 +603,13 @@ pub fn client_glass_edges(s: &Settings) -> impl Fn(&mut Canvas, Rect, i32, State
     }
 }
 
-/// Strips [`client_glass_edges`] keeps: a few windows' sizes, focused and not.
+/// A few windows' sizes, focused and not.
 const EDGES_KEPT: usize = 8;
 
-/// A kept strip's band width and height, client height, inactive and scale.
+/// Band width and height, client height, inactive, scale.
 type EdgesKey = (i32, i32, i32, bool, i32);
 
-/// [`client_glass_edges`]' pixels row by row over the `left` then `right` columns, with the
-/// side edges' [`foot_turn`] when `turn`.
+/// Row by row over the `left`, then the `right` columns.
 fn edge_strip(
     p: &Paint,
     band: Rect,
@@ -713,9 +647,7 @@ fn edge_strip(
     out
 }
 
-/// The ring at device (`col`, `row`) of `band`, `d` per design px, where the side edges turn in
-/// along the band's foot: the client's corner in the [`CLIENT_EDGES`] square outside each side,
-/// glass elsewhere.
+/// The ring at device (`col`, `row`) where the side edges turn in along the band's foot.
 fn foot_turn(band: Rect, d: i32, col: i32, row: i32) -> Ring {
     let up = (band.height - row + d - 1) / d;
     let out = match col < 0 {
@@ -733,9 +665,8 @@ fn client_outset() -> Insets {
     Insets::new(CLIENT_EDGES, CLIENT_EDGES, CLIENT_EDGES, 0)
 }
 
-/// The client's top edge where a client closes the frame's glass off under its top: the light
-/// edge's row over the dark edge's, Normal then Inactive, painted at `d` as layers that, laid over
-/// the plain glass, give the frame's own client edges.
+/// For a client that closes off the frame's glass under its top: layers that give the client edges
+/// over the plain glass.
 pub fn client_top_edge(s: &Settings, d: i32) -> PartImage {
     frames(s, (1, CLIENT_EDGES), d, |p, _, y| {
         let ring = match y / d {
@@ -775,7 +706,6 @@ mod tests {
         ]
     }
 
-    /// Sky and Ruby, Frosted, Smoked and Molten, at intensity 42, 75 and 100.
     fn settings() -> Vec<Settings> {
         let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap().color;
         [SWATCHES[0].color, ruby]
@@ -867,7 +797,7 @@ mod tests {
 
     #[test]
     fn sky_sheen_fades_through_its_points() {
-        // Both caption ends mid-fade on rows 15 and 20; the left side near its top and 110 rows down.
+        // The left side: near its top and 110 rows down.
         let s = Settings::default();
         let (cap, left) = (caption(&s, 1), frame_left(&s, 1));
         let state = State::Normal;
@@ -1438,7 +1368,6 @@ mod tests {
 
     #[test]
     fn the_glass_moves_as_the_plain_glass_does() {
-        // Glass points of each part: caption middle, sheen at both ends and row 2, a side's sheen, foot, bottom, maximized band.
         let points: [(usize, i32, i32); 11] = [
             (0, END + 1, 10),
             (0, 10, 10),
@@ -1470,13 +1399,12 @@ mod tests {
                     );
                     let (a0, c0) = tint::split(at(&from[part].1, state, x, y));
                     let (a1, c1) = tint::split(at(&to[part].1, state, x, y));
-                    // What the sheen adds over the plain glass here, in Sky, where nothing caps it.
+                    // Sky is never capped.
                     let added = a0 - a_sky;
                     assert!(a_sky + added < DENSE_CEILING, "{what}: Sky is not capped");
-                    // Whether Sky's sheen colour over this plain glass would pass the alpha (within rounding).
                     let past = (0..3).any(|i| c0[i] - p_sky[i] + p_s[i] > a1 - 1.0);
                     if a_s + added > DENSE_CEILING || past {
-                        // Added alpha stops at the ceiling; the sheen's colour scales down alike on every channel that would pass the alpha.
+                        // Past the alpha, the sheen's colour scales down alike on every channel.
                         let want = if a_s + added > DENSE_CEILING {
                             capped += 1;
                             a_s.max(DENSE_CEILING).round()
@@ -1508,7 +1436,7 @@ mod tests {
 
     #[test]
     fn no_setting_clips_the_frames_colour() {
-        // Caption and side sheens for both surfaces in every setting, before rounding: no channel outside 0..alpha for `pack` to clamp.
+        // Before rounding, so `pack` has nothing to clamp.
         let w = 2 * END + 2;
         let mut clipped = Vec::new();
         for s in panel::every_setting() {
@@ -1613,7 +1541,6 @@ mod tests {
                     );
                 }
             }
-            // Square: the outline and the light line run straight into each corner.
             let (cap, bottom) = (caption(&square, 1), frame_bottom(&square, 1));
             let (w, b) = (2 * END + 2, 2 * SIDE + 2);
             for (x, along) in [(0, 7), (w - 1, w - 8)] {
@@ -1650,7 +1577,7 @@ mod tests {
             let wide = band(2000, state);
             for w in [300, 420, 800, 2000] {
                 let c = band(w, state);
-                // The left end from the left edge, the right from the right; a narrow band shares it half and half.
+                // A band narrower than both ends shares them half and half.
                 let (left, right) = (END.min(w / 2), END.min(w - w / 2));
                 for y in 0..BAND {
                     for x in 0..left {
@@ -1694,7 +1621,6 @@ mod tests {
 
     const R2: i32 = 14;
 
-    /// Whether device pixel (`x`, `y`) of a `w` x `h` frame lies in one of the corners' [`R2`] boxes.
     fn in_corner(x: i32, y: i32, w: i32, h: i32) -> bool {
         (x < R2 || x >= w - R2) && (y < R2 || y >= h - R2)
     }
@@ -1726,11 +1652,9 @@ mod tests {
 
     #[test]
     fn a_frame_at_scale_2_is_its_scale_1_design_twice_over() {
-        // Each scale-2 pixel is within a level either side of the scale-1
-        // pixels nearest it (2 x 2 design pixels), so a sheen runs smooth and
-        // a line's edge falls between two pixels. Where no sheen reaches those
-        // pixels are one colour, exactly it. Rounded corners are covered by
-        // `rounded_corners_at_scale_2_are_round_and_antialiased`.
+        // Each pixel lies within a level of the scale-1 pixels nearest it, and equals them where
+        // they are one colour. `rounded_corners_at_scale_2_are_round_and_antialiased` covers the
+        // corners.
         let (w, h) = (640, 400);
         for frame in Frame::ALL {
             let style = crate::glass::style(&Settings {
@@ -1792,7 +1716,7 @@ mod tests {
 
     #[test]
     fn rounded_corners_at_scale_2_are_round_and_antialiased() {
-        // The corner table's curve, radius 7 design px (14 at scale 2): clear outside, whole inside, partly covered along it; all four corners alike.
+        // Radius 7 design px, 14 here.
         let s = Settings::default();
         let (cap, bottom) = (caption(&s, 2), frame_bottom(&s, 2));
         let (cw, bh, bw) = (2 * (2 * END + 2), 2 * SIDE, 2 * (2 * SIDE + 2));
@@ -1980,7 +1904,7 @@ mod tests {
 
     #[test]
     fn with_transparency_off_a_frame_at_scale_2_is_opaque_but_its_corners_edge() {
-        // Opaque or clear everywhere but along a Rounded corner's curve, where a pixel is its opaque colour cut to coverage.
+        // Along a rounded corner's curve a pixel is its opaque colour cut to coverage.
         for s in settings() {
             for frame in Frame::ALL {
                 let s = Settings {
@@ -2016,7 +1940,6 @@ mod tests {
         }
     }
 
-    /// Under dark Glass a window with no icon shows the light window glyph on its caption, whose glass keeps its colour.
     #[test]
     fn a_caption_without_an_icon_shows_the_light_glyph_under_dark_glass() {
         let theme = crate::interfaces::theme_with(
@@ -2055,8 +1978,6 @@ mod tests {
         );
     }
 
-    /// A bare caption (`tabbed`, no strip over it) keeps its pixels light and dark, focused or
-    /// not, restored and maximized, at scale 1 and 2, and draws neither the icon nor the title.
     #[test]
     fn a_bare_caption_keeps_its_pixels_and_draws_no_icon_or_title() {
         let mut got = Vec::new();
@@ -2120,7 +2041,6 @@ mod tests {
 
     #[test]
     fn the_title_glow_keeps_to_the_bands_glass_rows_unchanged() {
-        // The glow's rows restored: the band's glass rows, under the light line to over the client's edges.
         let cap = caption(&Settings::default(), 1);
         let (mid, state) = (END + 1, State::Normal);
         assert_eq!(
@@ -2133,7 +2053,7 @@ mod tests {
             art::LINES[0][2],
             "row 28 the client's light edge"
         );
-        // A title of strokes every third pixel along rows 10 to 18, and its glow's alpha FNV-1a hash per mode.
+        // Strokes every third pixel along rows 10 to 18.
         let (w, h) = (150, BAND as usize);
         let mut title = vec![0u8; w * h];
         for y in 10..19 {

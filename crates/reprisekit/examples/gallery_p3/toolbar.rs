@@ -1,6 +1,5 @@
-//! Explorer's labelled toolbar strip twice on a one-band rebar (Views hovered with Folders latched,
-//! then Up held), then too narrow for it with the rest folded under a hot », plus the file
-//! dialog's small strip.
+//! Explorer's labelled toolbar strip on a rebar, then too narrow for it, and the file dialog's
+//! small strip.
 
 use reprisekit::art::viewsicon;
 use reprisekit::controls::rebar;

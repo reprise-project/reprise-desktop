@@ -1,11 +1,11 @@
-//! The taskbar's network meter: download over upload, each reading right-aligned in a block as
-//! wide as the widest reading, so the cell holds still while the numbers change.
+//! The taskbar's network meter, in a block as wide as the widest reading, so the cell holds still
+//! while the numbers change.
 
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::Color;
 
-/// The widest readings: three digits and the widest unit, under either arrow.
+/// Three digits and the widest unit, under either arrow.
 const WIDEST: [&str; 6] = [
     "\u{2193} 888 MB/s",
     "\u{2193} 888 KB/s",
@@ -15,8 +15,7 @@ const WIDEST: [&str; 6] = [
     "\u{2191} 888 GB/s",
 ];
 
-/// The meter's font size for a bar font of `size_px` at scale `s` in a button row `row_h` tall:
-/// two px smaller, and smaller again until both lines fit the row.
+/// Two px under the bar's font at scale `s`, and smaller until both lines fit a `row_h` tall row.
 pub fn font_px(text: &TextRenderer, size_px: u32, row_h: i32, s: i32) -> u32 {
     let mut px = size_px.saturating_sub(2 * s.max(1) as u32).max(1);
     while px > 1 && 2 * line_height(text, px) > row_h {
@@ -25,7 +24,7 @@ pub fn font_px(text: &TextRenderer, size_px: u32, row_h: i32, s: i32) -> u32 {
     px
 }
 
-/// The text block, width by height, at `font_px`: the widest reading over two lines.
+/// (width, height) of the text block.
 pub fn size(text: &TextRenderer, font_px: u32) -> (i32, i32) {
     let w = WIDEST
         .iter()
@@ -40,7 +39,7 @@ fn line_height(text: &TextRenderer, font_px: u32) -> i32 {
         .map_or(font_px as i32, |(_, h)| h)
 }
 
-/// Draw `lines` (download, upload) in `r`: the block centred in it, each line right-aligned.
+/// `lines` are (download, upload), centred in `r` as a block, each right-aligned.
 pub fn draw(
     canvas: &mut Canvas,
     text: &TextRenderer,

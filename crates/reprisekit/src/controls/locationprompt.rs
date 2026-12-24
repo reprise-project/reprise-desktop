@@ -1,6 +1,5 @@
-//! The location prompt: Reprise asks whether a program may have the location, with Allow
-//! and Deny and a check box that remembers the answer. The model is [`Fields`]; [`form`]
-//! lays it out over [`client`]'s size as a [`Form`]; [`answer`] reads a form event as the answer.
+//! The location prompt: whether a program may have the location, with a check box that remembers
+//! the answer.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{self, Event, Form, Item};
@@ -19,12 +18,10 @@ pub fn title() -> String {
     tr!("locationprompt-title")
 }
 
-/// The prompt's model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
     pub program: String,
-    /// The 32 px picture at the top left (the program's icon); `None`
-    /// leaves the slot empty.
+    /// 32 px, the program's icon; `None` leaves the slot empty.
     pub icon: Option<Canvas>,
 }
 
@@ -38,19 +35,14 @@ fn detail_text() -> String {
     tr!("locationprompt-detail-text")
 }
 
-/// What the user answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Answer {
     pub allow: bool,
-    /// Keep the answer for the next time the program asks.
     pub remember: bool,
 }
 
-/// The answer a form event stands for: Allow or Deny with the check box
-/// as it is. Enter presses Deny, the default, so Enter never grants by
-/// accident. Escape and the frame's close box (`Event::Cancel`) deny
-/// without remembering: closing the prompt is no decision to keep.
-/// Anything else is no answer yet.
+/// Enter presses Deny, the default, so it never grants by accident. Escape and the close box deny
+/// without remembering: closing the prompt is no decision to keep. None is no answer yet.
 pub fn answer(form: &Form, ev: &Event) -> Option<Answer> {
     let remember = form.checked(REMEMBER).unwrap_or(false);
     match ev {
@@ -87,8 +79,7 @@ struct Plan {
     button_y: i32,
 }
 
-/// The prompt at 100% for text set at `px`, which grows by `u`: each paragraph wraps at the
-/// width its column grows to.
+/// At 100%, for text at `px` that grows by `u`: a paragraph wraps at its grown column's width.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     let col = u.len(W - TEXT_X - MARGIN);
     let wrap = |body: &str| {
@@ -110,14 +101,12 @@ fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
     }
 }
 
-/// The client size the prompt needs: a long program name wraps and
-/// makes it taller.
+/// A long program name wraps and makes the prompt taller.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     (W, plan(f, text, px, u).button_y + BUTTON_H + MARGIN)
 }
 
-/// Lay the prompt out over [`client`]'s size: the check box ticked, the
-/// focus and the default on Deny, a consent form ([`Form::set_consent`]).
+/// A consent form ([`Form::set_consent`]) with the focus and the default on Deny.
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let p = plan(f, text, px, u);
     let col = W - TEXT_X - MARGIN;
@@ -188,7 +177,6 @@ mod tests {
         }
     }
 
-    /// Allow and Deny answer with the check box; Enter denies, Escape or the close box deny without remembering.
     #[test]
     fn the_buttons_answer_and_closing_remembers_nothing() {
         let (text, px) = rend();
@@ -324,7 +312,6 @@ mod tests {
         }
     }
 
-    /// Writes target/locationprompt-preview.png for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_locationprompt() {

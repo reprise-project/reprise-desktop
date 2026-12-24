@@ -139,7 +139,7 @@ fn looks() -> Vec<(String, Theme)> {
     out
 }
 
-/// A stand-in 48 px icon at scale `s`: a blue square inset 8 px.
+/// A blue square inset 8 px.
 fn icon(s: i32) -> Canvas {
     let mut c = Canvas::new((ICON * s) as u32, (ICON * s) as u32);
     c.fill_rect(
@@ -149,7 +149,7 @@ fn icon(s: i32) -> Canvas {
     c
 }
 
-/// `facts` laid out at 100% and drawn at `theme`'s scale `s`, its icon drawn for that scale.
+/// Laid out at 100% and drawn at `theme`'s scale `s`.
 fn render(theme: &Theme, facts: Facts, s: i32) -> Canvas {
     let one = TextRenderer::load(&theme.fonts);
     let mut dp = pane(facts);
@@ -216,8 +216,6 @@ fn details_pane_pins_per_state_at_scale_1_and_2() {
     crate::pins::check("controls/detailspane", &got);
 }
 
-/// Glass's backdrop: a pale blue line a design px tall, shading down into the pale face; dark
-/// Glass's darker than the light one's throughout.
 #[test]
 fn the_glass_backdrop_opens_with_a_line_and_shades_into_its_face() {
     let looks = looks();
@@ -251,7 +249,7 @@ fn the_glass_backdrop_opens_with_a_line_and_shades_into_its_face() {
     }
 }
 
-/// A canvas `w` x `h` design px filled with `fill`, its pixels at scale `s`.
+/// `w` x `h` design px, its pixels at scale `s`.
 fn picture(w: u32, h: u32, s: i32, fill: Color) -> Canvas {
     let k = s as u32;
     let mut c = Canvas::new(w * k, h * k);
@@ -303,7 +301,6 @@ fn an_icon_at_the_canvas_scale_is_centred_in_its_box() {
     );
 }
 
-/// A one-grey 48 px theme picture on dark Glass's backdrop takes window text, at scale 1 and 2.
 #[test]
 fn a_dark_symbolic_icon_takes_window_text_on_dark_glass() {
     use crate::icon::testing::{dark_glyph, drawn_contrast};
@@ -342,8 +339,7 @@ fn a_dark_symbolic_icon_takes_window_text_on_dark_glass() {
     crate::pins::check("controls/detailspane_dark_icon", &got);
 }
 
-/// A colour icon whose outline vanishes on dark Glass gets the same halo on a scale-2 canvas
-/// drawn at paint scale 1 (as Explorer draws the pane) as on a scale-1 canvas at paint scale 2.
+/// Explorer draws the pane on a scale-2 canvas at paint scale 1.
 #[test]
 fn a_haloed_icon_on_a_scale_2_canvas_matches_paint_scale_2() {
     use crate::icon::testing::{dark_knob, haloed_pixels};

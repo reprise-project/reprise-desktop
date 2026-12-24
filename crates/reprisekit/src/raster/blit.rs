@@ -1,14 +1,13 @@
 use super::{Canvas, Lcd, Rect, RectF, fade_px, grey_px, over_px, screen_px};
 use crate::theme::Color;
 
-/// Lifts a box edge computed a hair under a whole source pixel onto it. An edge off a whole pixel
-/// misses it by at least one over the width of the area it spans, far more than this.
+/// Lifts a box edge computed a hair under a whole source px onto it; a real fractional edge misses
+/// by far more.
 const EDGE_SLACK: f64 = 1e-9;
 
 impl Canvas {
-    /// Resample to `w` x `h` logical pixels at the same scale: downscaling
-    /// averages the covered source box, upscaling is nearest neighbour. An
-    /// empty source or destination yields a transparent canvas.
+    /// To `w` x `h` logical px at the same scale: down by box average, up by nearest neighbour. An
+    /// empty source or target gives a transparent canvas.
     pub fn resample_box(&self, w: u32, h: u32) -> Canvas {
         if (w, h) == (self.width, self.height) {
             return self.clone();
@@ -22,9 +21,8 @@ impl Canvas {
         out
     }
 
-    /// [`Canvas::resample_box`] over a `sw` x `sh` source read through
-    /// `px(x, y)`, which returns premultiplied ARGB. A decoder resamples its
-    /// own buffer this way without first copying it into a full-size canvas.
+    /// `px(x, y)` returns premultiplied ARGB, so a decoder resamples its own buffer without a
+    /// full-size copy.
     pub fn resample_box_from(
         sw: u32,
         sh: u32,
@@ -36,8 +34,8 @@ impl Canvas {
         Canvas::resample_area_from(sw, sh, all.into(), w, h, px)
     }
 
-    /// [`Canvas::resample_box_from`] over `from`, in fractional source pixels: areas cut side by
-    /// side from one picture meet as one resample of both would.
+    /// Over `from`, in fractional source px: areas cut side by side from one picture meet as one
+    /// resample of both would.
     pub fn resample_area_from(
         sw: u32,
         sh: u32,
@@ -51,7 +49,7 @@ impl Canvas {
             return out;
         }
         let boxes = |from: f64, to: f64, n: u32, s: u32| -> Vec<(u32, u32)> {
-            // The far edge is `to` itself, so an area ending where the next starts meets it there.
+            // `to` itself, so an area ending where the next starts meets it there.
             let edge = |i: u32| match i == n {
                 true => (to + EDGE_SLACK).floor(),
                 false => (from + f64::from(i) * (to - from) / f64::from(n) + EDGE_SLACK).floor(),
@@ -90,17 +88,14 @@ impl Canvas {
         out
     }
 
-    /// Composite premultiplied `src` onto this canvas at logical (x, y),
-    /// source-over, forcing the destination alpha to 0xFF (the canvas is
-    /// opaque chrome).
+    /// Source-over at logical (x, y), forcing the destination's alpha to 0xFF (opaque chrome).
     pub fn blit_canvas(&mut self, x: i32, y: i32, src: &Canvas) {
         let clip = self.area();
         self.blit_rows(x, y, src, clip, opaque_over);
     }
 
-    /// Paint device rect `to`, cut to the clip, with `px(x, y)` for each device pixel in it:
-    /// premultiplied ARGB over what is there, the alpha forced opaque as [`Canvas::blit_canvas`]
-    /// does. A zoomed picture samples only the pixels it covers this way.
+    /// `px(x, y)` gives premultiplied ARGB for each device px of `to` in the clip, the result
+    /// opaque as [`Canvas::blit_canvas`]'s. A zoomed picture samples only what it covers.
     pub fn compose_device(&mut self, to: Rect, px: impl Fn(i32, i32) -> u32) {
         let to = to.intersect(&self.area().scaled(self.scale));
         let dw = self.device_size().0 as usize;
@@ -116,7 +111,7 @@ impl Canvas {
         }
     }
 
-    /// [`Canvas::compose_device`] in colours that change only down `to`: asks `px(y)` once a row.
+    /// [`Canvas::compose_device`] for colours that change only down `to`.
     pub fn compose_rows(&mut self, to: Rect, px: impl Fn(i32) -> u32) {
         let to = to.intersect(&self.area().scaled(self.scale));
         if to.is_empty() {
@@ -134,9 +129,8 @@ impl Canvas {
         }
     }
 
-    /// Compose `src` over this canvas at logical (x, y) inside `clip`:
-    /// `blend(source, dest)` per device pixel with non-zero source alpha. A
-    /// source at another scale is point-sampled.
+    /// `blend(source, dest)` per device px with non-zero source alpha. A source at another scale is
+    /// point-sampled.
     fn blit_rows(
         &mut self,
         x: i32,
@@ -145,7 +139,7 @@ impl Canvas {
         clip: Rect,
         blend: impl Fn(u32, u32) -> u32,
     ) {
-        // An edit drawn on a scratch canvas reports through its blit, and so does a moving part.
+        // An edit or moving part drawn on a scratch canvas reports through its blit.
         if let Some(spot) = &src.spot {
             self.spot = Some(Box::new((**spot).clone().offset(x, y)));
         }
@@ -166,8 +160,7 @@ impl Canvas {
         }
         let (ds, ss) = (self.scale, src.scale);
         let (dw, sw) = (self.device_size().0 as usize, src.device_size().0 as usize);
-        // The source device column or row under device `p` of this canvas,
-        // for a source whose origin sits at device `o`.
+        // The source's device column or row under device `p`, its origin at device `o`.
         let at = |p: i32, o: i32| ((p - o) * ss / ds) as usize;
         let (ox, oy) = (x * ds, y * ds);
         let n = dst.width as usize;
@@ -193,34 +186,29 @@ impl Canvas {
         }
     }
 
-    /// Like `blit_canvas`, but composes the alpha channel too, for a
-    /// translucent destination.
+    /// [`Canvas::blit_canvas`] for a translucent destination: composes alpha too.
     pub fn blit_over(&mut self, x: i32, y: i32, src: &Canvas) {
         let clip = self.area();
         self.blit_over_clipped(x, y, src, clip);
     }
 
-    /// `blit_over` with only the pixels inside `clip` touched: an icon
-    /// half scrolled out of a list's rows, say.
+    /// For an icon half scrolled out of a list's rows, say.
     pub fn blit_over_clipped(&mut self, x: i32, y: i32, src: &Canvas, clip: Rect) {
         self.blit_rows(x, y, src, clip, over_px);
     }
 
-    /// Screen `src` onto this canvas at logical (x, y) inside `clip`:
-    /// `d = s + d - s * d / 255` per premultiplied channel, so light adds
-    /// without darkening.
+    /// Adds light without darkening: `d = s + d - s * d / 255` per premultiplied channel.
     pub fn blit_screen_clipped(&mut self, x: i32, y: i32, src: &Canvas, clip: Rect) {
         self.blit_rows(x, y, src, clip, screen_px);
     }
 
-    /// `blit_over` of `src` faded by `num / den` as `fade` would, without
-    /// the faded copy: a disabled icon drawn on every repaint.
+    /// `src` faded by `num / den` without a faded copy: a disabled icon drawn on every repaint.
     pub fn blit_over_faded(&mut self, x: i32, y: i32, src: &Canvas, num: u32, den: u32) {
         let clip = self.bounds();
         self.blit_rows(x, y, src, clip, |s, d| over_px(fade_px(s, num, den), d));
     }
 
-    /// [`Canvas::blit_over_faded`] of `src` in greys: a disabled toolbar button's icon.
+    /// [`Canvas::blit_over_faded`] in greys: a disabled toolbar button's icon.
     pub fn blit_over_greyed(&mut self, x: i32, y: i32, src: &Canvas, num: u32, den: u32) {
         let clip = self.bounds();
         self.blit_rows(x, y, src, clip, |s, d| {
@@ -228,12 +216,9 @@ impl Canvas {
         });
     }
 
-    /// Blend a coverage mask in `color` at device pixel (x, y); `clip` is
-    /// logical. `mask` is row-major and must hold `w * h` bytes (panics
-    /// otherwise). With `antialias` false the mask is thresholded. Each
-    /// premultiplied channel, alpha included, moves toward the opaque ink by
-    /// the coverage, rounded down, so a clear or translucent pixel takes
-    /// partial ink. Alpha moves toward 255, so an opaque pixel stays opaque.
+    /// `mask` is row-major coverage, `w * h` bytes (else a panic), laid from device px (x, y);
+    /// `clip` is logical. Without `antialias` it is thresholded. Alpha rises with the coverage too,
+    /// so clear px take partial ink.
     #[expect(clippy::too_many_arguments)]
     pub fn blit_mask(
         &mut self,
@@ -274,9 +259,8 @@ impl Canvas {
         });
     }
 
-    /// [`Canvas::blit_mask`]'s antialiased path with coverage read through `map` where the
-    /// pixel under it has alpha. A clear pixel takes coverage as it is, so a mask drawn on a clear
-    /// canvas ([`Canvas::ink_coverage`]) reads plain coverage.
+    /// [`Canvas::blit_mask`] with coverage read through `map` over px that have alpha; a clear px
+    /// takes it as it is, for [`Canvas::ink_coverage`].
     #[expect(clippy::too_many_arguments)]
     pub fn blit_mask_mapped(
         &mut self,
@@ -312,11 +296,8 @@ impl Canvas {
         });
     }
 
-    /// Blend a subpixel coverage plane in `color` at device pixel (x, y) onto opaque pixels;
-    /// `clip` is logical. `plane` holds `w * h` pixels of three coverages in red, green, blue
-    /// order, which `lcd` lays across the pixel. Each channel moves toward the ink by its
-    /// coverage read through `map`, rounded down. The caller checks the pixels are opaque
-    /// ([`Canvas::opaque_under`]).
+    /// `plane` holds `w * h` px of red, green and blue coverage, which `lcd` lays across the px;
+    /// `clip` is logical. The caller checks the px under it are opaque ([`Canvas::opaque_under`]).
     #[expect(clippy::too_many_arguments)]
     pub fn blit_mask_lcd(
         &mut self,
@@ -370,8 +351,8 @@ impl Canvas {
         }
     }
 
-    /// `color` at `src`'s alpha, `src`'s device pixels laid 1:1 from device pixel (x, y): a glyph
-    /// drawn white at the output scale, inked in any colour.
+    /// `color` at `src`'s alpha, laid 1:1 from device px (x, y): a glyph drawn white, inked in any
+    /// colour.
     pub fn blit_alpha(&mut self, x: i32, y: i32, src: &Canvas, color: Color) {
         let (w, h) = src.device_size();
         let mask: Vec<u8> = src.pixels.iter().map(|p| (p >> 24) as u8).collect();
@@ -379,8 +360,8 @@ impl Canvas {
         self.blit_mask(x, y, w as usize, h as usize, &mask, color, true, clip);
     }
 
-    /// Compose premultiplied `src`, `w` x `h` device pixels, over this canvas from device pixel
-    /// (x, y) inside logical `clip`, alpha included: a colour glyph.
+    /// A colour glyph: premultiplied `src`, `w` x `h` device px, from device px (x, y) inside
+    /// logical `clip`.
     pub fn blit_pixels_over(
         &mut self,
         x: i32,
@@ -412,8 +393,8 @@ impl Canvas {
         }
     }
 
-    /// Run `f` on each device pixel under a `w` x `h` mask at device (x, y)
-    /// inside logical `clip` whose coverage is non-zero.
+    /// Runs `f` on each device px of a `w` x `h` mask at device (x, y), inside logical `clip`, with
+    /// coverage.
     #[expect(clippy::too_many_arguments)]
     fn mask_pixels(
         &mut self,
@@ -445,7 +426,7 @@ impl Canvas {
     }
 }
 
-/// Premultiplied `s` over `d` with the result opaque.
+/// Premultiplied `s` over `d`, the result opaque.
 fn opaque_over(s: u32, d: u32) -> u32 {
     let a = (s >> 24) & 0xFF;
     if a == 0xFF {

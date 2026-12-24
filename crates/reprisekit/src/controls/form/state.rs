@@ -9,10 +9,9 @@ use super::{Control, Drag, Form};
 use crate::controls::listbox;
 
 impl Form {
-    /// Take over `old`'s hot or held item and a thumb's drag when the host rebuilds this page under
-    /// the pointer. Items are re-matched by id; the part is dropped when the id is gone or the item
-    /// no longer offers that light, the drag when the id is gone or the control is of another kind.
-    /// An edit sweep or a held tile is carried only by [`Form::carry`], which keeps the control.
+    /// Takes over `old`'s hot or held item and a thumb's drag when the host rebuilds the page under
+    /// the pointer. Items are matched by id; a part is dropped when its item is gone or of another
+    /// kind. An edit sweep or a held tile needs [`Form::carry`], which keeps the control.
     pub fn carry_pointer(&mut self, old: &Form) {
         self.point = old.point;
         self.pointer = old.pointer.carry(|(i, light)| {
@@ -25,8 +24,8 @@ impl Form {
         self.carry_drag(old, false);
     }
 
-    /// Take over `old`'s drag, matched by id. A drag that reads the control's own state (an edit's
-    /// anchor, an arranged tile) needs `kept_control`: this form holds a clone of `old`'s control.
+    /// A drag that reads the control's own state (an edit's anchor, an arranged tile) needs
+    /// `kept_control`: this form holds a clone of `old`'s control.
     fn carry_drag(&mut self, old: &Form, kept_control: bool) {
         self.drag = old.drag.and_then(|drag| {
             if !kept_control && matches!(drag, Drag::Edit(_) | Drag::Arrange(_)) {
@@ -43,10 +42,9 @@ impl Form {
         });
     }
 
-    /// Take over what `old`'s controls hold, its focus, its pointer, the field a paste was asked
-    /// in and an armed form's wait when the host builds the same form again for a new text size
-    /// or font. Items are matched by id; labels and notes keep their new text, which was measured
-    /// for the new size.
+    /// Takes over what `old` holds when the host builds the same form again for a new text size or
+    /// font. Items are matched by id; labels and notes keep their new text, which was measured for
+    /// the new size.
     pub fn carry(&mut self, old: &Form) {
         for it in &mut self.items {
             if matches!(
@@ -72,9 +70,8 @@ impl Form {
         }
     }
 
-    /// Take the rows of `from`'s combos into this form's combos with the same ids
-    /// ([`Combo::refill`](crate::controls::combo::Combo::refill)), when the host built the form
-    /// again only for new lists: the focus, a caret, an open list and the rest stay as they are.
+    /// Takes the rows of `from`'s combos into the combos with the same ids; the focus, a caret and
+    /// an open list stay as they are.
     pub fn refill_lists(&mut self, from: &Form) {
         for it in &mut self.items {
             if let Control::Combo(c) = &mut it.control
@@ -85,17 +82,15 @@ impl Form {
         }
     }
 
-    /// Take over the field `old`'s paste was asked in ([`Form::ask_paste`]), matched by id; none
-    /// when this form has no item with that id.
+    /// Takes over the field `old`'s paste was asked in, matched by id.
     pub(crate) fn carry_paste(&mut self, old: &Form) {
         self.paste_to = old
             .paste_to
             .and_then(|(_, id)| Some((self.index_of(id)?, id)));
     }
 
-    /// Moves item `id` to index `to`, its place in Tab and reading order. The focus, the pointer's
-    /// part, a paste's field, the label tip and the last draw's per-item caches stay on their
-    /// items; a drag and a pending double click end.
+    /// `to` is its place in Tab and reading order. The focus, the pointer's part, a paste's field
+    /// and the last draw's caches follow their items; a drag and a pending double click end.
     pub fn move_item(&mut self, id: &str, to: usize) {
         let Some(from) = self.index_of(id) else {
             return;
@@ -122,8 +117,8 @@ impl Form {
         self.clicks = Default::default();
     }
 
-    /// Take over `old`'s pointer and an armed form's wait when the host builds the prompt's next
-    /// stage: the controls and the focus stay as this form has them.
+    /// Takes over the pointer and an armed form's wait for the prompt's next stage, whose controls
+    /// and focus stay.
     pub fn carry_gate(&mut self, old: &Form) {
         self.carry_pointer(old);
         if old.arm.is_some() {
@@ -131,9 +126,8 @@ impl Form {
         }
     }
 
-    /// Move each control to the rect of `template`'s item with the same id, moved by `offset`, and
-    /// give it that item's [`least_height`](Item::least_height); a control without one stays.
-    /// Lets a resized window rebuild the page and keep what the controls hold.
+    /// Moves each control to the rect of `template`'s item with the same id, moved by `offset`, so
+    /// that a resized window keeps what the controls hold.
     pub fn take_layout(&mut self, template: &Form, offset: (i32, i32)) {
         for it in &mut self.items {
             if let Some(t) = template.items.iter().find(|t| t.id == it.id) {
@@ -179,7 +173,7 @@ impl Form {
         }
     }
 
-    /// The text in edit `id`, or "" when `id` is missing or not an edit.
+    /// "" when `id` is missing or not an edit.
     pub fn edit_text(&self, id: &str) -> &str {
         match self.item(id).map(|i| &i.control) {
             Some(Control::Edit { edit, .. }) => edit.text(),
@@ -187,8 +181,8 @@ impl Form {
         }
     }
 
-    /// Draw secret edit `id`'s value while `on` ([`crate::textedit::TextEdit::set_shown`]). The
-    /// scroll offset counts in what was drawn, so it starts again at the left.
+    /// Draws a secret edit's value while `on`. The scroll offset counts in what was drawn, so it
+    /// starts again at the left.
     pub fn set_shown(&mut self, id: &str, on: bool) {
         if let Some(Control::Edit { edit, first, .. }) = self.item_mut(id).map(|i| &mut i.control) {
             edit.set_shown(on);
@@ -196,8 +190,7 @@ impl Form {
         }
     }
 
-    /// Put `s` in label `id`, or make it note `id`'s one line, group `id`'s title or button
-    /// `id`'s label.
+    /// A label's text, a note's one line, a group's title or a button's label.
     pub fn set_text(&mut self, id: &str, s: &str) {
         match self.item_mut(id).map(|i| &mut i.control) {
             Some(Control::Label { text, .. }) => *text = s.to_string(),
@@ -218,8 +211,7 @@ impl Form {
         }
     }
 
-    /// Sets note `id` to `text` as one line the form wraps, with `short` as its shorter wording
-    /// ([`Item::short`]).
+    /// `text` as one line the form wraps, with `short` as its [`Item::short`] wording.
     pub fn set_note(&mut self, id: &str, text: String, short: Option<String>) {
         self.set_lines(id, &[text]);
         if let Some(it) = self.item_mut(id) {
@@ -227,7 +219,7 @@ impl Form {
         }
     }
 
-    /// [`Form::set_lines`] with lines cut from a text in `lang` ([`Item::lang`]).
+    /// [`Form::set_lines`] with lines cut from a text in `lang`.
     pub fn set_lines_in(&mut self, id: &str, s: &[String], lang: Option<Lang>) {
         self.set_lines(id, s);
         if let Some(it) = self.item_mut(id) {
@@ -244,7 +236,7 @@ impl Form {
         }
     }
 
-    /// [`Form::set_picture`] with its drawing at twice the size ([`Control::Picture`]).
+    /// `twice` is the drawing at twice the size.
     pub fn set_sharp_picture(&mut self, id: &str, c: Canvas, twice: Canvas) {
         if let Some(Control::Picture { canvas, sharp, .. }) =
             self.item_mut(id).map(|i| &mut i.control)
@@ -254,10 +246,9 @@ impl Form {
         }
     }
 
-    /// Check or clear check box or radio `id`; a three-state box leaves
-    /// its indeterminate state. A focus on the radio group's tab stop moves to
-    /// the group's new tab stop, so Space never picks a radio the host did not
-    /// check; a focus the host put on another radio of the group stays.
+    /// A three-state box leaves its indeterminate state. A focus on the radio group's tab stop
+    /// moves to the new one, so Space never picks a radio the host did not check; a focus the host
+    /// put on another radio stays.
     pub fn set_check(&mut self, id: &str, on: bool) {
         let at_stop = self.group_with_focused_stop(id);
         match self.item_mut(id).map(|i| &mut i.control) {
@@ -267,7 +258,7 @@ impl Form {
                     *m = false;
                 }
             }
-            // A radio's own dot only: the host sets its group's others.
+            // The host sets the group's other radios.
             Some(Control::Radio { checked, .. }) => *checked = on,
             _ => {}
         }
@@ -304,8 +295,7 @@ impl Form {
         }
     }
 
-    /// Put check box `id` in `state`. A two-state box reads `Mixed` as
-    /// off.
+    /// A two-state box reads `Mixed` as off.
     pub fn set_check_state(&mut self, id: &str, state: CheckState) {
         if let Some(Control::Check { checked, mixed, .. }) =
             self.item_mut(id).map(|i| &mut i.control)
@@ -330,15 +320,13 @@ impl Form {
         }
     }
 
-    /// Select all of edit `id`'s text, so typing replaces it and End or an arrow keeps it.
     pub fn select_edit_text(&mut self, id: &str) {
         if let Some(Control::Edit { edit, .. }) = self.item_mut(id).map(|i| &mut i.control) {
             edit.select_all();
         }
     }
 
-    /// Pick row `row` of list `id`, `None` for none, scrolled to the top row where the list
-    /// runs that far.
+    /// Scrolls `row` to the top where the list runs that far.
     pub fn select_list(&mut self, id: &str, row: Option<usize>) {
         let Some(i) = self.index_of(id) else {
             return;
@@ -357,7 +345,7 @@ impl Form {
         }
     }
 
-    /// Pick row `row` of list `id` and scroll it into view, as an arrow key would.
+    /// Scrolls `row` into view, as an arrow key would.
     pub fn select_list_row(&mut self, id: &str, row: usize) {
         let Some(i) = self.index_of(id) else {
             return;
@@ -370,7 +358,7 @@ impl Form {
         }
     }
 
-    /// Show `s` in edit `id` from its start with nothing selected, as a read-only field does.
+    /// From the text's start with nothing selected, as a read-only field shows it.
     pub fn show_edit_text(&mut self, id: &str, s: &str) {
         if let Some(Control::Edit { edit, first, .. }) = self.item_mut(id).map(|i| &mut i.control)
             && edit.text() != s
@@ -381,9 +369,7 @@ impl Form {
         }
     }
 
-    /// Move trackbar `id` to `pos`, clamped to its last tick. Its thumb
-    /// turns hot or cold when it moved to or from under the pointer, or
-    /// was greyed or enabled under it.
+    /// Clamped to the last tick. The thumb turns hot or cold as it moved under the pointer or away.
     pub fn set_track(&mut self, id: &str, pos: usize) {
         let Some(i) = self.index_of(id) else {
             return;
@@ -394,10 +380,8 @@ impl Form {
         }
     }
 
-    /// Enable or grey control `id`; a control with no greyed state (a
-    /// group, a picture, a paragraph) is left alone. Greying the focused
-    /// control parks the focus on none, and the control takes it back when it
-    /// lights again while no other took it meanwhile.
+    /// A control with no greyed state is left alone. Greying the focused control parks the focus,
+    /// which the control takes back when it lights again unless another took it meanwhile.
     pub fn set_enabled(&mut self, id: &str, on: bool) {
         match self.item_mut(id).map(|i| &mut i.control) {
             Some(Control::Label { enabled, .. })
@@ -429,7 +413,6 @@ impl Form {
         }
     }
 
-    /// Give push button or link `id` the administrator shield before its label, or take it away.
     pub fn set_shield(&mut self, id: &str, on: bool) {
         if let Some(it) = self.item_mut(id) {
             it.shield = on;
@@ -441,8 +424,7 @@ impl Form {
     }
 }
 
-/// A click, Space or access key on a check box: a two-state box flips, a
-/// three-state one takes the next of indeterminate, off, on.
+/// A two-state box flips; a three-state one goes indeterminate, off, on.
 pub(super) fn toggle_check(checked: &mut bool, mixed: &mut Option<bool>) {
     let state = match (*mixed, *checked) {
         (Some(true), _) => CheckState::Mixed,

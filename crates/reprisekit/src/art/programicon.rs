@@ -1,5 +1,4 @@
-//! Reprise's program icon: a small window, blue title strip over a pale body with two lines of
-//! content, and a grey cog over its lower right corner. The icon lookup draws it for
+//! Reprise's program icon, a small window with a cog. The icon lookup draws it for
 //! `application-x-executable` where the theme's picture is smaller than the slot.
 
 use crate::raster::Canvas;
@@ -59,7 +58,7 @@ fn cog(cx: f64, cy: f64, k: f64, inset: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// The icon `px` x `px` device px, drawn afresh at each size with anti-aliased edges.
+/// `px` is in device px.
 pub fn draw(px: i32) -> Canvas {
     let px = px.max(1);
     let k = f64::from(px) / GRID;
@@ -140,7 +139,6 @@ mod tests {
     /// The sizes the pins draw, in device px: 16, 24 and 32 at scale 1 and 2 (a desktop icon is
     /// 32).
     const SIZES: [i32; 5] = [16, 24, 32, 48, 64];
-    /// An odd size the meaning checks draw besides.
     const ODD: i32 = 25;
 
     fn alpha(c: &Canvas, x: i32, y: i32) -> u32 {

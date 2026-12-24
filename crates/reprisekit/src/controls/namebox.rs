@@ -1,5 +1,4 @@
-//! A box asking for one name: a Name field, OK and Cancel. OK is live while the name is not
-//! blank; [`NameBox::value`] reads it trimmed.
+//! A box asking for one name. OK is live while the name is not blank.
 
 use crate::controls::form::{self, Control, Form, Item};
 use crate::controls::rowsdlg::{EDIT_H, MARGIN, Rows};

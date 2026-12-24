@@ -1,5 +1,7 @@
-//! Reprise Blue's caption buttons, drawn at the output scale from the scheme's [`Face`]s: a 21x21 square with rounded corners and a 1 px rim, the face shaded by two gradients at once (`down` top to bottom, `across` left to right) and the glyph over it in the face's `mark`. A dark glyph on a light face sits on a white copy of itself one pixel down and left.
-//! Glyphs are whole design pixels (minimize, maximize, restore) or two square-cut strokes (close), so at 1 they keep solid pixels and at 2 and up the cross's slopes and the box's corners are drawn again, smooth.
+//! Reprise Blue's caption buttons, drawn at the output scale from the scheme's [`Face`]s, each
+//! shaded by two gradients at once (`down` top to bottom, `across` left to right). Glyphs are whole
+//! design pixels or two square-cut strokes (close), so at 1 they keep solid pixels and at 2 and up
+//! slopes and corners are drawn again, smooth.
 
 use crate::blue::scheme::{Face, Scheme, stops};
 use crate::raster::Canvas;
@@ -9,8 +11,7 @@ use crate::theme::Color;
 
 pub const SIDE: i32 = 21;
 
-/// The states a caption button draws, in atlas order: the order a
-/// [`State`] falls back to [`State::Normal`].
+/// In atlas order: the order a [`State`] falls back to [`State::Normal`].
 pub const STATES: [State; 5] = [
     State::Normal,
     State::Hot,
@@ -30,15 +31,13 @@ pub enum Glyph {
 const EMBOSS: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const EMBOSS_OFFSET: (i32, i32) = (-1, 1);
 
-/// The close cross: two strokes corner to corner through the box's
-/// middle, cut square, wide enough that the pixels its middle runs
-/// through stay solid at 1.
+/// Two strokes corner to corner, wide enough that the pixels their middle runs through stay solid
+/// at 1.
 const CROSS: [((f64, f64), (f64, f64)); 2] =
     [((5.6, 5.6), (15.4, 15.4)), ((15.4, 5.6), (5.6, 15.4))];
 const CROSS_WIDTH: f64 = 2.2;
 
-/// The glyph's pieces as design-pixel rects `(x, y, w, h)` that never
-/// overlap, so their coverages add up.
+/// Design-pixel rects `(x, y, w, h)` that never overlap, so their coverages add up.
 fn rects(g: Glyph) -> &'static [(i32, i32, i32, i32)] {
     match g {
         Glyph::Minimize => &[(5, 13, 7, 3)],
@@ -56,9 +55,8 @@ fn rects(g: Glyph) -> &'static [(i32, i32, i32, i32)] {
     }
 }
 
-/// How much of the device pixel at (`x`, `y`) glyph `g` covers at `k`
-/// device pixels per glyph unit, moved by (`dx`, `dy`) device pixels. Rect
-/// edges round to whole device pixels, so a grown glyph stays crisp.
+/// Moved by (`dx`, `dy`) device pixels, at `k` device pixels per glyph unit. Rect edges round to
+/// whole device pixels, so a grown glyph stays crisp.
 fn glyph_cover(g: Glyph, x: f64, y: f64, k: f64, (dx, dy): (i32, i32)) -> f64 {
     let (x, y) = (x - f64::from(dx), y - f64::from(dy));
     if g == Glyph::Close {
@@ -85,11 +83,9 @@ fn glyph_cover(g: Glyph, x: f64, y: f64, k: f64, (dx, dy): (i32, i32)) -> f64 {
         .min(1.0)
 }
 
-/// How far the box's outer corners round, design pixels; the face
-/// inside the rim rounds 1 px less.
+/// The box's outer corners in design px; the face inside the rim rounds 1 px less.
 const CORNER: f64 = 3.0;
 
-/// How much of a disabled maximize glyph gives way to the face behind it.
 const GREYED: f64 = 0.5;
 
 fn mean(s: &[(f64, Px)]) -> [f64; 3] {
@@ -132,11 +128,9 @@ impl Look {
     }
 }
 
-/// Glyph `g`'s look in `s` for the `i`th of [`STATES`]. Minimize,
-/// maximize and restore share one glass face, the minimize button's,
-/// and one ink, whichever of their marks stands out most from it. A
-/// disabled maximize sinks its ink halfway into the face. Close draws its
-/// own red faces and mark.
+/// `i` indexes [`STATES`]. Minimize, maximize and restore share the minimize button's face and one
+/// ink, whichever of their marks stands out most from it. A disabled maximize sinks its ink halfway
+/// into the face.
 fn look(s: &Scheme, g: Glyph, i: usize) -> Look {
     let min = faces(s, Glyph::Minimize)[i];
     if g == Glyph::Close {
@@ -162,8 +156,7 @@ fn look(s: &Scheme, g: Glyph, i: usize) -> Look {
     l
 }
 
-/// One state of the button, `side` design px square at `d`: the glyph and the
-/// corners grow with `side`, the rim stays 1 px.
+/// `side` design px square: the glyph and the corners grow with it, the rim stays 1 px.
 pub fn frame(l: &Look, g: Glyph, d: i32, side: i32) -> Canvas {
     let k = f64::from(d);
     let grown = k * f64::from(side) / f64::from(SIDE);

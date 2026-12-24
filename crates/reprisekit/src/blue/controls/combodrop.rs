@@ -1,5 +1,4 @@
-//! The combo box drop button's [`Part::ComboDrop`] atlas: Normal, Hot, Pressed and Disabled frames,
-//! drawn from the scheme's `combo_drop` faces at the style's scale.
+//! The combo box drop button's [`Part::ComboDrop`] atlas, from the scheme's `combo_drop` faces.
 
 use crate::blue::scheme::{Face, LitGreyedFaces, stops};
 use crate::blue::{Tone, Variant};
@@ -58,9 +57,8 @@ fn cut(v: Tone) -> Cut {
     }
 }
 
-/// The button's four frames in `v`'s colours at `scale`, stacked one
-/// above the other. Sideways only the column just past the left rings
-/// stretches; up and down the cut's seam row, or its two bands when grown with the text.
+/// Sideways only the column just past the left rings stretches; up and down the cut's seam row, or
+/// its two bands when grown with the text.
 pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     let c = cut(v);
     let atlas = atlas(&v.scheme().combo_drop, c, scale);
@@ -334,8 +332,8 @@ mod tests {
         }
     }
 
-    /// The rows above and below `v`'s chevron ink in a drop button `h` px tall at scale `d`, in
-    /// a combo grown for 150% text.
+    /// The rows above and below the chevron's ink in a drop button `h` px tall at scale `d`, in a
+    /// combo grown for 150% text.
     fn chevron_rows(v: Tone, h: i32, d: i32) -> (i32, i32) {
         let theme = crate::interfaces::blue_theme_in(v.variant, v.dark);
         let p = crate::look::Paint {

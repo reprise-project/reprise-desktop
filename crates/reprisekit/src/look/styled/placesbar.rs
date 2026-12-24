@@ -1,6 +1,3 @@
-//! Places bar panel and tile frames through the style's parts; drawers return
-//! `false` when the style lacks one.
-
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 
@@ -76,8 +73,7 @@ mod tests {
         );
     }
 
-    /// A 67 px Blue tile over the bar's panel at scale `d` in `v`: plain, lit, selected,
-    /// selected and lit, held.
+    /// A tile over the bar's panel: plain, lit, selected, selected and lit, held.
     fn blue_tiles(v: Variant, d: i32) -> Vec<Canvas> {
         use crate::look::widgets::placesbar::draw_tile;
         use crate::style::State;

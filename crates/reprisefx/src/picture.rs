@@ -1,26 +1,13 @@
 //! One output's backdrop blurred once for every piece of glass on it.
 //!
-//! A host that draws its own backdrop per output (the desktop beneath
-//! glass at [`blur::backdrop_downscale`] of the output's resolution,
-//! upright) hands it to the output's [`Picture`] after each render, with
-//! where it changed. The picture redraws only the texels that read a
-//! changed one: the coarse blur's 2:1 step over the change, the
-//! horizontal pass over it grown by the blur's reach across, the vertical
-//! pass and the streaks over it grown both ways. Every other texel keeps
-//! its blur.
+//! The host draws the backdrop, upright at [`blur::backdrop_downscale`] of the output's resolution,
+//! and hands it to the output's [`Picture`] after each render with where it changed; the picture
+//! redraws only the texels that read a changed one. [`Update::needed`] limits that to a part of the
+//! output and keeps the other changes for an update that needs them. [`Picture::place`] says the
+//! backdrop holds only a part: the scene beneath one piece of glass.
 //!
-//! A picture may serve only part of the output ([`Update::needed`]: the
-//! glass of one window over another's frame): it then blurs only the
-//! changes that reach that part and keeps the others for an update that
-//! needs them.
-//!
-//! A backdrop may also hold only part of the output ([`Picture::place`]):
-//! the scene beneath one piece of glass, blurred for that glass alone.
-//!
-//! Glass on the output draws from it ([`Picture::source`]) as a plain
-//! element: where the picture changed under a piece of glass is that
-//! glass's damage, so a frame redraws only the glass near a change, and
-//! nothing beneath it.
+//! Glass on the output draws from it ([`Picture::source`]) as a plain element, damaged only where
+//! the picture changed under it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -41,10 +28,7 @@ const PENDING_KEPT: usize = 16;
 /// glass further behind draws whole.
 const DAMAGE_AGE: usize = 8;
 
-/// An output's backdrop, blurred and streaked, at the blur's resolution
-/// (half the output's, a quarter for the coarse blur or at scale 2 and
-/// up). Make one per output and update it after every render of the
-/// backdrop.
+/// Make one per output and update it after every render of the backdrop.
 #[derive(Debug)]
 pub struct Picture {
     id: u64,
@@ -60,7 +44,6 @@ pub struct Picture {
     /// Backdrop changes not blurred yet (held by `blur_rate`, or not
     /// needed yet), output physical pixels as seen.
     pending: Vec<Rectangle<i32, Physical>>,
-    /// How often the pending changes were joined.
     #[cfg(test)]
     joins: u32,
     /// The last update's [`Update::needed`], grown by what its texels
@@ -105,29 +88,24 @@ impl Key {
     }
 }
 
-/// What one update of a [`Picture`] takes.
 #[derive(Clone, Copy, Debug)]
 pub struct Update<'a> {
-    /// The backdrop: the output as seen at `1 / d` of its resolution
-    /// (`(w + d - 1) / d` by `(h + d - 1) / d`), upright, with `d` the
+    /// The output as seen, upright, at `1 / d` of its resolution, rounded up, with `d` the
     /// [`blur::backdrop_downscale`] of `scale`.
     pub backdrop: &'a GlesTexture,
     /// Where the backdrop changed since the last update, output physical
     /// pixels as seen.
     pub changed: &'a [Rectangle<i32, Physical>],
     pub settings: &'a Settings,
-    /// The coarse blur while a window is dragged ([`blur::quality`]).
     pub quality: Quality,
     /// The output's size as seen, physical pixels, and its scale.
     pub output: Size<i32, Physical>,
     pub scale: f64,
-    /// `[glass] blur_rate`'s cap is not up: keep the last blur and the
-    /// changes for later ([`Picture::is_stale`]). A new blur, quality or
-    /// output size draws anyway.
+    /// Keep the last blur and the changes for later, for `[glass] blur_rate`
+    /// ([`Picture::is_stale`]). A new blur, quality or output size draws anyway.
     pub hold: bool,
-    /// The output pixels glass draws from this picture, physical as seen:
-    /// only the changes their texels read are blurred, the others wait
-    /// for an update that needs them. None: all of the output.
+    /// The output pixels glass draws from this picture: only the changes their texels read are
+    /// blurred, the others wait for an update that needs them. None: all of the output.
     pub needed: Option<&'a [Rectangle<i32, Physical>]>,
 }
 
@@ -140,7 +118,6 @@ impl Default for Picture {
 /// Draws into the frame's draw binding; see [`Picture::update_drawing`].
 pub type Drawing<'a> = &'a mut dyn FnMut(&mut GlesFrame<'_, '_>) -> Result<(), GlesError>;
 
-/// `draw` run in a frame of its own on `backdrop`.
 fn draw_alone(
     renderer: &mut GlesRenderer,
     backdrop: &GlesTexture,
@@ -174,9 +151,8 @@ impl Picture {
         }
     }
 
-    /// Have the backdrop hold `area` of the output (physical, as seen) from the next update on,
-    /// its origin on the blur's texel grid ([`blur::texel`]); None for all of the output. A new
-    /// area blurs whole.
+    /// Have the backdrop hold only `area` from the next update on, its origin on the blur's texel
+    /// grid ([`blur::texel`]); None for all of the output. A new area blurs whole.
     pub fn place(&mut self, area: Option<Rectangle<i32, Physical>>) {
         self.area = area;
     }
@@ -193,8 +169,7 @@ impl Picture {
     }
 
     /// As [`Picture::update`], with `draw` making the backdrop's changes first: inside the blur's
-    /// frame when the picture is the backdrop's size, which saves a frame's finish, else in a
-    /// frame of its own.
+    /// frame when the picture is the backdrop's size, which saves a frame's finish.
     pub fn update_drawing(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -342,9 +317,8 @@ impl Picture {
         Ok(())
     }
 
-    /// Add `changed` to the pending changes, of which the needed texels read those in `reads`.
-    /// With nothing changed and the same reads they are joined already: leaving out what the
-    /// glass reads may split them past [`PENDING_KEPT`] for good.
+    /// With nothing changed and the same reads, the pending changes are joined already: leaving out
+    /// what the glass reads may split them past [`PENDING_KEPT`] for good.
     fn await_blur(
         &mut self,
         changed: &[Rectangle<i32, Physical>],
@@ -359,10 +333,9 @@ impl Picture {
         }
     }
 
-    /// Keep the pending changes few: overlapping ones merged, and past
-    /// [`PENDING_KEPT`] the two whose bounds add the least joined, which
-    /// blurs a little more once needed. With nothing due, the bounds leave
-    /// out what the needed texels read: those are blurred already.
+    /// Merges overlapping changes and, past [`PENDING_KEPT`], joins the two whose bounds add the
+    /// least. With nothing due, the bounds leave out what the needed texels read: those are blurred
+    /// already.
     fn compact(&mut self) {
         #[cfg(test)]
         {
@@ -400,7 +373,7 @@ impl Picture {
         }
     }
 
-    /// What glass on the output draws from; None before the first update.
+    /// None before the first update.
     pub fn source(&self) -> Option<Source> {
         let (picture, key) = (self.picture.clone()?, self.drawn?);
         Some(Source {
@@ -412,14 +385,13 @@ impl Picture {
         })
     }
 
-    /// Whether a held update left backdrop changes unblurred where they
-    /// are needed; [`Picture::refresh`] lets the next update blur them.
+    /// Whether a held update left changes unblurred where they are needed.
     pub fn is_stale(&self) -> bool {
         !self.due().is_empty()
     }
 
-    /// Blur the held changes in the next update, held or not: what the
-    /// host calls when `blur_rate`'s cap is up. Schedule a frame after it.
+    /// Blur the held changes in the next update, held or not: for when `blur_rate`'s cap is up.
+    /// Schedule a frame after it.
     pub fn refresh(&mut self) {
         self.refresh = true;
     }
@@ -485,7 +457,6 @@ impl Parts {
         }
     }
 
-    /// For backdrop changes `changed` under `key`.
     fn of(changed: &[Rectangle<i32, Physical>], key: Key) -> Parts {
         let (f, g, extent) = (key.plan.factor, key.reach(), key.extent());
         let level = merge(

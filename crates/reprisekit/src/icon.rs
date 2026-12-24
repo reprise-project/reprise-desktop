@@ -1,4 +1,5 @@
-//! Window icons: conversion of 32 bpp DRM-format pixel data into an `IconSource` kept at its native size, box resampling to the pixel size the chrome needs, and the window glyph shown when a client provides no icon. Reading pixels out of buffers is the compositor's job.
+//! Window and theme icons: pixel conversion, box resampling, inking on dark grounds and the
+//! stand-in glyph. Reading pixels out of buffers is the compositor's job.
 
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, ColorScheme, Theme, contrast_of};
@@ -7,18 +8,14 @@ use std::cell::RefCell;
 use std::ops::Deref;
 use std::rc::Rc;
 
-/// Logical icon edge; multiplied by the output scale through
-/// `Theme::icon_size`.
+/// Logical; [`Theme::icon_size`] gives the output's.
 pub const ICON_SIZE: i32 = 16;
 
-/// Source size we ask clients for and prefer when several are offered:
-/// downscaling 32 to 16 with a box filter looks better than upscaling 16,
-/// and 32 covers scale 2 exactly.
+/// The size we ask clients for: a box filter from 32 to 16 looks better than 16 scaled up, and 32
+/// covers scale 2 exactly.
 pub const PREFERRED_SOURCE: i32 = 32;
 
-// `DRM_FORMAT_*` values from <libdrm/drm_fourcc.h> (little-endian byte
-// order); libdrm defines them through the function-like `fourcc_code()`
-// macro, so bindgen never emits them as constants.
+// From <libdrm/drm_fourcc.h>, little-endian byte order.
 pub const DRM_FORMAT_ARGB8888: u32 = 0x3432_5241;
 pub const DRM_FORMAT_XRGB8888: u32 = 0x3432_5258;
 pub const DRM_FORMAT_XBGR8888: u32 = 0x3432_4258;
@@ -51,8 +48,8 @@ impl IconSource {
     }
 }
 
-/// Whether a candidate of edge `w` beats the best edge seen so far when
-/// hunting for `PREFERRED_SOURCE`. Ties keep the earlier candidate.
+/// Whether edge `w` lies nearer [`PREFERRED_SOURCE`] than the best so far. Ties keep the earlier
+/// one.
 pub fn closer_to_target(w: i32, best: Option<i32>) -> bool {
     match best {
         None => true,
@@ -60,19 +57,14 @@ pub fn closer_to_target(w: i32, best: Option<i32>) -> bool {
     }
 }
 
-/// Largest side a client-supplied icon (xdg-toplevel-icon, _NET_WM_ICON)
-/// is kept at: a client picks the size, and the copy runs on the main loop.
+/// Largest side a client's icon is kept at: the client picks the size, and the copy runs on the
+/// main loop.
 pub const MAX_CLIENT_ICON: usize = 512;
 
-/// Convert a raw `w`x`h` pixel buffer (row pitch `stride` bytes) in one of
-/// the four DRM_FORMAT_* 32 bpp layouts into premultiplied ARGB u32s. Past
-/// `MAX_CLIENT_ICON` a side it takes every n-th pixel of every n-th row, so a client that claims a
-/// huge icon costs no more than the largest one kept.
-/// X formats (no alpha channel) get alpha 0xFF; BGR variants swap R and B.
-/// A colour channel above its alpha clamps to the alpha, so the blits'
-/// source-over sums stay within 255.
-/// Returns `None` for an unsupported format or a buffer too short for the
-/// claimed dimensions.
+/// A `w`x`h` buffer of `stride` byte rows as premultiplied ARGB. Past [`MAX_CLIENT_ICON`] a side it
+/// takes every n-th pixel of every n-th row, so a huge icon costs no more than the largest one
+/// kept. A channel above its alpha clamps to the alpha, so the blits' sums stay within 255. None
+/// for an unsupported format or a buffer too short for its dimensions.
 pub fn convert(
     pixels: &[u8],
     w: usize,
@@ -114,8 +106,7 @@ pub fn convert(
     })
 }
 
-/// Premultiply one straight-alpha ARGB8888 pixel, the `_NET_WM_ICON`
-/// convention (native-endian ARGB, non-premultiplied).
+/// `_NET_WM_ICON` pixels are straight-alpha, native-endian ARGB.
 pub fn premultiply(argb: u32) -> u32 {
     let a = (argb >> 24) & 0xFF;
     let r = (argb >> 16) & 0xFF;
@@ -127,7 +118,7 @@ pub fn premultiply(argb: u32) -> u32 {
 
 pub const HOT_LIFT: u32 = 118;
 
-/// `icon` as a hot icon button draws it: every colour scaled by [`HOT_LIFT`], clamped per pixel at full with the other channels scaled by the same factor. Alpha is kept.
+/// `icon` lit for a hot button: scaled by [`HOT_LIFT`], a pixel that would clip keeping its hue.
 pub fn hot(icon: &Canvas) -> Canvas {
     let mut out = icon.clone();
     for p in &mut out.pixels {
@@ -149,8 +140,8 @@ pub fn hot(icon: &Canvas) -> Canvas {
     out
 }
 
-/// A tray icon and the badge over its bottom right (a StatusNotifierItem's overlay), kept apart
-/// so the bar inks a symbolic icon before the badge goes on in its own colours.
+/// A tray icon and its badge (a StatusNotifierItem's overlay), kept apart so the bar inks a
+/// symbolic icon before the badge goes on in its own colours.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrayIcon {
     pub icon: Canvas,
@@ -169,18 +160,17 @@ impl From<Canvas> for std::sync::Arc<TrayIcon> {
     }
 }
 
-/// Coverage below this alpha is left out of [`is_symbolic`]'s test: its premultiplied channels
-/// round too coarsely to tell a grey from a hue.
+/// Below this alpha premultiplied channels round too coarsely to tell a grey from a hue.
 const SYMBOLIC_MIN_ALPHA: u32 = 0x40;
-/// How far apart (per channel, 0..255) the greys of a symbolic icon may be.
+/// How far apart (0..255) the greys of a symbolic icon may be.
 const SYMBOLIC_SPREAD: u32 = 24;
 
-/// Whether every pixel of `icon` with real coverage is the same grey, within [`SYMBOLIC_SPREAD`].
+/// Whether every pixel with real coverage is the same grey, within [`SYMBOLIC_SPREAD`].
 pub fn is_symbolic(icon: &Canvas) -> bool {
     symbolic_grey(icon).is_some()
 }
 
-/// The grey of a symbolic `icon` (see [`is_symbolic`]), 0..255.
+/// 0..255; None when `icon` is not symbolic.
 fn symbolic_grey(icon: &Canvas) -> Option<u32> {
     let mut range = (u32::MAX, 0);
     for &p in &icon.pixels {
@@ -198,19 +188,17 @@ fn symbolic_grey(icon: &Canvas) -> Option<u32> {
     (range.0 != u32::MAX && range.1 - range.0 <= SYMBOLIC_SPREAD).then(|| (range.0 + range.1) / 2)
 }
 
-/// How far apart, out of 255, a pixel's channels may be for [`inked_greys`] to count it grey.
+/// How far apart (0..255) the channels of a pixel [`inked_greys`] counts as grey may be.
 const GREY_SPREAD: u32 = 24;
-/// The share of an icon's coverage, out of 255, that must be grey for [`inked_greys`] to ink it.
+/// The share of the coverage, of 255, that must be grey for [`inked_greys`].
 const GREY_SHARE: u32 = 128;
-/// How far, in degrees, a mark pixel's hue may lie from the mark's mean hue.
+/// Degrees a mark pixel's hue may lie from the mark's mean.
 const MARK_HUES: f64 = 30.0;
-/// The least alpha of a pixel whose hue counts for the mark: a fainter edge's premultiplied
-/// channels round to an arbitrary hue.
+/// A fainter edge's premultiplied channels round to an arbitrary hue.
 const MARK_MIN_ALPHA: u32 = SYMBOLIC_MIN_ALPHA;
 
-/// [`inked`] for the grey pixels of an icon drawn at least half in grey apart from a mark of one
-/// hue (a red slash, say), which keeps its colour; None for a colourful icon, which is drawn as it
-/// is.
+/// [`inked`] for the greys of an icon at least half grey, apart from a mark of one hue (a red
+/// slash, say) that keeps its colour; None for a colourful icon.
 pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
     let grey = |p: u32| {
         let a = p >> 24;
@@ -243,7 +231,7 @@ pub fn inked_greys(icon: &Canvas, ink: Color) -> Option<Canvas> {
     Some(out)
 }
 
-/// The hue of premultiplied pixel `p`, in degrees; 0 for a grey.
+/// Degrees; 0 for a grey.
 fn hue(p: u32) -> f64 {
     let [r, g, b] = [16, 8, 0].map(|s| f64::from((p >> s) & 0xFF));
     let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
@@ -257,7 +245,6 @@ fn hue(p: u32) -> f64 {
     (60.0 * h).rem_euclid(360.0)
 }
 
-/// `icon` with every pixel's colour replaced by `ink`, its coverage kept.
 pub fn inked(icon: &Canvas, ink: Color) -> Canvas {
     let mut out = icon.clone();
     for p in &mut out.pixels {
@@ -266,19 +253,17 @@ pub fn inked(icon: &Canvas, ink: Color) -> Canvas {
     out
 }
 
-/// A ground at most this luminance is dark: a dark scheme's window, menu or face, not a light
-/// scheme's mid-tone face.
+/// The most luminance of a dark ground, under a light scheme's mid-tone face.
 const DARK_GROUND: f64 = 0.18;
-/// A symbolic icon's grey reads on a ground at this contrast; a darker one is inked.
+/// A symbolic icon's grey under this contrast is inked.
 const SYMBOLIC_MIN_CONTRAST: f64 = 3.0;
-/// An outline pixel reads on the ground at this contrast.
+/// The least contrast at which an outline pixel reads on the ground.
 const EDGE_MIN_CONTRAST: f64 = 2.0;
-/// An icon whose outline reads in less than this share of its pixels (out of 255) gets a halo.
+/// An icon gets a halo when less than this share of its outline (of 255) reads.
 const EDGE_MIN_SHARE: u32 = 128;
-/// How far a halo's colour goes from the ground toward the ink, out of 255.
+/// The halo's way from the ground toward the ink, of 255.
 const HALO_MIX: u8 = 0x99;
 
-/// What [`on_ground`] draws: the icon itself, or its recoloured copy.
 pub enum Grounded<'a> {
     Kept(&'a Canvas),
     Drawn(Rc<Canvas>),
@@ -294,11 +279,9 @@ impl Deref for Grounded<'_> {
     }
 }
 
-/// `icon` as it is drawn on a `ground` with labels in `ink`, at `s` device pixels per design
-/// pixel. On a light or mid-tone ground it is unchanged. On a dark one a symbolic icon too dark to read is
-/// drawn in `ink`, and an icon whose outline vanishes into the ground gets a one design pixel
-/// halo of the ground mixed toward `ink` around its shape. The outcome is kept per thread, so
-/// the next draw of the same pixels on the same ground does not look at them again.
+/// `icon` on a `ground` with labels in `ink`, at `s` device px per design px. On a dark ground a
+/// symbolic icon too dark to read is drawn in `ink`, and one whose outline vanishes gets a halo one
+/// design px wide. The outcome is kept per thread.
 pub fn on_ground(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'_> {
     if ground.luminance() > DARK_GROUND {
         return Grounded::Kept(icon);
@@ -312,9 +295,8 @@ pub fn on_ground(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'
     }
 }
 
-/// [`on_ground`] for `icon` about to be blitted at logical (`x`, `y`) on `canvas`, over the
-/// colour under its middle; unchanged where that pixel is not opaque, as on a glass caption.
-/// `s` is the paint's scale: the halo is `s` of the icon's own pixels wide.
+/// [`on_ground`] over the colour under the icon's middle on `canvas`; unchanged where that pixel is
+/// not opaque, as on a glass caption. `s` is the paint's scale.
 pub fn on_canvas<'a>(
     icon: &'a Canvas,
     canvas: &Canvas,
@@ -328,7 +310,7 @@ pub fn on_canvas<'a>(
     }
 }
 
-/// [`on_canvas`] for an icon built for this one draw, whose outcome is not worth keeping.
+/// For an icon built for this one draw, whose outcome is not worth keeping.
 pub fn on_canvas_once<'a>(
     icon: &'a Canvas,
     canvas: &Canvas,
@@ -342,13 +324,13 @@ pub fn on_canvas_once<'a>(
     }
 }
 
-/// The opaque colour of `canvas` under the middle of `icon` blitted at (`x`, `y`).
+/// None where the pixel under the icon's middle is not opaque.
 fn ground_under(icon: &Canvas, canvas: &Canvas, (x, y): (i32, i32)) -> Option<Color> {
     let p = canvas.get(x + icon.width as i32 / 2, y + icon.height as i32 / 2);
     (p >> 24 == 0xFF).then(|| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8))
 }
 
-/// [`on_ground`] for an icon built for this one draw, whose outcome is not worth keeping.
+/// For an icon built for this one draw, whose outcome is not worth keeping.
 pub fn on_ground_once(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Grounded<'_> {
     if ground.luminance() > DARK_GROUND {
         return Grounded::Kept(icon);
@@ -359,7 +341,7 @@ pub fn on_ground_once(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Groun
     }
 }
 
-/// [`on_ground`]'s copy of `icon` on a dark `ground`, or `None` when it draws unchanged.
+/// None when `icon` draws unchanged.
 fn recoloured(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Option<Canvas> {
     #[cfg(test)]
     tests::SCANS.with(|n| n.set(n.get() + 1));
@@ -373,10 +355,9 @@ fn recoloured(icon: &Canvas, ground: Color, ink: Color, s: i32) -> Option<Canvas
         .then(|| haloed(icon, w, h, ground.toward(ink, HALO_MIX), s.max(1) as usize))
 }
 
-/// Bytes of icons (and their copies) a generation of [`GroundedIcons`] holds before it
-/// replaces the older one, while no icon it dropped is asked for again.
+/// Bytes a generation of [`GroundedIcons`] holds, while no icon it dropped is asked for again.
 const GROUNDED_BYTES: usize = 16 << 20;
-/// Bytes a generation grows to at most when icons it dropped are asked for again.
+/// Bytes a generation grows to when dropped icons are asked for again.
 const GROUNDED_MAX_BYTES: usize = 64 << 20;
 
 thread_local! {
@@ -387,14 +368,12 @@ thread_local! {
 type GroundedKey = (usize, Color, Color, i32);
 
 /// [`on_ground`]'s outcomes, keyed by the icon's pixel buffer and checked against a copy of its
-/// pixels, so a buffer that is freed and reused or repainted in place is looked at afresh.
+/// pixels, so a buffer that is reused or repainted in place is looked at afresh.
 ///
-/// Two generations bound the memory and keep what the last repaint drew: the young one fills,
-/// a hit in the old one moves back to it, and when the young one passes `cap` it becomes the
-/// old one. The keys a rotation drops are remembered; asking for one again means a repaint
-/// draws more than a generation holds, so `cap` grows by twice its bytes, up to `max`, and
-/// goes back to `base` after a generation that asked for none. A thread keeps at most two
-/// generations of `max` bytes until its later draws rotate them out.
+/// Two generations keep what the last repaint drew: a hit in the old one moves to the young one,
+/// which becomes the old one past `cap`. An icon asked for after a rotation dropped it means a
+/// repaint draws more than a generation holds, so `cap` grows, up to `max`, until a generation asks
+/// for none.
 struct GroundedIcons {
     young: FxHashMap<GroundedKey, GroundedIcon>,
     old: FxHashMap<GroundedKey, GroundedIcon>,
@@ -488,8 +467,8 @@ fn device_size(icon: &Canvas) -> (usize, usize) {
     (icon.width as usize * s, icon.height as usize * s)
 }
 
-/// Out of 255, how many of `icon`'s outline pixels (mostly covered, beside a clear one) read on
-/// `ground`; 255 for an icon with no outline.
+/// How many of `icon`'s outline pixels (mostly covered, beside a clear one) read on `ground`, of
+/// 255; 255 without an outline.
 fn outline_share(icon: &Canvas, w: usize, h: usize, ground: Color) -> u32 {
     let alpha = |x: isize, y: isize| -> u32 {
         if x < 0 || y < 0 || x >= w as isize || y >= h as isize {
@@ -528,7 +507,7 @@ fn outline_share(icon: &Canvas, w: usize, h: usize, ground: Color) -> u32 {
     (seen * 255).checked_div(edge).unwrap_or(255)
 }
 
-/// `icon` over a `halo`-coloured copy of its shape grown by `r` pixels each way.
+/// `icon` over a `halo`-coloured copy of its shape grown by `r` px.
 fn haloed(icon: &Canvas, w: usize, h: usize, halo: Color, r: usize) -> Canvas {
     let mut out = icon.clone();
     let rgb = halo.argb() & 0x00FF_FFFF;
@@ -554,14 +533,14 @@ fn haloed(icon: &Canvas, w: usize, h: usize, halo: Color, r: usize) -> Canvas {
     out
 }
 
-/// Classic window glyph drawn when a client has no icon: a dark outline, a
-/// button-face frame, a 3 px active-title caption band and a white body at
-/// 16 px, scaled to `size` by nearest neighbour so the pixel art stays crisp.
+/// The window glyph for a client without an icon: a 16 px design scaled by nearest neighbour, so
+/// its pixel art stays crisp.
 pub fn fallback(theme: &Theme, size: i32) -> Canvas {
     fallback_in(&theme.colors, size)
 }
 
-/// [`fallback`] on the look's own chrome (taskbar, caption, Alt+Tab panel): in the scheme that chrome keeps ([`crate::style::Style::chrome_colors`]) when it has one, else in `theme`'s.
+/// [`fallback`] on the look's own chrome (taskbar, caption, Alt+Tab panel), which may keep a scheme
+/// of its own ([`crate::style::Style::chrome_colors`]).
 pub fn chrome_fallback(theme: &Theme, size: i32) -> Canvas {
     let cs = theme.look.style().and_then(|s| s.chrome_colors.as_ref());
     fallback_in(cs.unwrap_or(&theme.colors), size)
@@ -581,16 +560,13 @@ fn fallback_in(cs: &ColorScheme, size: i32) -> Canvas {
     c.resample_box(size, size)
 }
 
-/// Test helpers for a part that draws a theme's symbolic icon on its ground.
 #[cfg(test)]
 pub(crate) mod testing {
     use super::*;
 
-    /// The grey a symbolic theme icon is drawn in.
     pub(crate) const GLYPH_GREY: Color = Color::rgb(0x2E, 0x34, 0x36);
 
-    /// A symbolic icon `px` device px square on a canvas of `scale`: a [`GLYPH_GREY`] square with
-    /// a clear border an eighth of its side wide.
+    /// A [`GLYPH_GREY`] square `px` device px a side with a clear border.
     pub(crate) fn dark_glyph(px: i32, scale: i32) -> Canvas {
         let side = (px / scale).max(1);
         let mut c = Canvas::with_scale(side as u32, side as u32, scale);
@@ -599,8 +575,7 @@ pub(crate) mod testing {
         c
     }
 
-    /// A shaded dark knob 16 px square: a 12 px blue-grey disc with a slightly lighter rim, every
-    /// pixel too dark to read on a dark ground.
+    /// A disc with a slightly lighter rim, every pixel too dark to read on a dark ground.
     pub(crate) fn dark_knob() -> Canvas {
         let mut c = Canvas::new(16, 16);
         for y in 0..16i32 {
@@ -619,11 +594,10 @@ pub(crate) mod testing {
         c
     }
 
-    /// How many of the 256 pixels of a 16 px icon must stand out from the ground it is drawn on,
-    /// counted by [`readable_pixels`] or [`haloed_pixels`]: enough to trace its shape.
+    /// Of a 16 px icon's 256 ([`readable_pixels`], [`haloed_pixels`]): enough to trace its shape.
     pub(crate) const READABLE_ICON_PIXELS: usize = 24;
 
-    /// How many device pixels of `after` reach a 3:1 contrast with what `before` has there.
+    /// Device pixels of `after` at 3:1 or more against `before`.
     pub(crate) fn readable_pixels(before: &Canvas, after: &Canvas) -> usize {
         let colour = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
         (before.pixels.iter().zip(&after.pixels))
@@ -631,8 +605,7 @@ pub(crate) mod testing {
             .count()
     }
 
-    /// How many device pixels of `after` are lighter than what `before` has there by at least
-    /// the outline contrast: the halo round a dark icon on a dark ground.
+    /// Device pixels of `after` lighter than `before` by at least the outline contrast.
     pub(crate) fn haloed_pixels(before: &Canvas, after: &Canvas) -> usize {
         let colour = |p: u32| Color::rgb((p >> 16) as u8, (p >> 8) as u8, p as u8);
         (before.pixels.iter().zip(&after.pixels))
@@ -641,7 +614,6 @@ pub(crate) mod testing {
             .count()
     }
 
-    /// Dark Blue, dark Glass and High Contrast Black: the dark grounds a symbolic icon must read on.
     pub(crate) fn dark_themes() -> [(&'static str, crate::theme::Theme); 3] {
         use crate::interface::Interface;
         let dark = crate::glass::Settings {
@@ -667,8 +639,7 @@ pub(crate) mod testing {
         ]
     }
 
-    /// The hash of what `drawn` makes of a [`dark_glyph`] `px` device px square on a canvas of
-    /// `scale`, once it is shown to read at 3:1 on the ground an empty icon leaves there.
+    /// The hash of what `drawn` makes of a [`dark_glyph`], once it is shown to read at 3:1.
     pub(crate) fn dark_glyph_hash(
         what: &str,
         px: i32,
@@ -683,8 +654,8 @@ pub(crate) mod testing {
         crate::pins::fnv(&after)
     }
 
-    /// The contrast between the middle of what `after` drew over `before` and the ground
-    /// `before` has there, in device pixels; panics when the two are the same.
+    /// The contrast at the middle of what `after` drew over `before`; panics when the two are the
+    /// same.
     pub(crate) fn drawn_contrast(before: &Canvas, after: &Canvas) -> f64 {
         let w = before.device_size().0 as usize;
         let (mut lo, mut hi) = ((usize::MAX, usize::MAX), (0, 0));
@@ -710,7 +681,7 @@ mod tests {
     const LIGHT_INK: Color = Color::rgb(0xE6, 0xE6, 0xE6);
 
     thread_local! {
-        /// How many times [`on_ground`] scanned an icon's pixels on this thread.
+        /// How many times [`on_ground`] scanned an icon on this thread.
         pub(super) static SCANS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }
 
@@ -772,7 +743,7 @@ mod tests {
         );
     }
 
-    /// A 16 px icon: a white 8x8 square with a one pixel black outline, at (4, 4).
+    /// 16 px: a white square with a one pixel black outline.
     fn outlined() -> Canvas {
         let mut c = Canvas::new(16, 16);
         c.fill_rect(Rect::new(4, 4, 8, 8), Color::rgb(0, 0, 0));
@@ -903,13 +874,13 @@ mod tests {
 
     #[test]
     fn convert_clamps_colour_channels_to_alpha() {
-        // Alpha 0x10 with 0xFF channels is not premultiplied: each clamps to 0x10.
+        // Not premultiplied: each channel clamps to the alpha.
         let bytes = [0xFF, 0x08, 0xFF, 0x10];
         let px = convert(&bytes, 1, 1, 4, DRM_FORMAT_ARGB8888)
             .unwrap()
             .pixels;
         assert_eq!(px, vec![0x1010_0810]);
-        // Composited over opaque white, no channel carries into the next.
+        // Over opaque white no channel carries into the next.
         let mut c = Canvas::new(1, 1);
         c.pixels[0] = 0xFFFF_FFFF;
         let src = Canvas::from_pixels(1, 1, px);
@@ -946,7 +917,6 @@ mod tests {
         let theme = Theme::default();
         let c = fallback(&theme, 32);
         assert_eq!((c.width, c.height), (32, 32));
-        // 1 px outline becomes 2 px, the caption band (rows 2..5) becomes rows 4..10
         assert_eq!(c.get(1, 1), theme.colors.button_dk_shadow.argb());
         assert_eq!(c.get(2, 2), theme.colors.button_face.argb());
         assert_eq!(c.get(16, 4), theme.colors.active_title.argb());

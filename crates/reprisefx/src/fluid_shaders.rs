@@ -28,9 +28,9 @@ uniform float tint;
 uniform vec2 size;
 "#;
 
-/// Caps on what the sim passes write. `MOST` sits just inside the half floats' range: a value
-/// past that range is stored infinite, and a field holding one stays dead to every later force. `capped` holds the velocity to `FASTEST` sim cells/s
-/// (`fluid::FASTEST_CELLS_PER_S`), and also heals one that swirls added past the half range.
+/// Caps on what the sim passes write. `MOST` sits just inside the half floats' range: a value past
+/// it is stored infinite, and a field holding one stays dead to every later force. `capped` also
+/// heals a velocity that swirls added past that range.
 const CAP: &str = r#"
 const float MOST = 60000.0;
 vec2 capped(vec2 v) {
@@ -204,7 +204,6 @@ void main() {
 }
 "#;
 
-/// A hash of `p` in 0..1.
 const HASH: &str = r#"
 float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);

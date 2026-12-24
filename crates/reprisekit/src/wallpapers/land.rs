@@ -1,12 +1,11 @@
-//! What ridges and tarn share: the float picture they paint, the sky
-//! (gradient, sun or moon with glow and rays, streaked cloud, stars and a
-//! milky band) and silhouettes (conifers, supersampled ridge lines).
+//! What ridges and tarn share: the float picture they paint, the sky and silhouettes (conifers,
+//! ridge lines).
 
 use super::noise::land::{Field, fbm, ridged, rnd};
 use super::par_rows;
 use super::tone::{C, add, hex, mix, mul, sat, screen, smooth};
 
-/// An image under construction: linear-ish float RGB, row-major.
+/// Linear-ish float RGB, row-major.
 pub(super) struct Img {
     pub w: usize,
     pub h: usize,
@@ -20,8 +19,8 @@ impl Img {
             px: vec![[0.0; 3]; w * h],
         }
     }
-    /// Design coordinates of a device pixel's centre: `u` across from the
-    /// middle, `v` down from the top, both in picture heights.
+    /// A device pixel's centre: `u` across from the middle, `v` down from the top, in picture
+    /// heights.
     #[inline]
     pub fn uv(&self, x: usize, y: usize) -> (f32, f32) {
         let hf = self.h as f32;
@@ -194,8 +193,7 @@ impl Sky {
         c
     }
 
-    /// Point stars on a jittered grid of `cell`; `dens` is the chance a
-    /// cell has one.
+    /// On a jittered grid of `cell`; `dens` is the chance a cell has one.
     #[inline]
     pub(super) fn stars_at(&self, u: f32, v: f32, px: f32, cell: f32, dens: f32, key: u32) -> C {
         let (cx, cy) = ((u / cell).floor() as i32, (v / cell).floor() as i32);
@@ -216,8 +214,7 @@ impl Sky {
     }
 }
 
-/// Conifer spires along a line: the height (picture heights) of the
-/// tallest tree over `u`. `dens` thins them into clearings.
+/// The height (picture heights) of the tallest tree over `u`; `dens` thins them into clearings.
 pub(super) fn trees(u: f32, spacing: f32, height: f32, s: u32, dens: impl Fn(f32) -> f32) -> f32 {
     let k = (u / spacing).floor() as i32;
     let reach = (height * 0.3 / spacing).ceil() as i32 + 1;
@@ -238,8 +235,7 @@ pub(super) fn trees(u: f32, spacing: f32, height: f32, s: u32, dens: impl Fn(f32
     best
 }
 
-/// Height of a spruce of height `th` at `dx` from its trunk: five stacked
-/// tiers, each a triangle wider than the one above.
+/// The height, `dx` from its trunk, of a spruce `th` tall: five stacked tiers.
 #[inline]
 pub(super) fn spruce(dx: f32, th: f32) -> f32 {
     let dx = dx.abs();
@@ -261,14 +257,13 @@ pub(super) fn spruce(dx: f32, th: f32) -> f32 {
     best
 }
 
-/// Coverage of a pixel whose centre is `e` picture heights below a
-/// silhouette edge of slope `s` (dv/du), anti-aliased over one pixel.
+/// Coverage of a pixel whose centre is `e` picture heights below an edge of slope `s` (dv/du).
 #[inline]
 pub(super) fn edge_cov(e: f32, s: f32, px: f32) -> f32 {
     sat(e / (px * (1.0 + s * s).sqrt()) + 0.5)
 }
 
-/// Supersampled silhouette edges: `SS` tops per device column.
+/// Silhouette tops per device column.
 pub(super) const SS: usize = 3;
 
 pub(super) fn tops_for(w: usize, h: usize, f: impl Fn(f32) -> f32 + Sync) -> Vec<f32> {
@@ -281,8 +276,7 @@ pub(super) fn tops_for(w: usize, h: usize, f: impl Fn(f32) -> f32 + Sync) -> Vec
     tops
 }
 
-/// Coverage of pixel (x, v) by a silhouette whose sub-column tops are in
-/// `tops` (picture heights), with slope-corrected anti-aliasing.
+/// Coverage of pixel (x, v) by a silhouette whose sub-column tops are in `tops` (picture heights).
 #[inline]
 pub(super) fn sil_cov(tops: &[f32], x: usize, v: f32, px: f32) -> f32 {
     let n = tops.len();
@@ -297,7 +291,7 @@ pub(super) fn sil_cov(tops: &[f32], x: usize, v: f32, px: f32) -> f32 {
     c / SS as f32
 }
 
-/// The highest (smallest) top over a device column.
+/// The highest top is the smallest.
 pub(super) fn col_min(tops: &[f32], x: usize) -> f32 {
     tops[x * SS..x * SS + SS]
         .iter()

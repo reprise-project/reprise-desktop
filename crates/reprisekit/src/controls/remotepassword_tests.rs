@@ -30,7 +30,6 @@ fn outside(group: &str) -> Access {
     Access::NotInGroup(group.into())
 }
 
-/// `f` under every answer the login manager can give on whether you may set one.
 fn switches(f: &Facts) -> Vec<Facts> {
     [
         Access::Allowed,
@@ -261,7 +260,6 @@ fn a_press_on_an_action_reads_as_it() {
 /// The width of an account sheet's page inside its 16 px margins.
 const W: i32 = 366;
 
-/// Each state the section is pinned and audited in, by name.
 fn states() -> Vec<(&'static str, Facts)> {
     vec![
         ("none set", running(false)),
@@ -390,8 +388,7 @@ fn the_section_fits_its_text_under_every_interface() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// Buttons do not widen for their text, so each action's label must fit its button with
-/// room for the focus rect.
+/// Buttons do not widen for their text.
 #[test]
 fn every_action_label_fits_its_button_under_every_interface() {
     let over = interfaces::overflows(|_, theme, text| {

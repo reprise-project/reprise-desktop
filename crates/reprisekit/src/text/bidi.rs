@@ -1,10 +1,8 @@
 //! A line holding right-to-left text draws its level runs in the order the Unicode bidi algorithm
-//! gives them, and a right-to-left run's grapheme clusters from right to left with mirrored
-//! characters swapped. Its paragraph direction is the first strong character's, or the one the
-//! renderer was given ([`crate::text::TextRenderer::paragraph`]). Explicit embeddings, overrides
-//! and isolates are read as neutrals, so a name like `invoice\u{202E}fdp.exe` draws in its own
-//! order. A line without right-to-left characters, in a paragraph not set right to left, draws
-//! in its own order without analysis. The text, and so what a screen reader reads, stays logical.
+//! gives them. Its paragraph direction is the first strong character's, or the one the renderer was
+//! given ([`crate::text::TextRenderer::paragraph`]). Explicit embeddings, overrides and isolates
+//! are read as neutrals, so a name like `invoice\u{202E}fdp.exe` draws in its own order. The text,
+//! and so what a screen reader reads, stays logical.
 
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
@@ -16,21 +14,20 @@ use std::rc::Rc;
 use unicode_bidi::{BidiClass, BidiInfo, Direction, Level, bidi_class};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// A grapheme cluster of a line as it draws: its bytes, and whether it sits in a right-to-left run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Cluster {
     pub bytes: Range<usize>,
     pub rtl: bool,
 }
 
-/// Whether `text` holds a character of a right-to-left script or an Arabic digit.
+/// A character of a right-to-left script or an Arabic digit.
 pub(crate) fn has_rtl(text: &str) -> bool {
     use BidiClass::{AL, AN, R};
     text.chars()
         .any(|c| c >= '\u{0590}' && matches!(bidi_class(c), R | AL | AN))
 }
 
-/// Whether `text`'s first strong character, if any, is right to left.
+/// By its first strong character, if any.
 pub(crate) fn rtl_paragraph(text: &str) -> bool {
     unicode_bidi::get_base_direction(neutral(text).as_ref()) == Direction::Rtl
 }
@@ -40,8 +37,8 @@ fn explicit(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-/// `text` with each explicit formatting character as U+200B, a boundary neutral of the same
-/// three UTF-8 bytes, so byte offsets hold.
+/// Explicit formatting characters become U+200B, a boundary neutral of the same three UTF-8 bytes,
+/// so byte offsets hold.
 fn neutral(text: &str) -> Cow<'_, str> {
     if !text.chars().any(explicit) {
         return Cow::Borrowed(text);
@@ -51,9 +48,8 @@ fn neutral(text: &str) -> Cow<'_, str> {
         .collect()
 }
 
-/// A text's cache key: a slot (a line's paragraph direction, a run's shaping face), its length
-/// and a 128-bit hash under a seed drawn per process, so a cache holds no text (a shown
-/// password's prefixes included).
+/// A slot (a line's paragraph direction, a run's shaping face), the length and a 128-bit hash under
+/// a per-process seed, so a cache holds no text (a shown password's prefixes included).
 pub(super) type Key = (u8, usize, u64, u64);
 
 /// Lines laid out so far, with the bytes of text they stand for.
@@ -77,9 +73,8 @@ pub(super) fn key(text: &str, slot: u8) -> Key {
     (slot, text.len(), a, b)
 }
 
-/// `text`'s clusters in the order they draw, left to right, its paragraph right to left when
-/// `rtl` is `Some(true)`, left to right when `Some(false)`, else as its first strong character
-/// says. A line up to [`LONGEST_KEPT`] bytes is analysed once and kept.
+/// In drawing order, left to right. `rtl` is the paragraph direction, `None` the first strong
+/// character's. A line up to [`LONGEST_KEPT`] bytes is analysed once and kept.
 pub(crate) fn clusters(text: &str, rtl: Option<bool>) -> Rc<[Cluster]> {
     let slot = match rtl {
         None => 0,
@@ -133,8 +128,8 @@ fn order(text: &str, rtl: Option<bool>) -> Vec<Cluster> {
     out
 }
 
-/// `c` as a right-to-left run draws it: its mirror for the common paired brackets, quotes and
-/// relations of Bidi_Mirroring_Glyph, else itself.
+/// The mirror of the common paired brackets, quotes and relations of Bidi_Mirroring_Glyph, else
+/// `c`.
 pub(crate) fn mirrored(c: char) -> char {
     const PAIRS: [(char, char); 20] = [
         ('(', ')'),

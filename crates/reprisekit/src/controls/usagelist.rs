@@ -1,14 +1,14 @@
-//! A list of usage rows, as a disk's partitions show. A row is a name with an aside right of it,
-//! wrapped lines under them with the share in use right of the first, a bar filled to the share,
-//! and the used size with the whole size right of it. The aside and the whole size drop to a
-//! line of their own when they don't fit beside. The caller words every text.
+//! A list of usage rows, as a disk's partitions show: a name with an aside right of it, wrapped
+//! lines with the share in use right of the first, a bar, and the used size with the whole size
+//! right of it. The aside and the whole size drop to a line of their own when they don't fit
+//! beside. The caller words every text.
 
 use crate::access::{self, Tree, accesskit::NodeId};
 use crate::look::{Paint, widgets};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, Cut, TextRenderer};
 
-/// One row's texts and its bar's fill (0 to 1); a row without a fill greys its bar.
+/// `fill` is 0 to 1; a row without one greys its bar.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub name: String,
@@ -20,8 +20,8 @@ pub struct Row {
     pub total: String,
 }
 
-/// The list's spacing in px: a line's height, the step from one line to the next, the gap
-/// between two texts on one line, and the gap from a row's last line to the next row.
+/// In px: a line's height, the pitch of lines, the gap between two texts on one line, and the gap
+/// to the next row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spacing {
     pub line: i32,
@@ -30,7 +30,6 @@ pub struct Spacing {
     pub between: i32,
 }
 
-/// A row's rects; `lines` holds each wrapped line with its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowAt {
     pub name: Rect,
@@ -43,7 +42,6 @@ pub struct RowAt {
 }
 
 impl RowAt {
-    /// Everything the row covers.
     pub fn bounds(&self) -> Rect {
         (self.lines.iter())
             .fold(self.name.union(&self.aside), |r, (l, _)| r.union(l))
@@ -54,7 +52,6 @@ impl RowAt {
     }
 }
 
-/// `rows` stacked from (`x`, `y`) down, `w` wide, measured with `text` at `px`.
 pub fn layout(
     rows: &[Row],
     text: &TextRenderer,
@@ -103,7 +100,6 @@ pub fn layout(
     out
 }
 
-/// Draws `rows` at `lay` in the button text colour, each text ellipsized to its rect.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rows: &[Row], lay: &[RowAt], px: u32) {
     let ink = p.cs.button_text;
     let put_in = |c: &mut Canvas, text: &TextRenderer, r: Rect, s: &str, align: Align| {
@@ -126,13 +122,11 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rows: &[Row], lay: &
     }
 }
 
-/// The row under (`x`, `y`).
 pub fn hit(lay: &[RowAt], x: i32, y: i32) -> Option<usize> {
     lay.iter().position(|at| at.bounds().contains(x, y))
 }
 
-/// What a reader hears for a row's three parts: its name line, its wrapped lines with the
-/// share, and its sizes.
+/// What a reader hears for a row's three parts.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Names {
     pub title: String,
@@ -140,7 +134,7 @@ pub struct Names {
     pub sizes: String,
 }
 
-/// A static text node per row part under `parent`, keyed by `key` and the part's top.
+/// One static text node per row part, keyed by `key` and the part's top.
 pub fn access(
     tree: &mut Tree,
     parent: NodeId,

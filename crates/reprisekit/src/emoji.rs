@@ -1,10 +1,8 @@
-//! Colour emoji: the picker's catalog (names, shortcodes and groups from the `emojis` crate) and
-//! the first installed colour emoji font, which the picker and text draw from. Sequences (ZWJ
-//! families, flags, keycaps) are shaped with harfrust to the one glyph the font draws; ones without
-//! a single glyph are left out of the catalog. Glyphs come from FreeType with `FT_LOAD_COLOR`: a
-//! bitmap font (CBDT, sbix) from its nearest strike, scaled; a scalable one (COLRv0) at the size
-//! asked. The picker box-filters each to a square; a font without colour draws its coverage in the
-//! given ink.
+//! Colour emoji: the picker's catalog (from the `emojis` crate) and the first installed colour
+//! emoji font, which the picker and text draw from. Sequences (ZWJ families, flags, keycaps) are
+//! shaped with harfrust to the one glyph the font draws; ones without a single glyph are left out
+//! of the catalog. A bitmap font (CBDT, sbix) draws from its nearest strike, scaled; a scalable one
+//! (COLRv0) at the size asked. A font without colour draws its coverage in the given ink.
 
 use crate::fontcache::FontBytes;
 use crate::raster::Canvas;
@@ -29,13 +27,13 @@ pub const FAMILIES: &[&str] = &[
     "Symbola",
 ];
 
-/// Rendered squares are dropped past this many and redrawn on demand.
+/// Past this many the squares are dropped and redrawn on demand.
 const CACHE_CAP: usize = 4096;
 
-/// Rendered squares by (emoji, side in device px); None when the font cannot draw it.
+/// By (emoji, side in device px); None when the font cannot draw it.
 type Squares = HashMap<(String, u32), Option<Rc<Canvas>>>;
 
-/// Whether `ch` draws as an emoji on its own (`Emoji_Presentation`), not only before U+FE0F.
+/// On its own (`Emoji_Presentation`), not only before U+FE0F.
 pub(crate) fn presents_as_emoji(ch: char) -> bool {
     matches!(
         ch.emoji_status(),
@@ -46,12 +44,11 @@ pub(crate) fn presents_as_emoji(ch: char) -> bool {
     )
 }
 
-/// Whether `ch` may be part of a glyph the emoji face draws in colour.
 pub(crate) fn may_draw_in_colour(ch: char) -> bool {
     !ch.is_ascii() && in_table(ch)
 }
 
-/// Whether the emoji table lists `ch`: a binary search, so callers ask what a range answers first.
+/// A binary search, so callers ask what a range answers first.
 fn in_table(ch: char) -> bool {
     #[cfg(test)]
     TABLE_LOOKUPS.set(TABLE_LOOKUPS.get() + 1);
@@ -60,12 +57,10 @@ fn in_table(ch: char) -> bool {
 
 #[cfg(test)]
 thread_local! {
-    /// How many times [`in_table`] ran on this thread.
     static TABLE_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Whether `next` after `ch` carries on an emoji sequence: a presentation selector, a joiner, a
-/// skin tone, a keycap, a tag or a flag's second letter.
+/// Whether `next` carries on `ch`'s emoji sequence.
 pub(crate) fn continues(ch: char, next: char) -> bool {
     use unicode_properties::emoji::is_regional_indicator as flag;
     let joins = matches!(
@@ -75,8 +70,7 @@ pub(crate) fn continues(ch: char, next: char) -> bool {
     (joins || flag(ch) && flag(next)) && in_table(ch)
 }
 
-/// A glyph as text lays it, in device px: premultiplied pixels, and their offsets right of the
-/// pen and up from the baseline.
+/// In device px: premultiplied pixels, and their offsets right of the pen and up from the baseline.
 pub(crate) struct TextGlyph {
     pub pixels: Canvas,
     pub left: i32,
@@ -85,7 +79,7 @@ pub(crate) struct TextGlyph {
 }
 
 thread_local! {
-    /// This thread's font, or a miss with the [`crate::text::fonts_landed`] count it was made at.
+    /// A miss carries the [`crate::text::fonts_landed`] count it was made at.
     static SHARED: RefCell<Option<(u64, Option<Rc<EmojiFont>>)>> = const { RefCell::new(None) };
 }
 
@@ -122,8 +116,8 @@ thread_local! {
         .collect();
 }
 
-/// Every emoji at its default skin tone in Unicode order, less those `font`
-/// has no single glyph for. Without a font, all of them.
+/// At the default skin tone in Unicode order, less those `font` has no single glyph for; all of
+/// them without a font.
 pub fn catalog(font: Option<&EmojiFont>) -> Vec<Entry> {
     let shaper = font.and_then(|f| f.shaper());
     emojis::iter()
@@ -140,15 +134,14 @@ pub struct EmojiFont {
     face: Face<FontBytes>,
     family: String,
     cache: RefCell<Squares>,
-    /// The glyph each sequence shapes to, as [`EmojiFont::glyph`] finds it.
+    /// As [`EmojiFont::glyph`] finds them.
     sequences: RefCell<HashMap<Box<str>, Option<u32>>>,
     /// Under `REPRISE_TEST_FONTS`, set for a face outside the test fonts.
     stray: Option<Box<str>>,
 }
 
 impl EmojiFont {
-    /// This thread's font, loaded on first use; a miss is looked up again once a font read under
-    /// home lands.
+    /// Loaded on first use; a miss is looked up again once a font read under home lands.
     pub fn shared() -> Option<Rc<EmojiFont>> {
         let landed = crate::text::fonts_landed();
         let kept = SHARED.with_borrow(|f| match f {
@@ -243,7 +236,7 @@ impl EmojiFont {
         drawn
     }
 
-    /// A bitmap font's nearest strike at or above `side` (else its largest), a scalable font at `side`.
+    /// A bitmap font's nearest strike at or above `side`, else its largest.
     fn raster(&self, gid: u32, side: u32, ink: Color) -> Option<Canvas> {
         self.size_for(side)?;
         self.face
@@ -252,8 +245,7 @@ impl EmojiFont {
         bitmap_canvas(&self.face.glyph().bitmap(), ink)
     }
 
-    /// Set the face to `px` or, for a bitmap font, its nearest strike at or above it (else its
-    /// largest); the ppem set.
+    /// For a bitmap font the nearest strike at or above `px`, else its largest. Gives the ppem set.
     fn size_for(&self, px: u32) -> Option<u32> {
         let f = &self.face;
         if f.is_scalable() {
@@ -279,7 +271,6 @@ impl EmojiFont {
         self.stray.as_deref()
     }
 
-    /// The glyph `ch` maps to on its own.
     pub(crate) fn char_glyph(&self, ch: char) -> Option<u32> {
         self.face.get_char_index(ch as usize)
     }
@@ -298,8 +289,8 @@ impl EmojiFont {
         gid
     }
 
-    /// Glyph `gid` in colour at `ppem` px to the em, shrunk to at most `max_h` px tall; `None`
-    /// when the font draws it without colour.
+    /// `ppem` px to the em, shrunk to at most `max_h` px tall; `None` when the font draws it
+    /// without colour.
     pub(crate) fn text_glyph(&self, gid: u32, ppem: u32, max_h: u32) -> Option<TextGlyph> {
         use freetype::bitmap::PixelMode;
         let source = self.size_for(ppem)?;

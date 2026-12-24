@@ -1,37 +1,11 @@
-//! Reprise's widget toolkit: everything a Reprise program needs to draw
-//! itself, with no compositor or display server in sight. Everything
-//! renders into a CPU [`raster::Canvas`] that the host (the compositor, or
-//! a Wayland client) puts on screen however it does.
-//!
-//! The root modules are shared by every interface: the canvas, text,
-//! the theme data types, icons, the single-line edit model, selection,
-//! fuzzy matching, the taskbar's model, the window frame's shape and the
-//! accessibility tree. [`style`] is the parts-and-states engine every
-//! skinned look draws through, [`paint`] holds the look a theme draws in
-//! and the paint a widget gets, and [`look`] picks which look paints a
-//! frame or the taskbar. [`interfaces`] builds the theme each interface
-//! starts from and draws the task preview in its look. [`controls`] holds
-//! the look-neutral controls, [`art`] the icons and glyphs every look
-//! shares and [`schemes`] the colour schemes.
-//! [`pointer`] tracks the part the pointer rests on or holds, [`cues`]
-//! whether a window shows its keyboard cues.
-//! [`metrics`] holds the sizes a look lays its common controls out with,
-//! [`taskpreview`] the task preview panel's layout and hit tests,
-//! [`overview`] the window overview's model, layout and hit test.
-//! [`trackbar`] holds the trackbar's model, layout and hit test.
-//! [`flip`] holds the 3D switcher's stack: layout, perspective, hit test.
-//! [`startpanel`] holds the Glass Start panel's model, layout and access.
-//! [`wallpaper`] places a wallpaper on a screen, [`wallpapers`] draws the
-//! built-in ones, [`saver`] runs and draws
-//! the screen savers.
-//! [`toolkit`] writes the GTK3 theme and Qt palette that recolour other
-//! programs in the scheme in force.
-//! [`shape`] draws coverage, gradients and glyphs for the looks that
-//! paint their parts from geometry at the output scale.
-//! [`classic`] holds the paint drawn in the Classic look; [`blue`] holds
-//! Reprise Blue's own palette and painters.
+//! Reprise's widget toolkit. Everything draws into a CPU [`raster::Canvas`] that the host (the
+//! compositor or a Wayland client) puts on screen; nothing here knows of a display server.
+//! The root modules are shared by every interface. [`classic`], [`blue`] and [`glass`] hold what
+//! only one of them draws, [`look`] picks which one paints, [`controls`] holds the look-neutral
+//! controls and [`interfaces`] builds each interface's theme. `tests/layers.rs` enforces who may
+//! use whom.
 
-// Marks the pin crate used for cargo's unused_dependencies lint (see Cargo.toml).
+// Counts as a use for cargo's unused_dependencies lint.
 use reprisekit_pins as _;
 
 #[cfg(test)]

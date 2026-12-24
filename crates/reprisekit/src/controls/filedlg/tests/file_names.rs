@@ -413,9 +413,6 @@ fn a_new_folder_in_save_leaves_the_typed_name() {
     assert_eq!(d.file_name(), "report.pdf");
 }
 
-/// A name the host gave stays one name under another Files of type row, after a listed file was
-/// lit in its place and once edited and undone; typed text is one name only while it names a
-/// listed file.
 #[test]
 fn a_given_name_is_one_name_till_edited_and_typed_text_is_split() {
     use crate::textedit::EditKey;

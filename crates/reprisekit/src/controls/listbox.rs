@@ -1,11 +1,5 @@
-//! The single-selection list box with an icon per row, an optional dimmed detail, per-row check boxes and the
-//! vertical scrollbar once the rows outgrow the box. A list given icons grows its 16 px icon column
-//! with the text size ([`icon_px`]); its labels keep their 100% gap past the icon. A tall list
-//! ([`ListBox::tall`]) sets a 32 px icon beside its label over its detail, and a row may carry a
-//! peak meter at its right end. A row may span several rows ([`ListBox::spans`]): it draws a
-//! picture as tall as the row in place of its icon, the label centred down the row beside it.
-//! A row may be the heading of the rows under it ([`ListBox::headings`]).
-//! Scrolling stays by whole rows; a box's `visible` counts rows of the list's one-row height.
+//! The single-selection list box: a row may carry an icon or a picture, a detail, a check box and a
+//! meter. Scrolling is by whole rows, and a box's `visible` counts one-row heights.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollHit, ScrollParts};
@@ -33,14 +27,12 @@ const CHECK_TEXT_X: i32 = 25;
 /// A tall row's height and icon edge at 100% text.
 pub const TALL_ROW_H: i32 = 36;
 const TALL_ICON: i32 = 32;
-/// A row's meter: its gap to the row's right end, to the row's top and foot, and to the text.
 const METER_RIGHT: i32 = 4;
 const METER_DY: i32 = 3;
 const METER_GAP: i32 = 6;
-/// A spanning row's picture: its inset from the row's top and foot, and the gap to its label.
 const PICTURE_INSET: i32 = 2;
 const PICTURE_GAP: i32 = 6;
-/// Between a heading's label and its rule, and the rule and the list's edge.
+/// Either side of a heading's rule.
 pub(crate) const RULE_GAP: i32 = 6;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,36 +40,27 @@ pub struct ListBox {
     pub items: Vec<String>,
     pub selected: Option<usize>,
     pub top: usize,
-    /// Parallel to `items`: rows drawn in `gray_text`, still selectable
-    /// (a device that is switched off). A missing entry is not greyed.
+    /// Parallel to `items`; a greyed row stays selectable (a device that is switched off).
     pub greyed: Vec<bool>,
-    /// A greyed row is unavailable, not just dimmed: a reader hears it disabled (Clean Up's
-    /// parts with nothing to remove).
+    /// A greyed row is unavailable: a reader hears it disabled.
     pub greyed_unavailable: bool,
-    /// Parallel to `items`: a second, dimmed text after the label (the
-    /// launcher's folder of a file row), cut to the row with an ellipsis.
-    /// A missing or empty entry draws nothing.
+    /// Parallel to `items`: a dimmed text after the label.
     pub detail: Vec<String>,
-    /// Parallel to `items`: the tip a row shows when the pointer rests on it, cut short or not
-    /// (a picture's path). A missing or empty entry tips only a cut label, with its whole text.
+    /// Parallel to `items`: the tip of a resting pointer. Without one only a cut label tips, whole.
     pub tips: Vec<String>,
-    /// Parallel to `items`: each row's check box, before its icon.
-    /// Empty for a list with no check boxes.
+    /// Parallel to `items`; empty for a list with no check boxes.
     pub checks: Vec<bool>,
-    /// The letters typed on the list in a row, for type-ahead.
     pub typed: TypeAhead,
-    /// The row under the pointer, lit by a look that boxes its items; a scroll clears it.
+    /// The row under the pointer; a scroll clears it.
     pub hot: Option<usize>,
     /// Rows [`TALL_ROW_H`] high with a [`tall_icon_px`] icon, the detail on a line under the label.
     pub tall: bool,
-    /// Parallel to `items`: a peak meter at the row's right end. Empty for a list with none; a
-    /// `None` row draws none.
+    /// Parallel to `items`; empty for a list with no meters.
     pub meters: Vec<Option<PeakMeter>>,
     /// The detail draws as a column against the rows' right end, aligned right in the row's ink
     /// (a part's size), at most half the labels' room, and the labels end short of it.
     pub detail_right: bool,
-    /// Each item is two file names with this mark between them: one too long for its row has both
-    /// names cut in their middle and keeps the mark.
+    /// Each item is two file names with this mark between them, which a cut keeps.
     pub names_mark: Option<&'static str>,
     /// Parallel to `items`: the bytes at each row's end that stay whole when it is cut to an
     /// ellipsis ([`TextRenderer::ellipsize_keeping`]). A missing entry is 0.
@@ -85,12 +68,10 @@ pub struct ListBox {
     /// Parallel to `items`: how many rows high each row is. Empty for a list of one-row rows; a
     /// missing or 0 entry is 1. A row spanning more draws its icon as a [`picture_px`] picture.
     pub spans: Vec<usize>,
-    /// Parallel to `items`: rows that head the rows under them, up to the next heading, drawn as
-    /// a grey label and a rule. The pointer, the keys and type-ahead never pick one. A missing
-    /// entry is a plain row.
+    /// Parallel to `items`: rows that head those under them, up to the next heading. The pointer,
+    /// the keys and type-ahead never pick one.
     pub headings: Vec<bool>,
-    /// A greyed list draws its rows in `gray_text` on the face with no selected or hot row and its
-    /// scrollbar with grey arrows and no thumb, and takes no focus, pointer, keys or tips.
+    /// A disabled list draws grey and takes no focus, pointer, keys or tips.
     pub enabled: bool,
 }
 
@@ -156,8 +137,7 @@ impl ListBox {
         changed
     }
 
-    /// The row that a move `down` or up to row `i` lands on: past a heading, or back from the
-    /// list's end when only headings are left that way.
+    /// The row a move to `i` lands on: past a heading, or back from an end with only headings left.
     fn past_headings(&self, i: usize, down: bool) -> Option<usize> {
         let below = (i..self.items.len()).find(|&k| !self.is_heading(k));
         let above = (0..=i).rev().find(|&k| !self.is_heading(k));
@@ -167,8 +147,7 @@ impl ListBox {
         }
     }
 
-    /// Select the row a move `down` or up to `i` lands on, with the heading over it in view when
-    /// it comes in at the box's top.
+    /// A row that comes in at the box's top brings the heading over it into view.
     fn go(&mut self, i: usize, down: bool, visible: usize) -> bool {
         let Some(to) = self.past_headings(i, down) else {
             return false;
@@ -181,8 +160,7 @@ impl ListBox {
         changed
     }
 
-    /// Move the selection by `delta` rows. With none, Up and Down land on the first row, where
-    /// the focus mark sits.
+    /// With none selected, Up and Down land on the first row, where the focus mark sits.
     pub fn step(&mut self, delta: i64, visible: usize) -> bool {
         let Some(to) = step_index(self.selected, delta, self.items.len()) else {
             return false;
@@ -190,9 +168,8 @@ impl ListBox {
         self.go(to, delta >= 0, visible)
     }
 
-    /// Select the row type-ahead finds for `ch`: whether the selection changed, or None when `ch`
-    /// is a first letter no row starts with. A later letter is part of a name even when it is a
-    /// typo.
+    /// Whether the selection changed, or None when `ch` is a first letter no row starts with. A
+    /// later letter is part of a name even when it is a typo.
     pub fn jump(&mut self, ch: char, visible: usize) -> Option<bool> {
         let later = self.typed.under_way();
         let headings = &self.headings;
@@ -215,9 +192,8 @@ impl ListBox {
         self.top != top
     }
 
-    /// Page Down (`down`) or Page Up: the selection moves to the farthest row whose top lies at
-    /// most a box of `visible` rows less one row from the selected row's, at least one row, and
-    /// scrolls into view. With one-row rows that is a step of `visible - 1`.
+    /// Moves to the farthest row whose top lies at most `visible` less one row away, at least one
+    /// row: a step of `visible - 1` with one-row rows.
     pub fn page(&mut self, down: bool, visible: usize) -> bool {
         let reach = visible.saturating_sub(1);
         let (Some(from), false) = (self.selected, self.spans.is_empty()) else {
@@ -269,12 +245,10 @@ impl ListBox {
         moved
     }
 
-    /// Row `i`'s height in rows: its [`ListBox::spans`] entry, at least 1.
     pub fn span(&self, i: usize) -> usize {
         self.spans.get(i).copied().unwrap_or(1).max(1)
     }
 
-    /// The height rows `from..to` take together, in rows.
     fn slots(&self, from: usize, to: usize) -> usize {
         match self.spans.is_empty() {
             true => to.saturating_sub(from),
@@ -295,7 +269,7 @@ impl ListBox {
         n.max(1)
     }
 
-    /// The lowest top row that still fills a box `visible` rows high: the last page's.
+    /// The lowest top that still fills the box.
     fn last_top(&self, visible: usize) -> usize {
         let n = self.items.len();
         if self.spans.is_empty() {
@@ -329,16 +303,13 @@ pub struct Layout {
     pub inner: Rect,
     pub visible: usize,
     pub scrollbar: Option<Rect>,
-    /// The look's shortest scrollbar thumb, which hit and drag lay the
-    /// bar out with as `draw` does.
+    /// The look's shortest thumb: hit and drag lay the bar out as `draw` does.
     pub thumb_min: i32,
     pub check: i32,
-    /// How the check column grows with the text: the box and its offsets by
-    /// [`TextUnits::len`](crate::theme::TextUnits::len).
     pub text: crate::theme::TextUnits,
     /// One row's height; a spanning row is a whole multiple of it.
     pub row_h: i32,
-    /// The rows' icon edge: [`icon_px`].
+    /// See [`icon_px`].
     pub icon: i32,
 }
 
@@ -349,8 +320,7 @@ fn shown(lb: &ListBox, lay: &Layout) -> Rect {
     Rect::new(i.x, i.y, i.width, rows.min(lay.visible) as i32 * lay.row_h)
 }
 
-/// Row `i`'s rect, logical px: above the box for a row scrolled off its top, under it for one
-/// past its foot.
+/// Logical px; a row scrolled off lies above or under the box.
 pub fn row_rect(lb: &ListBox, lay: &Layout, i: usize) -> Rect {
     let rows = match i >= lb.top {
         true => lb.slots(lb.top, i) as i32,
@@ -361,7 +331,6 @@ pub fn row_rect(lb: &ListBox, lay: &Layout, i: usize) -> Rect {
     Rect::new(i_.x, i_.y + rows * lay.row_h, i_.width, h)
 }
 
-/// Whether row `i` is shown whole.
 fn whole(lb: &ListBox, lay: &Layout, i: usize) -> bool {
     i >= lb.top && lb.slots(lb.top, i + 1) <= lay.visible
 }
@@ -391,20 +360,17 @@ pub fn layout(lb: &ListBox, frame: Rect, cm: &ControlMetrics) -> Layout {
     }
 }
 
-/// A row's icon edge (logical px): 16 px at 100% text, grown with the text and never smaller.
-/// Hosts load the rows' icons at it.
+/// Logical px; hosts load the rows' icons at it.
 pub fn icon_px(cm: &ControlMetrics) -> i32 {
     cm.text.icon(ICON_SIZE)
 }
 
-/// A tall list's icon edge: 32 px at 100% text, grown as [`icon_px`].
 pub fn tall_icon_px(cm: &ControlMetrics) -> i32 {
     cm.text.icon(TALL_ICON)
 }
 
-/// The picture a row `span` rows high draws in place of its icon in a list of one-row rows
-/// (not [`ListBox::tall`]), logical px (w, h): as tall as the row less an inset above and below,
-/// and 16:9 wide. A host loads the picture to fit it, aspect kept; the row centres it.
+/// The size (w, h) in logical px of a spanning row's picture, 16:9, in a list that is not
+/// [`ListBox::tall`]. The host loads the picture to fit it, aspect kept; the row centres it.
 pub fn picture_px(cm: &ControlMetrics, span: usize) -> (i32, i32) {
     picture_size(cm.list_row, cm.text, span)
 }
@@ -419,8 +385,7 @@ pub fn tall_meter_light(cm: &ControlMetrics) -> i32 {
     peakmeter::light(cm.text.len(TALL_ROW_H) - 2 * cm.text.len(METER_DY))
 }
 
-/// Row `i`'s meter rect, when the row is in view and carries one: [`peakmeter::WIDTH`] wide at
-/// the row's right end.
+/// None when row `i` is out of view or carries no meter.
 pub fn meter_rect(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
     lb.meters.get(i)?.as_ref()?;
     if !whole(lb, lay, i) {
@@ -440,13 +405,11 @@ pub fn meter_rect(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Row(usize),
-    /// A part of the scrollbar, a thumb with its grab offset.
     Bar(BarHit),
     Check(usize),
 }
 
-/// Row `i`'s check box, when it is in view: the look's check box side
-/// square, at the row's start.
+/// None when row `i` is out of view.
 pub fn check_box(lb: &ListBox, lay: &Layout, i: usize) -> Option<Rect> {
     if i >= lb.checks.len() || !whole(lb, lay, i) {
         return None;
@@ -465,8 +428,7 @@ fn check_dy(lay: &Layout) -> i32 {
     CHECK_Y + (lay.row_h - ROW_H) / 2 - (lay.check - lay.text.within(lay.check)) / 2
 }
 
-/// How far a one-row part (check box, label) sits down row `i` to be centred in it: 0 for a row
-/// one row high.
+/// How far down row `i` its one-row parts sit to be centred in it.
 fn centred_dy(lb: &ListBox, lay: &Layout, i: usize) -> i32 {
     (lb.span(i) as i32 - 1) * lay.row_h / 2
 }
@@ -507,15 +469,13 @@ impl Hit {
     }
 }
 
-/// The top row a thumb grabbed `grab` px below its own top scrolls to
-/// when the pointer sits at `y`.
+/// `grab` is how far below the thumb's top it was grabbed.
 pub fn top_at(lb: &ListBox, lay: &Layout, y: i32, grab: i32) -> usize {
     lay.scrollbar.map_or(lb.top, |sb| {
         lb.at(lay.visible).top_at(sb, lay.thumb_min, y, grab)
     })
 }
 
-/// A row's icon x: after its check box in a checked list.
 fn icon_x(lb: &ListBox, lay: &Layout) -> i32 {
     if lb.checks.is_empty() {
         ICON_X
@@ -524,8 +484,7 @@ fn icon_x(lb: &ListBox, lay: &Layout) -> i32 {
     }
 }
 
-/// A row's label x: a list leaves room for icons only when it is given some, and only a list
-/// given icons widens its icon column with the text.
+/// Only a list given icons leaves room for them and widens that room with the text.
 pub fn text_x<I: Borrow<Canvas>>(lb: &ListBox, lay: &Layout, icons: &[Option<I>]) -> i32 {
     let grown = lay.icon - ICON_SIZE;
     match (lb.checks.is_empty(), icons.is_empty()) {
@@ -540,7 +499,6 @@ fn row_icon<I: Borrow<Canvas>>(icons: &[Option<I>], i: usize) -> Option<&Canvas>
     icons.get(i)?.as_ref().map(Borrow::borrow)
 }
 
-/// Row `i`'s label x: [`text_x`], or past its picture in a spanning row.
 fn row_text_x<I: Borrow<Canvas>>(lb: &ListBox, lay: &Layout, icons: &[Option<I>], i: usize) -> i32 {
     match lb.span(i) {
         1 => text_x(lb, lay, icons),
@@ -548,8 +506,7 @@ fn row_text_x<I: Borrow<Canvas>>(lb: &ListBox, lay: &Layout, icons: &[Option<I>]
     }
 }
 
-/// The width a row's label is cut to at scale `s`, in device px: from its label x to 2 px
-/// short of the rows' right edge, or of the meters' gap in a list with meters.
+/// Device px at scale `s`, 2 px short of the rows' right edge or of the meters' gap.
 fn label_room<I: Borrow<Canvas>>(lb: &ListBox, lay: &Layout, icons: &[Option<I>], s: i32) -> i32 {
     let meter = match lb.meters.is_empty() {
         true => 0,
@@ -558,9 +515,8 @@ fn label_room<I: Borrow<Canvas>>(lb: &ListBox, lay: &Layout, icons: &[Option<I>]
     (lay.inner.width - text_x(lb, lay, icons) - 2 - meter) * s
 }
 
-/// The width a row's label is cut to at scale `s` in device px, and a
-/// [`ListBox::detail_right`] column's (0 for another list): its widest entry, at most half the
-/// label's room, the label ending a gap short of it.
+/// The label's room and a [`ListBox::detail_right`] column's (else 0), device px: the column is as
+/// wide as its widest entry, at most half the room.
 fn label_and_column<I: Borrow<Canvas>>(
     text: &TextRenderer,
     lb: &ListBox,
@@ -580,8 +536,8 @@ fn label_and_column<I: Borrow<Canvas>>(
     }
 }
 
-/// The rows [`draw`] shows (a partly shown last one included) whose labels it cuts to end in
-/// "...": a host shows such a label whole in a tip. `px` and `s` are as [`draw`] takes them.
+/// The rows whose labels [`draw`] cuts, which a host shows whole in a tip. `px` and `s` are as
+/// [`draw`] takes them.
 pub fn cut_rows<I: Borrow<Canvas>>(
     text: &TextRenderer,
     lb: &ListBox,
@@ -605,7 +561,7 @@ pub fn cut_rows<I: Borrow<Canvas>>(
         .collect()
 }
 
-/// Row `i`'s label room at scale `s`: the list's `room`, less a spanning row's wider picture.
+/// The list's `room`, less a spanning row's wider picture.
 fn row_room<I: Borrow<Canvas>>(
     lb: &ListBox,
     lay: &Layout,
@@ -617,8 +573,7 @@ fn row_room<I: Borrow<Canvas>>(
     room - (row_text_x(lb, lay, icons, i) - text_x(lb, lay, icons)) * s
 }
 
-/// Heading row `i` in `row` (device px), clipped to `inner`: its label at the rows' icons, cut
-/// to end in "...", then a rule to the list's edge.
+/// `row` is in device px.
 #[expect(clippy::too_many_arguments)]
 fn draw_heading_row(
     c: &mut Canvas,
@@ -652,9 +607,7 @@ fn draw_heading_row(
     }
 }
 
-/// Draw the box; `icons` is parallel to the items ([`icon_px`] at the scale, or None for
-/// no icon), drawn after the check boxes in a checked list. A label too long for its row ends in
-/// "...", and a partly visible last row is clipped.
+/// `icons` is parallel to the items, at [`icon_px`] times the scale.
 #[expect(clippy::too_many_arguments)]
 pub fn draw<I: Borrow<Canvas>>(
     c: &mut Canvas,
@@ -669,8 +622,7 @@ pub fn draw<I: Borrow<Canvas>>(
     draw_focused(c, text, p, lb, lay, icons, bar, false, px);
 }
 
-/// [`draw`] for a list that may hold the keyboard: with `ring`, the row the keys move from (the
-/// selected one, else the first) carries the focus mark.
+/// With `ring`, the row the keys move from (the selected one, else the first) has the focus mark.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_focused<I: Borrow<Canvas>>(
     c: &mut Canvas,
@@ -702,7 +654,6 @@ pub fn draw_focused<I: Borrow<Canvas>>(
         draw_scrollbar(c, p, sb.scaled(s), lb.top, view, total, bar);
     }
     let inner = lay.inner.scaled(s);
-    // A taller row (grown text) centres its check box and icon down the row.
     let icon_dy = match lb.tall {
         true => (lay.row_h - lay.icon) / 2 * s,
         false => (lay.row_h - lay.icon - 1) / 2 * s,
@@ -725,8 +676,6 @@ pub fn draw_focused<I: Borrow<Canvas>>(
         // A spanning row's one-row parts: its check box, label and detail.
         let ly = y + centred_dy(lb, lay, i) * s;
         let row = Rect::new(inner.x, y, inner.width, rh).intersect(&inner);
-        // A look that boxes its items boxes the selected and the hot row, 1 px in from
-        // either side, under its icon and its text, which stay as they are.
         let mark = Mark {
             selected: lb.enabled && lb.selected == Some(i),
             hot: lb.enabled && lb.hot == Some(i),
@@ -764,7 +713,6 @@ pub fn draw_focused<I: Borrow<Canvas>>(
             c.blit_over_clipped(icon_x, iy, ic, clip);
         }
         let detail = lb.detail.get(i).filter(|d| !d.is_empty());
-        // A tall row's label fills its top half and its detail the half under it.
         let line_h = match lb.tall && detail.is_some() {
             true => lay.row_h / 2 * s,
             false => lay.row_h * s,
@@ -851,12 +799,9 @@ pub fn draw_focused<I: Borrow<Canvas>>(
     }
 }
 
-/// The list box's `access` part: a list with one option per item, the
-/// selected one marked. The list's bounds are the rows shown whole, so a row
-/// scrolled out lies outside them ([`access::row_bounds`]), where a reader can
-/// ask to scroll it in. A heading is a group named by it around its rows. Returns
-/// the node that has the focus when the list does: the selected row, else
-/// the list.
+/// The list's bounds are the rows shown whole, so a row scrolled out lies outside them, where a
+/// reader can scroll it in ([`access::row_bounds`]). A heading is a group around its rows. Returns
+/// the node with the focus when the list has it: the selected row, else the list.
 pub fn access(
     lb: &ListBox,
     lay: &Layout,
@@ -868,7 +813,6 @@ pub fn access(
     access::focusable(&mut n, lb.enabled);
     let id = tree.push(parent, key, n);
     let mut focus = id;
-    // The rows of each heading so far, the heading's node first.
     let mut groups: Vec<Vec<NodeId>> = Vec::new();
     let mut top = Vec::new();
     for (i, item) in lb.items.iter().enumerate() {
@@ -937,11 +881,9 @@ pub(crate) fn span_group(tree: &mut Tree, g: NodeId, under: Vec<NodeId>) {
     }
 }
 
-/// A filter field over a list box, as the launcher and the clipboard
-/// history draw them: `edit` in the sunken `field` as a text input, then
-/// the list at `lay`, the field read as `names.0` and the list as `names.1`. Returns the
-/// highlighted row's node, else the field's: the arrows move the highlight while the
-/// text stays in the field, so a reader follows the row.
+/// A filter field over a list box; `names` are the field's and the list's. Returns the
+/// highlighted row's node, else the field's: the arrows move the highlight while the text stays in
+/// the field, so a reader follows the row.
 #[allow(clippy::too_many_arguments)]
 pub fn access_filtered(
     edit: &crate::textedit::TextEdit,
@@ -1115,8 +1057,7 @@ mod tests {
         assert_eq!(lb.hot, Some(8), "a step inside the view keeps it");
     }
 
-    /// `w` from "Other Programs:" skips the Write above it and scrolls
-    /// Web Browser into view; a second `w`, typed apart, wraps round to Write.
+    /// The second `w`, typed apart, wraps round to Write.
     #[test]
     fn a_letter_jumps_to_the_next_row_starting_with_it() {
         let rows = [
@@ -1227,8 +1168,6 @@ mod tests {
         );
     }
 
-    /// A row's check box takes the icon's place, 3 px in and 2 px down,
-    /// and draws ticked or clear.
     #[test]
     fn checks_draw_flat_before_the_labels() {
         let theme = Theme::default();
@@ -1448,7 +1387,6 @@ mod tests {
                 11,
             );
             let sb = l.scrollbar.expect("ten rows overflow the list");
-            // The up arrow's glyph, inside its button's edges.
             let up = Rect::new(sb.x + 3, sb.y + 3, sb.width - 6, sb.width - 6);
             let track = Rect::new(sb.x, sb.y + sb.width, sb.width, sb.height - 2 * sb.width);
             let inks = |r: Rect, col: Color| {
@@ -1589,9 +1527,6 @@ mod tests {
         crate::pins::check("controls/listbox_glass_detail_on_selection", &got);
     }
 
-    /// A checked list with icons, its detail in a right column: the column's entries end on one
-    /// edge 2 px short of the rows' end in the row's ink, a long label ends short of the column,
-    /// and the list pins in each look at scale 1 and 2.
     #[test]
     fn a_right_detail_lines_up_at_the_rows_end_and_the_labels_stop_short_of_it() {
         use crate::interface::Interface;
@@ -1704,9 +1639,6 @@ mod tests {
         assert!(label >= 0 && column <= (lay.inner.right() - 2 - tx) / 2);
     }
 
-    /// A tall list with meters in each look at scale 1 and 2: 36 px rows with a 32 px icon, the
-    /// label in the top half and the detail in the bottom half, a meter at each row's right end
-    /// that the label's room stops short of.
     #[test]
     fn tall_rows_set_the_detail_under_the_label_and_a_meter_at_the_end() {
         use crate::interface::Interface;
@@ -1800,10 +1732,6 @@ mod tests {
         crate::pins::check("controls/listbox_tall", &got);
     }
 
-    /// Draws a list with icons, plain and with check boxes, in each look at 100-200% text, scale 1
-    /// and 2: the icon column grows with the text, each icon stands whole in its row where the
-    /// layout puts it, the labels' ink stays clear of the icon and its gap, and no line's ink is
-    /// cut. Hashes each list at 200%.
     #[test]
     fn icons_grow_with_the_text_and_labels_clear_them() {
         use crate::interface::Interface;
@@ -1909,7 +1837,7 @@ mod tests {
         crate::pins::check("controls/listbox_icons_200", &hashes);
     }
 
-    /// Rows a, P (3 rows high), b, c, Q (3 high), d, e, f in a box six rows high.
+    /// P and Q are 3 rows high, the box six.
     fn mixed() -> (ListBox, Layout) {
         let mut lb = ListBox::new(
             ["a", "P", "b", "c", "Q", "d", "e", "f"]
@@ -2005,9 +1933,6 @@ mod tests {
         assert_eq!(bounds("d").y0, 2.0 + 3.0 * ROW_H as f64);
     }
 
-    /// Draws a list of text rows and two pictures three rows high in each look at scale 1 and 2:
-    /// each picture stands whole, centred in its cell inside its row, its label in the row's middle
-    /// row past it, and the text rows keep their one-row place. Hashes each list.
     #[test]
     fn tall_rows_draw_their_picture_beside_a_label_centred_down_the_row() {
         use crate::interface::Interface;
@@ -2092,7 +2017,6 @@ mod tests {
         crate::pins::check("controls/listbox_spans", &got);
     }
 
-    /// "(None)", then two headed groups of `n` rows each.
     fn grouped(n: usize) -> ListBox {
         let group = |head: &str| {
             std::iter::once(head.to_string()).chain((0..n).map(move |i| format!("Row {i}")))

@@ -1,6 +1,4 @@
-//! A drive's capacity pie: a disc tipped back so its front edge shows as a band, the used share a
-//! wedge from three o'clock running clockwise across the front, the rest free. Each look gives
-//! its colours ([`Palette`]); the key squares beside the Used and Free rows wear the same.
+//! A drive's capacity pie: a disc tipped back, the used share a wedge clockwise from three o'clock.
 
 use std::f64::consts::TAU;
 
@@ -8,7 +6,7 @@ use crate::raster::Canvas;
 use crate::shape::{CLEAR, draw, ellipse, mix, over, polygon, premul, scale};
 use crate::theme::Color;
 
-/// The pie's size and the depth of its band, design px.
+/// The pie and the depth of its band, design px.
 pub const PIE_W: i32 = 120;
 pub const PIE_H: i32 = 64;
 pub const DEPTH: i32 = 11;
@@ -25,12 +23,12 @@ pub enum Slice {
 pub struct Palette {
     pub used: Color,
     pub free: Color,
-    /// The band under each share, seen edge-on.
+    /// The band under each share.
     pub used_side: Color,
     pub free_side: Color,
-    /// The outline round the pie, its top's front rim and the key squares.
+    /// Round the pie, its top's front rim and the key squares.
     pub edge: Color,
-    /// A light spot on the top and a rounded shade across the band.
+    /// A light spot on the top and a shade across the band.
     pub gloss: bool,
 }
 
@@ -50,15 +48,15 @@ impl Palette {
     }
 }
 
-/// How bright the gloss spot gets at its middle, and how dark the band's ends turn.
+/// The gloss spot at its middle, and the band's ends.
 const SPOT: f64 = 0.45;
 const BAND_SHADE: f64 = 0.35;
 
-/// The thinnest share drawn, so a drive with anything used, or anything free, shows it: about a
-/// design px of rim at three o'clock.
+/// The thinnest share drawn, so a drive with anything used, or free, shows it: about a design px of
+/// rim.
 pub const MIN_SHARE: f64 = 2.0 / (TAU * (PIE_H - DEPTH) as f64);
 
-/// The share drawn for `used`: 0 to 1, a sliver widened to [`MIN_SHARE`].
+/// 0 to 1, a sliver widened to [`MIN_SHARE`].
 fn shown_share(used: f64) -> f64 {
     match used {
         u if !u.is_finite() || u <= 0.0 => 0.0,
@@ -67,8 +65,8 @@ fn shown_share(used: f64) -> f64 {
     }
 }
 
-/// The used wedge on the top face, in device px: from the centre along three o'clock, round the
-/// rim clockwise to `used`, past the rim so the top's own edge cuts it.
+/// The used wedge on the top face, in device px, reaching past the rim so the top's own edge cuts
+/// it.
 fn wedge(used: f64, (cx, cy): (f64, f64), (rx, ry): (f64, f64)) -> Vec<(f64, f64)> {
     let steps = (used * 96.0).ceil().max(1.0) as usize;
     let out = 1.0 + 2.0 / rx.min(ry);
@@ -80,9 +78,7 @@ fn wedge(used: f64, (cx, cy): (f64, f64), (rx, ry): (f64, f64)) -> Vec<(f64, f64
     std::iter::once((cx, cy)).chain(rim).collect()
 }
 
-/// The pie with `used` (0 to 1) of it taken, `PIE_W` x `PIE_H` design px at `d` device px per
-/// design px. Outside the pie the canvas is clear. The shares meet in anti-aliased edges, and a
-/// share thinner than [`MIN_SHARE`] is drawn that wide.
+/// `used` runs 0 to 1, `d` is device px per design px; the canvas is clear outside the pie.
 pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
     let k = f64::from(d);
     let used = shown_share(used);
@@ -95,8 +91,7 @@ pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
     let ry = (h - depth) / 2.0;
     let (top_y, bottom_y) = (ry, ry + depth);
     let wedge = wedge(used, (cx, top_y), (rx, ry));
-    // The band shows the front half, from three o'clock (turn 0) to nine (turn 1/2): the used
-    // share covers it right of where its wedge meets the front rim.
+    // The band shows the front half only: turn 0 (three o'clock) to 1/2 (nine).
     let split = cx + rx * (TAU * used.min(0.5)).cos();
     let solid = |c: Color| premul(c, 255);
     let blend = |c: fn(&Palette, Slice) -> Color, share: f64| {
@@ -158,8 +153,7 @@ pub fn paint(used: f64, pal: &Palette, d: i32) -> Canvas {
     })
 }
 
-/// A key square for `slice`, `KEY` design px a side at `d`: its share's colour inside a one
-/// design px edge.
+/// `slice`'s colour inside a one design px edge.
 pub fn paint_key(slice: Slice, pal: &Palette, d: i32) -> Canvas {
     let inner = (d, KEY * d - d);
     draw(KEY, KEY, d, |x, y| {

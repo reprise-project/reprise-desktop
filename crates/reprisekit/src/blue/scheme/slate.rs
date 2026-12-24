@@ -1,5 +1,3 @@
-//! Slate: Blue's slate scheme as named colours and metrics.
-
 use super::*;
 use crate::theme::Color;
 

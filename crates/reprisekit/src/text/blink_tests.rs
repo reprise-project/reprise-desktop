@@ -9,8 +9,8 @@ use crate::textedit::{Caret, TextEdit};
 
 const SIZE: (u32, u32) = (160, 40);
 
-/// Draws the caret shown, then blinks it off and on again in the rect it reported, each time as
-/// a whole new frame draws it.
+/// Blinks the caret off and on in the rect it reported; each step must look as a whole new frame
+/// does.
 fn blinks_in_place(what: &str, target: Target, draw: impl Fn(&mut Canvas, Caret)) {
     let whole = |caret| {
         let mut c = Canvas::with_target(SIZE.0, SIZE.1, target);
@@ -57,7 +57,7 @@ const TEXTS: [&str; 5] = [
     "ab שלום cd",
 ];
 
-/// Every caret and selection of a few chars in `text`, as (anchor, caret).
+/// Every caret and short selection in `text`, as (anchor, caret).
 fn spots(text: &str) -> Vec<(usize, usize)> {
     let mut at: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
     at.push(text.len());

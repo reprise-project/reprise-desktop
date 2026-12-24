@@ -1,32 +1,10 @@
-//! The Volume Control window's body: one column per line of the mixer,
-//! side by side. The host picks the lines: the output device and each
-//! program playing sound, or each recording device.
+//! The Volume Control window's body: one column per line, side by side. The host picks the lines
+//! (the output device and each program playing sound, or each recording device), hands them over
+//! with [`Mixer::sync`] and acts on the [`Event`]s at once.
 //!
-//! The body is 225 px tall under an etched line. The output device's column
-//! (with Mute all) is 135 px wide, every other 105. Each column stacks the
-//! title, Balance trackbar between two speakers, vertical Volume trackbar and
-//! a check box; the metrics are the consts below. A program's line with two
-//! outputs or more to pick from ends in an output combo ("Default", then each
-//! output) whose list opens above it, and the body grows by its row. With
-//! Advanced Controls on, the first column gets an Advanced button under that
-//! row and the body grows again. Columns that do not fit scroll a column at a
-//! time on a scrollbar along the bottom.
-//!
-//! A line with no left and right to balance (a mono node) has its
-//! Balance slider greyed at the centre; a line with no device behind it
-//! greys whole.
-//!
-//! Glass lays the same parts out its own way: the output device's column in
-//! a Device group box, the programs' in an Applications one (recording
-//! devices in a Devices one), every column 96 px wide. A column stacks the
-//! line's 32 px icon, its title wrapped on two rows (cut with "..." past
-//! them), the Balance trackbar between its speakers, the vertical Volume
-//! trackbar with a peak meter beside it, and a speaker button that mutes
-//! (Select stays a check box, with no meter). The labels go; the metrics
-//! are the `G_` consts.
-//!
-//! The host owns the devices and the writes: it hands the mixer its
-//! [`Line`]s with [`Mixer::sync`] and acts on the [`Event`]s at once.
+//! A program's line with two outputs or more ends in an output combo, whose list opens above it.
+//! Columns that do not fit scroll a column at a time. Glass lays the same parts out its own way:
+//! group boxes, line icons, peak meters and mute buttons, without the labels (the `G_` consts).
 
 use std::collections::BTreeMap;
 
@@ -52,30 +30,27 @@ use crate::theme::{TextUnits, Theme};
 use crate::trackbar::{self, TrackBar};
 use accesskit::{NodeId, Role};
 
-/// Volume positions: 0 to 60, a tick every tenth.
+/// Volume positions.
 pub const STEPS: usize = 61;
 /// A [`Line::boost`] line's volume positions: on to 90, 150 %, shaded past 60.
 pub const BOOST_STEPS: usize = 91;
 /// Balance positions: 0 (left only) to 20 (right only), centred at 10.
 pub const BALANCE_STEPS: usize = 21;
 pub const BALANCE_CENTRE: usize = 10;
-/// The output device's column.
 pub const DEVICE_W: i32 = 135;
 /// Any other column: its slot and its controls.
 pub const COL_W: i32 = SLOT + 100;
-/// Before a column other than the device's: 2 px clear, the 2 px etched
-/// line, 1 px clear.
+/// Holds the etched separator before a column.
 const SLOT: i32 = 5;
 const SEP_X: i32 = 2;
-/// Where the separators start: the device column's, and the others'.
+/// The separators' tops.
 const DEVICE_SEP_Y: i32 = 2;
 const SEP_Y: i32 = 41;
 /// The least width a window over the body keeps.
 pub const MIN_W: i32 = 106;
 /// The text starts this far into a column's controls.
 const PAD: i32 = 6;
-/// The sliders' channels centre on the line half a pixel right of this
-/// many px into the controls: the device column's, and the others'.
+/// The sliders' channels centre half a pixel right of this many px into the controls.
 const DEVICE_MID: i32 = 67;
 const MID: i32 = 50;
 const ROW_H: i32 = 13;
@@ -87,8 +62,7 @@ const UNDERLINE_W: i32 = 121;
 const BALANCE_LABEL_Y: i32 = 41;
 const BALANCE_Y: i32 = 59;
 const BALANCE_W: i32 = 44;
-/// The speakers at the balance trackbar's ends, their gap to its channel
-/// and their drop below its top.
+/// The speakers' edge, their gap to the balance channel and their drop below its top.
 const SPEAKER: i32 = 16;
 const SPEAKER_GAP: i32 = 8;
 const SPEAKER_Y: i32 = 1;
@@ -102,36 +76,29 @@ const CHANNEL_W: i32 = 4;
 /// the body's bottom.
 const CHECK_GAP: i32 = 11;
 const BOTTOM: i32 = 9;
-/// Between the check row and the Advanced button, the button, and what
-/// the button's row adds to the body.
 const ADVANCED_GAP: i32 = 8;
 const ADVANCED_W: i32 = 83;
 const ADVANCED_H: i32 = 23;
 const ADVANCED_ROW: i32 = 27;
-/// An output combo: its field's height and inset from the column's sides, the rows its open
-/// list shows, and what its row adds to the body (it sits `ADVANCED_GAP` under the check row).
+/// The combo sits `ADVANCED_GAP` under the check row.
 const OUTPUT_H: i32 = 21;
 const OUTPUT_INSET: i32 = 4;
 const OUTPUT_ROWS: usize = 8;
 const OUTPUT_ROW: i32 = ADVANCED_GAP + OUTPUT_H + 5 - BOTTOM;
-/// A focus ring sits this far outside the label it marks, and takes
-/// this many rows more under it.
+/// How far a focus ring sits outside its label, and the rows more it takes under it.
 const RING_PAD: i32 = 1;
 const RING_BELOW: i32 = 1;
 
-/// Glass: the body's margin left and right, a column, and the room after the device's column
-/// for its group's edge and the next group's.
+/// Glass: the body's side margin, a column, and the room between the device's group and the next.
 const G_INSET: i32 = 8;
 const G_COL_W: i32 = 96;
 const G_GROUP_GAP: i32 = 16;
-/// A group box's frame from the body's top, its label above that, and the frame's reach out from
-/// the columns it holds.
+/// A group box's frame and label from the body's top, and the frame's reach past its columns.
 const G_GROUP_Y: i32 = 8;
 const G_LABEL_Y: i32 = 2;
 const G_LABEL_X: i32 = 9;
 const G_GROUP_PAD: i32 = 6;
-/// A column's top from the body's top, then from that top: the icon, the title's two rows, the
-/// balance trackbar and the volume trackbar.
+/// A column's top from the body's top, then its parts' from there.
 const G_TOP: i32 = 20;
 const G_ICON: i32 = 32;
 const G_NAME_Y: i32 = 38;
@@ -139,9 +106,8 @@ const G_NAME_PAD: i32 = 4;
 const G_BALANCE_Y: i32 = 70;
 const G_TRACK_Y: i32 = 98;
 const G_TRACK_H: i32 = 100;
-/// The peak meter's gap right of the volume trackbar.
+/// To the volume trackbar.
 const G_METER_GAP: i32 = 2;
-/// The mute button under the volume trackbar, its glyph, and the body under it.
 const G_MUTE_GAP: i32 = 8;
 const G_MUTE_W: i32 = 30;
 const G_MUTE_H: i32 = 26;
@@ -161,7 +127,7 @@ pub fn advanced() -> String {
 pub fn default() -> String {
     tr!("mixer-default")
 }
-/// Glass's group boxes: the output device's, the programs', the recording devices'.
+/// The label of a Glass group box.
 pub fn group(check: Check) -> String {
     match check {
         Check::MuteAll => tr!("mixer-group-device"),
@@ -170,14 +136,12 @@ pub fn group(check: Check) -> String {
     }
 }
 
-/// What a column's check box stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Check {
     /// The output device's mute, which silences every program.
     MuteAll,
-    /// A program's own mute.
     Mute,
-    /// The recording device's pick: the one programs record from.
+    /// The one device programs record from.
     Select,
 }
 
@@ -191,16 +155,14 @@ impl Check {
     }
 }
 
-/// One line as the host hands it over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
-    /// What the host knows the line by; [`Event`]s carry it.
+    /// What the host knows the line by.
     pub key: String,
     pub title: String,
     /// The volume position, 0 to `STEPS - 1`, or to `BOOST_STEPS - 1` with `boost`.
     pub volume: usize,
-    /// The balance position, 0 to `BALANCE_STEPS - 1`; `None` for a line
-    /// with nothing to balance.
+    /// Below [`BALANCE_STEPS`]; `None` for a line with nothing to balance.
     pub balance: Option<usize>,
     pub check: Check,
     pub checked: bool,
@@ -208,11 +170,11 @@ pub struct Line {
     pub live: bool,
     /// The volume may go past 100 %.
     pub boost: bool,
-    /// A program's output pick; a combo shows with two outputs or more.
+    /// A combo shows with two outputs or more.
     pub output: Option<Route>,
 }
 
-/// The outputs a program's line picks from, and the one it plays to.
+/// The outputs a program's line picks from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Route {
     pub outputs: Vec<String>,
@@ -221,7 +183,6 @@ pub struct Route {
 }
 
 impl Route {
-    /// The combo's rows, [`DEFAULT`] first, and its pick among them.
     fn rows(&self) -> (Vec<String>, Option<usize>) {
         let rows = std::iter::once(default().to_string())
             .chain(self.outputs.iter().cloned())
@@ -235,7 +196,6 @@ impl Route {
     }
 }
 
-/// One column's state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Column {
     pub key: String,
@@ -246,7 +206,6 @@ pub struct Column {
     pub checked: bool,
     pub live: bool,
     pub route: Option<Route>,
-    /// The output combo `route` shows.
     pub output: Option<Combo>,
 }
 
@@ -274,7 +233,7 @@ impl Column {
     }
 }
 
-/// What the keyboard is on. Column parts carry the column's index.
+/// Column parts carry the column's index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Balance(usize),
@@ -301,26 +260,21 @@ pub enum Event {
     Redraw,
     /// Line `.0`'s volume trackbar moved to this position.
     Volume(String, usize),
-    /// Line `.0`'s balance trackbar moved to this position.
     Balance(String, usize),
     /// Line `.0`'s check box flipped to this.
     Check(String, bool),
-    /// The Advanced button was pressed.
     Advanced,
-    /// Line `.0` moves to this output, an index into its [`Route::outputs`]; `None` follows the
-    /// default.
+    /// A line's key and an index into its [`Route::outputs`]; `None` follows the default.
     Output(String, Option<usize>),
 }
 
 pub struct Mixer {
     pub columns: Vec<Column>,
-    /// The host's speaker icon ([`speaker_px`], facing right) for the balance
-    /// trackbar's ends; `None` leaves them empty.
+    /// The host's icon ([`speaker_px`], facing right) for the balance trackbar's ends.
     pub speaker: Option<Canvas>,
     /// Glass: each line's 32 px icon, by [`Line::key`].
     pub icons: BTreeMap<String, Canvas>,
-    /// Glass: each metered line's peak level (0 to 1), by [`Line::key`]; a line without one
-    /// shows no meter.
+    /// Glass: peak levels (0 to 1) by [`Line::key`]; a line without one shows no meter.
     pub levels: BTreeMap<String, f64>,
     /// Advanced Controls is on: the first column has its button.
     pub advanced: bool,
@@ -333,14 +287,13 @@ pub struct Mixer {
     hover: Hover,
 }
 
-/// Where one column's parts go.
 #[derive(Clone, Debug)]
 pub struct ColumnLayout {
     /// The column's controls, less its slot, down to the scrollbar.
     pub rect: Rect,
-    /// Glass: the line's icon.
+    /// Glass only.
     pub icon: Option<Rect>,
-    /// One text row; two under Glass, which wraps the title.
+    /// One text row, two under Glass.
     pub title: Rect,
     /// The etched line under the output device's title.
     pub underline: Option<Rect>,
@@ -350,17 +303,15 @@ pub struct ColumnLayout {
     pub speakers: [Rect; 2],
     pub volume_label: Rect,
     pub volume: trackbar::Layout,
-    /// The check box, or under Glass a Mute or Mute all line's speaker button; `check_label`
-    /// is then the button too.
+    /// The check box, or a speaker button under Glass; `check_label` is then the button too.
     pub check: Rect,
     pub check_label: Rect,
     /// Whether the check is a speaker button.
     pub button: bool,
-    /// Glass: the peak meter right of the volume trackbar.
+    /// Glass only.
     pub meter: Option<Rect>,
-    /// The output combo, its list above it.
     pub output: Option<combo::Layout>,
-    /// The etched line in its slot; `None` on the first column shown.
+    /// `None` on the first column shown.
     pub separator: Option<Rect>,
 }
 
@@ -384,14 +335,12 @@ pub struct Layout {
     pub view: Rect,
     /// The etched line the titles of the columns but the device's share.
     pub title_line: Option<Rect>,
-    /// The first column's Advanced button, when it shows.
     pub advanced: Option<Rect>,
     /// How many columns fit side by side.
     pub shown: usize,
-    /// Glass's group boxes, left to right.
+    /// Glass only.
     pub groups: Vec<Group>,
     pub bar: Option<Rect>,
-    /// The look's shortest scrollbar thumb.
     pub bar_thumb_min: i32,
 }
 
@@ -410,16 +359,13 @@ pub enum Hit {
     Outside,
 }
 
-/// The layout's lengths at the text size: the columns, their text rows, the channels, the
-/// Advanced button and Glass's mute button with its speaker grow with the text, and the thumbs
-/// and the balance speakers by their whole multiple; the slots, the etched lines and the
-/// channel's width keep their size. The check box and the scrollbar come from
-/// [`Theme::controls`].
+/// The layout's lengths at the text size. The thumbs and the balance speakers grow by its whole
+/// multiple; the slots, the etched lines and the channel's width keep their size.
 #[derive(Clone, Copy, Debug)]
 struct Dims {
     u: TextUnits,
     glass: bool,
-    /// The body's margin left and right of the columns.
+    /// The body's side margin.
     inset: i32,
     /// Glass: where the columns start under the body's top.
     top: i32,
@@ -442,7 +388,7 @@ struct Dims {
     track_h: i32,
     min_track_h: i32,
     check_gap: i32,
-    /// The check row's height: a text row, or Glass's mute button.
+    /// A text row, or Glass's mute button.
     check_h: i32,
     body_h: i32,
     advanced_gap: i32,
@@ -524,8 +470,7 @@ impl Dims {
         }
     }
 
-    /// Under the check rows: the output combos' row when a column has one, then the Advanced
-    /// button's when it shows.
+    /// The rows under the check boxes.
     fn below(&self, advanced: bool, outputs: bool) -> i32 {
         i32::from(outputs) * self.output_row + i32::from(advanced) * self.advanced_row
     }
@@ -540,30 +485,25 @@ impl Dims {
     }
 }
 
-/// Whether a column is the output device's, which has its own width.
 fn is_device(c: &Column) -> bool {
     c.check == Check::MuteAll
 }
 
-/// The body width under `theme` that shows the output device's column (with `device`) and
-/// `others` more side by side, and at least [`min_width`].
+/// The body width with the device's column when `device` and `others` more.
 fn width(device: bool, others: usize, d: &Dims) -> i32 {
     (2 * d.inset + i32::from(device) * d.device_w + others as i32 * d.col_w).max(d.min_w)
 }
 
-/// The least width a window over the body keeps under `theme`.
 pub fn min_width(theme: &Theme) -> i32 {
     Dims::new(theme).min_w
 }
 
-/// Whether a column shows an output combo, which adds its row to the body.
 fn has_outputs(m: &Mixer) -> bool {
     m.columns.iter().any(|c| c.output.is_some())
 }
 
-/// Column `col`'s parts, its controls from `x` in a body from `y`, the
-/// volume channel `track_h` tall and the column `h` tall. An output list
-/// opens above its combo inside `body`.
+/// The controls start at `x` in a body from `y`; the output list opens above its combo inside
+/// `body`.
 #[expect(clippy::too_many_arguments)]
 fn column_layout(
     col: &Column,
@@ -637,7 +577,7 @@ fn column_layout(
     }
 }
 
-/// The meter `col` shows at `level`: greyed while its line is muted or has no device.
+/// Greyed while the line is muted or has no device.
 fn column_meter(col: &Column, cl: &ColumnLayout, level: f64) -> PeakMeter {
     PeakMeter {
         level,
@@ -646,13 +586,12 @@ fn column_meter(col: &Column, cl: &ColumnLayout, level: f64) -> PeakMeter {
     }
 }
 
-/// A Glass column icon's edge at the text size `u`, which the host loads the icons at.
+/// The edge the host loads a Glass column's icon at.
 pub fn icon_px(u: TextUnits) -> i32 {
     u.icon(G_ICON)
 }
 
-/// The balance speakers' edge at the text size `u`, which the host loads the speaker at: they
-/// grow by the thumbs' whole multiple.
+/// The edge the host loads the balance speaker at.
 pub fn speaker_px(u: TextUnits) -> i32 {
     u.small() * SPEAKER
 }
@@ -667,8 +606,7 @@ fn speakers(x: i32, y: i32, w: i32, k: i32) -> [Rect; 2] {
     ]
 }
 
-/// [`column_layout`] under Glass: icon, two title rows, balance, volume with the meter beside it,
-/// then the mute button (or Select's check box), centred in the column.
+/// [`column_layout`] under Glass.
 #[expect(clippy::too_many_arguments)]
 fn glass_column_layout(
     col: &Column,
@@ -762,8 +700,7 @@ fn fitting(m: &Mixer, d: &Dims, first: usize, w: i32) -> usize {
     n.max(1)
 }
 
-/// The first column shown when the last one is: as far right as the
-/// columns scroll.
+/// The first column shown when scrolled all the way right.
 fn last_first_at(m: &Mixer, d: &Dims, w: i32) -> usize {
     let mut used = 0;
     let mut first = m.columns.len();
@@ -777,7 +714,6 @@ fn last_first_at(m: &Mixer, d: &Dims, w: i32) -> usize {
     first
 }
 
-/// Lay the mixer out in `body`, grown by the theme's text units.
 pub fn layout(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect) -> Layout {
     let text = text.dialog(DialogFont::ShellDlg);
     let px = theme.fonts.size_px;
@@ -967,10 +903,7 @@ pub fn hit(m: &Mixer, lay: &Layout, x: i32, y: i32) -> Hit {
     Hit::Body
 }
 
-/// The body: the face, the line along its top, each shown column with
-/// its separator, the title lines, the Advanced button and the
-/// scrollbar, then an open output list over them. The focus ring shows
-/// once a key was pressed.
+/// An open output list lies over the columns.
 pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: &Layout) {
     m.hover.styled.set(theme.look.lights_pointer());
     let text = text.dialog(DialogFont::ShellDlg);
@@ -1058,8 +991,6 @@ impl Layout {
     }
 }
 
-/// The focus ring round a balance trackbar: 8 px out from its channel's
-/// ends, from 2 px over the thumb to the ticks' last row.
 fn balance_ring(t: &trackbar::Layout) -> Rect {
     Rect::new(
         t.channel.x - 8,
@@ -1069,8 +1000,6 @@ fn balance_ring(t: &trackbar::Layout) -> Rect {
     )
 }
 
-/// The focus ring round a volume trackbar: 8 px over and under its
-/// channel, from 5 px left of the ticks to 9 px right of them.
 fn volume_ring(t: &trackbar::Layout) -> Rect {
     Rect::new(
         t.bounds.x - 5,
@@ -1080,14 +1009,12 @@ fn volume_ring(t: &trackbar::Layout) -> Rect {
     )
 }
 
-/// The focus ring round a check box's label.
 fn check_ring(label: Rect) -> Rect {
     let r = label.inset(-RING_PAD);
     Rect::new(r.x, r.y, r.width, r.height + RING_BELOW)
 }
 
-/// Glass's title rows for `title` `w` px wide: wrapped on two, each cut with "..." to fit, and
-/// whether anything of the title is left out.
+/// Glass's two title rows, each cut to fit, and whether anything of the title is left out.
 fn title_lines(text: &TextRenderer, title: &str, w: i32, px: u32) -> (Vec<Cut<'static>>, bool) {
     let text = text.lang_of(title);
     let whole = wrap(text, title, w, px);
@@ -1102,8 +1029,7 @@ fn title_lines(text: &TextRenderer, title: &str, w: i32, px: u32) -> (Vec<Cut<'s
     (lines, cut)
 }
 
-/// The whole title of the column whose title rows hold (`x`, `y`), when it is cut to fit: the
-/// host shows it in a tip once the pointer rests there. `None` elsewhere and while an output list
+/// The whole title under (`x`, `y`) when it is cut, for the host's tip; `None` while an output list
 /// is open.
 pub fn cut_title(
     m: &Mixer,
@@ -1128,7 +1054,6 @@ pub fn cut_title(
     cut.then(|| (i, col.title.clone()))
 }
 
-/// A label in its column, greyed with `live` off.
 #[expect(clippy::too_many_arguments)]
 fn column_label(
     c: &mut Canvas,
@@ -1147,10 +1072,7 @@ fn column_label(
     }
 }
 
-/// Column `i`: its separator, its title cut to the column (and the
-/// device's line under it), the two labelled trackbars, the check row,
-/// and the focus ring on whichever part has the focus. `row` is the title cut to one row, for
-/// a column without an icon.
+/// `row` is the title cut to one row, for a column without an icon.
 #[expect(clippy::too_many_arguments)]
 fn draw_column(
     c: &mut Canvas,
@@ -1178,8 +1100,7 @@ fn draw_column(
             false => c.blit_over_faded(x, y, icon, 1, 2),
         }
     }
-    // A line's title is plain text: an `&` in a program's name is no
-    // access key.
+    // An `&` in a program's name is no access key.
     let (lines, align) = match cl.icon {
         Some(_) => (
             title_lines(text, &col.title, cl.title.width, px).0,
@@ -1331,7 +1252,7 @@ impl Mixer {
         }
     }
 
-    /// The body size under `theme` that shows every column side by side.
+    /// The body size that shows every column.
     pub fn size(&self, theme: &Theme) -> (i32, i32) {
         let d = Dims::new(theme);
         let device = self.columns.first().is_some_and(is_device);
@@ -1342,14 +1263,13 @@ impl Mixer {
         )
     }
 
-    /// [`Mixer::size`]'s height with the volume trackbars at their shortest: a body shorter
-    /// than this scrolls down.
+    /// With the volume trackbars at their shortest; a shorter body scrolls down.
     pub fn min_height(&self, theme: &Theme) -> i32 {
         let d = Dims::new(theme);
         self.size(theme).1 - (d.track_h - d.min_track_h)
     }
 
-    /// The focused control's rect in `lay`, None for one scrolled out of view or not shown.
+    /// None for a control scrolled out of view or not shown.
     pub fn focus_rect(&self, lay: &Layout) -> Option<Rect> {
         let lay = self.current(lay);
         let col = |i: usize| lay.columns.get(i).and_then(Option::as_ref);
@@ -1362,17 +1282,13 @@ impl Mixer {
         }
     }
 
-    /// Column `i`'s output combo, when it has one.
     fn output(&self, i: usize) -> Option<&Combo> {
         self.columns.get(i)?.output.as_ref()
     }
 
-    /// Take the lines from the host. Columns are matched by key: one that
-    /// stays keeps its focus, light and drag wherever it moved to; one
-    /// that left takes the focus to the first column and ends its drag.
-    /// A held thumb keeps its own position: the device lags the writes
-    /// the drag makes. A part that moves to or from under a resting
-    /// pointer turns hot or cold; `Redraw` when that shows.
+    /// Columns are matched by key: one that stays keeps its focus, light and drag wherever it moved
+    /// to. A held thumb keeps its own position, as the device lags the writes the drag makes.
+    /// `Redraw` when a part turned hot or cold under a resting pointer.
     pub fn sync(&mut self, lay: &Layout, lines: &[Line]) -> Event {
         let mut columns: Vec<Column> = lines.iter().map(Column::new).collect();
         let held: Option<(usize, Bar<Column>)> = match self.ptr.held() {
@@ -1406,7 +1322,6 @@ impl Mixer {
         self.synced(lay)
     }
 
-    /// Show or hide the Advanced button.
     pub fn set_advanced(&mut self, on: bool) {
         self.advanced = on;
         if !on && self.focus == Focus::Advanced {
@@ -1418,18 +1333,15 @@ impl Mixer {
         });
     }
 
-    /// Whether the Advanced button shows and takes presses: Advanced
-    /// Controls is on and the first column is live.
+    /// The button follows the first column's device.
     fn advanced_live(&self) -> bool {
         self.advanced && self.first_live()
     }
 
-    /// Whether the first column is live, which the Advanced button follows.
     fn first_live(&self) -> bool {
         self.columns.first().is_some_and(|c| c.live)
     }
 
-    /// Whether a thumb is held.
     pub fn dragging(&self) -> bool {
         matches!(self.ptr.held(), Some(Part::Volume(_) | Part::Balance(_)))
     }
@@ -1456,8 +1368,7 @@ impl Mixer {
         }
     }
 
-    /// Flip column `i`'s check box. A picked Select stays picked: another
-    /// line's Select is what moves the pick.
+    /// A picked Select stays picked: another line's Select moves the pick.
     fn flip(&mut self, i: usize) -> Event {
         let Some(c) = self.columns.get_mut(i) else {
             return Event::None;
@@ -1477,8 +1388,7 @@ impl Mixer {
         Event::Check(key, on)
     }
 
-    /// A reader's Focus on the control at (`x`, `y`): it takes the keyboard as Tab gives it,
-    /// with its focus ring shown, without sliding, flipping or pressing it.
+    /// A reader's Focus: as Tab gives it, with the focus ring, without acting on the control.
     pub fn focus_at(&mut self, lay: &Layout, x: i32, y: i32) -> Event {
         let lay = &self.current(lay);
         let f = match hit(self, lay, x, y) {
@@ -1492,8 +1402,7 @@ impl Mixer {
         self.focus_to(f)
     }
 
-    /// A reader's ScrollIntoView on column `i`: the columns scroll until it shows, the focus
-    /// staying where it is.
+    /// A reader's ScrollIntoView; the focus stays where it is.
     pub fn reveal(&mut self, lay: &Layout, i: usize) -> Event {
         if i >= self.columns.len() {
             return Event::None;
@@ -1507,11 +1416,9 @@ impl Mixer {
         Event::Redraw
     }
 
-    /// The left button went down at (`x`, `y`). A thumb is held, and the
-    /// channel either side of it steps it one position that way; the
-    /// focus moves to the part pressed. A check box or the Advanced
-    /// button acts at the release; an output combo opens its list. With a
-    /// list open, a press on it acts there and any other press closes it.
+    /// A press on a trackbar's channel steps its thumb one position that way. A check box or the
+    /// Advanced button acts at the release. With an output list open, a press off it only closes
+    /// it.
     pub fn press(&mut self, lay: &Layout, x: i32, y: i32) -> Event {
         let lay = &self.current(lay);
         self.hover.point = Some((x, y));
@@ -1561,8 +1468,7 @@ impl Mixer {
         }
     }
 
-    /// The pointer moved: a held thumb follows it, and the held scrollbar
-    /// thumb scrolls the columns.
+    /// A held thumb, a trackbar's or the scrollbar's, follows the pointer.
     pub fn motion(&mut self, lay: &Layout, x: i32, y: i32) -> Event {
         self.hover.point = Some((x, y));
         let shown = |i: usize| lay.columns.get(i).and_then(Option::as_ref);
@@ -1591,8 +1497,7 @@ impl Mixer {
         }
     }
 
-    /// The button came up: on the check box it held, the box flips; on
-    /// the Advanced button, it is pressed.
+    /// Flips the check box it held, or presses the Advanced button.
     pub fn release(&mut self) -> Event {
         let before = self.ptr.lit();
         match self.ptr.release() {
@@ -1608,9 +1513,8 @@ impl Mixer {
         self.lit(changed)
     }
 
-    /// The wheel turned `rows` rows at (`x`, `y`): over an open list it
-    /// scrolls it, over the scrollbar a column per notch; over a column it
-    /// steps that column's volume a position per notch (down is quieter).
+    /// Over an open list it scrolls it, over the scrollbar the columns; over a column it steps the
+    /// volume a position per notch (down is quieter).
     pub fn scroll(&mut self, lay: &Layout, x: i32, y: i32, rows: i32) -> Event {
         if let Some(ev) = self.scroll_list(lay, x, y, rows) {
             return ev;
@@ -1639,14 +1543,9 @@ impl Mixer {
         }
     }
 
-    /// Tab and Shift+Tab walk the focus order. On a volume trackbar Up /
-    /// Right, Page Up and Home make it louder, Down / Left, Page Down and
-    /// End quieter; on a balance trackbar Left / Up, Page Up and Home move
-    /// it left, the others right. Space flips the focused check box and
-    /// presses the focused Advanced button, as Enter does on it. On an
-    /// output combo the arrows pick and F4 or Alt+Down opens the list; with a
-    /// list open every key goes to it. A key on a column scrolled out of view
-    /// scrolls it back first.
+    /// On a volume trackbar Up, Right, Page Up and Home make it louder; on a balance trackbar Left,
+    /// Up, Page Up and Home move it left. F4 or Alt+Down opens an output combo, whose open list
+    /// takes every key. A key on a column scrolled out of view scrolls it back first.
     pub fn key(&mut self, lay: &Layout, key: form::Key) -> Event {
         use form::Key as K;
         let reveal = !matches!(key, K::Tab { .. });
@@ -1680,10 +1579,8 @@ impl Mixer {
         })
     }
 
-    /// The mixer's `access` part: a scroll view over the columns holding a group per column
-    /// named by its title (one scrolled out lies beyond the view), each with the Balance and
-    /// Volume sliders, their labels, the check box and the output combo; then the Advanced
-    /// button. Returns the focused node, or `parent` when there are no columns.
+    /// A scroll view holding a group per column, one scrolled out lying beyond the view. Returns
+    /// the focused node, or `parent` when there are no columns.
     pub fn access(
         &self,
         lay: &Layout,
@@ -1795,7 +1692,7 @@ impl columns::Column for Column {
 impl Strip for Mixer {
     type Part = Part;
     type Focus = Focus;
-    /// A column's output combo, by the column's index.
+    /// The column's index.
     type Pick = usize;
     type Layout = Layout;
     type Event = Event;
@@ -1887,8 +1784,7 @@ impl Strip for Mixer {
         Event::Output(self.columns[i].key.clone(), row.checked_sub(1))
     }
 
-    /// Each live column's balance (when it has one), volume, check box and output combo (when
-    /// it has one), the Advanced button after the first column's.
+    /// The live columns' controls, the Advanced button after the first column's.
     fn focus_order(&self) -> Vec<Focus> {
         let mut v = Vec::new();
         for (i, c) in self.columns.iter().enumerate() {
@@ -1920,7 +1816,7 @@ impl Strip for Mixer {
     }
 }
 
-/// The balance position a balance of -1 to 1 sits at.
+/// `b` is -1 to 1.
 pub fn balance_pos(b: f64) -> usize {
     let half = BALANCE_CENTRE as f64;
     (half + b * half)
@@ -1928,7 +1824,7 @@ pub fn balance_pos(b: f64) -> usize {
         .clamp(0.0, (BALANCE_STEPS - 1) as f64) as usize
 }
 
-/// The balance, -1 to 1, of a balance position.
+/// -1 to 1.
 pub fn balance_of(pos: usize) -> f64 {
     let half = BALANCE_CENTRE as f64;
     ((pos as f64 - half) / half).clamp(-1.0, 1.0)

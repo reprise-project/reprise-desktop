@@ -1,5 +1,4 @@
-//! The desktop widgets in each look: the analog and digital clock, the month calendar and the
-//! system meter's bars and graph, written to `target/reprisekit-gallery-desk-widgets@<scale>.png`.
+//! The desktop widgets in each look.
 
 use crate::interfaces::theme_for;
 use reprisekit::controls::calendar::Calendar;

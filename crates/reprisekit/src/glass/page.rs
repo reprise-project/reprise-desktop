@@ -1,6 +1,3 @@
-//! The inks of Glass's settings pages and panel links ([`PageInks::LIGHT`]); dark Glass remaps
-//! each, and its links are 66B2FF lightening to 99CCFF under the pointer.
-
 use crate::glass::Mode;
 use crate::glass::dark::remap_color;
 use crate::style::PageInks;

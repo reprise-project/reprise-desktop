@@ -1,16 +1,13 @@
-//! Printing Preferences: the two-sided printing, colour and quality one print job asks for, from
-//! the choices a printer reports ([`Options`]). Each starts at the printer's default, and only a
-//! choice moved off it goes with the job ([`Prefs::changes`]). The paper stays with Page Setup,
-//! which lays the pages out on it. Device Settings in the Printers folder offers these and the
-//! paper as the printer's defaults.
+//! Printing Preferences: the two-sided printing, colour and quality one print job asks for. Each
+//! starts at the printer's default, and only a choice moved off it goes with the job
+//! ([`Prefs::changes`]).
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{Control, Form, Item};
 use crate::raster::Rect;
 use crate::text::DialogFont;
 
-/// What a printer offers for one choice, as IPP keywords (quality as its enum number), and its
-/// default.
+/// What a printer offers for one choice, as IPP keywords (quality as its enum number).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Setting {
     pub choices: Vec<String>,
@@ -18,20 +15,17 @@ pub struct Setting {
 }
 
 impl Setting {
-    /// The choice a box starts on: the default when it is listed, else the first.
     pub fn start(&self) -> usize {
         (self.default.as_ref())
             .and_then(|d| self.choices.iter().position(|c| c == d))
             .unwrap_or(0)
     }
 
-    /// Whether a job has something to pick: the printer reports more than one choice.
     pub fn choosable(&self) -> bool {
         self.choices.len() > 1
     }
 }
 
-/// A printer's choices.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     pub media: Setting,
@@ -50,7 +44,6 @@ impl Options {
         }
     }
 
-    /// Whether the printer reports a choice one job may make.
     pub fn offered(&self) -> bool {
         Kind::JOB.iter().any(|&k| self.get(k).choosable())
     }
@@ -69,7 +62,6 @@ impl Kind {
     /// The choices Printing Preferences offers.
     pub const JOB: [Kind; 3] = [Kind::Sides, Kind::Color, Kind::Quality];
 
-    /// The form id of its box.
     pub fn id(self) -> &'static str {
         match self {
             Kind::Media => MEDIA,
@@ -79,7 +71,6 @@ impl Kind {
         }
     }
 
-    /// The label before its box.
     pub fn caption(self) -> String {
         match self {
             Kind::Media => tr!("printprefs-paper-size"),
@@ -89,7 +80,6 @@ impl Kind {
         }
     }
 
-    /// How `choice` reads in its box.
     pub fn label(self, choice: &str) -> String {
         match self {
             Kind::Media => media_label(choice),
@@ -105,8 +95,7 @@ impl Kind {
     }
 }
 
-/// A PWG media keyword as a size name: "iso_a4_210x297mm" reads "A4 (210 x 297 mm)",
-/// "na_letter_8.5x11in" "Letter (8.5 x 11 in)".
+/// A PWG media keyword: "iso_a4_210x297mm" reads "A4 (210 x 297 mm)".
 pub fn media_label(k: &str) -> String {
     let parts: Vec<&str> = k.split('_').collect();
     if parts.len() < 3 {
@@ -203,7 +192,6 @@ const ROWS_Y: i32 = 46;
 const ROW_STEP: i32 = 30;
 const DROP_ROWS: usize = 8;
 
-/// One job's choices on one printer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prefs {
     options: Options,
@@ -212,7 +200,6 @@ pub struct Prefs {
 }
 
 impl Prefs {
-    /// The printer's defaults.
     pub fn new(options: Options) -> Prefs {
         let picked = Kind::JOB.map(|k| options.get(k).start());
         Prefs { options, picked }
@@ -222,8 +209,7 @@ impl Prefs {
         self.options.offered()
     }
 
-    /// The sheet on the choices picked so far: a box for each choice the printer reports more
-    /// than one value for.
+    /// A box for each choice the printer reports more than one value for.
     pub fn form(&self) -> Form {
         let mut items = vec![Item::lines(
             "about",
@@ -278,7 +264,6 @@ impl Prefs {
         f
     }
 
-    /// OK on sheet `f`: its choices stand for the job.
     pub fn ok(&mut self, f: &Form) {
         for (i, k) in Kind::JOB.into_iter().enumerate() {
             if let Some(at) = f.combo_selected(k.id()) {
@@ -287,7 +272,7 @@ impl Prefs {
         }
     }
 
-    /// The choices moved off the printer's default, as each goes with the job.
+    /// Only the choices moved off the printer's default.
     pub fn changes(&self) -> Vec<(Kind, String)> {
         Kind::JOB
             .into_iter()

@@ -1,30 +1,14 @@
-//! The application launcher: a borderless raised panel with a 32 px icon, a
-//! single-line field and a list box of matches under it. The field completes the
-//! top match inline when it starts with what was typed, keeping the typed
-//! prefix's casing, with the completed tail selected so the next key replaces it.
-//! Over the app rows, when the text is a sum, the calculator's row with its
-//! answer ("= 14"). Open windows hang under a "Windows" heading, above the app
-//! rows (then headed "Programs") when the host ranks them first, else under them.
-//! Then a greyed "Settings" heading with an etched rule
-//! over the settings rows (above the app rows, then headed "Programs", when the host ranks them
-//! first), and each section of found rows the host fills (files by name,
-//! by contents, a program's results) under its own heading the same way. An app, settings or
-//! found row's detail draws dimmed after its name. Arrows step over headings. A query nothing
-//! matches shows the Start menu search's greyed [`NO_RESULTS`] line, which takes no highlight.
-//! The panel grows with the text size; the bevels and the 32 px icon keep their size, and a row's
-//! 16 px icon grows with the text ([`row_icon_px`]). In a work area narrower than the panel the
-//! field and list narrow to it; in a shorter one the list shows the lines that fit and scrolls
-//! through the rest with the keys and the wheel ([`Launcher::fit`], [`settle`]).
+//! The application launcher: a panel with a 32 px icon, a one-line field and a list of matches.
+//! The field completes the top match inline, keeping the typed casing, with the completed tail
+//! selected so the next key replaces it.
 //!
-//! Under a look with glass the panel is a piece of glass and the field and rows
-//! are the Start menu's search mode's ([`crate::startpanel::search`]): its search
-//! field with the italic cue and magnifier (the clear glyph once there is text),
-//! under it a light pane of 21 px rows, a 16 px icon grown with the text and the name, the
-//! highlighted one in the lit result's box. Settings and each found section hang under
-//! group headers with a count and a rule ("Settings (n)").
+//! [`Launcher::lines`] orders the list: the calculator's answer, the programs, then the windows,
+//! settings and found sections under headings, which the arrows step over. The host can put the
+//! windows or settings before the programs, or the programs last. In a work area smaller than the
+//! panel it narrows and scrolls ([`Launcher::fit`], [`settle`]). Under a look with glass the parts
+//! are those of the Start menu's search ([`crate::startpanel::search`]).
 //!
-//! Pure: the host works out the rows and hands them back through `set_calc`,
-//! `set_windows`, `set_settings`, `set_rows` and `set_found`.
+//! The host works out the rows and hands them back through the `set_*` functions.
 
 use crate::access::accesskit;
 use crate::classic::widgets::{BarHit, ROW_H as FIELD_H, edit_first_visible};
@@ -55,7 +39,6 @@ pub fn programs_heading() -> String {
 pub fn settings_heading() -> String {
     tr!("launcher-settings-heading")
 }
-/// What a reader calls the field.
 pub fn search() -> String {
     tr!("launcher-search")
 }
@@ -66,9 +49,8 @@ pub struct Row {
     pub icon: Option<Canvas>,
 }
 
-/// An app, settings or found row: its name, the dimmed detail after it (what tells an app from
-/// another of its name, what a setting was found by, a file's folder as the host words it,
-/// `~/Documents`, or a program result's description), and its 16 px icon.
+/// `detail` tells an app from another of its name; for a setting it is what matched, for a file
+/// its folder, for a program's result its description. `icon` is 16 px.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FoundRow {
     pub name: String,
@@ -76,7 +58,7 @@ pub struct FoundRow {
     pub icon: Option<Canvas>,
 }
 
-/// A heading and the found rows under it, at most [`MAX_FILES`].
+/// At most [`MAX_FILES`] rows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
     pub heading: String,
@@ -86,7 +68,6 @@ pub struct Section {
 /// The icons [`Launcher::refill_icons`] gives the rows, each list in its rows' order.
 #[derive(Clone, Debug, Default)]
 pub struct Refill {
-    /// The calculator's row's, while it shows.
     pub calc: Option<Canvas>,
     pub windows: Vec<Option<Canvas>>,
     pub apps: Vec<Option<Canvas>>,
@@ -117,7 +98,7 @@ enum Group {
 enum Line {
     Row(Pick),
     Heading(Group),
-    /// [`NO_RESULTS`], alone under a query nothing matches.
+    /// [`no_results`], when nothing matches.
     NoMatch,
 }
 
@@ -126,27 +107,24 @@ pub struct Launcher {
     /// Private because `inline`'s tail indexes into its text: every write goes through `key`
     /// or `paste`.
     edit: TextEdit,
-    /// The calculator's row, the app names, then the settings and each found section under
-    /// its heading ([`Launcher::lines`]); the selection is never on a heading.
+    /// The rows of [`Launcher::lines`]; the selection is never on a heading.
     pub list: ListBox,
     pub icons: Vec<Option<Canvas>>,
     calc: Option<Row>,
     windows: Vec<Row>,
-    /// The window rows go above the app rows.
     windows_first: bool,
     apps: Vec<FoundRow>,
-    /// The app rows go last ([`Launcher::set_loose`]).
+    /// See [`Launcher::set_loose`].
     loose: bool,
     settings_first: bool,
     settings: Vec<FoundRow>,
     found: Vec<Section>,
     /// The top match's tail shown in `edit`.
     inline: Inline,
-    /// The work area the panel fits in (logical width, height), see [`Launcher::fit`].
+    /// Logical (width, height), see [`Launcher::fit`].
     room: Option<(i32, i32)>,
     /// The highlight moved since [`settle`] last scrolled it into view.
     reveal: bool,
-    /// The pointer's hold on the list's scrollbar ([`bar_press`], [`bar_drag`]).
     bar: RowBar,
 }
 
@@ -171,12 +149,11 @@ pub enum Event {
     Launch(Pick),
     /// Ctrl+Enter on found row `.1` of section `.0`: a file's folder, a result's program.
     OpenContainer(usize, usize),
-    /// Open the context menu of a program or file row, highlighted.
     Context(Pick),
     Close,
 }
 
-/// Puts `icons` in `slots`, in order. True when one changed.
+/// True when one changed.
 fn refill<'a>(
     slots: impl Iterator<Item = &'a mut Option<Canvas>>,
     icons: Vec<Option<Canvas>>,
@@ -218,8 +195,8 @@ impl Launcher {
         }
     }
 
-    /// Fits the panel in the work area `room` (logical width, height): narrower, the field and
-    /// list narrow to it; shorter, the list shows the lines that fit and scrolls through the rest.
+    /// The work area, logical. Narrower than the panel, the field and list narrow; shorter, the
+    /// list scrolls.
     pub fn fit(&mut self, room: (i32, i32)) {
         self.room = Some(room);
     }
@@ -232,7 +209,7 @@ impl Launcher {
         &self.edit
     }
 
-    /// The search field's pick by Shift and the keys, once it settles ([`TextEdit::settle_pick`]).
+    /// See [`TextEdit::settle_pick`].
     pub fn settle_pick(&mut self) -> Option<String> {
         self.edit.settle_pick()
     }
@@ -347,7 +324,7 @@ impl Launcher {
         self.list.selected.and_then(|i| self.pick(i))
     }
 
-    /// Up or Down by one row, stepping over a heading.
+    /// Steps over a heading.
     fn step(&mut self, delta: i64) {
         let n = self.list.items.len();
         let before = self.list.selected;
@@ -362,8 +339,7 @@ impl Launcher {
         self.reveal = true;
     }
 
-    /// Rebuild the list from the rows held, highlighting row `keep` if still a row,
-    /// else the first.
+    /// Highlights row `keep` if it is still a row, else the first.
     fn rebuild(&mut self, keep: Option<usize>) {
         let lines = self.lines();
         let (mut items, mut icons, mut greyed, mut detail) = (vec![], vec![], vec![], vec![]);
@@ -406,24 +382,21 @@ impl Launcher {
         self.reveal = true;
     }
 
-    /// The calculator's row for the current query (its answer, "= 14"), or None.
-    /// Call before `set_rows`, which does not complete the field while it is shown.
+    /// Call before `set_rows`, which does not complete the field while this row shows.
     pub fn set_calc(&mut self, row: Option<Row>) {
         self.calc = row;
         self.rebuild(None);
     }
 
-    /// The open windows matching the query, best first; `first` puts them above the
-    /// app rows, where they take the highlight and the field is not completed. Call
-    /// before `set_rows`.
+    /// Best first; with `first` they go above the app rows, take the highlight and keep the field
+    /// from being completed. Call before `set_rows`.
     pub fn set_windows(&mut self, rows: Vec<Row>, first: bool) {
         self.windows = rows.into_iter().take(MAX_WINDOWS).collect();
         self.windows_first = first;
         self.rebuild(None);
     }
 
-    /// The settings rows; `first` puts them above the app rows, where they take the highlight and
-    /// the field is not completed. Call before `set_rows`.
+    /// `first` as in [`Launcher::set_windows`]. Call before `set_rows`.
     pub fn set_settings(&mut self, rows: Vec<FoundRow>, first: bool) {
         self.settings = rows.into_iter().take(MAX_SETTINGS).collect();
         self.settings_first = first;
@@ -436,8 +409,7 @@ impl Launcher {
         self.loose = loose;
     }
 
-    /// Gives every row the icon the host found for it again (one that landed since), keeping the
-    /// list and the highlight as they are. True when a row's icon changed.
+    /// For icons that landed since: the list and the highlight stay. True when an icon changed.
     pub fn refill_icons(&mut self, icons: Refill) -> bool {
         let changed = refill(self.calc.iter_mut().map(|r| &mut r.icon), vec![icons.calc])
             | refill(self.windows.iter_mut().map(|r| &mut r.icon), icons.windows)
@@ -468,9 +440,8 @@ impl Launcher {
         true
     }
 
-    /// The host's found sections for the current query, in order, each best first; an empty one
-    /// shows no heading. The highlight stays on its row unless that row changed or is the first of
-    /// the loose app rows, which the found ones go above.
+    /// Each section best first; an empty one shows no heading. The highlight stays on its row
+    /// unless that row changed or is the first of the loose app rows, which go below the found.
     pub fn set_found(&mut self, found: Vec<Section>) {
         let picked = self.picked();
         let row = |f: &[Section], s: usize, i: usize| {
@@ -531,8 +502,7 @@ impl Launcher {
         }
     }
 
-    /// A right press on row `p`: it takes the highlight, and a program or
-    /// file row opens its context menu.
+    /// Highlights the row; a program or file row opens its context menu.
     pub fn right_press(&mut self, p: Pick) -> Event {
         if !self.highlight(p) {
             return Event::None;
@@ -540,8 +510,7 @@ impl Launcher {
         Self::context_of(p)
     }
 
-    /// Row `p` takes the highlight and nothing starts, as a reader's focus moves it; false
-    /// when no such row is shown.
+    /// As a reader's focus moves it: nothing starts. False when no such row is shown.
     pub fn highlight(&mut self, p: Pick) -> bool {
         let Some(i) = self.lines().iter().position(|l| *l == Line::Row(p)) else {
             return false;
@@ -569,7 +538,7 @@ impl Launcher {
         }
     }
 
-    /// Text dropped on the field: its first line, as a paste takes it, becomes the query.
+    /// The text's first line becomes the query.
     pub fn drop_query(&mut self, text: &str) -> Event {
         let mut edit = TextEdit::new("", false);
         if !edit.paste(text, &[]) {
@@ -584,10 +553,9 @@ impl Launcher {
         }
     }
 
-    /// The host's answer to `QueryChanged`: the ranked app rows for `query()`. Found
-    /// rows stay until `set_found`. Completes the field from the first app row when
-    /// it starts with the query (case-insensitively), keeping the query's casing;
-    /// never under the calculator's row.
+    /// The last answer to `QueryChanged`; found rows stay until `set_found`. Completes the field
+    /// from the first app row when it starts with the query ignoring case, but never under the
+    /// calculator's row or rows put first.
     pub fn set_rows(&mut self, rows: Vec<FoundRow>) {
         self.apps = rows.into_iter().take(MAX_ROWS).collect();
         self.rebuild(None);
@@ -603,14 +571,12 @@ impl Launcher {
             });
         if completes {
             let t = top.unwrap();
-            // `query` is a prefix of `t` ignoring case, so its byte length is
-            // a char boundary in `t` only when the cases match byte for byte;
-            // walk `t` to the same number of chars instead.
+            // The prefix matched ignoring case, so its byte length may be no char boundary in `t`:
+            // count chars instead.
             let n = query.chars().count();
             let split = t.char_indices().nth(n).map_or(t.len(), |(i, _)| i);
             self.inline.offer(&mut self.edit, &query, &t[split..]);
         } else {
-            // A stale completion with no matching top row: back to the query.
             self.inline.drop_tail(&mut self.edit);
         }
     }
@@ -620,33 +586,26 @@ pub const W: i32 = 420;
 pub const HEAD_H: i32 = 48;
 pub const ICON: i32 = 32;
 
-/// A row's icon edge (logical px): 16 px grown with the text, in the list box ([`listbox::icon_px`])
-/// and under glass in the Start menu search's rows ([`search::result`] centres it in the grown row).
+/// Logical px; a host loads the rows' icons at it.
 pub fn row_icon_px(theme: &Theme) -> i32 {
     listbox::icon_px(&controls(theme))
 }
 const PAD: i32 = 8;
-/// Under a look with glass: from the pane's edge to the rows' boxes, and
-/// from a row's box to a group header, which starts over the icons.
+/// Under glass: from the pane's edge to the rows' boxes, and from a row's box to a group header.
 const PANE_PAD: i32 = 4;
 const HEADER_IN: i32 = search::at::RESULT_ICON.0;
 
-/// Where the parts go, unscaled, in panel coordinates, laid out for 100% text and
-/// grown by [`Theme::text`].
+/// Logical px in the panel, grown by [`Theme::text`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub icon: Rect,
     pub field: Rect,
-    /// The list box frame, under a look with glass the light pane; None
-    /// with no rows (the panel is the head alone).
+    /// The list box, or the light pane under glass; None with no rows.
     pub list: Option<Rect>,
-    /// Under a look with glass, each list row's rect: an app or found row,
-    /// for the heading its group header from the capitals' top, a line
-    /// scrolled out an empty rect. Empty otherwise, where the list box lays
-    /// its rows out.
+    /// Under glass each line's rect, empty for one scrolled out. No rects otherwise: the list box
+    /// lays its rows out.
     pub rows: Vec<Rect>,
-    /// Under a look with glass, the scrollbar down the pane's right while the list is cut to
-    /// the room.
+    /// Under glass, while the list is cut to the room.
     pub bar: Option<Rect>,
     pub width: i32,
     pub height: i32,
@@ -660,8 +619,7 @@ pub fn layout(l: &Launcher, theme: &Theme) -> Layout {
     }
     let field_x = PAD + ICON + PAD;
     let field = Rect::new(field_x, (HEAD_H - FIELD_H) / 2, W - field_x - PAD, FIELD_H);
-    // The list box's bevel keeps its 2 px and its rows their grown height, so it
-    // holds every row it shows whole.
+    // The list box's bevel keeps its 2 px, so the box holds every row it shows whole.
     let list = (!l.list.items.is_empty()).then(|| {
         let row_h = controls(theme).list_row;
         let (x, right) = (u.len(PAD), u.len(W - PAD) - cut);
@@ -683,7 +641,6 @@ fn narrowed(r: Rect, cut: i32) -> Rect {
     Rect::new(r.x, r.y, r.width - cut, r.height)
 }
 
-/// The look's control sizes at the theme's text size, as the list box lays its rows out.
 fn controls(theme: &Theme) -> crate::controls::metrics::ControlMetrics {
     theme.look.controls_at_100().grown(theme.text)
 }
@@ -699,7 +656,6 @@ fn box_rows(l: &Launcher, theme: &Theme) -> usize {
     (fit.max(1) as usize).min(n)
 }
 
-/// Which lines are headings.
 fn headings(l: &Launcher) -> Vec<bool> {
     l.lines()
         .iter()
@@ -728,7 +684,6 @@ fn glass_shown(heads: &[bool], u: TextUnits, room: Option<(i32, i32)>, top: usiz
     k
 }
 
-/// The lines shown from `top`.
 fn shown(l: &Launcher, theme: &Theme, heads: &[bool], top: usize) -> usize {
     if panel::glass(theme).is_some() {
         glass_shown(heads, theme.text, l.room, top)
@@ -737,7 +692,7 @@ fn shown(l: &Launcher, theme: &Theme, heads: &[bool], top: usize) -> usize {
     }
 }
 
-/// The furthest the list scrolls: the first top that shows its last line.
+/// The first top that shows the last line.
 fn last_top(l: &Launcher, theme: &Theme, heads: &[bool]) -> usize {
     let n = heads.len();
     (0..n)
@@ -745,9 +700,8 @@ fn last_top(l: &Launcher, theme: &Theme, heads: &[bool]) -> usize {
         .unwrap_or(0)
 }
 
-/// Scrolls the list cut to the room so the highlight shows after a key, a reader or new rows
-/// moved it (a group's first row with its heading), and so no room is left under its last line.
-/// The host calls it before laying the panel out.
+/// Call before laying the panel out: scrolls to a highlight that moved (a group's first row with
+/// its heading) and leaves no room under the last line.
 pub fn settle(l: &mut Launcher, theme: &Theme) {
     let heads = headings(l);
     let mut top = l.list.top.min(last_top(l, theme, &heads));
@@ -766,8 +720,7 @@ pub fn settle(l: &mut Launcher, theme: &Theme) {
     l.list.top = top;
 }
 
-/// The wheel over the panel: the list scrolls `rows` lines, the highlight staying. True when
-/// it moved.
+/// The highlight stays. True when the list moved.
 pub fn wheel(l: &mut Launcher, theme: &Theme, rows: i32) -> bool {
     let heads = headings(l);
     let last = last_top(l, theme, &heads) as i32;
@@ -777,7 +730,7 @@ pub fn wheel(l: &mut Launcher, theme: &Theme, rows: i32) -> bool {
     moved
 }
 
-/// Under glass, the scrollbar's lines: those shown from the top of all.
+/// Counts lines.
 fn glass_scroll(l: &Launcher, theme: &Theme) -> RowScroll {
     let heads = headings(l);
     RowScroll {
@@ -787,18 +740,16 @@ fn glass_scroll(l: &Launcher, theme: &Theme) -> RowScroll {
     }
 }
 
-/// A press on the list's scrollbar: an arrow scrolls a line and repeats while held
-/// ([`bar_tick`]), the track a page, and the thumb is grabbed ([`bar_drag`]). True when the list
-/// moved.
+/// A held arrow repeats through [`bar_tick`], a held thumb follows [`bar_drag`]. True when the
+/// list moved.
 pub fn bar_press(l: &mut Launcher, theme: &Theme, b: BarHit) -> bool {
     let page = shown(l, theme, &headings(l), l.list.top) as i64;
     let rows = l.bar.press(b, page) as i32;
     rows != 0 && wheel(l, theme, rows)
 }
 
-/// The pointer at (`x`, `y`) with the scrollbar held: the list follows a held thumb wherever the
-/// pointer goes, and a held arrow repeats only while the pointer is on it. True when the list
-/// moved.
+/// A held thumb follows the pointer anywhere, a held arrow repeats only with the pointer on it.
+/// True when the list moved.
 pub fn bar_drag(l: &mut Launcher, theme: &Theme, x: i32, y: i32) -> bool {
     let lay = layout(l, theme);
     let cm = controls(theme);
@@ -829,27 +780,24 @@ pub fn bar_drag(l: &mut Launcher, theme: &Theme, x: i32, y: i32) -> bool {
     moved
 }
 
-/// A host tick at `now` with the scrollbar held: a held arrow steps once it repeats. True when
-/// the list moved.
+/// True when the list moved.
 pub fn bar_tick(l: &mut Launcher, theme: &Theme, now: std::time::Instant) -> bool {
     let rows = l.bar.tick(now) as i32;
     rows != 0 && wheel(l, theme, rows)
 }
 
 impl Launcher {
-    /// Whether the scrollbar's thumb or an arrow is held: the host sends motion, ticks and the
-    /// release.
+    /// While true the host sends motion, ticks and the release.
     pub fn bar_held(&self) -> bool {
         self.bar.holding()
     }
 
-    /// The pointer let go. True when the scrollbar was held.
+    /// True when the scrollbar was held.
     pub fn bar_release(&mut self) -> bool {
         self.bar.release()
     }
 }
 
-/// The 32 px icon on its grown centre.
 fn icon_rect(u: TextUnits) -> Rect {
     Rect::new(
         u.len(PAD + ICON / 2) - ICON / 2,
@@ -859,9 +807,8 @@ fn icon_rect(u: TextUnits) -> Rect {
     )
 }
 
-/// The glass panel at 100% text with every edge grown by the text size, then `cut` narrower;
-/// the 32 px icon keeps its size, its centre moving with the rest. Lines scrolled out get empty
-/// rects; a list cut to the room gives the rest of its rows' width to the scrollbar.
+/// The 100% panel grown by the text size, then `cut` narrower; the icon keeps its size. Lines
+/// scrolled out get empty rects.
 fn glass_layout(l: &Launcher, theme: &Theme, cut: i32) -> Layout {
     let u = theme.text;
     let field_x = PAD + ICON + PAD;
@@ -919,7 +866,7 @@ fn glass_layout(l: &Launcher, theme: &Theme, cut: i32) -> Layout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Row(Pick),
-    /// The list box's scrollbar ([`bar_press`]).
+    /// See [`bar_press`].
     Bar(BarHit),
     Field,
     Panel,
@@ -953,8 +900,7 @@ pub fn hit(l: &Launcher, x: i32, y: i32, theme: &Theme) -> Hit {
     Hit::Panel
 }
 
-/// Line `i`'s rect in panel coordinates, where a menu opened from the keys
-/// hangs.
+/// Where a menu opened from the keys hangs, in panel px.
 pub fn row_rect(l: &Launcher, i: usize, theme: &Theme) -> Option<Rect> {
     let lay = layout(l, theme);
     if !lay.rows.is_empty() {
@@ -972,10 +918,8 @@ pub fn row_rect(l: &Launcher, i: usize, theme: &Theme) -> Option<Rect> {
     })
 }
 
-/// Draw the panel: `icon` is the 32 px icon of the highlighted row (or the
-/// host's search icon), `caret` the blink's shown half, `preedit` what an input
-/// method composes. Under glass the canvas reaches [`panel::margin`] past the
-/// panel for its shadow.
+/// `icon` is the highlighted row's 32 px icon or the host's search icon, `caret` the blink's
+/// shown half. Under glass the canvas reaches [`panel::margin`] past the panel for its shadow.
 pub fn draw(
     theme: &Theme,
     text: &TextRenderer,
@@ -1006,8 +950,7 @@ pub fn draw(
     c
 }
 
-/// The icon, field and list grown by `g`, as the Start menu draws its search
-/// mode, text in `style`'s caption face.
+/// Drawn as the Start menu's search mode; `g` grows the parts.
 fn glass_body(
     c: &mut Canvas,
     style: &Style,
@@ -1126,8 +1069,6 @@ fn body(
         listbox::draw(c, text, p, &l.list, &ll, &l.icons, None, px);
         let shown = l.list.top..(l.list.top + ll.visible).min(l.list.items.len());
         for (h, label) in shown.filter_map(|i| Some((i, l.heading(i)?))) {
-            // From past the heading's label to the list's right edge, on
-            // the row's middle.
             let label_w = text.measure(&label, false, px) / s;
             let x0 = ll.inner.x + listbox::text_x(&l.list, &ll, &l.icons) + label_w + RULE_GAP;
             let y = ll.inner.y + (h - l.list.top) as i32 * ll.row_h + ll.row_h / 2 - 1;
@@ -1136,9 +1077,8 @@ fn body(
     }
 }
 
-/// The panel's `access` part: field and rows (see `listbox::access_filtered`), each heading a
-/// group named by it around its rows, the no-match line greyed; under glass each row takes its
-/// own rect. Returns the focused node: the highlighted row, else the field.
+/// Field and rows ([`listbox::access_filtered`]), each heading a group around its rows. Returns
+/// the focused node: the highlighted row, else the field.
 pub fn access(
     l: &Launcher,
     text: &TextRenderer,
@@ -1177,8 +1117,7 @@ pub fn access(
         let Some(n) = tree.get_mut(id) else {
             continue;
         };
-        // A row's index in the list, which a reader's ScrollIntoView scrolls to, counts the
-        // headings above it.
+        // ScrollIntoView scrolls to this index, which counts the headings.
         n.set_row_index(i);
         if l.pick(i).is_some() {
             match &mut group {
@@ -1257,7 +1196,6 @@ mod tests {
         let at = |x: i32, y: i32| c.get(m.left + x, m.top + y);
         let white = 0xFFFF_FFFF;
 
-        // The field: the search box, 22 tall, centred in the head.
         let f = lay.field;
         assert_eq!(f, Rect::new(48, 13, 364, 22));
         let field = |x, y| part_px(style, Part::StartSearchField, f.width + 2, 24, x + 1, y + 1);
@@ -1265,7 +1203,6 @@ mod tests {
         assert_eq!(at(f.x + 100, f.y), field(100, 0), "its top");
         assert_eq!(at(f.x + 100, f.y + 11), white, "white inside");
 
-        // The pane: white with glass round it, no band at its foot.
         let pane = lay.list.expect("rows");
         assert_eq!(
             pane,
@@ -1280,7 +1217,6 @@ mod tests {
             "the pane's foot is white"
         );
 
-        // Rows: the lit result's box across Notion, none round Notepad.
         assert_eq!(lay.rows[0], Rect::new(12, 52, 396, 21));
         let lit = lay.rows[1];
         assert_eq!(lit, Rect::new(12, 73, 396, 21));
@@ -1290,7 +1226,6 @@ mod tests {
         assert_eq!(at(lit.x + 300, lit.y), lit_px(300, 0), "its top");
         assert_eq!(at(lit.x, lit.y - 10), white, "Notepad is not lit");
 
-        // The Files heading: "Files (1)" a size up, the search rule after it.
         let head = lay.rows[2];
         assert_eq!(head, Rect::new(16, 94 + 11, 388, 21));
         let rule_y = head.y + search::at::HEAD_RULE_Y;
@@ -1307,7 +1242,6 @@ mod tests {
         assert_eq!(at(head.right() + 1, rule_y), white);
         assert_eq!(at(x0, rule_y + 1), white, "1 px tall");
 
-        // Rows hit by their 21 px rects, the heading by none.
         let mid = |r: Rect| (r.x + 30, r.y + 10);
         let (x, y) = mid(lay.rows[1]);
         assert_eq!(hit(&l, x, y, &theme), Hit::Row(Pick::App(1)));
@@ -1316,7 +1250,6 @@ mod tests {
         let (x, y) = mid(lay.rows[3]);
         assert_eq!(hit(&l, x, y, &theme), Hit::Row(Pick::Found(0, 0)));
 
-        // The reader's rows sit where they are drawn.
         let mut t = crate::access::Tree::window("", (W, 300));
         let focus = access(&l, &text, 11, &mut t, crate::access::ROOT, &theme);
         assert_eq!(t.get(focus).unwrap().label(), Some("Notion"));
@@ -1326,9 +1259,6 @@ mod tests {
         );
     }
 
-    /// At 200% under Classic and Blue the panel, field and list box rows double, the icon keeps 32 px
-    /// on its grown centre, the bevel its 2 px, a heading's rule stays on its row's middle and a
-    /// name stands twice as tall.
     #[test]
     fn under_classic_and_blue_the_panel_grows_with_the_text_size() {
         use crate::interface::Interface;
@@ -1402,8 +1332,6 @@ mod tests {
         }
     }
 
-    /// At 200% the glass panel is laid out at 100% and grown: every rect doubles, the icon keeps
-    /// 32 px on its grown centre, the lit box runs down its grown row and a name stands twice as tall.
     #[test]
     fn under_glass_the_panel_grows_with_the_text_size() {
         let glass = crate::interfaces::theme_for(crate::interface::Interface::Glass);
@@ -1640,8 +1568,6 @@ mod tests {
         assert_eq!(l.edit.text(), "notepad");
         assert_eq!(l.edit.selection(), 1..7);
         assert_eq!(l.query(), "n");
-        // Typing over the tail replaces it (the tail is the selection);
-        // the query keeps growing in the casing actually typed.
         assert_eq!(typed(&mut l, "o"), Event::QueryChanged);
         assert_eq!(l.query(), "no");
         assert_eq!(l.edit.text(), "no");
@@ -1736,7 +1662,6 @@ mod tests {
         assert_eq!(l.key(Key::Enter), Event::Launch(Pick::App(1)));
     }
 
-    /// What the host hands back for a query nothing matches.
     fn nothing_found(l: &mut Launcher) {
         l.set_calc(None);
         l.set_windows(Vec::new(), false);
@@ -1920,10 +1845,7 @@ mod tests {
     #[test]
     fn undo_over_a_shown_completion_drops_just_the_tail() {
         let mut l = Launcher::new();
-        // A multi-byte char (Utf-8 'É', 2 bytes) straddles the byte offset
-        // the tail is later dropped at, so a truncation that used the
-        // wrong string for that offset would panic instead of just
-        // misbehaving.
+        // 'É' straddles the byte offset the tail is dropped at: a cut by the wrong string panics.
         typed(&mut l, "hxxxxÉyo");
         l.key(Key::Char(EditKey::Home { select: false }));
         for _ in 0..4 {
@@ -1932,8 +1854,7 @@ mod tests {
                 word: false,
             }));
         }
-        // Checkpoints the 9-byte "hxxxxÉyo" for Undo, then replaces the
-        // 4-byte selection with "i".
+        // An undo checkpoint, then "i" over the 4-byte selection.
         typed(&mut l, "i");
         assert_eq!(l.edit.text(), "ixÉyo");
         l.set_rows(apps(&["ixÉyoZZZ"]));
@@ -1941,9 +1862,7 @@ mod tests {
         assert_eq!(l.key(Key::Char(EditKey::Undo)), Event::QueryChanged);
         assert_eq!(l.edit.text(), "ixÉyo");
         assert!(!l.edit.has_selection());
-        // Undo dropping the tail also holds completion off, same as
-        // Backspace: the same rows come back unchanged instead of
-        // re-completing to "ixÉyoZZZ".
+        // Undo dropping the tail holds completion off too, as Backspace does.
         l.set_rows(apps(&["ixÉyoZZZ"]));
         assert_eq!(l.edit.text(), "ixÉyo");
         assert!(!l.edit.has_selection());
@@ -1993,8 +1912,6 @@ mod tests {
         assert_eq!(c.get(W - 1, HEAD_H - 1), cs.button_dk_shadow.argb());
         let lay = layout(&l, &theme);
         assert_eq!(lay.icon, Rect::new(8, 8, 32, 32));
-        // The field: a sunken box (shadow at its top-left) filled window
-        // colour, caret at the start of an empty field.
         assert_eq!(c.get(lay.field.x, lay.field.y), cs.button_shadow.argb());
         assert_eq!(c.get(lay.field.x + 10, lay.field.y + 10), cs.window.argb());
         assert_eq!(lay.list, None);
@@ -2012,7 +1929,6 @@ mod tests {
         assert_eq!(lay.height, HEAD_H + list.height + 8);
         let c = draw(&theme, &text, &l, None, false, None);
         assert_eq!(c.height, lay.height as u32);
-        // The first row is highlighted at its text, the second is not.
         let row0 = Rect::new(
             list.x + 2 + 22,
             list.y + 2,
@@ -2037,11 +1953,9 @@ mod tests {
             ),
             Hit::Row(Pick::App(1))
         );
-        // The completed tail sits on the highlight in the field.
         let c = draw(&theme, &text, &l, None, true, None);
         let tail_x = lay.field.x + 3 + text.measure("no", false, theme.fonts.size_px) + 2;
         assert_eq!(c.get(tail_x, lay.field.y + 10), cs.hilight.argb());
-        // The raised edge closes under the list.
         assert_eq!(c.get(W - 1, lay.height - 1), cs.button_dk_shadow.argb());
     }
 
@@ -2115,7 +2029,6 @@ mod tests {
 
     const CONTENTS: &str = "Contents";
 
-    /// "no" typed: one program, a file found by name and two by their contents.
     fn with_two_sections() -> Launcher {
         let mut l = Launcher::new();
         typed(&mut l, "no");
@@ -2234,8 +2147,6 @@ mod tests {
         crate::pins::check("controls/launcher_sections", &got);
     }
 
-    /// Dark Glass's launcher at scale 1 and 2: the pane is dark Glass's window with no white on
-    /// it, the lit row's box is blue, and its name is in dark Glass's text.
     #[test]
     fn under_dark_glass_the_pane_and_its_rows_go_dark() {
         use crate::interface::Interface;
@@ -2300,7 +2211,6 @@ mod tests {
         crate::pins::check("controls/launcher_dark", &got);
     }
 
-    /// A program's section: its results' descriptions dim after their names, as a file's folder.
     #[test]
     fn a_programs_section_pins_in_each_interface_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -2334,7 +2244,7 @@ mod tests {
         crate::pins::check("controls/launcher_program_section", &got);
     }
 
-    /// Eight programs, four settings and eight files: 22 lines.
+    /// 22 lines.
     fn with_every_section() -> Launcher {
         let mut l = Launcher::new();
         typed(&mut l, "no");
@@ -2351,10 +2261,7 @@ mod tests {
         l
     }
 
-    /// At 200% in the work areas of 720x450 and 960x540 screens, the panel narrows to the room
-    /// and its list shows the lines that fit: the keys scroll the highlight into view (a group's
-    /// first row with its heading), the wheel scrolls without moving it, and under Classic and
-    /// Blue the list box's scrollbar arrow scrolls a line.
+    /// At 200% in the work areas of 720x450 and 960x540 screens.
     #[test]
     fn in_a_short_work_area_the_panel_narrows_and_its_list_scrolls() {
         use crate::interface::Interface;
@@ -2591,7 +2498,6 @@ mod tests {
         );
     }
 
-    /// "2+3*4" typed: the answer, one app, a settings page and a file.
     fn with_every_kind() -> Launcher {
         let mut l = Launcher::new();
         typed(&mut l, "2+3*4");
@@ -2806,9 +2712,6 @@ mod tests {
         assert_eq!(l.list.detail, ["Arithmetic", "org.gnome.Calculator"]);
     }
 
-    /// The list of `with_every_kind` in `theme`'s list box: the answer
-    /// highlighted at its text, the Settings heading greyed with the etched
-    /// rule after it, the rows hit as what they are.
     fn check_list_rows(theme: &Theme) {
         let p = theme.paint();
         let cs = p.cs;
@@ -2872,7 +2775,6 @@ mod tests {
         let at = |x: i32, y: i32| c.get(m.left + x, m.top + y);
         let white = 0xFFFF_FFFF;
 
-        // The answer, then the app, each a 21 px result; the answer lit.
         assert_eq!(lay.rows[0], Rect::new(12, 52, 396, 21));
         assert_eq!(lay.rows[1], Rect::new(12, 73, 396, 21));
         let lit = lay.rows[0];
@@ -2881,7 +2783,6 @@ mod tests {
         assert_eq!(at(lit.x + 300, lit.y), lit_px(300, 0));
         assert_eq!(at(lit.x, lay.rows[1].y + 11), white, "the app is not");
 
-        // "Settings (1)" a group gap under the app, its rule after it.
         let head = lay.rows[2];
         assert_eq!(head, Rect::new(16, 94 + 11, 388, 21));
         let rule_y = head.y + search::at::HEAD_RULE_Y;
@@ -2891,7 +2792,6 @@ mod tests {
         assert_eq!(at(x0 - 1, rule_y), white);
         assert_eq!(lay.rows[3], Rect::new(12, head.bottom(), 396, 21));
 
-        // "Files (1)" a group gap under the settings row.
         let files_head = lay.rows[4];
         assert_eq!(files_head.y, lay.rows[3].bottom() + 11);
         let x0 = files_head.x + text_w("Files (1)", search::HEADER_PX) + search::at::HEAD_RULE_GAP;
@@ -2912,7 +2812,6 @@ mod tests {
         }
     }
 
-    /// A one-grey picked-row icon on a dark panel takes the button text, at scale 1 and 2.
     /// Glass's panel is see-through, so its icon draws as it comes.
     #[test]
     fn a_dark_symbolic_icon_takes_the_button_text_on_a_dark_panel() {

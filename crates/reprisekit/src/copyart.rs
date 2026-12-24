@@ -1,28 +1,26 @@
-//! The copy dialog's pictures: sheets of paper flying between open folders and the Recycle Bin
-//! ([`paint_flight`], coloured by a look's [`Palette`]), and what a look's throughput graph is
-//! drawn from ([`Graph`]).
+//! The copy dialog's pictures: sheets of paper flying between open folders and the Recycle Bin, and
+//! what a look's throughput graph is drawn from ([`Graph`]).
 
 use crate::raster::Canvas;
 use crate::shape::{self, Px, Stops, over, polygon, premul, rounded, stroke};
 use crate::theme::{Color, ColorScheme};
 
 pub const STRIP_H: i32 = 60;
-/// One sheet's trip from folder to folder.
+/// One sheet's trip.
 pub const CYCLE_MS: u64 = 1500;
 const IN_FLIGHT: u64 = 3;
 const SHEETS: f64 = 6.0;
 const FOLDER: (f64, f64) = (44.0, 36.0);
 const FOLDER_X: f64 = 18.0;
 const FOLDER_Y: f64 = 22.0;
-/// How far above the folders' mouths the sheets' arc peaks.
+/// The sheets' arc above the folders' mouths.
 const LIFT: f64 = 24.0;
 const SHEET: (f64, f64) = (12.0, 15.0);
-/// How far below an end's top a sheet leaves or lands: in a folder's mouth, down in the bin's,
-/// and in the air where nothing stands.
+/// How far below an end's top a sheet leaves or lands.
 const FOLDER_MOUTH: f64 = 12.0;
 const BIN_MOUTH: f64 = 10.0;
 const GONE_MOUTH: f64 = 6.0;
-/// The share of the trip after which a sheet bound nowhere fades, and how small it ends.
+/// A sheet bound nowhere fades after this share of the trip, and ends this small.
 const FADE_FROM: f64 = 0.55;
 const FADE_SHRINK: f64 = 0.4;
 
@@ -39,27 +37,24 @@ pub enum Stage {
 pub enum End {
     #[default]
     Folder,
-    /// The Recycle Bin.
     Bin,
-    /// Nothing: the sheets fade away where an end would stand.
+    /// The sheets fade away where an end would stand.
     Gone,
 }
 
-/// One frame of the flight.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Flight {
-    /// Milliseconds the sheets have flown; a paused copy holds it.
+    /// Milliseconds flown; a paused copy holds it.
     pub ms: u64,
     pub fraction: f64,
     /// A move empties the left folder as the right one fills.
     pub moving: bool,
     pub stage: Stage,
-    /// Where the sheets leave from and land.
     pub from: End,
     pub to: End,
 }
 
-/// The flight's colours. A flat look gives each gradient one colour twice and no shadow or trail.
+/// A flat look gives each gradient one colour twice and no shadow or trail.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub back: [Color; 2],
@@ -70,21 +65,20 @@ pub struct Palette {
     pub ink: Color,
     /// A sheet's shadow's opacity.
     pub shadow: u8,
-    /// The dotted arc the sheets fly along, and the glow behind the right folder while it finishes.
+    /// The sheets' dotted arc, and the glow behind the right folder while it finishes.
     pub trail: Option<Color>,
     pub gloss: bool,
-    /// The Recycle Bin's can, left to right across it.
+    /// The can, left to right.
     pub bin: [Color; 2],
     pub bin_rim: Color,
-    /// The dark inside seen through the bin's mouth.
     pub bin_inside: Color,
     pub bin_rib: Color,
 }
 
-/// Paints the strip `w` design pixels wide at `d`, as [`paint_flight`].
+/// Takes the width in design px and `d`, as [`paint_flight`].
 pub type FlightPainter = fn(&Flight, &ColorScheme, i32, i32) -> Canvas;
 
-/// A throughput graph: `samples[i]` is the bytes a second read as the put passed `i` percent.
+/// `samples[i]` is the bytes a second as the put passed `i` percent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Graph<'a> {
     pub samples: &'a [f32],
@@ -93,11 +87,11 @@ pub struct Graph<'a> {
     pub accent: Color,
 }
 
-/// Paints a graph `w` x `h` design pixels at `d`, as [`paint_flight`] paints the strip.
+/// Takes the size in design px and `d`, as [`paint_flight`].
 pub type GraphPainter = fn(&Graph, &ColorScheme, i32, i32, i32) -> Canvas;
 
-/// A look that shows the copy dialog as a page with a throughput graph: the graph, the large
-/// heading's ink, and the button band's fill and the rule over it.
+/// For a look that shows the copy dialog as a page with a throughput graph; `band` fills the button
+/// band.
 #[derive(Clone, Copy, Debug)]
 pub struct GraphLook {
     pub paint: GraphPainter,
@@ -107,7 +101,7 @@ pub struct GraphLook {
 }
 
 impl Graph<'_> {
-    /// The rate the graph's top stands for: room above the fastest rate seen.
+    /// The rate at the graph's top, with room above the fastest seen.
     pub fn peak(&self) -> f64 {
         let seen = self
             .samples
@@ -116,13 +110,13 @@ impl Graph<'_> {
         (seen.max(self.rate) * 1.25).max(1.0)
     }
 
-    /// The design-pixel row of the current rate's rule in a graph `h` tall.
+    /// Of the current rate's rule, in design px of a graph `h` tall.
     pub fn rule_y(&self, h: i32) -> f64 {
         let h = f64::from(h - 2);
         1.0 + h - (self.rate / self.peak()).clamp(0.0, 1.0) * h
     }
 
-    /// The rate at `t` (0..1) of the way across, straight between samples.
+    /// At `t` (0..1) of the way across, straight between samples.
     pub fn rate_at(&self, t: f64) -> f64 {
         let n = self.samples.len();
         if n == 0 {
@@ -136,7 +130,7 @@ impl Graph<'_> {
     }
 }
 
-/// Device pixels painted shape by shape, each only over its bounding box.
+/// Device pixels; each shape is painted only over its bounding box.
 struct Layer {
     w: i32,
     h: i32,
@@ -155,8 +149,7 @@ impl Layer {
         }
     }
 
-    /// Lay `f` over the device pixels inside design box `(x0, y0, x1, y1)`; `f` takes a pixel's
-    /// top-left corner in device pixels.
+    /// The box is in design px; `f` takes a pixel's top-left corner in device px.
     fn paint(&mut self, (x0, y0, x1, y1): (f64, f64, f64, f64), f: impl Fn(f64, f64) -> Px) {
         let span = |a: f64, b: f64, n: i32| {
             let lo = ((a * self.d).floor() as i32).clamp(0, n);
@@ -187,14 +180,13 @@ fn ink(c: Color, a: u8, cov: f64) -> Px {
     shape::scale(premul(c, a), cov)
 }
 
-/// A gradient from `pair[0]` at design row `y0` to `pair[1]` at `y1`, read at device row `y`.
+/// From `pair[0]` at design row `y0` to `pair[1]` at `y1`, read at device row `y`.
 fn down(pair: [Color; 2], y0: f64, y1: f64, y: f64, d: f64) -> Px {
     let stops = [(0.0, premul(pair[0], 255)), (1.0, premul(pair[1], 255))];
     Stops(&stops).at((shape::centre(y as i32, d as i32) - y0) / (y1 - y0))
 }
 
-/// The four corners of a `w` x `h` sheet centred on `c`, turned by `a` radians and scaled by `k`,
-/// in device pixels.
+/// `w` x `h` centred on `c`, turned by `a` radians and scaled by `k`; the corners are in device px.
 fn sheet_corners(c: (f64, f64), (w, h): (f64, f64), a: f64, k: f64, d: f64) -> [(f64, f64); 4] {
     let (s, co) = a.sin_cos();
     let at = |x: f64, y: f64| {
@@ -219,8 +211,7 @@ fn bbox(pts: &[(f64, f64)], d: f64, m: f64) -> (f64, f64, f64, f64) {
     )
 }
 
-/// Where a sheet `t` (0..1) of the way through its trip from folder to folder is: centre, turn
-/// and size.
+/// Centre, turn and size at `t` (0..1) of the trip from folder to folder.
 pub fn sheet_at(t: f64, w: i32) -> ((f64, f64), f64, f64) {
     path_at(t, w, End::Folder, End::Folder)
 }
@@ -248,8 +239,7 @@ fn path_at(t: f64, w: i32, from: End, to: End) -> ((f64, f64), f64, f64) {
     ((x, y), turn, k)
 }
 
-/// How opaque a sheet `t` of the way through its trip is: it fades out on the way to nothing
-/// and in on the way from it.
+/// A sheet fades out on the way to nothing and in on the way from it.
 fn presence(t: f64, from: End, to: End) -> f64 {
     let mut a = 1.0;
     if to == End::Gone {
@@ -261,7 +251,7 @@ fn presence(t: f64, from: End, to: End) -> f64 {
     a
 }
 
-/// A sheet at `centre`, `a` (0..1) opaque.
+/// `a` (0..1) is its opacity.
 fn paint_sheet(l: &mut Layer, centre: (f64, f64), turn: f64, k: f64, a: f64, pal: &Palette) {
     let d = l.d;
     if pal.shadow > 0 {
@@ -294,12 +284,12 @@ fn paint_sheet(l: &mut Layer, centre: (f64, f64), turn: f64, k: f64, a: f64, pal
     }
 }
 
-/// A rounded rect `w` x `h` design pixels at (`x`, `y`), read at device pixel (`px`, `py`).
+/// The rect is in design px, read at device pixel (`px`, `py`).
 fn rrect(px: f64, py: f64, (x, y, w, h, r): (f64, f64, f64, f64, f64), d: f64) -> f64 {
     rounded(px - x * d, py - y * d, w * d, h * d, r * d)
 }
 
-/// The back of an open folder at `x0` and the `n` sheets in it, `lift` raising the top one.
+/// With `n` sheets in it, `lift` raising the top one.
 fn paint_folder_back(l: &mut Layer, x0: f64, n: usize, lift: f64, pal: &Palette) {
     let (d, y0) = (l.d, FOLDER_Y);
     let (w, h) = FOLDER;
@@ -384,8 +374,8 @@ fn paint_folder_front(l: &mut Layer, x0: f64, pal: &Palette) {
     }
 }
 
-/// The bin standing in a folder's footprint at `x0`: its mouth's centre and radii (outer rim,
-/// then the opening), and the can's half widths at the rim and the foot.
+/// The bin, in a folder's footprint: its mouth's centre and radii (rim, opening), and the can's
+/// half widths at the rim and the foot.
 const BIN_RIM_Y: f64 = 6.0;
 const BIN_RIM: (f64, f64) = (19.0, 4.5);
 const BIN_OPENING: (f64, f64) = (16.5, 3.0);
@@ -394,8 +384,7 @@ const BIN_FOOT: f64 = 14.0;
 const BIN_FOOT_Y: f64 = 35.0;
 const BIN_RIBS: i32 = 2;
 const BIN_RIB_GAP: (f64, f64) = (6.5, 5.0);
-/// A crumpled sheet's radius, and where each of the bin's sheets lies about the mouth's centre,
-/// first at the bottom.
+/// A crumpled sheet's radius, and the sheets' places about the mouth's centre, bottom first.
 const BALL: f64 = 4.5;
 const HEAP: [(f64, f64); 6] = [
     (-8.0, 2.5),
@@ -410,7 +399,7 @@ fn bin_centre(x0: f64) -> (f64, f64) {
     (x0 + FOLDER.0 / 2.0, FOLDER_Y + BIN_RIM_Y)
 }
 
-/// The corners of a crumpled sheet round `c`, `r` across, in device pixels; `seed` varies it.
+/// `r` across round `c`, in device px; `seed` varies it.
 fn crumple(c: (f64, f64), r: f64, seed: usize, d: f64) -> [(f64, f64); 9] {
     std::array::from_fn(|i| {
         let a = std::f64::consts::TAU * (i as f64 + 0.3 * seed as f64) / 9.0;
@@ -419,8 +408,7 @@ fn crumple(c: (f64, f64), r: f64, seed: usize, d: f64) -> [(f64, f64); 9] {
     })
 }
 
-/// The back of the bin at `x0` (its far rim and dark inside) and the `n` crumpled sheets in it,
-/// `lift` raising the top one.
+/// The far rim, the dark inside and the `n` crumpled sheets in it, `lift` raising the top one.
 fn paint_bin_back(l: &mut Layer, x0: f64, n: usize, lift: f64, pal: &Palette) {
     let d = l.d;
     let (cx, cy) = bin_centre(x0);
@@ -458,7 +446,7 @@ fn paint_bin_back(l: &mut Layer, x0: f64, n: usize, lift: f64, pal: &Palette) {
     }
 }
 
-/// The can's wall and the near half of its rim, over whatever lies in the bin.
+/// Drawn over whatever lies in the bin.
 fn paint_bin_front(l: &mut Layer, x0: f64, pal: &Palette) {
     let d = l.d;
     let (cx, cy) = bin_centre(x0);
@@ -537,8 +525,8 @@ fn paint_end_front(l: &mut Layer, e: End, x0: f64, pal: &Palette) {
     }
 }
 
-/// The flight strip `w` design pixels wide and [`STRIP_H`] tall, as a scale-1 canvas of its
-/// device pixels at `d` per design pixel, clear where nothing is drawn.
+/// `w` design px by [`STRIP_H`], as a scale-1 canvas of its device px at `d` each, clear where
+/// nothing is drawn.
 pub fn paint_flight(f: &Flight, pal: &Palette, w: i32, d: i32) -> Canvas {
     let mut l = Layer::new(w, STRIP_H, d);
     let dd = l.d;
@@ -643,7 +631,6 @@ mod tests {
         }
     }
 
-    /// Paper-white pixels in the right end's footprint.
     fn paper_on_right(c: &Canvas, d: i32) -> usize {
         let x0 = (340 - FOLDER_X as i32 - FOLDER.0 as i32) * d;
         (x0..x0 + FOLDER.0 as i32 * d)

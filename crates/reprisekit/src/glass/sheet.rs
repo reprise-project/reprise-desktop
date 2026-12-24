@@ -1,5 +1,4 @@
-//! Glass's push button, group box, tab strip and page parts, drawn from shapes at the style's
-//! scale, the same in every glass colour.
+//! Glass's push button, group box, tab strip and page parts, the same in every glass colour.
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, over, premul, ringed, scale, stroke};
@@ -12,8 +11,7 @@ const BOX_W: i32 = BUTTON_W - 2;
 const BOX_H: i32 = BUTTON_H - 2;
 pub(super) const BUTTON_RADIUS: f64 = 2.5;
 
-/// The face's two halves in design rows: upper shades over rows 2 to 9, lower from row 10 to the
-/// last face row.
+/// The face's two halves, in design rows.
 const UPPER: (f64, f64) = (2.0, 9.0);
 const LOWER_TOP: f64 = 10.0;
 const STEP: f64 = 9.5;
@@ -92,7 +90,6 @@ const DEFAULT: Inks = Inks {
     lower: GREY_LOWER,
 };
 
-/// The default button at the peak of its pulse: its own ring over the hot face's blue.
 const PULSE: Inks = Inks {
     upper: BLUE_UPPER,
     lower: BLUE_LOWER,

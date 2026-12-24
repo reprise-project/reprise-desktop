@@ -26,8 +26,7 @@ pub enum Stage {
     Expanded,
 }
 
-/// Whether a drag with the pointer on row `y` shows the bar over usable area `work`: anywhere above
-/// the end of its top third.
+/// True anywhere above the end of `work`'s top third.
 pub fn wanted(work: Rect, y: i32) -> bool {
     y < work.y + work.height / 3
 }
@@ -54,7 +53,6 @@ pub struct SnapBar {
 }
 
 impl SnapBar {
-    /// Hidden above `work`.
     pub fn new(work: Rect, size: (i32, i32), now: Instant) -> SnapBar {
         let y = f64::from(rect(work, size, Stage::Hidden).y);
         SnapBar {
@@ -90,9 +88,7 @@ impl SnapBar {
         self.go(next, now)
     }
 
-    /// Whether the pointer at (`x`, `y`) is on the bar's area at its stage, where the bar wins over
-    /// what lies beneath (a caption a drop would join): expanded, the panel and [`MARGIN`] round
-    /// it, up through the strip above; collapsed, the [`PEEK`] px strip across the row.
+    /// Whether the bar wins the pointer over what lies beneath, such as a caption to join.
     pub fn holds(&self, x: i32, y: i32) -> bool {
         self.stage != Stage::Hidden && self.over(self.stage == Stage::Expanded, x, y)
     }
@@ -133,8 +129,7 @@ impl SnapBar {
         Rect::new(r.x, self.y.value(now).round() as i32, r.width, r.height)
     }
 
-    /// Where a release drops nothing at `now`: the bar as drawn, cut to the usable area. Expanded,
-    /// the strip above the panel is left to the top edge, which maximizes.
+    /// The strip above an expanded panel is left out: a drop at the top edge maximizes.
     pub fn no_drop(&self, now: Instant) -> Rect {
         self.rect(now).intersect(&self.work)
     }
@@ -143,13 +138,11 @@ impl SnapBar {
         self.y.settled(now)
     }
 
-    /// Whether its tiles take the pointer at `now`: only expanded and done sliding, so a tile never
-    /// lights under a pointer the moving row passes.
+    /// Only when done sliding, so a tile never lights under a pointer the moving row passes.
     pub fn live(&self, now: Instant) -> bool {
         self.stage == Stage::Expanded && self.settled(now)
     }
 
-    /// Hidden and all the way out.
     pub fn gone(&self, now: Instant) -> bool {
         self.stage == Stage::Hidden && self.settled(now)
     }

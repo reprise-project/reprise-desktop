@@ -33,14 +33,14 @@ const SUM_SEP: Rect = Rect::new(22, 137, 318, 2);
 const SUM_ADVANCED: Rect = Rect::new(244, 305, 99, BUTTON_H);
 const SUM_PHOTO_SEP: Rect = Rect::new(22, 340, 318, 2);
 
-/// When a photo was taken and with what, as its own data says.
+/// As the photo's own data says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PhotoFacts {
     pub taken: Option<String>,
     pub camera: Option<String>,
 }
 
-/// The Summary page on `values`, greyed for None, with `photo`'s facts below them.
+/// `values` None greys the fields.
 pub fn summary_page(values: Option<&[String; 6]>, photo: &PhotoFacts) -> Form {
     let live = values.is_some();
     let value = |k: usize| values.map_or("", |v| v[k].as_str());

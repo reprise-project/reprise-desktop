@@ -1,10 +1,8 @@
-//! Seeded hashing, a small RNG, gradient noise and coarse precomputed fields
-//! for the drawn wallpapers. Same seed, same numbers, on every machine:
-//! nothing here reads the clock or the thread it runs on.
+//! Seeded hashing, a small RNG, gradient noise and coarse precomputed fields. Same seed, same
+//! numbers, on every machine.
 //!
-//! Three noise families are kept apart because each design's picture is
-//! pinned to its own: [`light`] (caustic, reeded, panes), [`land`] (ridges, tarn,
-//! terraces) and [`form`] (fold, contour, flow).
+//! Each design's picture is pinned to its own noise family: [`light`] (caustic, reeded, panes),
+//! [`land`] (ridges, tarn, terraces) or [`form`] (fold, contour, flow).
 
 use super::par_rows;
 
@@ -71,8 +69,7 @@ fn catmull_rom(t: f32) -> [f32; 4] {
     ]
 }
 
-/// Noise for caustic, reeded and panes: 16 gradient directions, about -1..1,
-/// with a libm-free floor and sine for the per-pixel inner loops.
+/// 16 gradient directions, about -1..1, with a libm-free floor and sine for the per-pixel loops.
 pub mod light {
     use super::hash32;
     use std::f32::consts::TAU;
@@ -84,8 +81,7 @@ pub mod light {
         if x < i { i - 1.0 } else { i }
     }
 
-    /// sin(x) to about 1e-3: a parabola refined once, after reducing to
-    /// one turn.
+    /// sin(x) to about 1e-3: a parabola refined once, after reducing to one turn.
     #[inline]
     pub fn fast_sin(x: f32) -> f32 {
         let t = x * (1.0 / TAU);
@@ -106,8 +102,7 @@ pub mod light {
         (h >> 8) as f32 * (1.0 / 16_777_216.0)
     }
 
-    /// 16 unit vectors, k * 22.5 degrees, to five places: the pictures
-    /// are pinned to these values.
+    /// k * 22.5 degrees, to five places: the pictures are pinned to these values.
     #[allow(clippy::approx_constant)]
     const GRADS: [(f32, f32); 16] = [
         (1.0, 0.0),
@@ -145,8 +140,7 @@ pub mod light {
     }
 }
 
-/// Noise for the landscapes: Perlin over 8 directions, fbm and ridged
-/// multifractal, and a coarse field in device pixels.
+/// Perlin over 8 directions, fbm, ridged multifractal, and a coarse field in device pixels.
 pub mod land {
     use super::{catmull_rom, hash_land, par_rows};
     use crate::wallpapers::tone::{lerp, sat};
@@ -185,8 +179,7 @@ pub mod land {
         1.414 * lerp(lerp(a, b, u), lerp(c, d, u), v)
     }
 
-    /// Fractal sum of `oct` octaves, each rotated so no axis shows; about
-    /// -1..1.
+    /// `oct` octaves, each rotated so no axis shows; about -1..1.
     pub fn fbm(x: f32, y: f32, oct: u32, s: u32) -> f32 {
         let (mut x, mut y, mut a, mut sum) = (x, y, 0.5, 0.0);
         for i in 0..oct {
@@ -199,7 +192,7 @@ pub mod land {
         sum
     }
 
-    /// Ridged multifractal, 0..1 with sharp crests.
+    /// 0..1 with sharp crests.
     pub fn ridged(x: f32, y: f32, oct: u32, s: u32) -> f32 {
         let (mut x, mut y, mut a, mut sum, mut w, mut norm) = (x, y, 0.5, 0.0, 1.0f32, 0.0);
         for i in 0..oct {
@@ -216,9 +209,8 @@ pub mod land {
         sum / norm
     }
 
-    /// A smooth scalar field evaluated on a coarse grid of `step` device
-    /// pixels and read back with Catmull-Rom: soft things (clouds, terrain
-    /// heights) cost a fraction of a per-pixel evaluation.
+    /// On a coarse grid of `step` device pixels, read back with Catmull-Rom: soft things (clouds,
+    /// terrain heights) cost a fraction of a per-pixel evaluation.
     pub struct Field {
         gw: usize,
         gh: usize,
@@ -257,13 +249,12 @@ pub mod land {
     }
 }
 
-/// Noise for fold, contour and flow: Perlin over 16 directions (about
-/// -0.7..0.7), normalised fbm, and a coarse field in picture units.
+/// Perlin over 16 directions (about -0.7..0.7), normalised fbm, and a coarse field in picture
+/// units.
 pub mod form {
     use super::{hash_form, par_rows};
 
-    /// cos and sin of k * 22.5 degrees, as written: the pictures are
-    /// pinned to these values.
+    /// cos and sin of k * 22.5 degrees; the pictures are pinned to these values.
     #[allow(clippy::approx_constant)]
     const GRADS: [(f32, f32); 16] = {
         let mut g = [(0.0, 0.0); 16];
@@ -308,8 +299,7 @@ pub mod form {
         a + (b - a) * v
     }
 
-    /// Normalised fractal sum of `oct` octaves, rotated between octaves so
-    /// the lattice never lines up.
+    /// `oct` octaves, rotated between octaves so the lattice never lines up.
     pub fn fbm(x: f32, y: f32, oct: u32, s: u32) -> f32 {
         let (mut x, mut y) = (x, y);
         let (mut sum, mut amp, mut norm) = (0.0, 1.0, 0.0);
@@ -324,9 +314,8 @@ pub mod form {
         sum / norm
     }
 
-    /// A scalar field evaluated on a grid over centre-relative picture
-    /// units, read back with Catmull-Rom so it stays smooth at any output
-    /// size.
+    /// On a grid over centre-relative picture units, read back with Catmull-Rom so it stays smooth
+    /// at any output size.
     pub struct Field {
         nx: usize,
         ny: usize,

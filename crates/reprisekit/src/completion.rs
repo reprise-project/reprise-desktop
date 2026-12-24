@@ -8,9 +8,8 @@ pub struct Inline {
     /// Off after Backspace, Delete or a key that moves off a tail, until the next typed char, so
     /// deleting the tail does not bring it straight back.
     completing: bool,
-    /// The byte index in the edit's text where a shown completion starts, `None` when nothing is
-    /// completed. The only source of truth for "a completion is shown", never inferred from the
-    /// edit's selection.
+    /// The byte index where a shown completion starts; the only source of truth that one is shown,
+    /// never inferred from the edit's selection.
     tail: Option<usize>,
 }
 
@@ -24,7 +23,7 @@ impl Default for Inline {
 }
 
 impl Inline {
-    /// `edit`'s text without a shown completion.
+    /// Without a shown completion.
     pub fn query<'a>(&self, edit: &'a TextEdit) -> &'a str {
         match self.tail {
             Some(i) => &edit.text()[..i],
@@ -36,14 +35,13 @@ impl Inline {
         self.tail
     }
 
-    /// Whether the next offer may show: a char was typed since the last Backspace or Delete.
+    /// Whether the next offer may show.
     pub fn completing(&self) -> bool {
         self.completing
     }
 
-    /// `ek` into `edit`. A key that moves (arrows, Home, End, Select All, Copy) keeps the tail as
-    /// typed text; any other drops the tail before it lands, so the undo log holds typing alone
-    /// and Backspace, Delete, Cut or Undo over a tail take just the tail.
+    /// A key that moves keeps the tail as typed text; any other drops it before it lands, so the
+    /// undo log holds typing alone and Backspace, Delete, Cut or Undo take just the tail.
     pub fn key(&mut self, edit: &mut TextEdit, ek: EditKey) {
         let tail = self.tail.take();
         let is_insert = matches!(ek, EditKey::Insert(_));
@@ -82,29 +80,25 @@ impl Inline {
         };
     }
 
-    /// A paste replaces a shown completion as a typed insert would.
     pub fn paste(&mut self, edit: &mut TextEdit, text: &str) {
         self.drop_tail(edit);
         edit.paste(text, &[]);
         self.completing = true;
     }
 
-    /// The tail goes and the field holds the query again.
     pub fn drop_tail(&mut self, edit: &mut TextEdit) {
         if let Some(i) = self.tail.take() {
             truncate(edit, i);
         }
     }
 
-    /// The tail stays as typed text, the caret after it.
     pub fn accept(&mut self, edit: &mut TextEdit) {
         if let Some(i) = self.tail.take() {
             keep(edit, i);
         }
     }
 
-    /// A tail no longer selected (a press moved the caret) stays as typed text, the selection as
-    /// it was.
+    /// A tail no longer selected (a press moved the caret) stays as typed text.
     pub fn settle(&mut self, edit: &mut TextEdit) {
         let Some(i) = self.tail else {
             return;
@@ -116,7 +110,7 @@ impl Inline {
         }
     }
 
-    /// The edit's text was set from outside: nothing is shown and the next offer may show.
+    /// For an edit whose text was set from outside.
     pub fn reset(&mut self) {
         self.tail = None;
         self.completing = true;
@@ -132,8 +126,7 @@ impl Inline {
     }
 }
 
-/// `text` as a typed program name compares with one: without case, runs of whitespace as one
-/// space, none at the ends.
+/// `text` as a typed program name compares with one: case and extra whitespace do not count.
 pub fn folded(text: &str) -> String {
     text.split_whitespace()
         .collect::<Vec<_>>()

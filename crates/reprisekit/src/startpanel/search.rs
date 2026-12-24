@@ -1,7 +1,6 @@
-//! The Start panel's search mode, piece by piece, through a style's `Part::Start*` parts: the search
-//! field, a result row and a group's header. The Glass Start panel and the launcher (under a look with
-//! glass) draw with them. Every rect is in device pixels; the offsets in [`at`] are design pixels at
-//! 100% text, grown and scaled through a [`Grow`].
+//! The search field, a result row and a group's header, drawn through a style's `Part::Start*`
+//! parts by the Glass Start panel and the launcher. Rects are device pixels; the offsets in [`at`]
+//! are design pixels at 100% text, grown and scaled by a [`Grow`].
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -15,7 +14,6 @@ use crate::textedit::{TextEdit, edit_first_visible, field_pen, field_shown};
 use crate::theme::{Color, FontConfig, TextUnits};
 
 pub const TEXT_PX: u32 = 12;
-/// A search group's header, a size up: its capitals stand 11 rows tall.
 pub const HEADER_PX: u32 = 15;
 
 pub const FIELD: (i32, i32) = (222, 22);
@@ -30,8 +28,7 @@ pub const INK_JUMP: u32 = 0x434343;
 /// A jump list's title.
 pub const INK_HEADER: u32 = 0x002A95;
 
-/// The text inks over the Start panel's left pane and the launcher's list, which a style's
-/// `Part::StartPane` paints.
+/// The text inks over what a style's `Part::StartPane` paints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaneInks {
     /// All Programs, Back, the programs tree, typed text, results, and Shut down on the light button.
@@ -71,7 +68,7 @@ impl PaneInks {
 /// Design px between a result's name and its dimmed detail.
 pub const DETAIL_GAP: i32 = 8;
 
-/// How design pixels land on the canvas: grown by the text size `u`, then times the scale `s`.
+/// Design to device pixels: grown by the text size `u`, then times the scale `s`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grow {
     pub s: i32,
@@ -79,7 +76,6 @@ pub struct Grow {
 }
 
 impl Grow {
-    /// Scale `s` at 100% text.
     pub fn at(s: i32) -> Grow {
         Grow {
             s,
@@ -91,26 +87,22 @@ impl Grow {
         self.u.len(v) * self.s
     }
 
-    /// A font size of `px` at 100%.
     pub fn px(self, px: u32) -> u32 {
         self.u.px(px) * self.s as u32
     }
 
-    /// Where a thing `size` design px long that keeps its size starts, for one placed `off` in at
-    /// 100%: its centre moves with the text.
+    /// The start of a thing `size` design px long that keeps its size, `off` in at 100%: its centre
+    /// moves with the text.
     pub fn kept(self, off: i32, size: i32) -> i32 {
         (self.u.len(off + size / 2) - size / 2) * self.s
     }
 
-    /// Where a thing `size` design px long that grows by whole steps with the text
-    /// ([`TextUnits::small`]) starts, for one placed `off` in at 100%: its centre moves with the
-    /// text.
+    /// [`Self::kept`] for a thing that grows by whole steps with the text ([`TextUnits::small`]).
     pub fn stepped(self, off: i32, size: i32) -> i32 {
         (self.u.len(off + size / 2) - size * self.u.small() / 2) * self.s
     }
 
-    /// Where an icon `actual` device px long starts, for one `size` design px long placed `off` in
-    /// at 100% that grows with the text: centred where that one's centre moves to.
+    /// [`Self::kept`] for an icon `actual` device px long that stands for `size` design px.
     pub fn centred(self, off: i32, size: i32, actual: i32) -> i32 {
         self.u.len(off + size / 2) * self.s - actual / 2
     }
@@ -120,11 +112,11 @@ pub const fn ink(rgb: u32) -> Color {
     Color::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
-/// Where things sit inside the field, a header and a result, in design pixels from the rect's
-/// top-left: (x, y) of an icon or glyph, the pen x of a line and its baseline (one row under its capitals).
+/// Design pixels from the rect's top-left: (x, y) of an icon or glyph, a line's pen x and its
+/// baseline (one row under its capitals).
 pub mod at {
-    /// The search field's box: the cue, typed text and caret, magnifier and clear glyph. The magnifier,
-    /// clear glyph and the text's right edge are given in the 222 px box and keep their distance from its right edge in a wider one.
+    /// The magnifier, clear glyph and the text's right edge are given in the 222 px box and keep
+    /// their distance from its right edge in a wider one.
     pub const CUE_PEN: i32 = 9;
     pub const CUE_BASE: i32 = 15;
     pub const TYPED_PEN: i32 = 6;
@@ -147,12 +139,11 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-/// Drops this thread's italic.
 pub(crate) fn forget_text() {
     LOADED.take();
 }
 
-/// `font`'s italic, for the search field's cue; loaded once per thread and kept while `font` stays the same.
+/// For the search field's cue; loaded once per thread and kept while `font` stays the same.
 pub fn italic(font: &FontConfig) -> Rc<TextRenderer> {
     let font = FontConfig {
         italic: true,
@@ -168,7 +159,7 @@ pub fn italic(font: &FontConfig) -> Rc<TextRenderer> {
     })
 }
 
-/// `line` in `face` from pen `x` on baseline `y`, ellipsized to what is left of `clip` and laid over what is there; its width.
+/// `line` from pen `x` on baseline `y`, ellipsized to what is left of `clip`; returns its width.
 #[expect(clippy::too_many_arguments)]
 pub fn line(
     canvas: &mut Canvas,
@@ -187,7 +178,7 @@ pub fn line(
     face.pinned(shown.lang).measure(&shown.text, false, size)
 }
 
-/// A glyph part's size in design pixels; (0, 0) when the style lacks it.
+/// Design pixels; (0, 0) when the style lacks the part.
 pub fn glyph_size(style: &Style, part: Part) -> (i32, i32) {
     style.part(part).map_or((0, 0), |img| {
         let f = img.frame(State::Normal);
@@ -210,14 +201,12 @@ pub fn glyph(canvas: &mut Canvas, style: &Style, (x, y): (i32, i32), part: Part,
     );
 }
 
-/// The search field in its box `r` holding `edit`, its lines in `text` and the cue in `cue`
-/// ([`italic`]): the box and halo, then the cue in italic grey while empty, else the text, scrolled by
-/// whole characters to keep the caret in the field, its selection on the style's selection colour, a
-/// pixel clear of the selected ink, while `focused`; the caret while `focused` and `caret` (the blink)
-/// is on, a [`CaretBar`] on the opaque face or beside the selection; the magnifier, or the clear glyph once there is text, at the box's right.
+/// The cue (in the [`italic`] face) shows while `edit` is empty; the text scrolls by whole
+/// characters to keep the caret in the field, and the selection reaches a pixel clear of its ink.
+/// `caret` is the blink.
 ///
-/// While `focused` it also shows the canvas' preedit at the caret, underlined under the baseline with
-/// the caret inside it, and reports its [`crate::textedit::TextSpot`] on the canvas, as `draw_edit` does.
+/// While `focused` it shows the canvas' preedit at the caret and reports its
+/// [`crate::textedit::TextSpot`] on the canvas, as `draw_edit` does.
 #[expect(clippy::too_many_arguments)]
 pub fn field(
     canvas: &mut Canvas,
@@ -350,7 +339,6 @@ pub fn field(
     } else {
         (Part::StartClear, at::CLEAR)
     };
-    // The glyph grows by whole steps with the text, drawn afresh at the grown scale.
     let k = g.u.small();
     let grown = (k > 1).then(|| style.rebuilt_at(s * k)).flatten();
     let (w, h) = glyph_size(style, part);
@@ -359,9 +347,7 @@ pub fn field(
     glyph(canvas, grown.as_deref().unwrap_or(style), at, part, s * k);
 }
 
-/// A result row `r`: [`Part::StartLitResult`]'s 22 px box across it when `lit`, the `icon` and
-/// `name` in `text`, then `detail` in the pane's greyed ink after it, both cut short of `r`'s right by
-/// 2 px.
+/// `detail` follows `name` in the pane's greyed ink; both are cut 2 px short of `r`'s right.
 #[expect(clippy::too_many_arguments)]
 pub fn result(
     canvas: &mut Canvas,
@@ -406,8 +392,8 @@ pub fn result(
     }
 }
 
-/// A group's header `r` (its top on the capitals' top): `title` in the pane's group ink a size up, cut to
-/// `clip`, then [`Part::StartSearchRule`] from past it to a pixel beyond `r`'s right.
+/// `r`'s top is the capitals' top; `title` is cut to `clip` and the rule runs a pixel past `r`'s
+/// right.
 pub fn header(
     canvas: &mut Canvas,
     style: &Style,
@@ -438,8 +424,6 @@ mod tests {
     use super::*;
     use crate::textedit::Preedit;
 
-    /// The magnifier and the clear glyph grow by whole steps with the text: the pixels that tell
-    /// them apart span twice as far at 200% as at 100%, still right of the text.
     #[test]
     fn the_field_glyphs_grow_by_whole_steps_with_the_text() {
         let st = crate::glass::style(&crate::glass::Settings::default());
@@ -472,8 +456,6 @@ mod tests {
         );
     }
 
-    /// The Glass field composing "ni" after "ab": the preedit after the text, underlined a row under
-    /// the baseline, the caret after it, and the spot reporting the field's own text.
     #[test]
     fn a_focused_field_shows_the_preedit_underlined_and_reports_its_spot() {
         let st = crate::glass::style(&crate::glass::Settings::default());
@@ -593,7 +575,7 @@ mod tests {
         assert_eq!(range.take_spot(), at_end.take_spot());
     }
 
-    /// The field at grow `s` holding `t`, `sel` selected with the caret at its end, focused.
+    /// `sel` is selected with the caret at its end.
     fn drawn(
         st: &Style,
         text: &TextRenderer,
@@ -640,8 +622,6 @@ mod tests {
         );
     }
 
-    /// The ink of a selected glyph that inks within its advance, at grow 1 and 2, meets only its
-    /// own ink or the highlight: the highlight reaches a pixel past it on every side.
     #[test]
     fn a_selected_glyph_keeps_a_pixel_of_highlight_around_its_ink() {
         crate::pins::fonts();
@@ -689,8 +669,6 @@ mod tests {
         }
     }
 
-    /// With a digit of "8 6" selected, the caret at either end of it, where a space or the
-    /// field's start leaves room, stands beside the highlight at grow 1 and 2.
     #[test]
     fn the_caret_at_a_selection_end_stands_beside_the_highlight() {
         crate::pins::fonts();

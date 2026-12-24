@@ -1,5 +1,4 @@
-//! Geometry for a translucent look's blurred backdrop: rects covering a
-//! rectangle with cut corners, and the draws of one blur step. Pure.
+//! Geometry and colour sums for a translucent look's blurred backdrop.
 
 use crate::raster::{Canvas, Rect};
 
@@ -97,17 +96,15 @@ pub fn grow(r: Rect, by: i32) -> Rect {
     Rect::new(r.x - by, r.y - by, r.width + 2 * by, r.height + 2 * by)
 }
 
-/// What a translucent look's glass adds to the blurred backdrop `b` under its chrome, channels 0..1:
+/// What a translucent look's glass adds to the blurred backdrop `b` under its chrome, channels
+/// 0..1:
 ///
 /// ```text
 /// b' = b + gain·(colour·luma(b) - mean·b - (colour - mean)/2)
 /// b" = transmit·b'·(1 + boost·luma(transmit·b'))
 /// ```
 ///
-/// each clamped to 0..1, then dimmed ([`Dim`]). The chrome's one-alpha glass over `b"` shows its colour
-/// in step with the backdrop's brightness (`glass::tint::lift`), lets each channel through by its own
-/// share and, with a boost, brightens a light backdrop by up to `1 + boost`. The compositor's glass
-/// shader runs the same sum.
+/// each clamped to 0..1, then dimmed ([`Dim`]). The compositor's glass shader runs the same sum.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lift {
     pub colour: [f32; 3],
@@ -182,8 +179,8 @@ impl Lift {
         px & 0xFF00_0000 | r << 16 | g << 8 | b
     }
 
-    /// Lifts the pixels of `c` that `art`, about to be laid at (`x`, `y`), covers with any alpha:
-    /// the backdrop a CPU-drawn preview lays its glass art over. Both canvases at scale 1.
+    /// Lifts the pixels of `c` that `art`, about to be laid at (`x`, `y`), covers with any alpha.
+    /// Both canvases are at scale 1.
     pub fn under(&self, c: &mut Canvas, x: i32, y: i32, art: &Canvas) {
         if *self == Lift::NONE {
             return;

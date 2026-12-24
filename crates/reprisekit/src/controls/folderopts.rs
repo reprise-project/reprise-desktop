@@ -1,10 +1,5 @@
-//! Folder Options: a 360x270 sheet with General, View and File Types tabs over [`Settings`],
-//! which the host reads from and writes to `config.toml`.
-//!
-//! General picks where a folder opens and whether a click or a double click opens an item; View
-//! holds hidden items, known types' extensions, item descriptions and the thumbnail cache. Each
-//! of the two has Restore Defaults, which puts back its own page's boxes. File Types points at
-//! Default Programs, which the host opens.
+//! Folder Options over [`Settings`], which the host reads from and writes to `config.toml`. Restore
+//! Defaults puts back only its own page's boxes.
 
 use crate::classic::widgets::LINE_H;
 use crate::controls::form::{Event as FormEvent, Form, Item};
@@ -34,19 +29,16 @@ impl Default for Settings {
     }
 }
 
-/// What a sheet event asks of the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     None,
     Redraw,
-    /// Cancel: close without saving.
     Close,
-    /// OK (`close`) or Apply: save `settings`.
+    /// From OK (`close`) or Apply.
     Save {
         settings: Settings,
         close: bool,
     },
-    /// File Types' button: open Default Programs.
     DefaultPrograms,
 }
 
@@ -61,7 +53,7 @@ pub fn tabs() -> [String; 3] {
 pub const DEFAULTS: &str = "defaults";
 pub const PROGRAMS: &str = "programs";
 
-/// The sheet and what its boxes say against what was last saved, so Apply greys when they agree.
+/// Keeps what was last saved, so that Apply greys when the boxes agree with it.
 #[derive(Clone, Debug)]
 pub struct FolderSheet {
     pub pending: Settings,
@@ -69,7 +61,6 @@ pub struct FolderSheet {
     pub sheet: PropSheet,
 }
 
-/// Restore Defaults, at the page's bottom right under the last group.
 fn restore_defaults() -> Item {
     Item::button_at(
         DEFAULTS,
@@ -82,7 +73,6 @@ fn restore_defaults() -> Item {
 }
 
 impl FolderSheet {
-    /// Opened on General.
     pub fn new(settings: Settings) -> FolderSheet {
         let mut s = FolderSheet {
             pending: settings,
@@ -232,7 +222,7 @@ impl FolderSheet {
         page.carry_pointer(&old);
     }
 
-    /// The boxes show `settings`, saved elsewhere, where the user has not changed them here.
+    /// Takes `settings` saved elsewhere where the user has not changed them here.
     pub fn saved_elsewhere(&mut self, settings: Settings) {
         if self.pending == self.applied {
             self.pending = settings;
@@ -241,7 +231,6 @@ impl FolderSheet {
         self.rebuild();
     }
 
-    /// The sheet's event: OK and Apply hand the settings over, Apply keeping the sheet open.
     pub fn event(&mut self, ev: propsheet::Event) -> Outcome {
         match ev {
             propsheet::Event::Redraw => Outcome::Redraw,
@@ -282,7 +271,6 @@ impl FolderSheet {
         }
     }
 
-    /// Reads the open page's boxes into `pending`.
     fn changed(&mut self, page: usize) -> Outcome {
         let Some(form) = self.sheet.pages.get(page) else {
             return Outcome::None;

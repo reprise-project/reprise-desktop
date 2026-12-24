@@ -1,17 +1,12 @@
-//! The tray's Customize Notifications dialog: a text, the tray items in two
-//! groups (registered now, then past ones that still carry a choice), each
-//! with its icon (16 px at 100% text), name and behaviour, System Icons..., Restore Defaults,
-//! OK and Cancel. The selected row's behaviour cell turns into a combo box. The same dialog
-//! lists the system icons ([`List::System`]), each On or Off, without groups, System Icons...
-//! or the check box. The host lists the entries and acts on [`Event`]; nothing here knows
-//! the tray.
+//! The tray's Customize Notifications dialog: the tray items in two groups (registered now, then
+//! past ones that still carry a choice), each with its icon, name and behaviour. The selected row's
+//! behaviour cell turns into a combo box. The same dialog lists the system icons
+//! ([`List::System`]), each On or Off. The host lists the entries and acts on [`Event`].
 //!
-//! Classic's client area is 348x391 with a 330x208 list; Glass lays it out as
-//! a 1184x602 settings page with a 1000x389 list. Sizes are in the layout
-//! consts in `geometry`, at 100% text; both grow with the text size. A page wider or
-//! taller than the room its host has ([`TrayCustomize::fit`]) narrows its
-//! list and wraps its text, then stacks each row's combo under its name, and
-//! scrolls above the button band; Classic's list grows shorter.
+//! Classic is a dialog, Glass a settings page; the sizes are in `geometry`. A page wider or taller
+//! than the room its host has ([`TrayCustomize::fit`]) narrows its list and wraps its text, then
+//! stacks each row's combo under its name, and scrolls above the button band; Classic's list grows
+//! shorter.
 
 use std::sync::Arc;
 
@@ -33,12 +28,10 @@ mod input;
 mod layout;
 pub use layout::Layout;
 
-/// What one tray item does with its icon and its balloons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Behaviour {
-    /// Follow the item's status: behind the ^ cell while it is Passive,
-    /// on the bar otherwise. Every item starts here.
+    /// Behind the ^ cell while the item's status is Passive, on the bar otherwise.
     #[default]
     Auto,
     /// Behind the ^ cell whatever its status; its balloons still show.
@@ -59,14 +52,12 @@ impl Behaviour {
         }
     }
 
-    /// Whether the item's balloons show.
     pub fn balloons(self) -> bool {
         self != Behaviour::Mute
     }
 }
 
-/// Which interface's words the dialog speaks: Classic's (and Blue's) or
-/// Glass's.
+/// `Classic` is Blue's too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wording {
     Classic,
@@ -74,7 +65,6 @@ pub enum Wording {
 }
 
 impl Wording {
-    /// The words for `theme`'s look.
     pub fn of(theme: &Theme) -> Wording {
         if theme.glass().is_some() {
             Wording::Glass
@@ -91,9 +81,7 @@ impl Wording {
     }
 }
 
-/// What the dialog lists: the tray items with their behaviours, or the system icons
-/// ([`crate::trayart::SystemIcon`]) each on or off, an entry's `Show` standing for On and `Hide`
-/// for Off.
+/// Of the system icons ([`crate::trayart::SystemIcon`]), `Show` stands for On and `Hide` for Off.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum List {
     #[default]
@@ -101,7 +89,6 @@ pub enum List {
     System,
 }
 
-/// The dialog's words: its interface's, for its list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Words {
     pub wording: Wording,
@@ -109,7 +96,6 @@ pub struct Words {
 }
 
 impl Words {
-    /// The behaviour combo's rows, in order.
     pub fn choices(self) -> &'static [Behaviour] {
         match (self.list, self.wording) {
             (List::System, _) => &[Behaviour::Show, Behaviour::Hide],
@@ -123,9 +109,7 @@ impl Words {
         }
     }
 
-    /// The combo row that stands for `b` on an item whose status is
-    /// `passive`: Glass has no row of its own for Auto and shows what the
-    /// status does now.
+    /// Glass has no row of its own for Auto and shows what the status does now.
     pub fn index(self, b: Behaviour, passive: bool) -> usize {
         let shown = match (self.list, self.wording, b) {
             (List::Items, Wording::Glass, Behaviour::Auto) if passive => Behaviour::Hide,
@@ -135,7 +119,6 @@ impl Words {
         self.choices().iter().position(|&c| c == shown).unwrap_or(0)
     }
 
-    /// The label of combo row `b`.
     pub fn label(self, b: Behaviour) -> String {
         match (self.list, self.wording, b) {
             (List::System, _, Behaviour::Hide) => tr!("traycustomize-off"),
@@ -169,7 +152,6 @@ impl Words {
         }
     }
 
-    /// Glass's page heading.
     fn heading(self) -> String {
         match self.list {
             List::Items => tr!("traycustomize-heading"),
@@ -199,7 +181,7 @@ impl Words {
         }
     }
 
-    /// The way to the system icons: Classic's push button, Glass's link.
+    /// Classic's push button, Glass's link.
     fn system(self) -> String {
         match self.wording {
             Wording::Classic => tr!("traycustomize-system-button"),
@@ -208,7 +190,6 @@ impl Words {
     }
 }
 
-/// `labels` as the `&str`s a combo takes.
 fn refs(labels: &[String]) -> Vec<&str> {
     labels.iter().map(String::as_str).collect()
 }
@@ -224,29 +205,27 @@ pub fn past() -> String {
     tr!("traycustomize-past")
 }
 
-/// One tray item on the list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
-    /// The item's stable identity, what its choice is kept under.
+    /// What the item's choice is kept under.
     pub key: String,
     pub name: String,
     /// What its tip says; Glass draws it under the name.
     pub detail: String,
-    /// Its icon at the sizes it came in; empty draws none.
+    /// At the sizes it came in; empty draws none.
     pub icon: Arc<[IconSource]>,
-    /// Its status is Passive now; a past item's is false.
+    /// False for a past item.
     pub passive: bool,
     pub behaviour: Behaviour,
 }
 
-/// The part holding the keyboard focus, in Tab order.
+/// In Tab order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     List,
-    /// The selected row's behaviour combo.
     Combo,
     AllIcons,
-    /// The way to the system icons, on the tray items' list.
+    /// The way to the system icons.
     System,
     Restore,
     Ok,
@@ -263,7 +242,7 @@ const TAB_ORDER: [Focus; 7] = [
     Focus::Cancel,
 ];
 
-/// A slot of the list: a group's header (0 current, 1 past) or an entry.
+/// `Header` 0 is the current group's, 1 the past's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Header(usize),
@@ -277,7 +256,6 @@ pub enum Hit {
     List,
     Combo(combo::Hit),
     Bar(BarHit),
-    /// The page's own scrollbar, while the page scrolls.
     PageBar(BarHit),
     AllIcons,
     System,
@@ -286,8 +264,6 @@ pub enum Hit {
     Cancel,
 }
 
-/// What OK hands the host: the list it was, every listed entry's behaviour by key, and the
-/// check box when there is one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
     pub list: List,
@@ -295,14 +271,13 @@ pub struct Choices {
     pub all_icons: Option<bool>,
 }
 
-/// What the host does after an input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     None,
     Redraw,
     Accept(Choices),
     Cancel,
-    /// The system icons were asked for: the host opens their list.
+    /// The host opens the system icons' list.
     System,
 }
 
@@ -321,44 +296,33 @@ pub struct TrayCustomize {
     pub selected: Option<usize>,
     /// The first slot in view.
     pub top: usize,
-    /// The Glass check box, ticked when tray overflow is off; None in
-    /// Classic, whose switch is the settings sheet's.
+    /// Ticked when tray overflow is off; None in Classic, whose switch is the settings sheet's.
     pub all_icons: Option<bool>,
     pub focus: Focus,
-    /// The selected row's behaviour combo.
     pub combo: Combo,
-    /// The look's control sizes, which the list's header height and the
-    /// combo come from; the host sets them again when the look changes.
+    /// The host sets them again when the look changes.
     pub metrics: ControlMetrics,
-    /// The push button, box or link the pointer holds or rests on.
     pointer: Pointer<Focus>,
     /// The page row whose combo the pointer rests on (Glass).
     hot_row: Option<usize>,
-    /// The list's thumb, and the open combo list's, while dragged.
     thumb: ThumbDrag,
     combo_thumb: ThumbDrag,
     /// The most client the host has room for, in px at the text size; `None` has room for all.
-    /// [`TrayCustomize::fit`] lays the page out in it; Classic's list shortens to it.
     pub room: Option<(i32, i32)>,
-    /// The intro as [`TrayCustomize::fit`] wrapped it; empty before. The page draws an empty
-    /// one on one line; Classic's grows past three lines by the rest.
+    /// As [`TrayCustomize::fit`] wrapped it; empty before.
     intro: Vec<crate::text::Cut<'static>>,
-    /// The page's heading as [`TrayCustomize::fit`] wrapped it; empty when it fits one line.
+    /// As [`TrayCustomize::fit`] wrapped it; empty when it fits one line.
     heading: Vec<crate::text::Cut<'static>>,
-    /// Restore Defaults' width at 100%, as wide as [`TrayCustomize::fit`] found its label
-    /// needs; `None` before.
+    /// At 100%, as [`TrayCustomize::fit`] found the label needs; `None` before, as the next two.
     restore_w: Option<i32>,
-    /// System Icons...' width at 100%, likewise.
     system_w: Option<i32>,
-    /// The Behavior column's, for the widest behaviour whole in its combo.
+    /// The Behavior column's, for the widest behaviour.
     behaviour_w: Option<i32>,
-    /// The page's scroll above its band, in a client shorter than the page.
     page_scroll: PageScroll,
 }
 
 impl TrayCustomize {
-    /// The dialog over `current` then `past` items, nothing selected, the
-    /// focus on the list; Glass's page puts it on the first row's combo.
+    /// Nothing selected, the focus on the list; Glass's page puts it on the first row's combo.
     pub fn new(
         wording: Wording,
         current: Vec<Entry>,
@@ -400,7 +364,7 @@ impl TrayCustomize {
         t
     }
 
-    /// The system icons' list over `entries`, each `Show` (On) or `Hide` (Off).
+    /// Each entry is `Show` (On) or `Hide` (Off).
     pub fn system(wording: Wording, entries: Vec<Entry>, metrics: ControlMetrics) -> TrayCustomize {
         let mut t = TrayCustomize::new(wording, entries, Vec::new(), None, metrics);
         t.list = List::System;
@@ -408,7 +372,6 @@ impl TrayCustomize {
         t
     }
 
-    /// The words it speaks now.
     pub fn words(&self) -> Words {
         Words {
             wording: self.wording,
@@ -416,9 +379,8 @@ impl TrayCustomize {
         }
     }
 
-    /// Speak `w`'s words in its layout, as the look changes under the
-    /// open dialog: the list back at its top, the combo closed, and the
-    /// focus where a new dialog in that look puts it.
+    /// For a look change under the open dialog: the list goes back to its top, the combo closes and
+    /// the focus goes where a new dialog in that look puts it.
     pub fn set_wording(&mut self, w: Wording) {
         if w == self.wording {
             return;
@@ -442,24 +404,23 @@ impl TrayCustomize {
         self.refocus();
     }
 
-    /// Whether the dialog is laid out as Glass's settings page.
+    /// Laid out as Glass's settings page.
     pub fn is_page(&self) -> bool {
         self.wording == Wording::Glass
     }
 
-    /// How many slots from `top` show whole: a page.
+    /// How many slots from `top` show whole.
     fn page(&self) -> usize {
         self.fits_from(&self.slots(), self.top, self.body_height())
     }
 
-    /// The list, its combo and Restore Defaults are live: not while the
-    /// check box shows every icon anyway.
+    /// False while the check box shows every icon anyway.
     pub fn list_enabled(&self) -> bool {
         self.all_icons != Some(true)
     }
 
-    /// The list's slots: each non-empty group's header before its rows;
-    /// the page's rows run on with no headers.
+    /// Each non-empty group's header before its rows; the page and the system icons have no
+    /// headers.
     pub fn slots(&self) -> Vec<Slot> {
         if self.is_page() || self.list == List::System {
             return (0..self.entries.len()).map(Slot::Row).collect();
@@ -476,7 +437,6 @@ impl TrayCustomize {
         out
     }
 
-    /// How tall slot `k` of `slots` is.
     fn slot_h(&self, slots: &[Slot], k: usize) -> i32 {
         let g = self.geometry();
         match slots[k] {
@@ -486,7 +446,7 @@ impl TrayCustomize {
         }
     }
 
-    /// How many slots from `top` fit whole in `height` px (at least one).
+    /// At least one.
     fn fits_from(&self, slots: &[Slot], top: usize, height: i32) -> usize {
         let mut y = 0;
         let mut n = 0;
@@ -500,7 +460,6 @@ impl TrayCustomize {
         n.max(1)
     }
 
-    /// The largest `top` whose slots from there on all fit in `height`.
     fn max_top(&self, slots: &[Slot], height: i32) -> usize {
         let mut y = 0;
         let mut top = slots.len();
@@ -514,7 +473,6 @@ impl TrayCustomize {
         top
     }
 
-    /// The combo for the selected entry, its list closed.
     fn rebuild_combo(&mut self) {
         let Some(e) = self.selected.and_then(|i| self.entries.get(i)) else {
             return;
@@ -528,7 +486,7 @@ impl TrayCustomize {
         );
     }
 
-    /// Select entry `i`, scrolled into view.
+    /// Scrolls the entry into view.
     pub fn select(&mut self, i: usize) {
         if i >= self.entries.len() {
             return;
@@ -538,8 +496,8 @@ impl TrayCustomize {
         self.show(i);
     }
 
-    /// A reader asked to see row `i` of the list `hit` names: the open combo's list, else the
-    /// items, scrolls it in and nothing is picked. True when it moved.
+    /// For a reader: scrolls row `i` of the open combo's list, else of the items, into view and
+    /// picks nothing. True when it moved.
     pub fn reveal(&mut self, hit: Option<Hit>, i: usize) -> bool {
         if let Some(Hit::Combo(_)) = hit {
             return self.combo.reveal(i);
@@ -551,9 +509,8 @@ impl TrayCustomize {
         self.top != top
     }
 
-    /// A reader's Focus on what `hit` names: it takes the keyboard as Tab gives it, without
-    /// opening, pressing or picking anything. A page row's field selects its row and focuses
-    /// the combo.
+    /// A reader's Focus: what `hit` names takes the keyboard as Tab gives it, without opening,
+    /// pressing or picking. A page row's field selects its row and focuses the combo.
     pub fn focus_on(&mut self, hit: Option<Hit>) -> Event {
         if let Some(Hit::Row(i)) = hit
             && self.is_page()
@@ -582,7 +539,7 @@ impl TrayCustomize {
         Event::Redraw
     }
 
-    /// Scroll so entry `i` shows whole, with its group's header when that comes right above.
+    /// Whole, with its group's header when that comes right above.
     fn show(&mut self, i: usize) {
         let height = self.body_height();
         let slots = self.slots();
@@ -602,8 +559,7 @@ impl TrayCustomize {
         }
     }
 
-    /// The selected row took combo row `i`: its behaviour becomes that
-    /// row's, unless that is the row it already showed.
+    /// Keeps the behaviour when row `i` is the one already shown.
     fn take_pick(&mut self, i: usize) {
         let w = self.words();
         if let Some(e) = self.selected.and_then(|s| self.entries.get_mut(s))
@@ -614,7 +570,6 @@ impl TrayCustomize {
         }
     }
 
-    /// Every item back to its status, or every system icon on; the check box as it was.
     fn restore(&mut self) {
         let b = match self.list {
             List::Items => Behaviour::Auto,
@@ -626,8 +581,8 @@ impl TrayCustomize {
         self.rebuild_combo();
     }
 
-    /// The rows of `key` take `b`, chosen outside the dialog (a drag on the bar), so an OK keeps
-    /// it. Whether any row changed.
+    /// `b` was chosen outside the dialog (a drag on the bar), so an OK keeps it. Whether any row
+    /// changed.
     pub fn set_behaviour(&mut self, key: &str, b: Behaviour) -> bool {
         let mut changed = false;
         for e in self.entries.iter_mut().filter(|e| e.key == key) {

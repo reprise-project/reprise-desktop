@@ -1,5 +1,4 @@
-//! The Fingerprints page of an account's Properties. [`section`] reads the [`Facts`], [`items`]
-//! lays it out, [`follow`] lights Delete for the picked row and [`action`] reads a press.
+//! The Fingerprints page of an account's Properties.
 
 use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::form::{Control, Event, Form, Item};
@@ -73,7 +72,7 @@ pub enum Finger {
 }
 
 impl Finger {
-    /// Left hand thumb to little finger, then the right hand's.
+    /// Thumb to little finger, left hand first.
     pub const ALL: [Finger; 10] = [
         Finger::LeftThumb,
         Finger::LeftIndex,
@@ -122,7 +121,7 @@ impl Finger {
         }
     }
 
-    /// The finger on its hand, "Index finger".
+    /// "Index finger".
     pub fn digit(self) -> String {
         tr!("finger-digit", finger = self.key())
     }
@@ -132,42 +131,38 @@ impl Finger {
         tr!("finger-name", finger = self.key())
     }
 
-    /// "right index finger", as it reads inside a sentence.
+    /// "right index finger".
     pub fn mid_sentence(self) -> String {
         tr!("finger-name-mid", finger = self.key())
     }
 }
 
-/// What fprintd said of the reader.
+/// What fprintd said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reader {
-    /// Not asked yet, or the answer is on its way.
     Looking,
-    /// fprintd isn't installed.
     NoService,
     NoReader,
-    /// fprintd refused to read the reader for this session.
+    /// fprintd refused this session.
     NotAuthorized,
-    /// fprintd is there but gave no answer.
+    /// fprintd gave no answer.
     Silent,
-    /// The reader's name and the fingers you have added on it, in [`Finger::ALL`]'s order.
+    /// `fingers` are the ones added, in [`Finger::ALL`]'s order.
     Found {
         name: String,
         fingers: Vec<Finger>,
     },
 }
 
-/// What decides the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub reader: Reader,
     /// The account shown is the one logged in.
     pub yours: bool,
-    /// An add or a delete is under way: every action greys until it ends.
+    /// An add or a delete is under way: every action greys.
     pub busy: bool,
 }
 
-/// What the page shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Section {
     /// False: only the note, greyed.
@@ -187,7 +182,6 @@ pub enum Action {
     DeleteAll,
 }
 
-/// The page for `f`.
 pub fn section(f: &Facts) -> Section {
     let mut s = Section {
         yours: f.yours,
@@ -249,7 +243,6 @@ pub fn section(f: &Facts) -> Section {
     }
 }
 
-/// The finger in `form`'s list row picked, if any.
 fn picked(form: &Form, s: &Section) -> Option<Finger> {
     let i = match &form.item(LIST)?.control {
         Control::ListBox { list, .. } => list.selected?,
@@ -264,7 +257,6 @@ pub fn follow(form: &mut Form, s: &Section) {
     form.set_enabled(DELETE, lit);
 }
 
-/// The action a press on `form`, laid out for `s`, asks for.
 pub fn action(ev: &Event, form: &Form, s: &Section) -> Option<Action> {
     match ev {
         Event::Pressed(ADD) => Some(Action::Add),
@@ -282,7 +274,7 @@ const SIDE_GAP: i32 = 8;
 const LIST_ROWS: i32 = 6;
 const BUTTON_GAP: i32 = 6;
 
-/// The most of a reader's name the page shows, so it keeps to one line.
+/// Keeps the reader's name to one line.
 const NAME_CHARS: usize = 40;
 
 fn cut_short(name: &str) -> std::borrow::Cow<'_, str> {

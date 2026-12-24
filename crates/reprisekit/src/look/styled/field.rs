@@ -1,6 +1,5 @@
-//! The field frame through [`Part::EditBorder`]: the part's 2 px border drawn around the field's
-//! rect over the caller's fill. The Normal frame's ring is clear, so the caller's `fill` runs right
-//! up to the line.
+//! The field frame through [`Part::EditBorder`]: its 2 px border over the caller's fill. The Normal
+//! ring is clear, so the fill runs right up to the line.
 
 use crate::classic::widgets::FIELD_PAD;
 use crate::look::Paint;
@@ -10,20 +9,14 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 use crate::theme::Color;
 
-/// [`crate::look::widgets::draw_field_frame`] through `st`: `fill` in the 2 px inset, then the
-/// Normal list border over it; `false` when `st` has no edit border part.
 pub fn draw_field_frame(st: &Style, c: &mut Canvas, p: &Paint, r: Rect, fill: Color) -> bool {
     draw_frame(st, c, p, r, fill, list_part(st), State::Normal)
 }
 
-/// [`crate::look::widgets::draw_edit_frame`] through `st`: as [`draw_field_frame`], with the edit
-/// border.
 pub fn draw_edit_frame(st: &Style, c: &mut Canvas, p: &Paint, r: Rect, fill: Color) -> bool {
     draw_frame(st, c, p, r, fill, Part::EditBorder, State::Normal)
 }
 
-/// The part round a list or a combo box: [`Part::ListBorder`] when `st` has one,
-/// [`Part::EditBorder`] otherwise.
 fn list_part(st: &Style) -> Part {
     if st.part(Part::ListBorder).is_some() {
         Part::ListBorder
@@ -32,9 +25,8 @@ fn list_part(st: &Style) -> Part {
     }
 }
 
-/// [`crate::look::widgets::draw_combo_frame`] through `st`. Greyed, the Disabled border goes round
-/// `r` and again round the text part left of `drop`, so its ring closes a column short of the
-/// button. That greyed ring is 1 px, a drop-down list's; no editable combo is greyed today.
+/// Greyed, the Disabled border goes round `r` and again round the text part left of `drop`, so its
+/// ring closes a column short of the button.
 pub fn draw_combo_frame(
     st: &Style,
     c: &mut Canvas,
@@ -101,8 +93,6 @@ fn draw_well(c: &mut Canvas, p: &Paint, r: Rect) {
     c.ring_t(r.inset(-p.s), p.cs.window, p.cs.window, p.s);
 }
 
-/// [`crate::look::widgets::draw_spin_field`] through `st`: enabled, a `window` field inside the
-/// Normal border.
 pub fn draw_spin_field(
     st: &Style,
     c: &mut Canvas,
@@ -153,9 +143,7 @@ fn draw_frame(
     true
 }
 
-/// [`crate::look::widgets::draw_edit_field`] through `st`: `fill` over the whole rect, the line in
-/// the frame [`super::field_state`] picks for an enabled field, and the inner rect the text goes in
-/// (`FIELD_PAD` inside, as in Classic); `None` when `st` has no edit border part.
+/// Returns the rect the text goes in; `fill` covers the whole of `r`.
 pub fn draw_sunken_field(
     st: &Style,
     c: &mut Canvas,
@@ -177,9 +165,8 @@ pub fn draw_sunken_field(
     Some(r.inset(FIELD_PAD * p.s))
 }
 
-/// [`crate::look::widgets::draw_disabled_field`] through `st`: what sits behind the field over the
-/// whole rect, then the Normal line; in a style with [`Style::greyed_field_frame`], `window` then
-/// the Disabled line.
+/// Normal's line over what sits behind the field; in a style with [`Style::greyed_field_frame`],
+/// `window` and the Disabled line.
 pub fn draw_disabled_field(st: &Style, c: &mut Canvas, p: &Paint, r: Rect) -> Option<Rect> {
     st.part(Part::EditBorder)?;
     if st.greyed_field_frame {

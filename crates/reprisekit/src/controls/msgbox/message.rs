@@ -2,8 +2,7 @@
 
 use std::ops::Range;
 
-/// A box's text with the lists in it. A box they make too tall shows fewer items and counts the
-/// rest ([`super::Fields::max_h`]).
+/// A box too tall for its lists shows fewer items and counts the rest ([`super::Fields::max_h`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Message {
     pub text: String,
@@ -48,13 +47,11 @@ pub struct Reason {
 }
 
 impl Reason {
-    /// How many items have it.
     pub fn count(&self) -> usize {
         (self.names.len() + self.more).max(1)
     }
 }
 
-/// The line that counts the items a list leaves out.
 fn count_line(more: usize) -> String {
     tr!("msgbox-more", count = more)
 }
@@ -101,14 +98,13 @@ impl Message {
         }
     }
 
-    /// This message, copied as `whole`: the same text with the items its lists only count.
+    /// Sets the text to copy.
     pub fn whole(self, whole: String) -> Message {
         Message { whole, ..self }
     }
 
-    /// The `reasons` in their order, one that items share set apart by blank lines, then a line that
-    /// counts the `more` items of others. A box too short for them all cuts the names first, then
-    /// leaves out the names and their count, then the last reasons.
+    /// Reasons that items share are set apart by blank lines; a last line counts the `more` items
+    /// of others. A box too short cuts the names first, then the last reasons.
     pub fn reasons(reasons: &[Reason], more: usize) -> Message {
         let (mut text, mut items) = (String::new(), Vec::new());
         let mut shared = false;
@@ -164,7 +160,7 @@ impl Message {
     /// This message where `around` puts the text it is given, such as a Fluent variable on a line
     /// of its own.
     pub fn within(self, around: impl FnOnce(&str) -> String) -> Message {
-        // A mark no file name or translation holds, so the place is found whatever stands around.
+        // No file name or translation holds this mark.
         const HERE: &str = "\0";
         let frame = around(HERE);
         match frame.split_once(HERE) {
@@ -186,7 +182,7 @@ impl Message {
         self.and(next.into())
     }
 
-    /// This message with `next` right behind it.
+    /// Adds `next` right behind.
     pub fn and(mut self, next: Message) -> Message {
         let by = self.text.len();
         self.text.push_str(&next.text);
@@ -198,7 +194,7 @@ impl Message {
 }
 
 impl List {
-    /// This list with `by` more bytes before it.
+    /// Moved by `by` bytes.
     fn after(mut self, by: usize) -> List {
         let shift = |r: &mut Range<usize>| *r = r.start + by..r.end + by;
         for i in &mut self.items {
@@ -257,9 +253,8 @@ struct Kept {
     names: Vec<usize>,
 }
 
-/// `text` after `n` cuts. Each takes the last line of the longest run of lines, a list's items or a
-/// reason's names, while one has two; then the last name of the last reason that has any; then
-/// the last reason.
+/// `text` after `n` cuts. Each takes a line of the longest run (a list's items or a reason's
+/// names) while one has two, then the last reason's last name, then the last reason.
 fn without(text: &str, lists: &[List], n: usize) -> String {
     let mut kept: Vec<Kept> = (lists.iter())
         .map(|l| Kept {

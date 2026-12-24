@@ -1,6 +1,5 @@
-//! Reprise's Back, Forward and Up arrows: a broad green arrow lit from above, with a dark green
-//! rim rounded at its corners and a soft gloss over its upper part. The icon lookup draws them
-//! for `go-previous`, `go-next` and `go-up` where the theme's picture is smaller than the slot.
+//! Reprise's Back, Forward and Up arrows, which the icon lookup draws for `go-previous`, `go-next`
+//! and `go-up` where the theme's picture is smaller than the slot.
 
 use crate::raster::Canvas;
 use crate::shape::{self, Px, Stops, over, polygon, premul, radial, stroke};
@@ -39,7 +38,7 @@ const RIM_PER: f64 = 20.0;
 /// The gloss's centre and radii on the grid.
 const GLOSS_AT: ((f64, f64), (f64, f64)) = ((8.0, 2.5), (9.0, 6.5));
 
-/// `arrow` `px` x `px` device px, drawn afresh at each size with anti-aliased edges.
+/// `px` is in device px.
 pub fn draw(arrow: Arrow, px: i32) -> Canvas {
     let px = px.max(1);
     let (side, k) = (f64::from(px), f64::from(px) / GRID);
@@ -94,7 +93,6 @@ mod tests {
 
     /// The sizes the pins draw, in device px: 16 and 24 at scale 1 and 2.
     const SIZES: [i32; 4] = [16, 24, 32, 48];
-    /// An odd size the meaning checks draw besides.
     const ODD: i32 = 25;
 
     fn alpha(c: &Canvas, x: i32, y: i32) -> u32 {

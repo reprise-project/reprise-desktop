@@ -1,16 +1,8 @@
-//! What a press on a scrollbar does, the one model every host scrolls
-//! with: an arrow steps a line, the track a page, and the thumb is
-//! grabbed. A grabbed thumb follows the pointer along its bar until the
-//! release, wherever the pointer goes, on the bar or off it.
-//!
-//! The geometry is `classic::widgets`' (`scrollbar_parts`, `bar_hit`,
-//! `scrollbar_pos_at`), which every look lays its bars out with; what
-//! lights under the pointer is [`crate::pointer::Pointer`]'s. A control
-//! keeps a [`ThumbDrag`] next to the position it scrolls, or hands one
-//! to its host, which feeds it the press, every motion and the release.
-//! A held arrow repeats on the host's ticks ([`ArrowRepeat`]); a list
-//! scrolled by rows keeps both in a [`RowBar`]. A page that shows
-//! through a shorter view scrolls under a [`PageScroll`].
+//! What a press on a scrollbar does, the one model every host scrolls with. A grabbed thumb follows
+//! the pointer along its bar until the release, on the bar or off it. The geometry is
+//! `classic::widgets`'; what lights is [`crate::pointer::Pointer`]'s. A control keeps a
+//! [`ThumbDrag`] next to the position it scrolls, a list scrolled by rows a [`RowBar`], and a page
+//! that shows through a shorter view a [`PageScroll`].
 
 use std::time::{Duration, Instant};
 
@@ -20,13 +12,11 @@ use crate::classic::widgets::{
 use crate::pointer::{Axis, Interaction, Lit, Pointer, ScrollHit};
 use crate::raster::Rect;
 
-/// How long an arrow is held before it steps again, from the first tick
-/// after the press (a host ticks every 50 ms or so).
+/// From the first tick after the press (a host ticks every 50 ms or so).
 pub const REPEAT_AFTER: Duration = Duration::from_millis(350);
 pub const REPEAT_EVERY: Duration = Duration::from_millis(50);
 
-/// A held arrow's repeat: [`REPEAT_AFTER`] from the first tick after the press, then every
-/// [`REPEAT_EVERY`] until the release.
+/// A held arrow's repeat, timed from the first tick after the press.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ArrowRepeat {
     /// The next step: `Some(None)` from the press until the first tick sets its time.
@@ -34,7 +24,6 @@ pub struct ArrowRepeat {
 }
 
 impl ArrowRepeat {
-    /// A press on part `hit`: an arrow starts the repeat, any other part stops it.
     pub fn press(&mut self, hit: BarHit) {
         self.next = matches!(hit, BarHit::Back | BarHit::Forward).then_some(None);
     }
@@ -64,21 +53,18 @@ impl ArrowRepeat {
     }
 }
 
-/// What a press on a part of a scrollbar asks of the view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     /// An arrow: one line back (-1) or forward (1).
     Lines(i64),
     /// The track before or after the thumb: one page that way.
     Pages(i64),
-    /// The thumb: nothing moves until it is dragged.
     Grab,
     /// The bare track of a bar with no thumb.
     Nothing,
 }
 
 impl Press {
-    /// The press on `hit`.
     pub fn of(hit: BarHit) -> Press {
         match hit {
             BarHit::Back => Press::Lines(-1),
@@ -90,8 +76,7 @@ impl Press {
         }
     }
 
-    /// How far the press scrolls, with a line and a page `line` and
-    /// `page` long in the view's units (rows, px); 0 for the thumb.
+    /// In the view's units, a line `line` and a page `page` long; 0 for the thumb.
     pub fn by(self, line: i64, page: i64) -> i64 {
         match self {
             Press::Lines(n) => n * line,
@@ -101,37 +86,31 @@ impl Press {
     }
 }
 
-/// `pos` held to the range of a bar `visible` long over `total`: 0 to
-/// `total - visible`, 0 when it all fits. A view keeps its offset while
-/// its content narrows or its box grows; read through this, it shows the
-/// content's end there rather than blank past it.
+/// `pos` held to `total - visible`. A view reads its offset through this, so content that narrows
+/// or a box that grows leaves no blank past the end.
 pub fn held(pos: i32, visible: i32, total: i32) -> i32 {
     pos.clamp(0, (total - visible).max(0))
 }
 
-/// The parts of horizontal bar `hb` showing `visible` of `total` px from offset `left`.
 pub(crate) fn hparts(hb: Rect, left: i32, visible: i32, total: i32, thumb_min: i32) -> ScrollParts {
     let (visible, total) = (visible.max(0) as usize, total.max(0) as usize);
     scrollbar_parts(hb, 1, left as usize, visible, total, true, thumb_min)
 }
 
-/// The offset a thumb of horizontal bar `p`, grabbed `grab` px right of its left edge, scrolls to
-/// with the pointer at `x`.
+/// The offset for the pointer at `x` with the thumb grabbed `grab` px from its left edge.
 pub(crate) fn left_at(p: &ScrollParts, x: i32, grab: i32, visible: i32, total: i32) -> i32 {
     let (visible, total) = (visible.max(0) as usize, total.max(0) as usize);
     scrollbar_pos_at(p, x - grab, visible, total, true) as i32
 }
 
-/// The thumb the pointer holds, if any: which bar, and how far from the
-/// thumb's leading edge it was grabbed.
+/// The held thumb's bar, and how far from its leading edge it was grabbed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ThumbDrag {
     held: Option<(Axis, i32)>,
 }
 
 impl ThumbDrag {
-    /// A press on part `hit` of the `axis` bar: on the thumb it grabs it,
-    /// anywhere else it lets go of whatever was held.
+    /// A press off the thumb lets go of whatever was held.
     pub fn press(&mut self, axis: Axis, hit: BarHit) -> Press {
         self.held = match hit {
             BarHit::Thumb(grab) => Some((axis, grab)),
@@ -149,18 +128,14 @@ impl ThumbDrag {
         self.held.is_some()
     }
 
-    /// The grab offset of the `axis` bar's thumb while it is held: the
-    /// pointer's distance from the thumb's leading edge at the press,
-    /// which a control's `top_at` takes.
+    /// The pointer's distance from the thumb's leading edge at the press, which a `top_at` takes.
     pub fn grab(&self, axis: Axis) -> Option<i32> {
         self.held.filter(|h| h.0 == axis).map(|h| h.1)
     }
 
-    /// The position the held thumb of the `axis` bar, laid out as
-    /// `parts` over `visible` of `total`, scrolls to with the pointer at
-    /// (`x`, `y`). Only the coordinate along the bar counts, so a pointer
-    /// dragged off the bar's side still steers it, and one past an end
-    /// holds it there. `None` unless that bar's thumb is held.
+    /// The position the held thumb scrolls to with the pointer at (`x`, `y`). Only the coordinate
+    /// along the bar counts, so a pointer off the bar's side still steers. `None` unless that
+    /// bar's thumb is held.
     pub fn pos(
         &self,
         axis: Axis,
@@ -182,9 +157,7 @@ impl ThumbDrag {
     }
 }
 
-/// The pointer's hold on the vertical bar of a list scrolled by whole rows: a grabbed thumb
-/// follows the pointer, a held arrow repeats on the host's ticks while the pointer is on it, and
-/// the part under the pointer or held lights.
+/// The pointer's hold on the vertical bar of a list scrolled by whole rows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RowBar {
     drag: ThumbDrag,
@@ -228,8 +201,7 @@ impl RowBar {
         self.bars.lit()
     }
 
-    /// The top row the held thumb asks for with the pointer at `y` on a bar laid out as `parts`
-    /// over `visible` of `total` rows; `None` unless the thumb is held.
+    /// The top row the held thumb asks for with the pointer at `y`; `None` unless it is held.
     pub fn drag(&self, parts: &ScrollParts, y: i32, visible: usize, total: usize) -> Option<usize> {
         self.drag.pos(Axis::Vertical, parts, (0, y), visible, total)
     }
@@ -258,8 +230,7 @@ impl RowBar {
         held
     }
 
-    /// A host tick at `now`: the rows a held arrow steps now, 0 before it repeats or with the
-    /// pointer off it.
+    /// The rows a held arrow steps now: 0 before it repeats or with the pointer off it.
     pub fn tick(&mut self, now: Instant) -> i64 {
         match (self.repeat.due(now), self.arrow) {
             (true, Some((step, true))) => step,
@@ -268,8 +239,7 @@ impl RowBar {
     }
 }
 
-/// Where a list scrolled by whole rows stands: `top` of `total` rows, `visible` in view. Its
-/// vertical bar's parts, hit and thumb drag, which every row list lays out the same way.
+/// Where a list scrolled by whole rows stands; every row list lays its vertical bar out from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowScroll {
     pub top: usize,
@@ -283,7 +253,6 @@ impl RowScroll {
         scrollbar_parts(sb, 1, self.top, self.visible, self.total, false, thumb_min)
     }
 
-    /// The part of bar `sb` under (`x`, `y`), a thumb with its grab offset from the thumb's top;
     /// `None` on the track where no part is.
     pub fn hit(self, sb: Rect, thumb_min: i32, x: i32, y: i32) -> Option<BarHit> {
         let p = self.parts(sb, thumb_min);
@@ -309,10 +278,8 @@ impl RowScroll {
     }
 }
 
-/// A page taller (or, [`PageScroll::across`], wider) than the view it shows through, scrolled in
-/// its 100% px under a bar down the view's side (along its bottom): how much it is cut and
-/// scrolled, the held thumb, the lit part and a held arrow. The owner holds `top` to its range
-/// and moves its content by it. An arrow steps [`LINE_H`], the track a view.
+/// A page larger than the view it shows through, scrolled in its 100% px. The owner holds `top` to
+/// its range and moves its content by it. An arrow steps [`LINE_H`], the track a view.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PageScroll {
     /// How much taller (wider) than its view the page was built.
@@ -342,8 +309,7 @@ impl PageScroll {
         }
     }
 
-    /// A press on part `hit` of the bar over a view `visible` long: the top it asks for. A held
-    /// arrow repeats on [`PageScroll::tick`]; a thumb is grabbed.
+    /// The top it asks for. A held arrow then repeats on [`PageScroll::tick`].
     pub fn press(&mut self, hit: BarHit, visible: i32) -> i32 {
         self.bars.press(hit.part(), matches!(hit, BarHit::Thumb(_)));
         self.repeat.press(hit);
@@ -351,8 +317,7 @@ impl PageScroll {
         self.top + by.by(LINE_H as i64, visible as i64) as i32
     }
 
-    /// The top the held thumb asks for with the pointer at `at` on a bar laid out as `parts`
-    /// over `visible` of `total`; `None` unless the thumb is held.
+    /// The top the held thumb asks for with the pointer at `at`; `None` unless it is held.
     pub fn drag(
         &self,
         parts: &ScrollParts,
@@ -384,7 +349,6 @@ impl PageScroll {
         held || lit != self.bars.lit()
     }
 
-    /// Whether the thumb is held.
     pub fn holding(&self) -> bool {
         self.drag.holding()
     }
@@ -394,8 +358,7 @@ impl PageScroll {
         self.repeat.held()
     }
 
-    /// A host tick at `now`: the top a held arrow asks for once it repeats, while the pointer is
-    /// on it.
+    /// The top a held arrow asks for once it repeats, while the pointer is on it.
     pub fn tick(&mut self, now: Instant) -> Option<i32> {
         if !self.repeat.due(now) {
             return None;
@@ -417,8 +380,7 @@ impl PageScroll {
         scrollbar_parts(bar, 1, top, visible, total, self.horizontal, thumb_min)
     }
 
-    /// How far the page scrolls so the span `r` (top, bottom) shows whole in the view from
-    /// `view.0` to `view.1`, as little as it takes; its top shows when it is taller than the view.
+    /// How far to scroll for the span `r` to show in `view` (both top, bottom), its top first.
     pub fn reveal(view: (i32, i32), r: (i32, i32)) -> i32 {
         if r.0 < view.0 {
             r.0 - view.0
@@ -436,8 +398,7 @@ mod tests {
     use crate::classic::widgets::{bar_hit, scrollbar_parts};
     use crate::raster::Rect;
 
-    /// A 16x109 bar over 20 rows with 6 in view: the thumb is 23 px of
-    /// the 77 px track between the arrows.
+    /// The thumb is 23 px of the 77 px track.
     fn bar(top: usize) -> ScrollParts {
         scrollbar_parts(Rect::new(0, 0, 16, 109), 1, top, 6, 20, false, 8)
     }
@@ -530,8 +491,7 @@ mod tests {
         let p = bar(0);
         let mut d = ThumbDrag::default();
         d.press(Axis::Vertical, BarHit::Thumb(5));
-        // Far to the side the pointer still steers by its y; past either
-        // end it holds the thumb at that end.
+        // Off to the side the pointer still steers; past an end it holds the thumb there.
         assert_eq!(
             d.pos(Axis::Vertical, &p, (300, 16 + 5 + 27), 6, 20),
             Some(7)

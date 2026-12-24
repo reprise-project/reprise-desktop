@@ -1,7 +1,7 @@
-//! The toolbar's parts: [`Part::ToolbarButton`] and [`Part::ToolbarDrop`] each hold six 9x38 frames stacked in the order of [`STATES`]; [`Part::ToolbarSeparator`] is one 6x4 frame. Frames are drawn from the scheme's faces at the style's scale.
-//! A lit frame is a 1 px rim round a face, corners rounded over 3 px. The face takes the scheme's `down` shading for its row plus its `across` shading for its column (less the across shading's middle). Hot is near-white at the top, greying down and darkening along the right edge; Pressed is darker with a grey rim; Checked is white inside a blue rim, warming under the pointer (CheckedHot). The nine-grid keeps four columns and rows of each edge and stretches the rest, so one frame draws Explorer's 38 px strip, the file dialog's 22 px one and its places tiles.
-//! Normal and Disabled are empty: a button at rest shows the rebar behind it.
-//! The separator is a 1 px line two columns into a 6 px slot, from two rows under the band's top to one row over its bottom.
+//! The toolbar's parts. A lit frame's face takes the scheme's `down` shading for its row plus its
+//! `across` shading for its column. The nine-grid keeps the edges and stretches the rest, so one
+//! frame draws Explorer's 38 px strip, the file dialog's 22 px one and its places tiles. Normal and
+//! Disabled are empty: a button at rest shows the rebar behind it.
 
 use crate::blue::Tone;
 use crate::blue::scheme::{Face, stops};
@@ -16,8 +16,7 @@ const H: i32 = 38;
 
 const RADIUS: f64 = 3.0;
 
-/// How much of each edge the nine-grid keeps: the rounded corners and
-/// the face's edge shading.
+/// How much of each edge the nine-grid keeps: the rounded corners and the edge shading.
 const EDGE: i32 = 4;
 
 pub const STATES: [State; 6] = [
@@ -54,12 +53,7 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     ]
 }
 
-/// Blue's big strip: 38 px tall from 2 px in; a labelled button's label
-/// 4 px past its icon box and 8 short of its end; an icon-only button's
-/// icon 5 px in with 3 after it (32 px in all); a labelled split button's
-/// icon 6 px in, its label 5 px past the box and 6 short of its 14 px
-/// drop part; an empty-labelled one's icon 8 px in with 5 after it; the
-/// arrow dead centre.
+/// Blue's big strip.
 pub(super) fn metrics() -> ToolbarMetrics {
     ToolbarMetrics {
         height: H,
@@ -89,7 +83,7 @@ pub(super) fn metrics() -> ToolbarMetrics {
     }
 }
 
-/// Label and arrow inks from the scheme: held label, greyed label etched over a white copy, greyed drop arrow.
+/// Held label, greyed label etched over a white copy, greyed drop arrow.
 pub(in crate::blue) fn inks(v: Tone) -> [(Part, State, Color); 3] {
     let k = &v.scheme().inks;
     [
@@ -121,10 +115,8 @@ pub(super) fn button(lit: [&Face; 4], d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// One lit frame at `d`: the rim, then the face shaded by `down` for its
-/// row and `across` for its column. Shading is read at the pixel's
-/// middle, held to the face's own rows and columns so the rim colour at
-/// the gradients' ends never bleeds into it.
+/// Shading is read at the pixel's middle, held to the face's own rows and columns so the rim colour
+/// at the gradients' ends never bleeds into it.
 fn frame(face: &Face, d: i32) -> Canvas {
     let rim = premul(face.rim, 255);
     let down = stops(face.down);
@@ -142,10 +134,8 @@ fn frame(face: &Face, d: i32) -> Canvas {
     draw(W, H, d, |x, y| px[(y as i32 * W * d + x as i32) as usize])
 }
 
-/// The separator slot at `d`: transparent but for its line, which
-/// stretches down the band. The line's column is part of the fixed left
-/// edge, so a slot wider than 6 px widens the clear columns after it,
-/// never the line.
+/// The line is part of the fixed left edge, so a slot wider than 6 px widens the clear columns
+/// after it, never the line.
 fn separator(line: Color, d: i32) -> PartImage {
     let mut a = Canvas::new((SEP_W * d) as u32, (SEP_H * d) as u32);
     a.fill_rect(Rect::new(SEP_X * d, SEP_TOP * d, d, d), line);

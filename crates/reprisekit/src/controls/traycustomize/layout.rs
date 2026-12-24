@@ -10,8 +10,7 @@ use super::geometry::{
 use super::{Focus, Hit, Slot, TrayCustomize, all_icons};
 
 impl TrayCustomize {
-    /// The parts with the client area's top-left at `origin`. Label
-    /// widths are measured at the device font size `px`.
+    /// The client's top-left at `origin`; label widths are measured at the device font size `px`.
     pub fn layout(&self, text: &TextRenderer, px: u32, origin: (i32, i32)) -> Layout {
         if self.is_page() {
             return self.page_layout(text, px, origin);
@@ -117,9 +116,8 @@ impl TrayCustomize {
         }
     }
 
-    /// Glass's page: every row in view carries its combo's field, the bar
-    /// is always there, and Restore is a link as wide as its words. Above the
-    /// band the parts scroll with the page.
+    /// Every row in view carries its combo's field, the bar is always there, and Restore is a link
+    /// as wide as its words. The parts above the band scroll.
     fn page_layout(&self, text: &TextRenderer, px: u32, origin: (i32, i32)) -> Layout {
         let g = self.page_geo();
         let u = g.u;
@@ -284,9 +282,8 @@ impl TrayCustomize {
         lay.frame.contains(x, y).then_some(Hit::List)
     }
 
-    /// The texts that run past their boxes with text at `px`, by name and how many px over, for
-    /// an audit: the page's run to the client's right edge at most, a button's label to its
-    /// sides less 3 px each.
+    /// For an audit: the texts that run past their boxes, by name and how many px over. The page's
+    /// may run to the client's right edge, a button's label to 3 px off its sides.
     pub fn overflows(&self, text: &TextRenderer, px: u32) -> Vec<(&'static str, i32)> {
         let lay = self.layout(text, px, (0, 0));
         let w = self.words();
@@ -355,8 +352,7 @@ impl TrayCustomize {
         over
     }
 
-    /// Every entry's row, those scrolled out of the body included, laid end to end from the
-    /// first row in view.
+    /// Rows scrolled out of the body included, laid end to end from the first in view.
     pub(super) fn row_rects(&self, lay: &Layout) -> Vec<Option<Rect>> {
         let mut out = vec![None; self.entries.len()];
         let slots = self.slots();
@@ -386,7 +382,7 @@ impl TrayCustomize {
     }
 }
 
-/// Where the parts go, in logical px.
+/// In logical px.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub client: Rect,
@@ -398,14 +394,14 @@ pub struct Layout {
     pub header: Rect,
     /// The Name and Behavior column buttons.
     pub columns: [Rect; 2],
-    /// The rows' box under the header, beside the bar.
+    /// The rows' box, beside the bar.
     pub body: Rect,
     pub vbar: Option<Rect>,
-    /// How many slots from `top` show whole: a page.
+    /// How many slots from `top` show whole.
     pub page: usize,
-    /// The slots in view with their rects; the last may run past the body.
+    /// The last may run past the body.
     pub slots: Vec<(Slot, Rect)>,
-    /// The selected entry's combo, when its row is in view.
+    /// When the selected entry's row is in view.
     pub combo: Option<(usize, combo::Layout)>,
     pub check: Option<Rect>,
     pub check_label: Option<Rect>,
@@ -417,10 +413,9 @@ pub struct Layout {
     pub thumb_min: i32,
     /// Each page row in view and its combo's field; empty off the page.
     pub fields: Vec<(usize, Rect)>,
-    /// The page's button band under its rule.
     pub band: Option<Rect>,
-    /// What shows of the parts that scroll: the client above the page's band.
+    /// The client above the page's band.
     pub view: Rect,
-    /// The page's scrollbar down the view's right edge, while the page scrolls.
+    /// While the page scrolls.
     pub page_bar: Option<Rect>,
 }

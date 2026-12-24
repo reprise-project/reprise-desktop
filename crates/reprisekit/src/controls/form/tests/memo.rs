@@ -1,8 +1,5 @@
 use super::*;
 
-/// A memo takes typing, Space, a pasted line break and Ctrl+Enter as text; Enter is still
-/// the dialog's default and Tab still leaves it. It draws in a 2 px sunken frame with a
-/// 16 px vertical scrollbar; a greyed memo takes no key.
 #[test]
 fn a_memo_edits_lines_and_keeps_its_scrollbar() {
     let theme = Theme::default();
@@ -129,9 +126,6 @@ fn a_read_only_memo_moves_and_selects_but_keeps_its_text() {
     );
 }
 
-/// At scale 2 a memo's selection ends where its text does, at the
-/// width the device font measures; a line scrolled sideways to its
-/// caret shows its end, and a click on a character lands on it.
 #[test]
 fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
     let theme = Theme::default();
@@ -145,7 +139,6 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
         c
     };
     let c = shot(&f);
-    // The text starts a device px inside the 2 px (4 device px) edge.
     let x0 = 4 + 2;
     let row = 4 + 2 + 6;
     let lit: Vec<i32> = (0..240)
@@ -159,9 +152,8 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
     );
     assert_eq!(lit.last(), Some(&(x0 + w - 1)), "the run is {w} px wide");
 
-    // A line three boxes long, the caret at its end: the view scrolls
-    // it left, and a click at the box's left lands on a character
-    // there, not near the start.
+    // The view scrolls the long line left to its caret, so a click at the box's left lands far from
+    // its start.
     let long = "m".repeat(80);
     let Control::Memo(m) = &mut f.items[0].control else {
         unreachable!()
@@ -192,8 +184,6 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
     );
 }
 
-/// A press on a memo's scrollbar scrolls it and leaves the caret
-/// where it was; the next draw keeps the view there.
 #[test]
 fn a_press_on_a_memos_scrollbar_scrolls_without_moving_the_caret() {
     let theme = Theme::default();
@@ -234,10 +224,6 @@ fn a_press_on_a_memos_scrollbar_scrolls_without_moving_the_caret() {
     }
 }
 
-/// A memo's thumb, grabbed, follows the pointer down its bar, on it or
-/// off to the side, until the release; the caret stays put. At scale
-/// 2 the horizontal thumb dragged to the track's end shows the long
-/// line's tail, in device px.
 #[test]
 fn a_memos_thumb_drags_its_view() {
     let theme = Theme::default();
@@ -316,9 +302,6 @@ fn a_memos_thumb_drags_its_view() {
     assert_eq!(memo(&f).1.left, 2 * (total - lay.inner.width));
 }
 
-/// A focused memo is the form's focused edit, so the host's clipboard
-/// copies its selection and its caret blinks; a password field hands
-/// nothing out.
 #[test]
 fn a_focused_memo_is_the_focused_edit() {
     let mut f = Form::new(vec![
@@ -338,8 +321,6 @@ fn a_focused_memo_is_the_focused_edit() {
     assert_eq!(f.focused_edit().and_then(|e| e.copy_text()), None);
 }
 
-/// The wheel over a memo scrolls its view a line a row and leaves the
-/// caret; the next draw keeps the view there. A greyed memo stays.
 #[test]
 fn the_wheel_scrolls_a_memos_view_and_not_its_caret() {
     let theme = Theme::default();
@@ -382,9 +363,6 @@ fn the_wheel_scrolls_a_memos_view_and_not_its_caret() {
     assert_eq!(memo(&f).1, 0);
 }
 
-/// Page Down in a focused memo takes the caret down the rows the box
-/// shows, and the next draw scrolls the view to
-/// it; Page Up takes it back.
 #[test]
 fn page_keys_move_a_memos_caret_a_page() {
     let theme = Theme::default();

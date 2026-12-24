@@ -341,8 +341,6 @@ fn tab_onto_the_list_then_down_selects_its_first_entry() {
     assert_eq!(d.shell.selection.single(), Some(0), "Down selects sub");
 }
 
-/// The file list rings its focused entry while it holds the dialog's keyboard, landing on the
-/// first entry when none is focused, and shows no ring once the keyboard moves on.
 #[test]
 fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
     let t = text();
@@ -384,8 +382,6 @@ fn the_file_list_rings_its_focused_entry_only_while_it_holds_the_keyboard() {
     assert!(!d.hold_list_keys(), "nothing left to change");
 }
 
-/// The file list greys its selection while another control of the dialog holds the keyboard,
-/// from the first draw on, and fills it with the highlight once the list takes the keyboard.
 #[test]
 fn the_file_list_greys_its_selection_while_it_lacks_the_keyboard() {
     let t = text();
@@ -412,8 +408,6 @@ fn the_file_list_greys_its_selection_while_it_lacks_the_keyboard() {
     assert_eq!(lit(&d), 0, "grey again once File name takes the keyboard");
 }
 
-/// The file list greys its selection while the dialog's window lacks the keyboard, even with the
-/// list holding the dialog's keyboard, and fills it again once the window takes the keyboard back.
 #[test]
 fn the_file_list_greys_its_selection_while_its_window_lacks_the_keyboard() {
     let t = text();

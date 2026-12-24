@@ -1,4 +1,5 @@
-//! The folder window's task pane: collapsible sections, each a title band over link rows or plain text lines. The look paints the pieces through [`crate::look::widgets::taskpane`].
+//! The folder window's task pane: collapsible sections of link rows or plain text lines. The look
+//! paints the pieces through [`crate::look::widgets::taskpane`].
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::scrollbar_parts;
@@ -17,15 +18,14 @@ pub const GAP: i32 = 15;
 
 const GROUP_GAP: i32 = 5;
 
-/// A Details line's pitch: `lh` for text, a gap for an empty line.
 fn line_h(line: &str, lh: i32) -> i32 {
     if line.is_empty() { GROUP_GAP } else { lh }
 }
-/// A row is its content plus this much room below it; the icon and first line both start at the row's top.
+/// Room below a row's content; the icon and the first line both start at the row's top.
 const ROW_PAD: i32 = 4;
 const ICON: i32 = 16;
 const ICON_GAP: i32 = 6;
-/// Where the header's title, a `Lines` line and a link's icon all start, from the section's left border.
+/// From the section's left border to the title, a `Lines` line or a link's icon.
 const TEXT_INSET: i32 = 13;
 const BODY_TOP_PAD: i32 = 10;
 const LINKS_BOTTOM_PAD: i32 = 6;
@@ -53,7 +53,7 @@ impl Row {
     }
 }
 
-/// What a section holds: links, or the Details pane's plain lines (bold when flagged); an empty line is the 5 px gap between groups.
+/// `Lines` are the Details pane's, bold when flagged; an empty line is the gap between groups.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body {
     Links(Vec<Row>),
@@ -84,7 +84,7 @@ impl Section {
         }
     }
 
-    /// A links section with no links is hidden: no header or body, but the gap under it stays.
+    /// A hidden section draws no header or body, but the gap under it stays.
     pub fn hidden(&self) -> bool {
         matches!(&self.body, Body::Links(rows) if rows.is_empty())
     }
@@ -93,11 +93,11 @@ impl Section {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct TaskPane {
     pub sections: Vec<Section>,
-    /// How far the sections are scrolled up, in px; [`layout`] holds it inside the content.
+    /// In px; [`layout`] holds it inside the content.
     pub top: i32,
     pub hot: Option<(usize, usize)>,
     pub hot_header: Option<usize>,
-    /// The stop holding the keyboard, drawn in a focus rectangle; `None` while the pane hasn't it.
+    /// `None` while the pane does not hold the keyboard.
     pub focus: Option<Stop>,
 }
 
@@ -112,28 +112,25 @@ pub enum Stop {
 pub struct Layout {
     pub frame: Rect,
     pub back: Rect,
-    /// What the look's background covers: the frame after the metrics' `lead` columns and above its `foot` rows.
     pub text_dx: i32,
-    /// A line of text's pitch ([`TaskMetrics::line`]).
     pub line_h: i32,
     /// A link's icon edge: [`icon_px`] when a link wears an icon, else the 100% column.
     pub icon: i32,
     pub headers: Vec<Rect>,
     pub rows: Vec<Vec<Rect>>,
-    /// What a click on each row takes: its icon and its text's widest line, not the blank row after them.
+    /// What a click takes: a row's icon and its widest line, not the blank row after them.
     pub targets: Vec<Vec<Rect>>,
     pub link_lines: Vec<Vec<Vec<Cut<'static>>>>,
     pub lines: Vec<Vec<(Cut<'static>, bool)>>,
     pub bodies: Vec<Rect>,
     pub content_h: i32,
-    /// The scroll offset the rects were laid out at: [`TaskPane::top`] held inside `0..=max_top()`.
+    /// [`TaskPane::top`] held inside `0..=max_top()`.
     pub top: i32,
     pub scrollbar: Option<Rect>,
     pub thumb_min: i32,
 }
 
 impl Layout {
-    /// The furthest `top` scrolls: the last section's gap meets the frame's bottom.
     fn max_top(&self) -> i32 {
         (self.content_h - self.frame.height).max(0)
     }
@@ -159,17 +156,14 @@ pub enum Event {
 
 const TITLE_DY: i32 = 2;
 
-/// Where a section's text stops: [`TEXT_INSET`] in from its right border, matching the inset titles, icons and lines start at.
 fn text_right(sect_x: i32, sect_w: i32) -> i32 {
     sect_x + sect_w - 1 - TEXT_INSET
 }
 
-/// A `Lines` body's text box inside a section `sect_w` wide: the symmetric inset [`text_right`] gives a link, with no icon to step past.
 fn lines_width(sect_w: i32) -> i32 {
     (sect_w - 1 - 2 * TEXT_INSET).max(1)
 }
 
-/// A `Lines` body's text wrapped to `w` px, each output line keeping its bold flag; an empty line stays one empty line.
 fn lines_of(
     text: &TextRenderer,
     lines: &[(String, bool)],
@@ -189,13 +183,13 @@ fn lines_of(
     out
 }
 
-/// A link's icon edge at text `u` (logical px): 16 at 100%, grown with the text. Hosts load the
-/// rows' icons at it.
+/// Logical px. Hosts load the rows' icons at it.
 pub fn icon_px(u: TextUnits) -> i32 {
     u.icon(ICON)
 }
 
-/// Every section's header, body and rows inside `r`, offset by `tp.top` held inside the content. When the sections need more room than `r` has, a scrollbar takes the pane's right edge and the layout is redone in what is left.
+/// `tp.top` is held inside the content. When the sections need more room than `r` has, a scrollbar
+/// takes the pane's right edge.
 pub fn layout(tp: &TaskPane, text: &TextRenderer, px: u32, r: Rect, cm: &ControlMetrics) -> Layout {
     let links = tp.sections.iter().filter_map(|s| match &s.body {
         Body::Links(rows) => Some(rows),
@@ -354,7 +348,7 @@ pub fn hit(tp: &TaskPane, lay: &Layout, x: i32, y: i32) -> Hit {
 }
 
 impl TaskPane {
-    /// Every stop in Tab order: each shown section's header, then its enabled links while it is open.
+    /// In Tab order.
     pub fn stops(&self) -> Vec<Stop> {
         let mut out = Vec::new();
         for (i, s) in self.sections.iter().enumerate() {
@@ -370,8 +364,8 @@ impl TaskPane {
         out
     }
 
-    /// Moves the keyboard one stop on, or back; from no stop it takes the first, or the last.
-    /// Past either end it lets go of the keyboard and gives false.
+    /// From no stop it takes the first, or the last with `back`. Past either end it lets go of the
+    /// keyboard and gives false.
     pub fn step(&mut self, back: bool) -> bool {
         let stops = self.stops();
         let at = self.focus.and_then(|f| stops.iter().position(|s| *s == f));
@@ -396,8 +390,7 @@ impl TaskPane {
         });
     }
 
-    /// Enter or Space on the stop held: a header opens or closes its section, a link reports
-    /// itself, as a click on them does.
+    /// Enter or Space on the stop held, acting as a click on it does.
     pub fn activate(&mut self) -> Event {
         match self.focus {
             Some(Stop::Header(i)) => self.press(Hit::Header(i)),
@@ -406,9 +399,8 @@ impl TaskPane {
         }
     }
 
-    /// Tab, Shift+Tab (`shift`, or ISO Left Tab) and F6 in a window whose pane trades the keyboard
-    /// with one other part: Tab walks the stops and lets go past either end, F6 takes the first
-    /// stop or lets go. False for any other key.
+    /// For a window whose pane trades the keyboard with one other part: Tab walks the stops and
+    /// lets go past either end, F6 takes the first stop or lets go. False for any other key.
     pub fn tab_key(&mut self, sym: u32, shift: bool) -> bool {
         use crate::textedit::keysym;
         match sym {
@@ -425,8 +417,7 @@ impl TaskPane {
         true
     }
 
-    /// A key while the pane holds the keyboard: Up and Down walk its stops, held at the ends, and
-    /// Enter and Space act on the stop held. `None` for any other key.
+    /// Up and Down stop at the ends. `None` for a key the pane does not take.
     pub fn key(&mut self, sym: u32) -> Option<Event> {
         use crate::textedit::keysym;
         match sym {
@@ -442,7 +433,7 @@ impl TaskPane {
         }
     }
 
-    /// Scrolls `top` so the stop held sits inside `lay`'s frame; the host lays out again after.
+    /// Scrolls the stop held into view; the host lays out again after.
     pub fn reveal(&mut self, lay: &Layout) {
         let Some(r) = self.focus.and_then(|f| stop_rect(lay, f)) else {
             return;
@@ -457,8 +448,8 @@ impl TaskPane {
         }
     }
 
-    /// Scrolls `dy` px down (up when negative) from where `lay` shows the pane, held inside its
-    /// content; gives whether the pane moved. The host lays out again after.
+    /// `dy` px down, or up when negative, held inside the content. True when the pane moved; the
+    /// host lays out again after.
     pub fn scroll(&mut self, dy: i32, lay: &Layout) -> bool {
         let top = lay.top.saturating_add(dy).clamp(0, lay.max_top());
         let moved = top != lay.top;
@@ -466,7 +457,6 @@ impl TaskPane {
         moved
     }
 
-    /// Act on a click on `lay`: a header collapses or expands its section, an enabled link reports itself, an arrow scrolls.
     pub fn click(&mut self, hit: Hit, lay: &Layout) -> Event {
         let dy = match hit {
             Hit::ScrollUp => -SCROLL_STEP,
@@ -480,7 +470,6 @@ impl TaskPane {
         }
     }
 
-    /// A header or link pressed, by click or key.
     fn press(&mut self, hit: Hit) -> Event {
         match hit {
             Hit::Header(i) => {
@@ -502,7 +491,6 @@ impl TaskPane {
     }
 }
 
-/// The rect a stop's focus rectangle and node take: the header band, or the link's row.
 fn stop_rect(lay: &Layout, stop: Stop) -> Option<Rect> {
     match stop {
         Stop::Header(i) => lay.headers.get(i).copied(),
@@ -510,7 +498,6 @@ fn stop_rect(lay: &Layout, stop: Stop) -> Option<Rect> {
     }
 }
 
-/// The pane: background, each section's title band and body, links and lines, and the scrollbar when it overflows.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: &Layout, px: u32) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(lay.frame.scaled(s), cs.window);
@@ -630,7 +617,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
     }
 }
 
-/// The strip `gap` between the pane and the host's view, in pane coordinates: the window colour, with the look's pane background carried through over the pane's rows so a gradient runs on unbroken.
+/// `gap` is the strip between the pane and the host's view, in pane coordinates. The look's pane
+/// background runs on through it, so a gradient is unbroken.
 pub fn draw_gap(c: &mut Canvas, p: &Paint, lay: &Layout, gap: Rect) {
     let s = p.s;
     c.fill_rect(gap.scaled(s), p.cs.window);
@@ -638,8 +626,7 @@ pub fn draw_gap(c: &mut Canvas, p: &Paint, lay: &Layout, gap: Rect) {
     look::draw_back(c, p, back.intersect(&gap).scaled(s));
 }
 
-/// The task pane's `access` part: each section a group named by its title, holding its links or lines while open.
-/// The pane's nodes under `parent`; gives the node of the stop holding the keyboard, if one does.
+/// Gives the node of the stop holding the keyboard, if one does.
 pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> Option<NodeId> {
     let pane = tree.push(parent, "tasks", access::node(Role::Pane, lay.frame));
     let mut focus = None;
@@ -776,8 +763,6 @@ mod tests {
         assert!(lay.scrollbar.is_none());
     }
 
-    /// At 150% and 200% a title band grows with the text. Classic's chevrons and Blue's fold
-    /// button move down half the growth, staying centred; Blue's band keeps its top rows.
     #[test]
     fn a_grown_title_band_keeps_its_chevrons_and_button_centred() {
         let (_, text) = renderer();
@@ -916,7 +901,7 @@ mod tests {
         );
         assert!(wrapped[3].0.text.starts_with("Date Modified: "));
         assert!(!wrapped[4].0.text.is_empty());
-        // A bold line wraps against the bold width: laid out regular it would fit on one line and then overrun the box when drawn.
+        // Laid out regular, a bold line would fit on one line and overrun the box when drawn.
         let long = "a very long file name that must wrap in the pane.txt";
         let bold = lines_of(&text, &[(long.into(), true)], lines_width(sect_w), px);
         assert!(bold.len() > 1, "{bold:?}");
@@ -1187,8 +1172,6 @@ mod tests {
         );
     }
 
-    /// The focused stop wears the dotted focus rectangle on its row's edge, in every interface;
-    /// Tab scrolls a stop below the pane into view.
     #[test]
     fn the_focused_link_wears_a_focus_rectangle_and_is_scrolled_to() {
         use crate::interface::Interface;
@@ -1238,9 +1221,6 @@ mod tests {
         );
     }
 
-    /// Draws a pane of links with icons in each look at 100-200% text, scale 1 and 2: the icon
-    /// column grows with the text, each icon stands whole in its row, the label keeps its gap past
-    /// it, and no line's ink is cut. Hashes each pane at 200%.
     #[test]
     fn link_icons_grow_with_the_text_and_labels_clear_them() {
         use crate::interface::Interface;
@@ -1351,8 +1331,6 @@ mod tests {
         crate::pins::check("controls/taskpane_icons_200", &hashes);
     }
 
-    /// A one-grey theme picture beside a link on a dark pane (dark Blue, dark Glass, High
-    /// Contrast Black) takes the link's ink, at scale 1 and 2.
     #[test]
     fn a_dark_symbolic_icon_takes_the_link_ink_on_a_dark_pane() {
         use crate::icon::testing::{dark_glyph, drawn_contrast};
@@ -1747,9 +1725,7 @@ mod tests {
         }
     }
 
-    /// A Details line and a link whose capitals carry accents keep the accents' ink, which stands
-    /// above the line box ("Ő" at 125%), in every look at 100-200% text, scale 1 and 2. Hashes each
-    /// pane at 100%.
+    /// An accent on a capital stands above the line box ("Ő" at 125%).
     #[test]
     fn accents_over_capitals_keep_their_ink_in_lines_and_links() {
         use crate::interface::Interface;

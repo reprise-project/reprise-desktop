@@ -1,22 +1,13 @@
 //! High Contrast under Glass and Onyx (`[appearance] color_scheme` naming one of the four High
 //! Contrast schemes). The style is built as light Frosted glass, opaque, then every part's art is
-//! redrawn in two of the scheme's colours: a ground (the face, window or caption colour) and an
-//! ink (its text colour). A pixel near the art's face lightness takes the ground, one far from it
-//! the ink, so gloss and tint flatten into the ground while outlines and glyphs keep their shape.
-//! Lit, focused and held states draw their ink in the highlight colour; a held button, arrow, key,
-//! header, drop-down list or combo drop and an open, held or flashing task button fill with it,
-//! and the open tab keeps the rest inks. A default push button has a second ring inside its
-//! outline past a gap in the face; where the highlight is the text colour, a hovered button, spin
-//! arrow, key or tab has an outline [`FLAT_HOT_RING`] wide. A command box, a header item and the
-//! Start panel's lit rows are drawn from geometry: the face (a header item with a divider in the
-//! text colour), outlined in the highlight when hovered, filled with it when held; a lit row is
-//! the face in a ring of the text colour. A hot menu item and a hot or open menu bar title fill
-//! with the highlight under the highlight text. Text, address and search fields are drawn flat
-//! with an edge in the text colour, widened when lit; list frames and wells are a line in it, and
-//! a scroll track has one down each long edge. The Start panel's glyphs and rules are solid in
-//! the text colour, and items are unboxed. The taskbar is the face under a rule, the command bar
-//! the face over one; lights and glows are dropped. Text, menus, panes and popups take the
-//! scheme's colours, balloons and notifications its window colours.
+//! redrawn in two of the scheme's colours ([`Inks`]): a pixel near the art's face lightness takes
+//! the ground, one far from it the ink, so gloss and tint flatten into the ground while outlines
+//! and glyphs keep their shape.
+//!
+//! Lit, focused and held states draw their ink in the highlight colour, and held parts fill with
+//! it. Where the highlight is the text colour a hovered part has an outline [`FLAT_HOT_RING`] wide.
+//! Parts whose art loses its shape when flattened (boxes, check boxes, fields, lit rows) are drawn
+//! from geometry. Lights and glows are dropped.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,7 +19,7 @@ use crate::shape::{Px, over, pack, premul, ring, shares, unpack};
 use crate::style::{Part, PartImage, State};
 use crate::theme::{Color, ColorScheme};
 
-/// One of the High Contrast schemes, worn by Glass or Onyx, declared in [`Contrast::ALL`]'s order.
+/// Worn by Glass or Onyx; declared in [`Contrast::ALL`]'s order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Contrast {
     One,
@@ -45,7 +36,7 @@ impl Contrast {
         Contrast::White,
     ];
 
-    /// The scheme's name, as `[appearance] color_scheme` holds it.
+    /// As `[appearance] color_scheme` holds it.
     pub fn name(self) -> &'static str {
         match self {
             Contrast::One => "High Contrast #1",
@@ -64,7 +55,6 @@ impl Contrast {
     }
 }
 
-/// The two colours a part's frame is redrawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Inks {
     pub ground: Color,
@@ -72,7 +62,6 @@ pub(super) struct Inks {
     pub fill: Fill,
 }
 
-/// How a frame takes its [`Inks`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Fill {
     /// Each pixel turns from the ground to the ink by how far its lightness lies from the face.
@@ -90,15 +79,14 @@ enum Role {
     Field,
     Menu,
     Tooltip,
-    /// A task button: held, open and flashing ones fill with the highlight colour, their label
-    /// inked to match ([`restyle`]).
+    /// Held, open and flashing ones fill with the highlight colour, their label inked to match
+    /// ([`restyle`]).
     Task,
-    /// A bar's ground: the face colour, the taskbar with an ink rule along its inner edge, the
-    /// command bar along its foot.
+    /// The face colour, with an ink rule along the taskbar's inner edge or the command bar's foot.
     Bar,
     /// A light or glow: nothing.
     Glow,
-    /// Everything else: the face colour.
+    /// The face colour.
     Face,
 }
 
@@ -118,7 +106,7 @@ fn role(part: Part) -> Role {
     }
 }
 
-/// A button whose held frame fills with the highlight, its glyph and label in the highlight text.
+/// With the highlight, its glyph and label in the highlight text.
 fn held_fills(part: Part) -> bool {
     use Part::*;
     matches!(
@@ -144,7 +132,6 @@ fn held_fills(part: Part) -> bool {
     )
 }
 
-/// The ground and ink `part` takes in `state`.
 pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
     use State::*;
     let (ground, ink) = match role(part) {
@@ -198,8 +185,7 @@ pub(super) fn inks(cs: &ColorScheme, part: Part, state: State) -> Inks {
     }
 }
 
-/// How far a pixel's lightness lies from its frame's face before it starts and ends turning
-/// from the ground to the ink.
+/// How far a pixel's lightness lies from its frame's face as it starts and ends turning to the ink.
 const SPREAD: (f32, f32) = (0.15, 0.19);
 
 /// A frame whose opaque pixels cover less than this share of it is an outline: its face is
@@ -211,7 +197,7 @@ const OPAQUE: u32 = 0xF0;
 /// The alpha from which a pixel of the face turns opaque; fainter ones are edges and washes.
 const FACE_FILLED: u32 = 0x40;
 
-/// Frame `i` of `img`'s atlas as device px `(x, y, width, height)`.
+/// In device px: `(x, y, width, height)`.
 fn frame_px(img: &PartImage, i: usize) -> (usize, usize, usize, usize) {
     let n = img.states.len().max(1);
     let k = img.atlas.scale() as usize;
@@ -222,7 +208,6 @@ fn frame_px(img: &PartImage, i: usize) -> (usize, usize, usize, usize) {
     }
 }
 
-/// `img` redrawn in `inks` per state frame.
 pub(super) fn recolor(mut img: PartImage, inks: impl Fn(State) -> Inks) -> PartImage {
     for i in 0..img.states.len().max(1) {
         let state = img.states.get(i).copied().unwrap_or(State::Normal);
@@ -284,10 +269,9 @@ fn recolor_rect(c: &mut Canvas, (x0, y0, w, h): (usize, usize, usize, usize), in
     }
 }
 
-/// `img` with its Pressed frame replaced by its Normal one: a held button's shaded art has no
-/// face the recolouring can find, so it takes the resting art's face and glyph in its own inks.
-/// A part whose Hot frame covers more than its Normal one takes the Hot frame instead: a toolbar
-/// button draws no box at rest, a combo drop only its chevron.
+/// A held button's shaded art has no face the recolouring can find, so it takes the resting art in
+/// its own inks. A part whose Hot frame covers more than its Normal one takes the Hot frame: a
+/// toolbar button draws no box at rest, a combo drop only its chevron.
 fn held_as_rest(img: PartImage) -> PartImage {
     let at = |state| img.states.iter().position(|&s| s == state);
     let (Some(rest), Some(held)) = (at(State::Normal), at(State::Pressed)) else {
@@ -308,9 +292,8 @@ fn held_as_rest(img: PartImage) -> PartImage {
     copy_frame(img, rest, held)
 }
 
-/// `img` with each Disabled frame replaced by the Normal one of the same check, for parts whose
-/// greyed art is too pale for the recolouring to find, so the resting outline and glyph take the
-/// greyed inks.
+/// For parts whose greyed art is too pale for the recolouring to find: each Disabled frame is the
+/// Normal one of the same check, in the greyed inks.
 fn greyed_as_rest(mut img: PartImage) -> PartImage {
     let check = |i: usize| img.checks.get(i).copied();
     let pairs: Vec<(usize, usize)> = (0..img.states.len())
@@ -327,8 +310,8 @@ fn greyed_as_rest(mut img: PartImage) -> PartImage {
     img
 }
 
-/// `img` with its Hot and Checked frames' top and bottom design rows cleared, so the crumb field's
-/// [`FLAT_HOT_RING`] edge stays whole under a lit box. A Pressed box keeps its edge by design.
+/// Clears the Hot and Checked frames' top and bottom design rows, so the crumb field's
+/// [`FLAT_HOT_RING`] edge stays whole under a lit box. A Pressed box keeps its edge.
 fn clear_ends(mut img: PartImage) -> PartImage {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
     let rows = img.scale.max(1) as usize;
@@ -345,8 +328,8 @@ fn clear_ends(mut img: PartImage) -> PartImage {
     img
 }
 
-/// A scroll track with a 1 px line down its two long edges (along its rows when `lying`), so its
-/// extent shows on a ground of the face's colour: `ink` for each frame's state.
+/// A 1 px line down the two long edges (along the rows when `lying`) shows the track's extent on a
+/// ground of the face's colour.
 fn edged_track(mut img: PartImage, lying: bool, ink: impl Fn(State) -> Color) -> PartImage {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
     let k = img.scale.max(1) as usize;
@@ -365,7 +348,6 @@ fn edged_track(mut img: PartImage, lying: bool, ink: impl Fn(State) -> Color) ->
     img
 }
 
-/// `img` with frame `to`'s pixels replaced by frame `from`'s.
 fn copy_frame(mut img: PartImage, from: usize, to: usize) -> PartImage {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
     let ((fx, fy, w, h), (tx, ty, ..)) = (frame_px(&img, from), frame_px(&img, to));
@@ -378,9 +360,8 @@ fn copy_frame(mut img: PartImage, from: usize, to: usize) -> PartImage {
     img
 }
 
-/// How far a frame's alpha is raised, in 256ths, so translucent art reads as opaque: its faces
-/// are lifted to full while edges keep their ramp. None clears a faint frame whole, a glow or a
-/// wash that the scheme draws nothing for.
+/// In 256ths, so translucent art reads as opaque: faces are lifted to full while edges keep their
+/// ramp. None clears a faint frame whole, a glow or a wash the scheme draws nothing for.
 fn alpha_lift(px: impl Iterator<Item = u32>) -> Option<u32> {
     let mut alpha: Vec<u32> = px.map(|p| p >> 24).filter(|&a| a >= 0x10).collect();
     if alpha.is_empty() {
@@ -397,7 +378,6 @@ fn alpha_lift(px: impl Iterator<Item = u32>) -> Option<u32> {
 
 pub(super) type Recolor = Arc<dyn Fn(Part, PartImage) -> PartImage + Send + Sync>;
 
-/// The recolouring every part of a style built for `c` goes through.
 pub(super) fn recolorer(c: Contrast) -> Recolor {
     let cs = c.colors();
     Arc::new(move |part, img| match role(part) {
@@ -460,15 +440,14 @@ pub(super) fn recolorer(c: Contrast) -> Recolor {
     })
 }
 
-/// Where a part's outline runs in its frame, from its art: design px in from the frame's left,
-/// top, right and bottom edges (a negative one runs past the edge), and its corner radius.
+/// Where a part's outline runs in its frame: design px in from the left, top, right and bottom
+/// edges (a negative one runs past the edge), and its corner radius.
 #[derive(Clone, Copy)]
 struct Outline {
     inset: [f64; 4],
     radius: f64,
 }
 
-/// The push button's box sits 1 px inside its frame.
 const BUTTON_OUTLINE: Outline = Outline {
     inset: [1.0; 4],
     radius: super::sheet::BUTTON_RADIUS,
@@ -507,16 +486,15 @@ fn outline(part: Part) -> Option<Outline> {
     }
 }
 
-/// A default frame's gap in the ground inside its outline, and the ring inside that, design px.
+/// Design px: a default frame's gap inside its outline, and the ring inside that.
 const DEFAULT_GAP: f64 = 1.0;
 const DEFAULT_RING: f64 = 1.0;
 
-/// A band of an [`Outline`]: from and to, design px in from it, and its colour.
+/// From and to, in design px in from an [`Outline`], and the colour.
 type Band = (f64, f64, Color);
 
-/// A frame's bands for `state` whose shape shows it: the outline, a gap and a second ring as the
-/// default, and, where its ink is the rest ink (`plain`), the outline [`FLAT_HOT_RING`] wide when
-/// lit.
+/// For states whose shape shows them: the outline, a gap and a second ring as the default, and an
+/// outline [`FLAT_HOT_RING`] wide when lit in the rest ink (`plain`).
 fn cue_bands(state: State, Inks { ground, ink, .. }: Inks, plain: bool) -> Vec<Band> {
     let ring = 1.0 + DEFAULT_GAP;
     match state {
@@ -532,7 +510,6 @@ fn cue_bands(state: State, Inks { ground, ink, .. }: Inks, plain: bool) -> Vec<B
     }
 }
 
-/// `img` with [`cue_bands`] drawn over its frames.
 fn cued(mut img: PartImage, o: Outline, inks: impl Fn(State) -> Inks) -> PartImage {
     let rest = inks(State::Normal).ink;
     let mut reach = 0.0_f64;
@@ -555,8 +532,7 @@ fn cued(mut img: PartImage, o: Outline, inks: impl Fn(State) -> Inks) -> PartIma
     img
 }
 
-/// The Start panel's lit right-column row sits 1 px inside its frame, rounded as a lit left-column
-/// row is.
+/// 1 px inside its frame, rounded as a lit left-column row is.
 const RIGHT_ROW_OUTLINE: Outline = Outline {
     inset: [1.0; 4],
     radius: 3.0,
@@ -574,7 +550,7 @@ const LEFT_ROW_OUTLINE: Outline = Outline {
     radius: 3.0,
 };
 
-/// A lit Start panel row in `inks` from geometry: the ground in a 1 px ring of the ink along `o`.
+/// From geometry: the ground in a 1 px ring of the ink along `o`.
 fn ringed_row(mut img: PartImage, inks: Inks, o: Outline) -> PartImage {
     let bands = [(0.0, 1.0, inks.ink), (1.0, f64::INFINITY, inks.ground)];
     for i in 0..img.states.len() {
@@ -585,7 +561,7 @@ fn ringed_row(mut img: PartImage, inks: Inks, o: Outline) -> PartImage {
     img
 }
 
-/// `img` with its hot and open frames solid in `fill`, under the text [`restyle`] gives them.
+/// Hot and open frames solid in `fill`, under the text [`restyle`] gives them.
 fn lit_filled(mut img: PartImage, fill: Color) -> PartImage {
     let stride = img.atlas.width as usize * img.atlas.scale() as usize;
     let px = pack(premul(fill, 255));
@@ -600,10 +576,9 @@ fn lit_filled(mut img: PartImage, fill: Color) -> PartImage {
     img
 }
 
-/// The check box or radio button from geometry at the size of `img`'s frames: the ground in a
-/// 1 px border of the ink, a hovered one's [`FLAT_HOT_RING`] wide where its ink is the rest ink,
-/// holding the tick, dot or mixed square in the ink. The shaded art's middle lightness moves with
-/// the mark and the size, so [`recolor`] can lose the border.
+/// From geometry: the shaded art's middle lightness moves with the mark and the size, so
+/// [`recolor`] can lose the border. A hovered border is [`FLAT_HOT_RING`] wide where its ink is the
+/// rest ink.
 fn flat_choice(mut img: PartImage, part: Part, inks: impl Fn(State) -> Inks) -> PartImage {
     use super::controls::{DOT_SHARE, MIXED_INSET, tick};
     use crate::shape::ellipse;
@@ -660,9 +635,8 @@ fn flat_choice(mut img: PartImage, part: Part, inks: impl Fn(State) -> Inks) -> 
     img
 }
 
-/// The box round a switcher's picture, or its tile under the pointer, from geometry: the face in
-/// a 1 px line of its text colour, the `chosen` one with a wide band of the highlight inside it.
-/// The highlight alone is too dark on some schemes' face.
+/// From geometry: the face in a line of its text colour, the `chosen` one with a wide band of the
+/// highlight inside it, as the highlight alone is too dark on some schemes' face.
 fn choice_box(mut img: PartImage, chosen: bool, cs: &ColorScheme) -> PartImage {
     let o = Outline {
         inset: [0.0; 4],
@@ -682,7 +656,7 @@ fn choice_box(mut img: PartImage, chosen: bool, cs: &ColorScheme) -> PartImage {
     img
 }
 
-/// The highlight inside the line of a [`choice_box`], design px.
+/// Design px, inside the line of a [`choice_box`].
 const CHOICE_BAND: f64 = 3.0;
 
 fn clear_frame(img: &mut PartImage, (x, y, w, h): (usize, usize, usize, usize)) {
@@ -692,10 +666,9 @@ fn clear_frame(img: &mut PartImage, (x, y, w, h): (usize, usize, usize, usize)) 
     }
 }
 
-/// A command box or a header item in `cs` from geometry, its frames those `img` holds: clear at
-/// rest (a header item the face with a divider on its trailing column, a sorted one's Checked
-/// frame too), the face outlined in the highlight when hovered (a command box focused takes the
-/// default's double frame), and filled with the highlight when held.
+/// From geometry, its frames those `img` holds: clear at rest (a header item the face with a
+/// divider on its trailing column), outlined in the highlight when hovered, filled with it when
+/// held. A focused command box takes the default's double frame.
 fn flat_box(mut img: PartImage, part: Part, cs: &ColorScheme) -> PartImage {
     let o = match part {
         Part::CommandButton => COMMAND_OUTLINE,
@@ -741,8 +714,7 @@ fn flat_box(mut img: PartImage, part: Part, cs: &ColorScheme) -> PartImage {
     img
 }
 
-/// The bands of `o` laid over frame `(x, y, width, height)` (device px) of `img`, sharing the
-/// pixels where they meet.
+/// The frame is `(x, y, width, height)` in device px; bands share the pixels where they meet.
 fn paint_bands(
     img: &mut PartImage,
     (x0, y0, w, h): (usize, usize, usize, usize),
@@ -772,8 +744,8 @@ fn paint_bands(
     }
 }
 
-/// A High Contrast Start orb pixel, `disc(r)` its coverage at radius `r`: the face in a text
-/// outline, ringed in the highlight when lit, filled with it when held.
+/// `disc(r)` is the pixel's coverage at radius `r`: the face in a text outline, ringed in the
+/// highlight when lit, filled with it when held.
 pub(super) fn flat_orb(
     cs: &ColorScheme,
     state: State,
@@ -790,10 +762,10 @@ pub(super) fn flat_orb(
     crate::shape::shares(&[(opaque(ring), outer - inner), (opaque(fill), inner)])
 }
 
-/// The width of a lit orb's ring, and of a lit outline whose ink is its rest ink, design px.
+/// Design px: a lit orb's ring, and a lit outline whose ink is its rest ink.
 pub(super) const FLAT_HOT_RING: f64 = 2.0;
 
-/// The edge of a bar whose design px [`bar`] draws in the ink.
+/// The edge [`bar`] draws in the ink.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Rule {
     None,
@@ -801,7 +773,7 @@ enum Rule {
     Bottom,
 }
 
-/// `img` filled with the ground wherever it is drawn, its `rule` edge in the ink.
+/// The ground wherever `img` draws, its `rule` edge in the ink.
 fn bar(mut img: PartImage, inks: Inks, rule: Rule) -> PartImage {
     let k = img.atlas.scale() as usize;
     let w = img.atlas.width as usize * k;
@@ -833,9 +805,8 @@ fn clear(mut img: PartImage) -> PartImage {
     img
 }
 
-/// `st`, built as light Frosted glass ([`base`]), worn in `c`'s colours. A look that falls back
-/// to Classic's drawing where it has none (popups, panes, the clock, task progress and badges,
-/// the tray arrow) gets none here.
+/// `st` is built over [`base`]. A look that falls back to Classic's drawing where it has none
+/// (popups, panes, the clock, task progress and badges, the tray arrow) gets none here.
 pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Style {
     use crate::style::{MenuLook, PageInks};
     let cs = c.colors();
@@ -954,8 +925,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     st.pie = None;
     st.perf = Some(super::perfgraph::CONTRAST);
     st.peak = None;
-    // Unboxed, a selected item fills with the highlight under the highlight text, apart from
-    // the focus ring.
+    // Unboxed, a selected item fills with the highlight, apart from the focus ring.
     st.controls.item_box = false;
     st.chrome_colors = Some(cs.clone());
     st.high_contrast = true;
@@ -963,8 +933,7 @@ pub(super) fn restyle(st: crate::style::Style, c: Contrast) -> crate::style::Sty
     st
 }
 
-/// The glass a High Contrast style is built over: `s`'s shape keys on light, opaque Frosted
-/// glass of the first swatch.
+/// `s`'s shape keys on light, opaque Frosted glass of the first swatch.
 pub(super) fn base(s: &super::Settings) -> super::Settings {
     let plain = super::Settings::default();
     super::Settings {
@@ -1003,7 +972,7 @@ mod tests {
         .at_scale(d)
     }
 
-    /// The device pixel at (`fx`, `fy`) of `part`'s frame for `state`, as fractions of it.
+    /// (`fx`, `fy`) are fractions of the frame.
     fn at(st: &crate::style::Style, part: Part, state: State, (fx, fy): (f32, f32)) -> u32 {
         let img = st.part(part).expect("the part is drawn");
         let f = img.frame(state);
@@ -1234,8 +1203,7 @@ mod tests {
         }
     }
 
-    /// The device pixels of `part`'s `n`th frame for `state` as rows, with the scale it was
-    /// painted at.
+    /// The `n`th frame's device pixels as rows, with the scale it was painted at.
     fn rows(st: &crate::style::Style, part: Part, state: State, n: usize) -> (Vec<Vec<u32>>, i32) {
         let img = st.part(part).expect("the part is drawn");
         let f = img.frame_nth(state, n);
@@ -1251,8 +1219,8 @@ mod tests {
         (rows, img.scale)
     }
 
-    /// The box round every `ink` pixel in columns `x0..x1` (design px) below the top outline and
-    /// above the bottom one: (left, top, right, bottom), device px, inclusive.
+    /// Device px, inclusive: (left, top, right, bottom) of the `ink` pixels in columns `x0..x1`
+    /// (design px), between the top and bottom outlines.
     fn ink_box(rows: &[Vec<u32>], k: i32, (x0, x1): (i32, i32), ink: u32) -> (i32, i32, i32, i32) {
         let mut b = (i32::MAX, i32::MAX, -1, -1);
         for (y, row) in rows
@@ -1547,7 +1515,6 @@ mod tests {
         }
     }
 
-    /// The device pixels of `part`'s frame for `state`.
     fn frame(st: &crate::style::Style, part: Part, state: State) -> Vec<u32> {
         let img = st.part(part).expect("the part is drawn");
         let f = img.frame(state);
@@ -1637,8 +1604,7 @@ mod tests {
         Part::TabItem,
     ];
 
-    /// A focused push button is the default's frame under the focus dots
-    /// (`a_focused_push_button_shows_its_dots_in_the_label_ink_inside_each_frame`).
+    /// A focused push button is the default's frame under the focus dots.
     const LIT_STATES: [State; 4] = [State::Normal, State::Hot, State::Default, State::Pressed];
 
     #[test]
@@ -1676,7 +1642,6 @@ mod tests {
         );
     }
 
-    /// The middle row of `part`'s frame for `state` at scale `d`, with the device px per design px.
     fn middle_row(look: Style, c: Contrast, part: Part, state: State, d: i32) -> (Vec<u32>, usize) {
         let (rows, k) = rows(&style(look, c, d), part, state, 0);
         (rows[rows.len() / 2].clone(), k as usize)
@@ -1973,7 +1938,7 @@ mod tests {
         }
     }
 
-    /// Whether premultiplied `px` is a blend of `a` and `b`, at any alpha.
+    /// At any alpha; `px` is premultiplied.
     fn between(px: u32, a: Color, b: Color) -> bool {
         if px >> 24 == 0 {
             return true;
@@ -2612,8 +2577,7 @@ mod tests {
         }
     }
 
-    /// A greyed ticked box's tick (or a greyed picked radio's dot, for `Part::Radio`) against the
-    /// same control unticked: its most distinct pixel.
+    /// The mark's most distinct pixel against the same control unticked.
     fn greyed_mark_contrast(st: &crate::style::Style, part: Part, d: i32) -> f64 {
         use crate::style::Check;
         let box_at = |check| {
@@ -2671,7 +2635,6 @@ mod tests {
         crate::pins::check("glass/contrast_check_box", &got);
     }
 
-    /// A list's frame and a picture's well are a 1 px line in the window text colour, clear inside.
     #[test]
     fn list_frames_and_wells_are_a_line_in_the_window_text() {
         let mut got = Vec::new();
@@ -2700,8 +2663,6 @@ mod tests {
         crate::pins::check("glass/contrast_list_frame", &got);
     }
 
-    /// A scroll track, at rest and held, has a 1 px line in the window text colour down each long
-    /// edge, a greyed one in the greyed text colour, and the face between them.
     #[test]
     fn a_scroll_track_has_a_line_in_its_text_colour_down_each_long_edge() {
         let mut got = Vec::new();
@@ -2772,7 +2733,6 @@ mod tests {
         );
     }
 
-    /// Under High Contrast, a switcher's boxes and titles in each look, scheme and scale.
     #[test]
     fn a_switchers_picked_box_hot_box_and_title_stand_out_on_its_panel() {
         for look in [Style::Glass, Style::Onyx] {

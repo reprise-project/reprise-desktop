@@ -1,7 +1,5 @@
-//! A Control Panel window's top in a Glass style, light and dark: the nav row with its Control
-//! Panel trail over the frame's glass, then the command bar, at rest, a crumb hot, the search
-//! holding text and at the row's least width, written to
-//! `target/reprisekit-gallery-<style>-cpwindow@<scale>.png`.
+//! A Control Panel window's top, light and dark: the nav row over the frame's glass, then the
+//! command bar.
 
 use crate::interfaces;
 use reprisekit::controls::breadcrumb::{Crumb, Part};

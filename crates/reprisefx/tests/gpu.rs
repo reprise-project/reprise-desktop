@@ -355,7 +355,6 @@ fn glass_over(r: &mut Rig, s: &Settings, surfaces: &[Surface], b: [u8; 3]) -> Ve
 
 const SURFACES: [Surface; 3] = [Surface::Active, Surface::Inactive, Surface::Taskbar];
 
-/// Glass passing every channel whole with no lift draws the colour lift and dim alone.
 #[test]
 fn full_transmission_and_no_lift_leave_the_lifted_backdrop() {
     let Some(mut r) = rig(200, 80) else { return };
@@ -450,7 +449,6 @@ fn the_inactive_lift_brightens_light_backdrops_only_under_an_unfocused_frame() {
     }
 }
 
-/// Smoked glass passes each channel by the transmission but takes no lift.
 #[test]
 fn smoked_glass_takes_the_transmission_and_no_inactive_lift() {
     let Some(mut r) = rig(200, 80) else { return };
@@ -477,9 +475,7 @@ fn smoked_glass_takes_the_transmission_and_no_inactive_lift() {
     }
 }
 
-/// The blurred row through a black-to-white edge at `x = w/2`, with no
-/// tint: the distance between where it passes 15.9% and 84.1% of white,
-/// which is two sigmas of the blur on screen.
+/// The [`crossing_width`] through a black-to-white edge at `x = w/2` blurred without tint.
 fn edge_spread(r: &mut Rig, blur: u8, quality: Quality, scale: f64) -> f64 {
     let (w, h) = (r.size.w, r.size.h);
     let back = r.backdrop(|x, _| if x < w / 2 { [0; 3] } else { [255; 3] });
@@ -500,7 +496,7 @@ fn edge_spread(r: &mut Rig, blur: u8, quality: Quality, scale: f64) -> f64 {
     crossing_width(&row)
 }
 
-/// The distance between where `row` passes 15.9% and 84.1% of white.
+/// Two sigmas of the blur: from where `row` passes 15.9% of white to 84.1%.
 fn crossing_width(row: &[f64]) -> f64 {
     let cross = |level: f64| {
         let i = row
@@ -604,9 +600,7 @@ fn holes_and_the_margin_show_the_backdrop_untouched() {
     assert_ne!(p.at(100, 125), pattern(100, 125), "below the hole is glass");
 }
 
-/// A frame drawn from a source shows what lies behind its window, not the window's own client
-/// the backdrop holds: beside a black client (its hole) on a white backdrop each edge of the
-/// frame stays white.
+/// A black client on a white backdrop: each edge of the frame beside it stays white.
 #[test]
 fn a_frame_over_a_source_reads_past_its_own_client() {
     let Some(mut r) = rig(320, 200) else { return };
@@ -625,8 +619,7 @@ fn a_frame_over_a_source_reads_past_its_own_client() {
     }
 }
 
-/// A client that runs to the output's foot: lookups beside it near the last row move out
-/// sideways and stay on the output, so the frame stays white down to that row.
+/// Lookups beside the client near the last row move out sideways and stay on the output.
 #[test]
 fn a_frame_beside_a_client_flush_with_the_output_edge_reads_past_it() {
     let Some(mut r) = rig(320, 200) else { return };
@@ -648,8 +641,7 @@ fn a_frame_beside_a_client_flush_with_the_output_edge_reads_past_it() {
     assert_white(&p, &s, &edges, "flush");
 }
 
-/// Glass from a source over `shape` with a black client in `hole` on a white backdrop, drawn
-/// at `scale` over a black frame.
+/// Glass over a black frame, from a white backdrop holding a black client in `hole`.
 fn frame_beside_client(
     r: &mut Rig,
     s: &Settings,
@@ -991,8 +983,6 @@ fn glass_over_a_source_cut_to_a_crop_draws_there_what_it_draws_whole() {
     assert_eq!(got.at(200, 30), [0; 3], "past the crop the frame shows");
 }
 
-/// Blurring the changed parts of a picture gives what blurring all of it
-/// does, near a change and far from it, at either quality.
 #[test]
 fn a_picture_redrawn_where_it_changed_is_the_picture_drawn_whole() {
     let Some(mut r) = rig(240, 160) else { return };
@@ -1141,10 +1131,8 @@ fn a_picture_blurs_a_change_once_it_is_needed() {
     assert_eq!(d, 0, "where it was needed: ({x}, {y})");
 }
 
-/// Glass over a source draws what glass over a frame holding the same
-/// backdrop does: a frame of 2x2 blocks downscales to the source's
-/// texels exactly. (With a hole the two part: only a source holds the
-/// hole's own content, which its lookups keep clear of.)
+/// A frame of 2x2 blocks downscales to the source's texels exactly. Without a hole, as only a
+/// source holds the hole's own content.
 #[test]
 fn glass_over_a_source_is_glass_over_the_same_frame() {
     let Some(mut r) = rig(240, 160) else { return };
@@ -1435,9 +1423,8 @@ fn every_output_pixel_shows_the_streak_along_its_own_diagonal() {
     }
 }
 
-/// The rig's output as seen, from `els` rendered into its turned target:
-/// a first frame with a backdrop that names each pixel (red = x, green =
-/// y, through the same projection) says where each target pixel lies.
+/// The rig's output as seen: a first frame whose backdrop names each pixel (red = x, green = y,
+/// through the same projection) says where each target pixel lies.
 fn seen(r: &mut Rig, els: &[El]) -> Shot {
     let size = r.size;
     assert!(size.w <= 256 && size.h <= 256, "names fit a byte");
@@ -1481,9 +1468,7 @@ fn worst(a: &Shot, b: &Shot) -> (u8, i32, i32) {
     out
 }
 
-/// Glass with a rounded corner of each size, a hole and the streaks, on
-/// an output of `size`, tinted for an active frame or (None) the
-/// backdrop alone.
+/// On an output of `size`; a `surface` of None draws the backdrop alone.
 fn turned_glass(
     fx: &GlassFx,
     glass: &Glass,
@@ -1635,8 +1620,7 @@ fn a_region_capture_shows_the_glass_in_place() {
     }
 }
 
-/// Molten glass over `back` at `shapes`, with no tint (the host's art
-/// tints), and the same under Frosted.
+/// `shapes` over `back` under Molten, then Frosted, without tint.
 fn molten_and_frosted(
     r: &mut Rig,
     back: &smithay::backend::renderer::element::texture::TextureBuffer<GlesTexture>,
@@ -1967,10 +1951,6 @@ fn a_fine_checker_drawn_at_a_quarter_size_is_an_even_grey() {
     }
 }
 
-/// Glass shrunk into a half-resolution target (a backdrop beneath other
-/// glass) draws, at each target pixel, the mean of the 2x2 output pixels
-/// the glass draws there on the output, for every material; past its
-/// shapes and in its holes it draws nothing.
 #[test]
 fn glass_shrunk_to_half_resolution_is_the_glass_on_the_output_downscaled() {
     let Some(mut r) = rig(240, 160) else { return };

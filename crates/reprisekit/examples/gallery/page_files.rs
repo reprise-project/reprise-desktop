@@ -1,5 +1,3 @@
-//! The main page's file sheet and Blue sections.
-
 use super::cued;
 use super::popups::monitor_icon;
 use reprisekit::classic::frame::{Chrome, FrameGeometry, FrameState, Glow};
@@ -28,7 +26,6 @@ use reprisekit::textedit::Caret;
 use reprisekit::theme::{Color, Theme};
 use reprisekit::trackbar;
 
-/// Switcher thumbnails, file property sheets, drag ghosts and the list view.
 pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
@@ -396,7 +393,6 @@ pub fn page_files(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     c
 }
 
-/// The Blue sample windows and control band, then the shortcut property sheets.
 pub fn page_blue(mut c: Canvas, theme: &Theme, text: &TextRenderer, with_blue: bool) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;

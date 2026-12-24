@@ -1,15 +1,10 @@
-//! The nav row across a shell window's top, over the frame's glass: Back and Forward with the
-//! recent places, the breadcrumb address and the search field, the row cleared to the glass and
-//! closed by a line under it.
+//! The nav row across a shell window's top, over the frame's glass: Back and Forward, the
+//! breadcrumb address and the search field.
 //!
-//! A host that edits the address in a field of its own passes that field ([`AddressBar`]) to
-//! [`hit`], [`draw`], [`access`] and [`shape`] while it holds the keyboard; the field covers the
-//! whole address, and the host takes the presses on it ([`Hit::Field`]).
-//!
-//! A host that keeps the search field's width lays the row out with [`split_layout`]: the gap
-//! between the address and the search field is then a splitter the pointer drags
-//! ([`NavRow::press_splitter`], [`NavRow::splitter_drag`]), and a double click on it asks for the
-//! default width back.
+//! A host that edits the address in its own field passes it ([`AddressBar`]) to [`hit`], [`draw`],
+//! [`access`] and [`shape`] and takes the presses on it ([`Hit::Field`]). One that keeps the search
+//! field's width uses [`split_layout`]: the gap before the field is then a splitter to drag
+//! ([`NavRow::press_splitter`], [`NavRow::splitter_drag`]).
 
 use crate::access::{self, Tree, accesskit::NodeId, accesskit::Role};
 use crate::controls::addressbar::{self, AddressBar};
@@ -25,22 +20,18 @@ use crate::style::{Part, State};
 use crate::text::TextRenderer;
 use crate::textedit::Caret;
 
-/// The row's spacing at 100% text: from the row's left edge to the pill, from the recent places
-/// drop to the address, from the address to the search field, and from the search field to the
-/// right edge.
+/// The row's spacing at 100% text.
 const NAV_X: i32 = 2;
 const NAV_ADDRESS_GAP: i32 = 2;
 const NAV_SEARCH_GAP: i32 = 6;
 const NAV_RIGHT: i32 = 2;
-/// The rows the row keeps above and below its fields, together.
+/// Above and below the fields, together.
 const NAV_FIELD_ROOM: i32 = 12;
-/// The narrowest the address gets at 100% text: the place's icon, one crumb, the history drop
-/// and Refresh.
+/// At 100% text: the place's icon, one crumb, the history drop and Refresh.
 pub const ADDRESS_MIN: i32 = 120;
 /// The narrowest a dragged splitter leaves the search field at 100% text.
 pub const SEARCH_MIN: i32 = 70;
 
-/// The row's three parts.
 #[derive(Clone, Debug, Default)]
 pub struct NavRow {
     pub buttons: NavButtons,
@@ -51,7 +42,7 @@ pub struct NavRow {
     splitter_clicks: DoubleClick<()>,
 }
 
-/// The part a press holds until the button comes up.
+/// Until the button comes up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Held {
     Buttons,
@@ -60,7 +51,6 @@ pub enum Held {
     Splitter,
 }
 
-/// The part of the row with the keyboard, for [`draw`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Address,
@@ -78,7 +68,6 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Back, Forward and the recent places drop together.
     pub fn back_fwd(&self) -> Rect {
         self.buttons.frame()
     }
@@ -88,7 +77,7 @@ pub fn height(cm: &ControlMetrics) -> i32 {
     (breadcrumb::height(cm.text) + NAV_FIELD_ROOM).max(navbuttons::height(cm.text) + 5)
 }
 
-/// The narrowest row that keeps its parts whole.
+/// Keeps the parts whole.
 pub fn min_width(cm: &ControlMetrics) -> i32 {
     let u = cm.text;
     NAV_X
@@ -100,8 +89,7 @@ pub fn min_width(cm: &ControlMetrics) -> i32 {
         + NAV_RIGHT
 }
 
-/// The parts over `row`, [`height`] tall: the buttons at its left end, the search field at its
-/// right end and the address taking the width between.
+/// `row` is [`height`] tall; the address takes the width between the buttons and the search field.
 pub fn layout(row: Rect, cm: &ControlMetrics) -> Layout {
     let field_h = breadcrumb::height(cm.text);
     let buttons = navbuttons::layout(
@@ -153,13 +141,13 @@ pub enum Hit {
     /// The host's own field, while it edits the address.
     Field(addressbar::Hit),
     Search(searchfield::Hit),
-    /// The gap between the address and the search field, under [`split_layout`].
+    /// Under [`split_layout`] only.
     Splitter,
     /// The row between its parts.
     Row,
 }
 
-/// What a press or release on the row asks of the host.
+/// What the row asks of the host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     None,
@@ -173,17 +161,14 @@ pub enum Event {
     EditAddress,
     /// The search field took a press, its caret placed: it takes the keyboard.
     SearchFocus,
-    /// The clear button came up over itself and emptied the field.
     SearchCleared,
-    /// The held splitter let go: the host keeps the width it dragged to.
+    /// The host keeps the width it dragged to.
     SplitterReleased,
-    /// A double click on the splitter: the search field goes back to
-    /// [`searchfield::NAV_WIDTH`].
+    /// By a double click: back to [`searchfield::NAV_WIDTH`].
     SplitterReset,
 }
 
 impl NavRow {
-    /// Which part holds the pointer.
     pub fn held(&self) -> Option<Held> {
         if self.splitting.is_some() {
             Some(Held::Splitter)
@@ -243,8 +228,8 @@ impl NavRow {
         }
     }
 
-    /// A left press `at` on [`Hit::Splitter`]: the second of a double click gives
-    /// [`Event::SplitterReset`], any other press holds the splitter until the release.
+    /// The second press of a double click gives [`Event::SplitterReset`], any other holds the
+    /// splitter.
     pub fn press_splitter(&mut self, lay: &Layout, at: Click) -> Event {
         let Some(s) = lay.splitter else {
             return Event::None;
@@ -274,9 +259,7 @@ impl NavRow {
         Some(u.within(w))
     }
 
-    /// The button came up at `(x, y)`: Back or Forward fire over the one they went down on, a
-    /// crumb over its own segment, the clear button over itself. `None` when the row held
-    /// nothing.
+    /// A part fires when the button comes up over it. `None` when the row held nothing.
     #[allow(clippy::too_many_arguments)]
     pub fn release(
         &mut self,
@@ -315,8 +298,7 @@ impl NavRow {
         }
     }
 
-    /// The pointer at `(x, y)` anywhere in the window: the parts light under it, the crumbs only
-    /// while the address is not `editing`. True when one changed.
+    /// The crumbs light only while the address is not `editing`. True when a part changed.
     #[allow(clippy::too_many_arguments)]
     pub fn hover(
         &mut self,
@@ -345,7 +327,7 @@ impl NavRow {
         lit
     }
 
-    /// The pointer left the window. True when a part went out.
+    /// True when a part went out.
     pub fn leave(&mut self) -> bool {
         let mut lit = self.buttons.leave();
         lit |= self.search.hover(None);
@@ -398,10 +380,9 @@ pub fn hit(
     })
 }
 
-/// A middle press on what [`hit`] returned at `x`: on the address `field` [`hit`] was given or
-/// on the search field, the caret moves to `x` for the primary selection's text
-/// ([`TextEdit::press_middle`](crate::textedit::TextEdit::press_middle)). The part that took
-/// it, which the host focuses and pastes into; `None` anywhere else.
+/// Moves the caret of the address `field` or the search field to `x` for the primary selection's
+/// text ([`TextEdit::press_middle`](crate::textedit::TextEdit::press_middle)). Returns the part
+/// that took it, which the host focuses and pastes into.
 #[allow(clippy::too_many_arguments)]
 pub fn press_middle(
     search: &mut SearchField,
@@ -426,7 +407,7 @@ pub fn press_middle(
     }
 }
 
-/// The pointer's shape at `(x, y)`; `None` off the row.
+/// `None` off the row.
 #[allow(clippy::too_many_arguments)]
 pub fn shape(
     nr: &NavRow,
@@ -447,12 +428,10 @@ pub fn shape(
     })
 }
 
-/// The row over the glass: cleared to it, the glass reported down to its foot, and its parts.
-/// Under it, a look with a [`Part::ClientTopEdge`] runs the glass down the closing rows and draws
-/// that edge there; any other look draws the closing line. `field` (the host's edit) stands in
-/// for the crumbs; `caret` is the window's, shown in the part `focus` names; `px` is the font's
-/// size at scale 1. The field's open lists are the host's to draw last
-/// ([`addressbar::draw_list`]). Its parts are skipped where the clip leaves the row out.
+/// Clears the row to the glass and reports it down to its foot. A look with a
+/// [`Part::ClientTopEdge`] draws that edge under it, any other a closing line. `field` stands in
+/// for the crumbs, and the host draws its open lists last ([`addressbar::draw_list`]). `px` is the
+/// font's size at scale 1.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -531,8 +510,7 @@ pub struct Nodes {
     pub search: NodeId,
 }
 
-/// The buttons' toolbar, the address (its crumbs, or `field` while the host edits it), the
-/// splitter where the layout has one and the search field with its clear button, under `parent`.
+/// The parts under `parent`, with `field` in place of the crumbs while the host edits it.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     nr: &NavRow,

@@ -17,7 +17,6 @@ use reprisekit::text::TextRenderer;
 use reprisekit::textedit::EditKey;
 use reprisekit::theme::{FontConfig, Theme};
 
-/// Glass's push buttons, icon buttons, group box and tabs on its face, 950x160.
 pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
@@ -105,7 +104,6 @@ pub fn render_glass_sheet(theme: &Theme) -> Canvas {
     c
 }
 
-/// The list-mode property sheet in each look: four headings over nine pages, the third open, the list focused.
 pub fn render_list_sheets() -> Canvas {
     use pagelist::Item::Page;
     let groups: &[(&str, &[pagelist::Item])] = &[
@@ -120,7 +118,7 @@ pub fn render_list_sheets() -> Canvas {
     render_list_sheets_of(groups, 2, |_| {})
 }
 
-/// The list sheets with seven headings over 26 pages, the last open and scrolled into view.
+/// The last page open and scrolled into view.
 pub fn render_long_list_sheets() -> Canvas {
     use pagelist::Item::Page;
     let groups: &[(&str, &[pagelist::Item])] = &[
@@ -186,7 +184,6 @@ fn link_named<'a>(label: &'a str, name: &'a str) -> pagelist::Item<'a> {
     pagelist::Item::Link { label, name }
 }
 
-/// The list sheets with link rows among the pages, Printers greyed.
 pub fn render_list_sheet_links() -> Canvas {
     use pagelist::Item::Page;
     let groups: &[(&str, &[pagelist::Item])] = &[
@@ -215,8 +212,7 @@ pub fn render_list_sheet_links() -> Canvas {
     })
 }
 
-/// The list sheets with "power" typed in the focused search field and the list filtered to
-/// Screen Saver & Lock, Power Options and Advanced; Printers greyed.
+/// "power" typed in the focused search field, the list filtered to its matches.
 pub fn render_list_sheet_search(scale: i32) -> Canvas {
     use pagelist::Item::Page;
     let groups: &[(&str, &[pagelist::Item])] = &[
@@ -242,8 +238,7 @@ pub fn render_list_sheet_search(scale: i32) -> Canvas {
     })
 }
 
-/// The list sheets with "qzx" typed in the focused search field, which matches no row: the list
-/// says so.
+/// "qzx" typed in the focused search field: the list says that nothing matches.
 pub fn render_list_sheet_no_match(scale: i32) -> Canvas {
     use pagelist::Item::Page;
     let groups: &[(&str, &[pagelist::Item])] = &[
@@ -261,10 +256,7 @@ pub fn render_list_sheet_no_match(scale: i32) -> Canvas {
     })
 }
 
-/// A list sheet as the settings page of Glass's `style`, light then dark, side by side at
-/// `scale`: the nav row over the glass with Back live and the crumbs Control Panel ▸ System ▸
-/// Power Options, the side pane with its open page marked (boxed, or bulleted under Onyx) and
-/// the pointer on the next row, a heading, a section over plans, two links and a dead link.
+/// A list sheet as the settings page of Glass's `style`, light then dark.
 pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -> Canvas {
     use reprisekit::glass::{Mode, Settings};
     let text = TextRenderer::load(&FontConfig::default());
@@ -356,7 +348,7 @@ pub fn render_glass_settings_page(style: reprisekit::glass::Style, scale: i32) -
     c
 }
 
-/// `groups` as list sheets in each look, page `open` open and revealed, after `prep`.
+/// Page `open` open and revealed, after `prep`.
 fn render_list_sheets_of(
     groups: &[(&str, &[pagelist::Item])],
     open: usize,
@@ -365,7 +357,6 @@ fn render_list_sheets_of(
     render_list_sheets_at(groups, open, 1, prep)
 }
 
-/// [`render_list_sheets_of`] drawn at `scale`.
 fn render_list_sheets_at(
     groups: &[(&str, &[pagelist::Item])],
     open: usize,
@@ -431,7 +422,6 @@ fn swatch(argb: u32) -> std::sync::Arc<[reprisekit::icon::IconSource]> {
     }])
 }
 
-/// The tray's Customize dialog client in Classic and Blue side by side, Glass's under them; Classic's combo list is open.
 pub fn render_tray_customize() -> Canvas {
     use reprisekit::controls::traycustomize::{Behaviour, Entry, TrayCustomize, Wording};
     let entry = |key: &str, name: &str, argb, passive, behaviour| Entry {
@@ -468,8 +458,6 @@ pub fn render_tray_customize() -> Canvas {
     })
 }
 
-/// The tray's system icons list in Classic and Blue side by side, Glass's under them; volume is
-/// off.
 pub fn render_system_icons() -> Canvas {
     use reprisekit::controls::traycustomize::{Behaviour, Entry, TrayCustomize, Wording};
     use reprisekit::trayart::SystemIcon;
@@ -495,8 +483,7 @@ pub fn render_system_icons() -> Canvas {
     })
 }
 
-/// The dialog `make` builds for each look, fitted and drawn: Classic and Blue side by side,
-/// Glass's under them.
+/// The dialog `make` builds for each look, fitted and drawn.
 fn tray_dialogs(
     make: impl Fn(Interface, &Theme) -> reprisekit::controls::traycustomize::TrayCustomize,
 ) -> Canvas {
@@ -540,8 +527,7 @@ fn tray_dialogs(
     c
 }
 
-/// The folder Properties Customize tab in each look, a look a row, at `scale`: with no picture
-/// chosen, then with one (Choose Picture... and Restore Default on).
+/// A look a row: with no picture chosen, then with one.
 pub fn render_customize_page(scale: i32) -> Canvas {
     use reprisekit::controls::filesheet::{
         self, CHOOSE_PICTURE, CUSTOM_PREVIEW, FOLDER_SHEET_H, PREVIEW_PX, RESTORE_PICTURE, SHEET_W,

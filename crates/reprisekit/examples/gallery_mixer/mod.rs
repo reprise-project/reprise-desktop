@@ -1,6 +1,4 @@
-//! The Volume Control body under Glass light and dark: the Playback view with icons, meters
-//! (one line muted) and a cut title, then the Recording view, written to
-//! `target/reprisekit-gallery-mixer@<scale>.png`.
+//! The Volume Control body under Glass: the Playback view, then the Recording view.
 
 use crate::interfaces;
 use reprisekit::controls::mixer::{self, Check, Line, Mixer};
@@ -25,7 +23,6 @@ fn line(key: &str, title: &str, volume: usize, check: Check, checked: bool) -> L
     }
 }
 
-/// A 32 px stand-in icon: a square in `colour`.
 fn icon(colour: Color) -> Canvas {
     let mut c = Canvas::new(32, 32);
     c.fill_rect(Rect::new(4, 4, 24, 24), colour);

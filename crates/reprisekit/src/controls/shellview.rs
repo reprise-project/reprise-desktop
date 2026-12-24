@@ -1,22 +1,12 @@
-//! The shell view: the file list of the Open/Save As dialog and of Explorer's
-//! folder window, in all five view modes.
+//! The shell view: the file list of the Open/Save As dialog and of Explorer's folder window.
 //!
-//! - **List: row pitch 17, rows from 2 px below the field's top, down the
-//!   columns.** A grouped List starts its rows under a [`listview::GROUP_H`] band instead, each
-//!   group in a new column under a heading spanning its columns. Each column is as wide as its widest name past the icon, plus a
-//!   gap, held to half the view (never under 196 px); only a name past that is
-//!   ellipsized. A host's [`LayoutCache`] measures each name once per face and
-//!   size, and fits the columns again when [`ShellView::names_changed`]; a plain
-//!   [`layout`] gives every column 196 px.
-//! - **Icon 16 px** at the cell's left edge, the label rect starting at
-//!   `cell.x + ICON_PX` with no gap, flush to the top of the 17 px row.
-//! - **Horizontal scrollbar only**, the look's scrollbar thickness tall
-//!   (`ControlMetrics::scroll`, 16 px in Classic). Icons are not clipped at the body edge.
+//! List runs its rows down the columns, and each group starts a new column. A column is as wide as
+//! its widest name, held to half the view; a host's [`LayoutCache`] measures each name once per
+//! face and size, while a plain [`layout`] gives every column 196 px.
 //!
-//! Details delegates to `listview` through a transient `ListView` over
-//! `sv.entries` (`with_details`, `details_listview`). The icon modes
-//! (Thumbnails, Tiles, Icons) live in [`crate::controls::shellgrid`]. Icons
-//! renames through `iconview`'s box, the other modes through `listview`'s.
+//! Details delegates to `listview` through a transient `ListView` over `sv.entries`
+//! (`with_details`). The icon modes live in [`crate::controls::shellgrid`]. List and Details rename
+//! in `listview`'s single-line box, the icon modes in `iconview`'s wrapped one.
 
 use crate::classic::widgets::{Axis, BarHit, ScrollHit};
 use crate::controls::iconview::Cell;
@@ -75,12 +65,9 @@ pub const ROW_H: i32 = 17;
 pub const ICON_PX: i32 = 16;
 /// A List column's width with its names unmeasured, and the least its cap comes to.
 const COL_W: i32 = 196;
-/// Room after a List column's widest name, before the next column.
 const LIST_COL_GAP: i32 = 12;
-/// List's first row starts this far below the field's inside edge.
 const LIST_TOP: i32 = 2;
 
-/// List mode's cell, grown with the text by `u`.
 fn list_cell(u: TextUnits) -> Cell {
     Cell {
         w: u.len(COL_W),
@@ -94,12 +81,9 @@ pub use crate::controls::shellgrid::{
     GROUP_HEADER_H, ICON_CELL, THUMB_CELL, THUMB_FRAME, TILE_CELL, TILE_ICON,
 };
 
-/// One file or folder. The host fills the fields its modes need: `icon`
-/// for List and Details (16 px, or [`list_icon_px`] grown with the text), `icon32` for Icons
-/// (and List and Details when it fits their icon column, [`list_icon`]),
-/// `icon48` for Tiles (`tile` in its place for a file with a thumbnail), `thumb` for Thumbnails,
-/// and `thumb_icon` ([`Mode::thumb_px`]) where Thumbnails has no picture. `id` is the host's own handle (a `filedlg::FolderId` for a directory, whatever
-/// it keys its files by otherwise); reprisekit only carries it.
+/// The host fills the icons its modes need: `icon` for List and Details ([`list_icon_px`]),
+/// `icon32` for Icons, `icon48` or `tile` for Tiles, `thumb` or `thumb_icon` ([`Mode::thumb_px`])
+/// for Thumbnails. `id` is the host's own handle; reprisekit only carries it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Entry {
     pub id: u64,
@@ -112,14 +96,12 @@ pub struct Entry {
     /// The file's thumbnail at Tiles' size ([`tile_thumb`]).
     pub tile: Option<std::rc::Rc<Canvas>>,
     pub is_dir: bool,
-    /// A shortcut: gets `iconview::shortcut_overlay` in the three icon modes. A
-    /// shortcut to a folder lists as a file ([`Entry::is_folder`]).
+    /// A shortcut; one to a folder lists as a file ([`Entry::is_folder`]).
     pub link: bool,
     /// A link whose target is gone: its icon wears [`crate::art::brokenmark`] in every view.
     pub broken: bool,
     pub cut: bool,
-    /// A dot name or one its folder's `.hidden` lists, listed with hidden items shown: its icon
-    /// draws faded, as a cut entry's does.
+    /// A dot name or one its folder's `.hidden` lists; drawn faded, as a cut entry is.
     pub hidden: bool,
     pub size: u64,
     /// A folder whose Size cell shows `size`, as a Recycle Bin folder's does.
@@ -145,7 +127,7 @@ pub struct Entry {
     pub space: Option<Space>,
 }
 
-/// A drive's size and free space in bytes, with the texts its Details cells show.
+/// A drive's space in bytes, and the texts its Details cells show.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Space {
     pub total: u64,
@@ -164,9 +146,8 @@ impl Space {
     }
 }
 
-/// Entries wearing a pair's old icons wear its new ones, as
-/// [`ListingIcons::refetch`](crate::icontheme::ListingIcons::refetch) and
-/// [`put`](crate::icontheme::ListingIcons::put) give them; the rest keep theirs.
+/// Entries wearing a pair's old icons wear its new ones
+/// ([`ListingIcons::refetch`](crate::icontheme::ListingIcons::refetch)).
 pub fn swap_icons(entries: &mut [Entry], swaps: &[(ListingSizes, ListingSizes)]) {
     let first = |s: [&Option<Rc<Canvas>>; 4]| s.into_iter().flatten().next().map(Rc::as_ptr);
     let new: HashMap<*const Canvas, &ListingSizes> = swaps
@@ -182,14 +163,13 @@ pub fn swap_icons(entries: &mut [Entry], swaps: &[(ListingSizes, ListingSizes)])
 }
 
 impl Entry {
-    /// Sorts among the folders and shows no size; a shortcut to a folder lists among the files with its own size.
+    /// Sorts among the folders and shows no size; a shortcut to a folder does not.
     pub fn is_folder(&self) -> bool {
         self.is_dir && !self.link
     }
 }
 
-/// A group header, drawn before entry `first`. The host orders the entries: a
-/// group covers `first` up to the next group's `first`; `groups` must be sorted and within `entries`.
+/// A group covers `first` up to the next one's; `groups` must be sorted and within `entries`.
 pub use crate::controls::listview::Group;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,8 +189,7 @@ impl Mode {
         matches!(self, Mode::Thumbnails | Mode::LargeThumbnails)
     }
 
-    /// The side of an entry's frame, its 1 px border included. A view without frames has
-    /// Thumbnails', whose picture a details pane beside it shows.
+    /// 1 px border included. Views without frames answer Thumbnails', for a details pane's picture.
     pub fn frame(self) -> i32 {
         match self {
             Mode::LargeThumbnails => 2 * THUMB_FRAME,
@@ -224,12 +203,11 @@ impl Mode {
     }
 }
 
-/// The view's state. The host owns selection, scroll position and the entries; `shellview` reads them and reports hits.
+/// The host owns the selection, the scroll position and the entries, and tracks the pointer in
+/// `bars` and `header`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShellView {
-    /// The part of either scrollbar the pointer rests on or holds, tracked by the host.
     pub bars: Pointer<(Axis, ScrollHit)>,
-    /// Details' header column the pointer rests on or holds, tracked by the host.
     pub header: Pointer<usize>,
     /// Set through [`ShellView::set_entries`]; a host changing names or order in place calls
     /// [`ShellView::names_changed`].
@@ -244,34 +222,26 @@ pub struct ShellView {
     pub sort: Option<(usize, bool)>,
     /// Horizontal scroll offset in px: List's column scroll and Details' both.
     pub left: i32,
-    /// Vertical scroll offset: **rows** in Details (drives the transient
-    /// `ListView`'s `top`), **px** in the icon modes. Unused by List. A mode
-    /// change goes through `set_mode`, which resets it. Drawn and scrolled from
-    /// as [`top_in`] holds it.
+    /// Rows in Details, px in the icon modes, unused by List. Drawn and scrolled from as
+    /// [`top_in`] holds it.
     pub top: usize,
-    /// Whether the focus rectangle shows on the focused entry.
     pub focus_ring: bool,
-    /// A marquee drag's rectangle in `Layout`'s coordinates (the caller's, not
-    /// the body's), drawn over the cells as a dotted rectangle. The host owns the
-    /// drag and feeds the same rect to `Selection::marquee`.
+    /// A marquee drag's rectangle in `Layout`'s coordinates; the host owns the drag.
     pub marquee: Option<Rect>,
     pub edit: Option<(usize, TextEdit)>,
     /// The entry a drag is hovering: highlighted like a selected one, never focused.
     pub drop_target: Option<usize>,
-    /// Details' columns, seeded from `details_columns`; a host persists its widths here across a resize.
-    /// Widths are 100% px, as every list column's ([`resize_column`] maps a drag back).
+    /// Details' columns; widths are 100% px ([`resize_column`] maps a drag back).
     pub columns: Vec<listview::Column>,
     pub fields: Vec<Field>,
     /// The entry under the pointer ([`ShellView::hover`]), lit by a look that boxes its items.
     pub hot: Option<usize>,
-    /// The view lacks the keyboard: its selection is drawn dimmed.
+    /// The view lacks the keyboard.
     pub inactive: bool,
-    /// The letters typed on the view in a row, for type-ahead.
     pub typed: crate::selection::TypeAhead,
     /// What the view says over its cells in place of items it cannot show.
     pub note: Option<Note>,
-    /// Whether a Details column title dragged sideways moves its column
-    /// ([`listview::ListView::reorder`]).
+    /// A Details column title dragged sideways moves its column.
     pub reorder: bool,
     /// The Details column title held for a move ([`press_header`]).
     pub moving: Option<listview::ColumnMove>,
@@ -312,8 +282,7 @@ impl Default for ShellView {
     }
 }
 
-/// What the pointer lights in a view: kept from [`ShellView::lights`] before an event, for
-/// [`ShellView::relit`] after it.
+/// What the pointer lights: [`ShellView::lights`] before an event, [`ShellView::relit`] after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lights {
     list: listview::Lights,
@@ -336,8 +305,7 @@ impl ShellView {
         self.names.0 += 1;
     }
 
-    /// The pointer moved to (`x`, `y`): the entry under it turns hot. True when
-    /// that changed what a look that boxes its items draws.
+    /// True when the new hot entry changes what a look that boxes its items draws.
     pub fn hover(&mut self, lay: &Layout, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
         let hot = match hit(self, lay, x, y, text, px) {
             Hit::Entry(i) => Some(i),
@@ -362,9 +330,8 @@ impl ShellView {
         }
     }
 
-    /// The rects, logical px, that draw otherwise since the view was lit as `was`: the entries,
-    /// column titles and bars the pointer left and those it entered. All else about the view, its
-    /// scroll too, has to be as it was then.
+    /// The rects, logical px, that draw otherwise since the view was lit as `was`. All else about
+    /// the view, its scroll too, must be as it was then.
     pub fn relit(&self, lay: &Layout, was: Lights) -> Vec<Rect> {
         let now = self.lights();
         let mut rects = match self.mode {
@@ -404,9 +371,8 @@ impl ShellView {
         }
     }
 
-    /// Switch to `mode`, scrolled to the top-left: `top` and `left` mean different units in each
-    /// mode. A Details title held for a move drops where it was, and thumbnails of another size
-    /// than `mode`'s go.
+    /// Scrolls to the top left, as `top` and `left` mean different units in each mode, and drops
+    /// thumbnails of another size than `mode`'s.
     pub fn set_mode(&mut self, mode: Mode) {
         if mode.thumb_px() != self.mode.thumb_px() {
             self.entries.iter_mut().for_each(|e| e.thumb = None);
@@ -418,9 +384,8 @@ impl ShellView {
     }
 }
 
-/// Where everything in the view sits, in the caller's unscaled coordinates.
-/// `cells` is one rect per entry, already shifted by `left` / `top`; `labels`
-/// is the label rect inside each (`label_rect`), `headers` one rect per group.
+/// In the caller's unscaled coordinates, already shifted by `left` and `top`: one cell per entry,
+/// one header per group.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub frame: Rect,
@@ -433,7 +398,7 @@ pub struct Layout {
     pub content: (i32, i32),
     /// The largest `top` that still fills the body, in `top`'s units; 0 in List.
     pub max_top: usize,
-    /// The look's control sizes it was laid out with, which Details' `listview` layout is rebuilt at.
+    /// The sizes it was laid out with, which Details' `listview` layout is rebuilt at.
     pub controls: ControlMetrics,
 }
 
@@ -457,9 +422,8 @@ impl Hit {
     }
 }
 
-/// Tiles' lines under `e`'s name: its kind and [`size_text`]; none for a folder. A drive with its
-/// [`Space`] reads its free space under the usage bar. A picture's [`image_detail`] replaces them
-/// once its size is known.
+/// Kind and [`size_text`]; none for a folder, the free space for a drive. A picture's
+/// [`image_detail`] replaces them once its size is known.
 pub fn tile_detail(e: &Entry) -> Vec<String> {
     if let Some(sp) = &e.space {
         return vec![tr!(
@@ -474,7 +438,6 @@ pub fn tile_detail(e: &Entry) -> Vec<String> {
     vec![e.kind.clone(), size_text(e.size)]
 }
 
-/// Tiles' lines under a picture's name: its `dims` over its `kind`.
 pub fn image_detail(dims: (u32, u32), kind: &str) -> Vec<String> {
     vec![format!("{} x {}", dims.0, dims.1), kind.to_string()]
 }
@@ -482,8 +445,8 @@ pub fn image_detail(dims: (u32, u32), kind: &str) -> Vec<String> {
 /// [`Mode::thumb_px`] of Thumbnails.
 pub const THUMB_INNER: u32 = (THUMB_FRAME - 2) as u32;
 
-/// `thumb` of a `dims` picture as an [`Entry::thumb`]: fitted inside a square of `side`
-/// ([`Mode::thumb_px`]), never past the picture's own size, in device pixels at `scale`.
+/// Fitted inside a square of `side` ([`Mode::thumb_px`]), never past the picture's own size, in
+/// device px at `scale`.
 pub fn fit_thumb(thumb: Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canvas {
     let s = scale.max(1) as u32;
     let (lw, lh) = crate::raster::fit_size(dims.0, dims.1, (side, side));
@@ -500,9 +463,8 @@ pub fn fit_thumb(thumb: Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canv
 /// The edge of a tile's picture, so that a white page shows on a white view.
 const TILE_EDGE: Color = Color::rgb(0xb4, 0xb4, 0xb4);
 
-/// `thumb` of a `dims` picture as an [`Entry::tile`]: fitted inside [`TILE_ICON`], never past the
-/// picture's own size, centred on a clear [`TILE_ICON`] square, in device pixels at `scale`. One
-/// that fills the square and is opaque at its corners has a 1 px [`TILE_EDGE`].
+/// Fitted inside [`TILE_ICON`], never past the picture's own size, centred on a clear square, in
+/// device px at `scale`. One that fills it and is opaque at its corners has a 1 px [`TILE_EDGE`].
 pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
     let s = scale.max(1) as u32;
     let side = TILE_ICON as u32;
@@ -531,19 +493,15 @@ pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
     out.at_scale(scale)
 }
 
-/// A folder's picture (`thumb` of a `dims` picture) as the folder's [`Entry::thumb`]: the
-/// picture standing in a drawn folder ([`crate::art::folderpic`]) filling a square
-/// of `side`.
+/// `thumb` standing in a drawn folder ([`crate::art::folderpic`]) that fills a square of `side`.
 pub fn folder_thumb(thumb: &Canvas, dims: (u32, u32), side: u32, scale: i32) -> Canvas {
     let (sw, sh) = thumb.device_size();
     let px = |x, y| thumb.pixels[(y * sw + x) as usize];
     crate::art::folderpic::draw(side, scale, dims, (sw, sh), px).at_scale(scale)
 }
 
-/// A file's size in Explorer's Size column and under a tile's name: bytes
-/// rounded up to whole KB, grouped in threes with the locale's separator (0
-/// reads "0 KB", 1 and 1024 "1 KB", 1025 "2 KB", 12,345,678 "12,057 KB"). The
-/// status bar, Details pane and infotip give three figures, also rounded up ([`crate::i18n::short_size`]).
+/// Bytes rounded up to whole KB, as Explorer's Size column and a tile show them. The status bar,
+/// Details pane and infotip use [`crate::i18n::short_size`].
 pub fn size_text(bytes: u64) -> String {
     tr!("shellview-size-kb", kb = bytes.div_ceil(1024))
 }
@@ -553,10 +511,8 @@ pub fn list_icon_px(u: TextUnits) -> i32 {
     u.len(ICON_PX)
 }
 
-/// The sizes a host fetches a listing's icons at for a view in `mode` at text size `u`
-/// ([`crate::icontheme::ListingIcons::sizes`]): List and Details' ([`list_icon_px`]), Icons'
-/// ([`crate::controls::iconview::grid_icon_px`]), Tiles' 48 px, then Thumbnails'
-/// [`Mode::thumb_px`].
+/// [`crate::icontheme::ListingIcons::sizes`] for a view in `mode` at text size `u`: List and
+/// Details', Icons', Tiles', then Thumbnails'.
 pub fn listing_px(mode: Mode, u: TextUnits) -> [i32; 4] {
     let tiles = crate::icontheme::LISTING_PX[2];
     [
@@ -567,16 +523,14 @@ pub fn listing_px(mode: Mode, u: TextUnits) -> [i32; 4] {
     ]
 }
 
-/// The icon List and Details draw for `e` in an icon column `slot` px wide at scale `s`:
-/// `icon32` once the column is 32 px and it fits there, else `icon`.
+/// `icon32` once the icon column (`slot` px at scale `s`) is 32 px and it fits there, else `icon`.
 pub fn list_icon(e: &Entry, slot: i32, s: i32) -> Option<&std::rc::Rc<Canvas>> {
     (e.icon32.as_ref())
         .filter(|c| slot >= 32 && c.height as i32 <= slot * s)
         .or(e.icon.as_ref())
 }
 
-/// The [`ListingIcons::sizes`](crate::icontheme::ListingIcons::sizes) `mode` draws an entry's
-/// icon at: List and Details draw `icon`, fetched at their column's size.
+/// Which of [`ListingIcons::sizes`](crate::icontheme::ListingIcons::sizes) `mode` draws.
 pub fn drawn_sizes(mode: Mode) -> [bool; 4] {
     match mode {
         Mode::List | Mode::Details => [true, false, false, false],
@@ -596,10 +550,8 @@ impl Hit {
     }
 }
 
-/// A six-entry view in `mode`, `grouped` splitting it into "Folders" and
-/// "Files": one entry selected and focused, one cut, one a shortcut, and flat
-/// coloured squares for icons (Thumbnails gives the folders no picture), so each mode shows
-/// where its icon and label go. Used by `examples/gallery.rs` and the preview test.
+/// For `examples/gallery.rs` and the preview test: one entry selected and focused, one cut, one a
+/// shortcut, with flat squares for icons.
 pub fn sample(mode: Mode, grouped: bool) -> ShellView {
     let square = |n: u32, c: Color| {
         let mut sq = Canvas::new(n, n);
@@ -676,9 +628,8 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
     sv
 }
 
-/// The grouped [`sample`] in List and the rect it lays out in at `cm`'s text size: two rows
-/// to a column, room for a column and a half, scrolled to the end so "Files" starts half a
-/// column off the left edge. Used by `examples/gallery.rs` and the pins.
+/// For `examples/gallery.rs` and the pins: [`sample`] in List with groups, scrolled so "Files"
+/// starts half a column off the left edge.
 pub fn scrolled_list_sample(cm: &ControlMetrics) -> (ShellView, Rect) {
     let u = cm.text;
     let pad = crate::classic::widgets::FIELD_PAD;
@@ -689,9 +640,8 @@ pub fn scrolled_list_sample(cm: &ControlMetrics) -> (ShellView, Rect) {
     (sv, Rect::new(0, 0, w, h))
 }
 
-/// Computer in `mode`: two hard disks and a stick with their [`Space`], then a CD drive with
-/// none, grouped as Explorer groups them, the stick selected. Used by `examples/gallery.rs` and
-/// the drive pins.
+/// For `examples/gallery.rs` and the pins: two hard disks and a stick with their [`Space`], then a
+/// CD drive with none.
 pub fn drives_sample(mode: Mode) -> ShellView {
     let disk = |c: Color| {
         let square = |n: u32| {

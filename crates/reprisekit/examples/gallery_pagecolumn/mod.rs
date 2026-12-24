@@ -1,8 +1,5 @@
-//! Page columns in Classic, Blue and Glass light and dark: three pages (the first a stand-in
-//! stretched from a picture half its size, one landscape with two Find hits tinted and the
-//! current one picked, one that could not be shown) on the look's ground, beside them a
-//! thumbnail column with the second entry selected and focused, and an outline tree, written to
-//! `target/reprisekit-gallery-page-column@<scale>.png`.
+//! Page columns: three pages (one a stretched stand-in, one with Find hits, one that could not be
+//! shown), beside them a thumbnail column and an outline tree.
 
 use crate::interfaces;
 use reprisekit::controls::pagecolumn;
@@ -42,7 +39,6 @@ fn looks() -> Vec<Theme> {
     out
 }
 
-/// A page's picture at `r`'s size: lines of text under a heading.
 fn picture(r: Rect, s: i32) -> Canvas {
     let mut c = Canvas::new(r.width.max(1) as u32, r.height.max(1) as u32);
     c.fill_rect(
@@ -138,7 +134,6 @@ pub fn render(scale: i32) -> Canvas {
     c
 }
 
-/// A document outline: a closed chapter, an open one with a section picked, and a page-less entry.
 fn outline() -> TreeView {
     let chapter = |title: &str, sections: &[&str], open: bool| Node {
         children: sections.iter().map(|t| Node::new(t, false)).collect(),

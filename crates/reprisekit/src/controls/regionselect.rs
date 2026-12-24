@@ -1,17 +1,11 @@
-//! Region select for a screenshot or a screen recording: the screen dims, a drag draws the
-//! rectangle to keep (undimmed, with a 1 px white line just outside it) and a tip beside the
-//! pointer reads its size, "W x H". A click that never moves `DRAG_PX` picks the point instead (the
-//! host takes the window under it). A tip at the top of the pointer's screen, or at its bottom when
-//! that keeps it off the selection and the size tip (where a drag then keeps it while it stays off
-//! both), names the mode, which V switches, or for a screenshot an app asked for, the app; V does
-//! nothing then, and a click picks nothing: the app opens the overlay when it likes, so a click
+//! Region select for a screenshot or a screen recording, which V switches: the screen dims, a drag
+//! keeps a rectangle, and a click picks the point, whose window the host takes. For a screenshot
+//! an app asked for, V and a click do nothing: the app opens the overlay when it likes, so a click
 //! meant for a window must not take it.
 //!
-//! By keys, Tab, Shift+Tab or the arrows step through the windows the host listed, and
-//! Shift+arrows mark an area from the middle of the screen, sizing its right and bottom edges
-//! `KEY_STEP` px a press, after which the arrows alone move it. S marks the whole screen the tips
-//! are on, and each S after it the next screen, left to right. Enter takes what is marked. An app's
-//! screenshot takes only an area or a screen by keys, as it takes no click.
+//! By keys, Tab, Shift+Tab or the arrows step through the windows the host listed, Shift+arrows
+//! mark an area from the middle of the screen, which the arrows alone then move, and S steps
+//! through the screens. Enter takes what is marked. An app's screenshot takes no window by keys.
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::tooltip::{draw_tip, tip_size};
@@ -29,16 +23,13 @@ pub const DRAG_PX: i32 = 4;
 pub const DIM: u32 = 0x6600_0000;
 pub const BORDER: u32 = 0xffff_ffff;
 
-/// The readout's top-left sits this far right of and below the pointer, or as far left of and above
-/// it where it would leave the screen.
+/// The size tip's distance from the pointer, on its other side where it would leave the screen.
 pub const READOUT_OFFSET: i32 = 16;
 
-/// The mode tip's top sits this far below the top of the pointer's screen, or its bottom this far
-/// above the screen's bottom.
+/// The mode tip's distance from the top or the bottom of the pointer's screen.
 pub const MODE_TOP: i32 = 24;
 
-/// The mode tip keeps at least this far from the sides of the pointer's screen, its lines wrapping
-/// to fit.
+/// The mode tip's least distance from the sides of the pointer's screen.
 pub const MODE_MARGIN: i32 = 8;
 
 /// How far (logical px) an arrow moves a keyed area, or Shift+arrow moves its edge.
@@ -49,7 +40,6 @@ pub struct RegionSelect {
     anchor: Option<(i32, i32)>,
     pointer: (i32, i32),
     dragging: bool,
-    /// The pick starts a recording rather than taking a screenshot.
     record: bool,
     /// The display name of the app the screenshot goes to.
     app: Option<String>,
@@ -105,7 +95,6 @@ impl RegionSelect {
         RegionSelect { windows, ..self }
     }
 
-    /// The screens S steps through, each its layout box.
     pub fn with_screens(self, mut screens: Vec<Rect>) -> RegionSelect {
         screens.sort_by_key(|r| (r.x, r.y));
         screens.dedup();
@@ -120,7 +109,6 @@ impl RegionSelect {
         self.record
     }
 
-    /// V: switch between a screenshot and a recording.
     pub fn toggle_record(&mut self) -> Event {
         if self.app.is_some() {
             return Event::None;
@@ -147,8 +135,7 @@ impl RegionSelect {
         Event::Redraw
     }
 
-    /// The button came up: the rectangle, the clicked point, or Cancel for a drag that ended where
-    /// it began. A click for an app picks nothing and leaves the overlay open.
+    /// A drag that ends where it began is Cancel; a click for an app picks nothing.
     pub fn release(&mut self, p: (i32, i32)) -> Event {
         self.motion(p);
         let Some(anchor) = self.anchor else {
@@ -171,8 +158,7 @@ impl RegionSelect {
         Event::Cancel
     }
 
-    /// Key `sym` pressed, with Shift held for `shift`. A keyed area starts in the middle of
-    /// `screen` and stays inside `area`.
+    /// A keyed area starts in the middle of `screen` and stays inside `area`.
     pub fn key(&mut self, sym: u32, shift: bool, screen: Rect, area: Rect) -> Event {
         let (dx, dy) = match sym {
             keysym::ESCAPE => return self.escape(),
@@ -228,8 +214,7 @@ impl RegionSelect {
         Event::Redraw
     }
 
-    /// Marks `screen`, the one the tips are on, or after a marked screen the next one, round the
-    /// list. A `screen` not in the list (the tips in a gap between screens) marks the first.
+    /// A `screen` not in the list (the tips in a gap between screens) marks the first.
     fn step_screen(&mut self, screen: Rect) -> Event {
         let at = |r: Rect| self.screens.iter().position(|s| *s == r);
         let i = match self.keyed {
@@ -245,7 +230,6 @@ impl RegionSelect {
         }
     }
 
-    /// Enter: what the keys marked, if it has an area.
     fn take(&mut self) -> Event {
         if let (Some(Keyed::Window(i)), None) = (self.keyed, self.anchor) {
             return Event::Window(i);
@@ -256,15 +240,12 @@ impl RegionSelect {
         }
     }
 
-    /// Keeps the mode tip where `lay` put it for the next layout: during a drag, a tip at the
-    /// screen bottom stays there while it covers neither the selection nor the size tip.
+    /// Keeps a mode tip at the screen bottom there for the next layout, while it covers nothing.
     pub fn keep_mode(&mut self, lay: &Layout) {
         self.mode_low = lay.mode_low;
     }
 
-    /// The rectangle between the anchor and the pointer while dragging, else what the keys
-    /// marked; the pointer's corner is exclusive, so a drag from (100, 100) to (300, 200) keeps
-    /// 200 x 100.
+    /// The dragged rectangle, the pointer's corner exclusive, else what the keys marked.
     pub fn selection(&self) -> Option<Rect> {
         let Some((ax, ay)) = self.anchor.filter(|_| self.dragging) else {
             return match self.keyed? {
@@ -281,8 +262,7 @@ impl RegionSelect {
         ))
     }
 
-    /// Where the tips follow: the pointer, or the bottom right corner of what the keys marked
-    /// within the one of `screens` it covers most.
+    /// The pointer, or the bottom right corner of what the keys marked, on its main screen.
     pub fn spot(&self, screens: &[Rect]) -> (i32, i32) {
         match self.selection() {
             Some(r) if !self.dragging => {
@@ -310,11 +290,10 @@ pub struct Layout {
     pub dim: Vec<Rect>,
     /// Filled with `BORDER`, over the dim.
     pub border: Vec<Rect>,
-    /// The size tip, while dragging.
+    /// The size tip, while something is selected.
     pub readout: Option<Rect>,
     /// The mode tip, centred at the top or the bottom of the pointer's screen.
     pub mode: Rect,
-    /// `mode` sits at the bottom of the screen.
     pub mode_low: bool,
     /// The mode tip's text, wrapped to fit the pointer's screen at its scale, for [`draw_mode`].
     pub mode_label: String,
@@ -322,8 +301,7 @@ pub struct Layout {
     pub scale: i32,
 }
 
-/// The overlay over `area` (every output), with the readout kept inside `screen` (the pointer's
-/// output, drawn at `scale`). `theme` and `text` are at scale 1.
+/// `area` is every output, `screen` the pointer's at `scale`; `theme` and `text` are at scale 1.
 pub fn layout(
     m: &RegionSelect,
     text: &TextRenderer,
@@ -392,8 +370,6 @@ pub fn layout(
     }
 }
 
-/// What the mode tip says: what a pick does now and that V switches, or who the screenshot is for,
-/// then a line naming the keys that pick.
 pub fn mode_text(m: &RegionSelect) -> String {
     let (v, s) = (shown_chord("V"), shown_chord("S"));
     let (tab, shift, enter) = (
@@ -425,8 +401,7 @@ pub fn mode_text(m: &RegionSelect) -> String {
     format!("{mode}\n{keys}")
 }
 
-/// [`mode_text`] wrapped so its tip drawn with `theme` fits `screen_w` logical px less
-/// `MODE_MARGIN` each side.
+/// Wrapped so its tip fits `screen_w` logical px less `MODE_MARGIN` each side.
 fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i32) -> String {
     let full = mode_text(m);
     let room = (screen_w - 2 * MODE_MARGIN) * theme.scale.max(1) - tip_size(text, theme, "").0;
@@ -437,9 +412,8 @@ fn mode_label(m: &RegionSelect, text: &TextRenderer, theme: &Theme, screen_w: i3
         .join("\n")
 }
 
-/// `MODE_TOP` below the top of `screen`, centred, kept inside it; as far above its bottom, and
-/// whether it is there, when that one covers neither `sel` nor the size tip `readout` and either
-/// the top one would cover `sel` or the tip is `low` already.
+/// At the top of `screen`, or at its bottom (true) when that covers neither `sel` nor `readout`
+/// and either the top would cover `sel` or the tip is `low` already.
 fn place_mode(
     (w, h): (i32, i32),
     screen: Rect,
@@ -462,8 +436,7 @@ fn label(sel: Rect) -> String {
     format!("{} x {}", sel.width, sel.height)
 }
 
-/// `READOUT_OFFSET` right of and below `p`, flipped to the other side on an axis where it would run
-/// past `screen`, then kept inside it.
+/// On the other side of `p` on an axis where it would run past `screen`.
 fn place_readout(p: (i32, i32), (w, h): (i32, i32), screen: Rect) -> Rect {
     let along = |p: i32, len: i32, lo: i32, hi: i32| {
         let after = p + READOUT_OFFSET;
@@ -482,7 +455,7 @@ fn place_readout(p: (i32, i32), (w, h): (i32, i32), screen: Rect) -> Rect {
     )
 }
 
-/// The size tip, while dragging.
+/// The size tip, while something is selected.
 pub fn draw_readout(theme: &Theme, text: &TextRenderer, m: &RegionSelect) -> Option<Canvas> {
     m.selection().map(|sel| draw_tip(theme, text, &label(sel)))
 }
@@ -496,7 +469,6 @@ pub fn draw_mode(theme: &Theme, text: &TextRenderer, lay: &Layout) -> Canvas {
     draw_tip(theme, text, &lay.mode_label)
 }
 
-/// The mode tip and, while dragging, the size tip, as labels under `parent`.
 pub fn access(m: &RegionSelect, lay: &Layout, tree: &mut Tree, parent: NodeId) {
     tree.push(
         parent,

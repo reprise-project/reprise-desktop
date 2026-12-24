@@ -1,16 +1,10 @@
-//! The forwarders a tooltip paints through: the style's
-//! [`Part::Tooltip`] when it has them, Classic's drawing otherwise.
-//!
-//! [`Part::Tooltip`]: crate::style::Part::Tooltip
-
 use crate::look::Paint;
 use crate::look::styled;
 use crate::raster::{Canvas, Insets, Rect};
 use crate::theme::Color;
 
-/// The look's own box: how far the text sits inside its edges and how
-/// far its shadow reaches past them, design px. None for Classic's flat
-/// box, whose padding each tip picks.
+/// Design px: how far the text sits inside the box, and how far its shadow reaches past it. None
+/// for Classic's flat box, whose padding each tip picks.
 pub fn insets(p: &Paint) -> Option<(Insets, Insets)> {
     p.look.style().and_then(styled::tooltip::insets)
 }

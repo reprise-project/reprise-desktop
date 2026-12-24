@@ -1,17 +1,12 @@
-//! The spinner's [`Part::SpinUp`] and [`Part::SpinDown`] atlases: four frames each (Normal, Hot,
-//! Pressed, Disabled), drawn from shapes at the style's scale in the colours of the scheme's spin faces.
-//!
-//! Each button is a 15x8 box, corners rounded over 1.5 px: a 1 px rim, a 1 px ring inside it, and a
-//! fill shaded top to bottom. The top and bottom rows of both rings take the face's `down` colours for
-//! their row, the side columns its `across` colours for their column, so a scheme's highlight row or
-//! white gap row (Slate's, where the two buttons meet) comes from its face. A chevron 8 px wide and 4
-//! tall sits over the middle, its arms meeting at a point with a notch cut under it; its 45-degree
-//! edges run through pixel corners, so at scale 1 every core pixel is solid ink with a soft edge
-//! outside it. The down button's chevron is the up one turned over.
+//! The spinner's [`Part::SpinUp`] and [`Part::SpinDown`] atlases: a rim, a ring inside it and a
+//! fill shaded top to bottom. The rings' top and bottom rows take the face's `down` colours, their
+//! side columns its `across` colours, so a scheme's highlight row or white gap row (Slate's, where
+//! the two buttons meet) comes from its face. The chevron's 45-degree edges run through pixel
+//! corners, so at scale 1 every core pixel is solid ink with a soft edge outside it.
 //!
 //! A spinner attached to an edit, or beside a year field's taller box, lays its button out wider or
-//! taller: column 3, clear of the chevron, is the only stretchable column, and one plain row (row 1, or
-//! row 6 in Slate's down button) the only stretchable row, so no size repeats a slice of the chevron.
+//! taller: column 3, clear of the chevron, and one plain row are the only stretchable ones, so no
+//! size repeats a slice of the chevron.
 
 use crate::blue::scheme::{Face, stops};
 use crate::blue::{Tone, Variant};
@@ -24,8 +19,8 @@ const H: i32 = 8;
 
 const CORNER: f64 = 1.5;
 
-/// The chevron, pointing up, design px: a flat top one pixel wide, arms down at 45 degrees to the
-/// bottom row, the sides cut upright at columns 4 and 11 so the stretchable column 3 stays clear.
+/// Pointing up, design px. The sides are cut upright at columns 4 and 11 so the stretchable column
+/// 3 stays clear.
 const CHEVRON: [(f64, f64); 6] = [
     (7.0, 2.0),
     (8.0, 2.0),
@@ -37,7 +32,7 @@ const CHEVRON: [(f64, f64); 6] = [
 
 const NOTCH: [(f64, f64); 3] = [(7.5, 4.6), (8.9, 6.0), (6.1, 6.0)];
 
-/// How much of the rim's colour a greyed chevron keeps when its face names no ink: the rim darkened a little.
+/// How much of the rim's colour a greyed chevron keeps when its face names no ink.
 const GREYED_INK: f64 = 0.86;
 
 const STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
@@ -68,8 +63,7 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     ]
 }
 
-/// The down button's stretchable row: 6, the bottom of its face, in Slate (whose down button opens with
-/// the white row the two buttons share); row 1 everywhere else.
+/// Row 6 in Slate, whose down button opens with the white row the two buttons share.
 fn seam_down(v: Tone) -> i32 {
     match v.variant {
         Variant::Slate => 6,
@@ -77,7 +71,7 @@ fn seam_down(v: Tone) -> i32 {
     }
 }
 
-/// One button's four frames stacked top to bottom at `d`, with column 3 and row `seam` its only stretchable seams.
+/// Four frames stacked top to bottom, with column 3 and row `seam` the only stretchable seams.
 fn button(faces: [&Face; 4], dir: Dir, seam: i32, d: i32) -> PartImage {
     let mut atlas = Canvas::new((W * d) as u32, (H * d * 4) as u32);
     for (i, face) in faces.iter().enumerate() {
@@ -249,7 +243,6 @@ mod tests {
         face.mark.unwrap_or(greyed(face)).argb()
     }
 
-    /// At scale 1 both arms and the point hold solid ink: the chevron never thins to a grey smudge.
     #[test]
     fn the_chevron_is_solid_ink_at_scale_1() {
         for v in Tone::ALL {
@@ -286,7 +279,6 @@ mod tests {
         }
     }
 
-    /// The stretchable column 3 and row carry no ink in any state, so a wider or taller button never repeats the chevron.
     #[test]
     fn the_seams_stay_clear_of_the_chevron() {
         for v in Tone::ALL {
@@ -320,8 +312,8 @@ mod tests {
         }
     }
 
-    /// The rim, ring and fill share their edge pixels without darkening them: round every corner, each
-    /// part-covered pixel's colour (alpha taken out) is no darker than the darkest its face shades the box with.
+    /// Each part-covered pixel's colour (alpha taken out) is no darker than the darkest its face
+    /// shades the box with.
     #[test]
     fn the_rounded_corners_leave_no_dark_fringe() {
         let luma = |c: crate::theme::Color| u32::from(c.r) + u32::from(c.g) + u32::from(c.b);

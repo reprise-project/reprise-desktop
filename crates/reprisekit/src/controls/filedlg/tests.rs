@@ -32,7 +32,6 @@ fn text() -> TextRenderer {
     TextRenderer::load(&crate::theme::FontConfig::default())
 }
 
-/// The drag over `d` drops `line`: it lands, then its text arrives.
 fn drop_line(d: &mut FileDlg, t: &TextRenderer, px: u32, line: &str) -> bool {
     match d.land_drop(t, px, R) {
         Some(NameLanding::Name(at)) => {
@@ -120,7 +119,6 @@ const SHIFT: Mods = Mods {
     shift: true,
 };
 
-/// The first point of `d`'s Details view in `r` on Name's divider.
 fn divider_at(d: &FileDlg, r: Rect) -> (i32, i32) {
     let lay = d.shell_layout(r, &d.drawn.0.get());
     let f = lay.frame;

@@ -1,15 +1,12 @@
-//! A ribbon: a quick access row and a row of tabs led by the application button, and under them
-//! the current tab's commands in labelled groups. A tab's groups that do not fit fold, rightmost
-//! first, into one button each that opens the group in a drawer under it. Minimized, only the two
-//! rows show and a tab opens all its groups in a drawer, which may run past the window; a double
-//! click on a tab, or the host's Ctrl+F1, minimizes and restores it. A ribbon too narrow for any
-//! tab's groups even folded lays out as minimized, whichever tab is current.
+//! A ribbon: a quick access row, a row of tabs led by the application button, and the current
+//! tab's commands in labelled groups. Groups that do not fit fold, rightmost first, into one button
+//! each that opens the group in a drawer. Minimized, a tab opens all its groups in a drawer. A
+//! ribbon too narrow for any tab's groups even folded lays out as minimized, whichever tab is
+//! current.
 //!
-//! Alt or F10 shows key tips over the application button, the quick access row and the tabs; a
-//! tab's tip turns to it and shows its commands' tips, a folded group's tip opens its drawer with
-//! its commands' tips. Esc steps back a level. Arrows, Tab and Shift+Tab walk the buttons; Enter,
-//! Space or Down presses one. Menus and drawers show on the host's popups ([`Hosted`]), or over
-//! the window when no host shows them.
+//! Alt or F10 shows key tips: a tab's tip turns to it and shows its commands' tips, a folded
+//! group's opens its drawer, and Esc steps back a level. Menus and drawers show on the host's
+//! popups ([`Hosted`]), or over the window when no host shows them.
 
 mod access;
 mod draw;
@@ -30,7 +27,6 @@ use crate::raster::{Canvas, Rect};
 use crate::text::TextRenderer;
 use crate::theme::{Color, Theme};
 
-/// What a command shows beside or over its label.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Icon {
     None,
@@ -38,7 +34,6 @@ pub enum Icon {
     Picture(Canvas),
     /// A coverage mask like [`Icon::Picture`], inked with the label's colour.
     Mask(Canvas),
-    /// A framed swatch of the colour.
     Swatch(Color),
 }
 
@@ -55,11 +50,8 @@ pub enum Size {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Button,
-    /// Latched down while on.
     Toggle(bool),
-    /// A check box and its label.
     Check(bool),
-    /// Opens a menu of these rows.
     Menu(Vec<MenuItem>),
     /// The button runs the command; its arrow part opens a menu of these rows.
     Split(Vec<MenuItem>),
@@ -110,8 +102,7 @@ impl Command {
         Command { latched, ..self }
     }
 
-    /// Whether `piece` takes presses: a greyed command's none, a split command's button part
-    /// only while [`Command::main`].
+    /// A split command's button part takes presses only while [`Command::main`].
     pub(crate) fn live(&self, piece: Piece) -> bool {
         self.enabled && (piece != Piece::Main || !matches!(self.kind, Kind::Split(_)) || self.main)
     }
@@ -161,7 +152,6 @@ pub enum Piece {
     Swatch(usize),
 }
 
-/// What a press, a key or the pointer lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
     App,
@@ -205,7 +195,6 @@ pub enum Tips {
     Drawer,
 }
 
-/// What an input asks of the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Not the ribbon's.
@@ -213,7 +202,7 @@ pub enum Action {
     Redraw,
     /// The ribbon minimized or came back: the window lays out again.
     Relaid,
-    /// The command with this id: a button, a toggle, a check box or a split command's button.
+    /// The command with this id.
     Run(u32),
     /// Row `row` of the menu of the command with this id.
     Pick(u32, usize),
@@ -227,8 +216,7 @@ pub enum Action {
     },
 }
 
-/// A tab's groups shown below the tab row of a minimized ribbon, or one folded group below its
-/// button. `groups` are laid out from `rect`'s corner.
+/// Below the tab row, or below its button for a folded group. `groups` start at `rect`'s corner.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawer {
     /// The folded group, or `None` for the whole current tab.
@@ -249,8 +237,7 @@ impl Drawer {
 #[derive(Clone, Debug, PartialEq)]
 struct Opened {
     from: Target,
-    /// A key opened it, so Escape gives `from` the focus; a menu a press opened gives the
-    /// keyboard back to the window.
+    /// Escape then gives `from` the focus; a menu a press opened gives the keyboard to the window.
     by_key: bool,
     tree: MenuTree,
     chain: PopupMenu,
@@ -268,7 +255,6 @@ pub struct Ribbon {
     pub hot: Option<Target>,
     /// Held under the pointer, or whose menu or drawer is open.
     pub pressed: Option<Target>,
-    /// Where the keyboard is while the ribbon has it.
     pub focus: Option<Target>,
     pub tips: Tips,
     /// The letters typed toward a key tip so far.
@@ -302,8 +288,7 @@ impl Ribbon {
         }
     }
 
-    /// Takes the host's commands as they now are (labels, icons, states), keeping what is open,
-    /// lit and picked.
+    /// Takes the host's commands as they now are, keeping what is open, lit and picked.
     pub fn refresh(&mut self, quick: Vec<Command>, tabs: Vec<Tab>, app_menu: Vec<MenuItem>) {
         self.quick = quick;
         self.tabs = tabs;
@@ -311,8 +296,7 @@ impl Ribbon {
         self.current = self.current.min(self.tabs.len().saturating_sub(1));
     }
 
-    /// Something the ribbon holds the keyboard or the pointer for: key tips, a focus, a menu or
-    /// a drawer.
+    /// Whether the ribbon holds the keyboard or the pointer.
     pub fn active(&self) -> bool {
         self.tips != Tips::Off
             || self.focus.is_some()
@@ -350,8 +334,7 @@ impl Ribbon {
         }
     }
 
-    /// Minimizes or restores it; a drawer and a menu close. Nothing changes while `l` has no
-    /// room for the panel.
+    /// Nothing changes while `l` has no room for the panel.
     pub fn toggle_minimized(&mut self, l: &Layout) -> Action {
         if !l.fits {
             return Action::None;
@@ -390,8 +373,7 @@ impl Ribbon {
         self.hot.take().is_some()
     }
 
-    /// The part under (`x`, `y`): the drawer's first, then the ribbon's. A greyed command (or
-    /// split button part) is no part.
+    /// The drawer's part first, then the ribbon's; a greyed command is none.
     pub fn hit(&self, l: &Layout, x: i32, y: i32) -> Option<Target> {
         if let Some(d) = &self.drawer
             && d.rect.contains(x, y)
@@ -430,8 +412,7 @@ impl Ribbon {
         None
     }
 
-    /// A press at (`x`, `y`), from the right button when `secondary`. Menus and drawers open on
-    /// the press; buttons run on their release.
+    /// Menus and drawers open on the press; buttons run on their release.
     pub fn press(
         &mut self,
         l: &Layout,
@@ -511,7 +492,6 @@ impl Ribbon {
         self.run(held)
     }
 
-    /// `t` runs: a command's id goes to the host and the drawer it was in closes.
     fn run(&mut self, t: Target) -> Action {
         let Some(cmd) = self.target_command(t) else {
             return Action::Redraw;
@@ -538,9 +518,7 @@ impl Ribbon {
         }
     }
 
-    /// Presses `t` from the pointer, or from a key when `by_key`: a tab turns, a folded group or
-    /// a minimized tab opens its drawer, a menu opens, a swatch picks; a button is held, or from
-    /// a key, runs.
+    /// A button is held, or from a key (`by_key`) runs; everything else acts at once.
     fn activate(&mut self, l: &Layout, t: Target, by_key: bool, cx: &MenuCtx) -> Action {
         match t {
             Target::App => {

@@ -149,8 +149,6 @@ fn a_greyed_check_box_tips_why_and_a_reader_hears_it() {
     assert!(tree.nodes().any(|(_, n)| n.description() == Some(why)));
 }
 
-/// A check box built narrower than its label, with the form reaching further right on
-/// another row, draws its label cut, and the audit reports it.
 #[test]
 fn the_audit_reports_a_check_box_label_cut_at_its_own_edge() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -173,8 +171,6 @@ fn the_audit_reports_a_check_box_label_cut_at_its_own_edge() {
     );
 }
 
-/// At 200% a box-sized check box's or radio's rect grows past where its label starts; the
-/// label still runs to the form's edge. A check box built wider is still cut at its edge.
 #[test]
 fn a_grown_box_sized_check_or_radio_keeps_its_whole_label() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -271,7 +267,7 @@ fn a_tip_wider_than_the_window_wraps_inside_it() {
     );
 }
 
-/// Draws `form` aside and hands the tip it reports to `c`, leaving `c`'s pixels as they are.
+/// Hands `form`'s tip to `c`, leaving `c`'s pixels as they are.
 fn report_tip(c: &mut Canvas, text: &TextRenderer, form: &Form) {
     let mut aside = Canvas::with_scale(c.width, c.height, c.scale());
     let theme = Theme::default();
@@ -343,7 +339,7 @@ fn a_glass_tip_returns_the_rect_its_shadow_reaches() {
     );
 }
 
-/// A list box with a short row over one too long for it, rows 17 px from y 12.
+/// Rows are 17 px from y 12.
 fn list_form() -> Form {
     let rows = vec!["Firefox".to_string(), format!("Firefox: {LONG}")];
     Form::new(vec![Item::new(
@@ -456,7 +452,6 @@ fn a_greyed_list_shows_no_tip_for_its_cut_row() {
     assert_eq!(c.take_tip().map(|t| t.text), None);
 }
 
-/// The list's cut row with its tip up, in each look at scale 1 and 2.
 #[test]
 fn a_list_rows_tip_is_pinned_in_each_look_at_scale_1_and_2() {
     use crate::interface::Interface;

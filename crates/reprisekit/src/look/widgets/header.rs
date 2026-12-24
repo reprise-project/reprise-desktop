@@ -1,12 +1,4 @@
-//! The forwarders a list header paints through: the style's
-//! [`Part::HeaderItem`], [`Part::HeaderFiller`] and
-//! [`Part::HeaderSortArrow`] when it has them, Classic's drawing
-//! otherwise. Classic's header is a raised strip of raised buttons, with
-//! no look under the pointer; a held one is flat in a `button_shadow`
-//! outline with its title a pixel down and right, and the sort arrow is
-//! a solid `button_shadow` triangle.
-//!
-//! Rects are device px (already scaled by `p.s`).
+//! A list header. Rects are device px, already scaled by `p.s`.
 
 use crate::look::Paint;
 use crate::look::styled;
@@ -15,11 +7,11 @@ use crate::raster::{Canvas, EdgeStyle, Rect};
 use crate::style::Part;
 use crate::theme::Color;
 
-/// Classic's sort arrow: rows of 1, 3, 5 and 7 px, centred down the header.
+/// Rows of 1, 3, 5 and 7 px.
 const ARROW_W: i32 = 7;
 const ARROW_H: i32 = 4;
 
-/// The drop mark's width in design px.
+/// Design px.
 const MARK_W: i32 = 2;
 const CLASSIC_GHOST: f32 = 0.5;
 const STYLED_GHOST: f32 = 0.6;
@@ -34,10 +26,8 @@ pub fn draw_strip(c: &mut Canvas, p: &Paint, r: Rect) {
     c.edge_t(r, EdgeStyle::ButtonRaised, p.cs, p.s);
 }
 
-/// One column's title button in `r`, lit for `ptr`, `sorted` when it
-/// carries the sort arrow; the rect its title goes in, which the caller
-/// insets by its own text margin. Classic's title sits the same sorted
-/// or not.
+/// `sorted` when the column carries the sort arrow. Returns the rect its title goes in, which the
+/// caller insets by its own text margin.
 pub fn draw_item(c: &mut Canvas, p: &Paint, r: Rect, ptr: Interaction, sorted: bool) -> Rect {
     if let Some(st) = p.look.style()
         && let Some(t) = styled::header::draw_item(st, c, p, r, ptr, sorted)
@@ -61,8 +51,6 @@ pub fn draw_item(c: &mut Canvas, p: &Paint, r: Rect, ptr: Interaction, sorted: b
     classic_title_rect(p, r, ptr)
 }
 
-/// The ink of a title on an item lit for `ptr`: the style's held ink while held, else
-/// `button_text`.
 pub fn title_ink(p: &Paint, ptr: Interaction) -> Color {
     p.look
         .style()
@@ -85,10 +73,8 @@ fn classic_title_rect(p: &Paint, r: Rect, ptr: Interaction) -> Rect {
     }
 }
 
-/// One column's title button in a dialog's list (the tray's Customize
-/// list): the style's item when it has one, else a face button with a
-/// 1 px edge, hilight top and left and shadow bottom and right, flatter
-/// than [`draw_item`]'s. Returns the rect its title goes in.
+/// A column's button in a dialog's list (the tray's Customize list), flatter than [`draw_item`]'s
+/// in Classic. Returns the rect its title goes in.
 pub fn draw_thin_item(c: &mut Canvas, p: &Paint, r: Rect, ptr: Interaction) -> Rect {
     if let Some(st) = p.look.style()
         && let Some(t) = styled::header::draw_item(st, c, p, r, ptr, false)
@@ -133,7 +119,7 @@ pub fn draw_sort_arrow(
     }
 }
 
-/// How strongly a moving title's ghost covers the header it passes over.
+/// The opacity of a moving title's ghost.
 pub fn ghost_level(p: &Paint) -> f32 {
     match p.look.style() {
         Some(_) => STYLED_GHOST,
@@ -141,8 +127,7 @@ pub fn ghost_level(p: &Paint) -> f32 {
     }
 }
 
-/// A moving title's drop mark, centred on the column edge at `x`: window text in Classic, the
-/// highlight in a styled look.
+/// A moving title's drop mark, centred on the column edge at `x`.
 pub fn draw_move_mark(c: &mut Canvas, p: &Paint, x: i32, header: Rect) {
     let ink = match p.look.style() {
         Some(_) => p.cs.hilight,
@@ -163,8 +148,7 @@ mod tests {
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
 
-    /// At 100% and 200% text and scale 1 and 2, both arrows' ink sits centred down the header
-    /// beside the title, a design pixel off at most, and on the header's top over the title.
+    /// A design pixel off at most beside the title; over the title it keeps to the header's top.
     #[test]
     fn the_sort_arrow_is_centred_down_a_header_grown_with_the_text() {
         for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {

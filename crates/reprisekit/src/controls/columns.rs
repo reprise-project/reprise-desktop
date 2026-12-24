@@ -11,8 +11,7 @@ use std::cell::Cell;
 /// What a strip keeps of the pointer besides its [`Pointer`].
 #[derive(Default)]
 pub(crate) struct Hover {
-    /// Where the pointer last pressed or moved; `None` once it left. A key or a sync finds the
-    /// part under it again.
+    /// `None` once the pointer left; a key or a sync finds the part under it again.
     pub point: Option<(i32, i32)>,
     /// How far right of its left edge the held scrollbar thumb was grabbed.
     pub grab: i32,
@@ -32,29 +31,26 @@ impl Hover {
     }
 }
 
-/// A strip's column as [`Remap::sync`] matches it.
 pub(crate) trait Column {
     type Key: PartialEq;
     fn key(&self) -> &Self::Key;
     fn output(&mut self) -> &mut Option<Combo>;
 }
 
-/// A column's trackbar, for the thumb a sync carries.
+/// For the thumb a sync carries.
 pub(crate) type Bar<C> = fn(&mut C) -> &mut TrackBar;
 
-/// Where each column of a strip went across a sync.
 pub(crate) struct Remap {
     /// Old column to new, by key; `None` for one that left.
     moved: Vec<Option<usize>>,
     /// New columns whose output combo took new rows, which closed its list.
     rebuilt: Vec<bool>,
-    /// New columns with an output combo.
     combo: Vec<bool>,
 }
 
 impl Remap {
-    /// Match `new` to `old` by key. A held thumb keeps its position since the device lags the
-    /// drag's writes; an output combo keeps its open list while its `rows` stay.
+    /// A held thumb keeps its position, since the device lags the drag's writes; an output combo
+    /// keeps its open list while its `rows` stay.
     pub fn sync<C: Column>(
         old: &mut [C],
         new: &mut [C],
@@ -90,7 +86,6 @@ impl Remap {
         }
     }
 
-    /// Where old column `i` went.
     pub fn get(&self, i: usize) -> Option<usize> {
         self.moved.get(i).copied().flatten()
     }
@@ -108,23 +103,20 @@ impl Remap {
     }
 }
 
-/// The two events every strip's input returns.
 pub(crate) trait StripEvent: PartialEq {
     const NONE: Self;
     const REDRAW: Self;
 }
 
-/// A strip's state and parts, for the input both controls share. Columns from
-/// [`Self::PINNED`] on scroll a column at a time.
+/// The input both strips share. Columns from [`Self::PINNED`] on scroll a column at a time.
 pub(crate) trait Strip {
     type Part: Copy + Eq;
     type Focus: Copy + Eq;
-    /// A combo on the strip.
     type Pick: Copy + Eq;
     type Layout;
     type Event: StripEvent;
 
-    /// Columns at the strip's start that stay in view.
+    /// Columns at the start that stay in view.
     const PINNED: usize;
 
     fn count(&self) -> usize;
@@ -138,26 +130,23 @@ pub(crate) trait Strip {
     fn shown(&self, lay: &Self::Layout) -> usize;
     /// `lay` with every shown thumb where its trackbar puts it now.
     fn current(&self, lay: &Self::Layout) -> Self::Layout;
-    /// The part at (`x`, `y`) on a [`Self::current`] layout.
+    /// `lay` is a [`Self::current`] layout.
     fn part_at(&self, lay: &Self::Layout, x: i32, y: i32) -> Option<Self::Part>;
     /// Whether held part `p` shows pressed in every look.
     fn pressed(p: Self::Part) -> bool;
-    /// The combos, in the order an open list is looked for.
+    /// In the order an open list is looked for.
     fn picks(&self) -> impl Iterator<Item = Self::Pick>;
     fn pick(&self, p: Self::Pick) -> Option<&Combo>;
     fn pick_mut(&mut self, p: Self::Pick) -> Option<&mut Combo>;
-    /// The combo and its part at (`x`, `y`).
     fn combo_hit(&self, lay: &Self::Layout, x: i32, y: i32) -> Option<(Self::Pick, combo::Hit)>;
     fn combo_layout(lay: &Self::Layout, p: Self::Pick) -> Option<&combo::Layout>;
-    /// The column combo `p` sits in; `None` for one off the columns.
+    /// `None` for one off the columns.
     fn pick_column(p: Self::Pick) -> Option<usize>;
-    /// The event for row `row` picked on combo `p`.
     fn picked(&self, p: Self::Pick, row: usize) -> Self::Event;
     /// The Tab order; a greyed part is no stop.
     fn focus_order(&self) -> Vec<Self::Focus>;
-    /// The column focus `f` lies in; `None` for one off the columns.
+    /// `None` for a focus off the columns.
     fn focus_column(f: Self::Focus) -> Option<usize>;
-    /// The scrollbar's parts, while it shows.
     fn bar(&self, lay: &Self::Layout) -> Option<ScrollParts>;
 
     fn open_list(&self) -> Option<Self::Pick> {
@@ -173,7 +162,7 @@ pub(crate) trait Strip {
         }
     }
 
-    /// Combo `p` takes `f`, and its act becomes a redraw or, for a pick, the pick's event.
+    /// `f`'s act becomes a redraw or, for a pick, the pick's event.
     fn on_combo(&mut self, p: Self::Pick, f: impl FnOnce(&mut Combo) -> combo::Act) -> Self::Event {
         match self.pick_mut(p).map_or(combo::Act::None, f) {
             combo::Act::None => Self::Event::NONE,
@@ -211,7 +200,7 @@ pub(crate) trait Strip {
         }
     }
 
-    /// Step the focus along [`Self::focus_order`], scrolling its column into view.
+    /// Scrolls the focused column into view.
     fn walk(&mut self, lay: &Self::Layout, back: bool) {
         let order = self.focus_order();
         let n = order.len();
@@ -234,7 +223,6 @@ pub(crate) trait Strip {
         }
     }
 
-    /// Scroll so column `i` shows.
     fn show_column(&mut self, lay: &Self::Layout, i: usize) {
         let Some(a) = i.checked_sub(Self::PINNED) else {
             return;
@@ -262,7 +250,7 @@ pub(crate) trait Strip {
         self.rehit(lay)
     }
 
-    /// The wheel on the scrollbar: a column per notch.
+    /// A column per notch.
     fn scroll_bar(&mut self, lay: &Self::Layout, notches: i32) -> Self::Event {
         let last = self.last_first(lay) as i64;
         let from = (*self.first_mut() as i64).min(last);
@@ -284,8 +272,7 @@ pub(crate) trait Strip {
         Self::Event::REDRAW
     }
 
-    /// A press on the scrollbar: an arrow scrolls one column, the track a page; the thumb is
-    /// held where it was grabbed.
+    /// An arrow scrolls one column, the track a page; the thumb is held where it was grabbed.
     fn press_bar(&mut self, lay: &Self::Layout, h: ScrollHit, x: i32) -> Self::Event {
         let (shown, last) = (self.shown(lay), self.last_first(lay));
         // A body that grew since the last scroll shows fewer columns past the first than
@@ -307,7 +294,6 @@ pub(crate) trait Strip {
         Self::Event::REDRAW
     }
 
-    /// The held scrollbar thumb follows the pointer's `x`.
     fn drag_bar(&mut self, lay: &Self::Layout, x: i32) -> Self::Event {
         let Some(p) = self.bar(lay) else {
             return Self::Event::NONE;
@@ -342,9 +328,8 @@ pub(crate) trait Strip {
         Self::Event::REDRAW
     }
 
-    /// A press at (`x`, `y`) on a [`Self::current`] layout while a list is open: on the list it
-    /// acts there; anywhere else it closes the list and nothing under it acts at the release.
-    /// `None` with no list open.
+    /// `None` with no list open. A press off the list closes it, and nothing under it acts at the
+    /// release.
     fn press_open_list(&mut self, lay: &Self::Layout, x: i32, y: i32) -> Option<Self::Event> {
         let open = self.open_list()?;
         if let Some((p, h)) = self.combo_hit(lay, x, y)
@@ -357,7 +342,7 @@ pub(crate) trait Strip {
         Some(Self::Event::REDRAW)
     }
 
-    /// The wheel over an open list scrolls it; `None` off one.
+    /// `None` when the pointer is off an open list.
     fn scroll_list(
         &mut self,
         lay: &Self::Layout,

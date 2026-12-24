@@ -1,6 +1,5 @@
 use super::*;
 
-/// The Views popup is 108 px tall (six 17 px rows and the 3 px border).
 #[test]
 fn views_popup_is_a_context_menu_under_its_button() {
     let text = text();
@@ -48,9 +47,6 @@ fn views_popup_is_a_context_menu_under_its_button() {
     assert!(!d.views_open);
 }
 
-/// The Views menu lays out as the look's own context menu at the dialog's text size: its check
-/// column and gutter grow with the text, and each label fits left of the row's padding; under
-/// the chrome the command bar's Views and Organize menus fit theirs.
 #[test]
 fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size() {
     use crate::controls::menu::{ContextBitmaps, MenuStyle};
@@ -115,8 +111,6 @@ fn the_views_menu_takes_the_looks_gutter_and_fits_its_labels_at_every_text_size(
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Glass's Views menu, off the command bar's Views arrow: each view's glyph in its gutter, the
-/// picked one's dot, at 100% and 200% text and at 1x and 2x.
 #[test]
 fn the_glass_views_menu_is_drawn_as_pinned() {
     use crate::interface::Interface;
@@ -339,9 +333,6 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
     assert!(popped(&mut d).is_empty(), "the pick closes it");
 }
 
-/// The toolbar's four buttons run from its left edge and end 84 px
-/// short of the client's right edge; the Views popup is laid out only
-/// while it is open.
 #[test]
 fn toolbar_ends_84_px_short_of_the_right_edge() {
     let lay = multi(DlgMode::Open, false).layout(&text(), 11, R, &ControlMetrics::CLASSIC);
@@ -351,7 +342,6 @@ fn toolbar_ends_84_px_short_of_the_right_edge() {
     assert!(lay.views.is_none(), "no popup while it is closed");
 }
 
-/// End and a typed letter scroll the entry they reach into view once, in every mode.
 #[test]
 fn a_key_scrolls_the_entry_it_reaches_into_view() {
     let names = |i: usize| format!("{}{i:04}.png", if i < 1000 { "a" } else { "b" });
@@ -545,9 +535,6 @@ fn remembered_text_round_trips_and_bad_values_keep_defaults() {
     );
 }
 
-/// A folder lists by Name, ascending, folders first. A click on a
-/// column title sorts by it, ascending; a second click on it reverses
-/// the whole order, files first. The selection stays on its entry.
 #[test]
 fn a_column_title_click_sorts_and_a_second_reverses() {
     let mut d = multi(DlgMode::Open, false);
@@ -584,9 +571,6 @@ fn a_column_title_click_sorts_and_a_second_reverses() {
     );
 }
 
-/// `hit` lays the dialog out at the sizes of its last draw: after a
-/// draw in a look with a 17 px scrollbar, the List view's bar starts
-/// 17 px up from the view's bottom, a row that is file list at 16.
 #[test]
 fn hit_follows_the_scrollbar_thickness_of_the_last_draw() {
     let mut d = multi(DlgMode::Open, false);
@@ -679,7 +663,7 @@ fn an_out_of_range_views_row_keeps_the_mode() {
     assert!(!d.views_open);
 }
 
-/// Left, Right, Home and End arrive as edit keys and walk the view's cells as the arrows do.
+/// Hosts send Left, Right, Home and End as edit keys.
 #[test]
 fn edit_arrow_keys_walk_the_icon_view() {
     let mut d = multi(DlgMode::Open, false);
@@ -861,8 +845,6 @@ fn another_folder_starts_on_its_first_entry() {
     assert!(d.shell.edit.is_none());
 }
 
-/// A hit after a folder change, before the next draw, lands on the entry that draw puts there:
-/// the hit fits List's columns to the new names itself.
 #[test]
 fn a_hit_before_the_next_draw_lands_on_the_column_drawn() {
     let (t, theme) = (text(), Theme::default());
@@ -906,8 +888,6 @@ fn long_names(n: usize) -> Vec<shellview::Entry> {
         .collect()
 }
 
-/// A re-list with one new file keeps a List view scrolled right where it was: its columns stay
-/// fitted to the names, the new one measured without a draw.
 #[test]
 fn a_relist_keeps_a_list_view_scrolled_right() {
     let t = text();
@@ -930,8 +910,6 @@ fn a_relist_keeps_a_list_view_scrolled_right() {
     assert_eq!(d.shell.left, end);
 }
 
-/// A name the host made, expected with its rename box, is scrolled into view in the fitted
-/// columns the next layout draws.
 #[test]
 fn an_expected_rename_shows_in_the_fitted_columns() {
     let t = text();
@@ -954,7 +932,6 @@ fn an_expected_rename_shows_in_the_fitted_columns() {
     );
 }
 
-/// `d` in Details, and the point on Name's divider as `hit` finds it at `px`.
 fn name_divider(d: &mut FileDlg, text: &TextRenderer, px: u32, r: Rect) -> (i32, i32) {
     d.shell.set_mode(Mode::Details);
     let at = divider_at(d, r);
@@ -963,9 +940,6 @@ fn name_divider(d: &mut FileDlg, text: &TextRenderer, px: u32, r: Rect) -> (i32,
     at
 }
 
-/// A press on Name's divider sizes Name as the pointer drags, with the column arrow over the
-/// divider and through the drag. Esc puts the press's width back and the dialog stays open; a
-/// drag that ends with the release keeps its width. A divider press sorts nothing.
 #[test]
 fn a_divider_drag_sizes_its_column_and_esc_puts_it_back() {
     let text = text();
@@ -1004,8 +978,6 @@ fn a_divider_drag_sizes_its_column_and_esc_puts_it_back() {
     assert_eq!(d.shell.sort, sort);
 }
 
-/// A double-click on Name's divider fits Name to its title and cells, and the second press,
-/// held and moved, drags on from the fitted width.
 #[test]
 fn a_divider_double_click_fits_its_column_and_the_held_press_still_drags() {
     let text = text();
@@ -1037,8 +1009,6 @@ fn a_divider_double_click_fits_its_column_and_the_held_press_still_drags() {
     assert_eq!(d.shell.columns[0].width, fit + 30);
 }
 
-/// Esc with a column title held lets go of it with no sort, and the dialog stays open. The
-/// release on the title it was pressed on sorts; one after the pointer left the title does not.
 #[test]
 fn esc_lets_go_of_a_held_column_title_and_the_dialog_stays_open() {
     let mut d = multi(DlgMode::Open, false);

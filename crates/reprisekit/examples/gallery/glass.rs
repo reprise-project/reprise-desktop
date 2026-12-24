@@ -21,7 +21,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig, Theme};
 use reprisekit::trayart::TrayArt;
 
-/// Glass's frames, taskbars, flyouts and control sheets (each in its own `render_glass_*`), over a box-blurred stripe backdrop standing in for the blurred desktop. Drawn once: Glass has one scheme.
+/// Over a box-blurred stripe backdrop, which stands in for the blurred desktop.
 pub fn render_glass() -> Canvas {
     let theme = cued(interfaces::theme_for(Interface::Glass));
     let frames = render_glass_frames();
@@ -63,7 +63,7 @@ pub fn render_glass() -> Canvas {
     all
 }
 
-/// Dark Glass's captions, then the same control rows as [`render_glass`] under the dark scheme, then its Smoked and Molten captions.
+/// Dark Glass's captions and control rows, then its Smoked and Molten captions.
 pub fn render_glass_dark() -> Canvas {
     let theme = cued(interfaces::theme_with(
         Interface::Glass,
@@ -108,8 +108,7 @@ pub fn render_glass_dark() -> Canvas {
     all
 }
 
-/// Each Blue scheme beside its dark twin, one row per scheme: a property sheet's buttons, group
-/// box and tabs, menus, balloons and the tray's notification balloon, light then dark.
+/// Each Blue scheme beside its dark twin, one row per scheme.
 pub fn render_blue_dark_surfaces() -> Canvas {
     let rows = reprisekit::blue::Variant::ALL.map(|v| {
         [false, true].map(|dark| {
@@ -138,7 +137,6 @@ pub fn render_blue_dark_surfaces() -> Canvas {
     all
 }
 
-/// Glass windows at scale 2 over the stripes, 1300x700 device px, then the Start panel and popups ([`glass_popups_at_2`]) and lit and held caption buttons ([`render_glass_scale2_buttons`]).
 pub fn render_glass_scale2() -> Canvas {
     use reprisekit::glass::{self, Frame, Material, Settings};
     let rows = [
@@ -196,7 +194,7 @@ pub fn render_glass_scale2() -> Canvas {
     all
 }
 
-/// Caption buttons at scale 2 over the stripes, 1300x480 device px, a row per setting of [`render_glass_scale2`].
+/// A row per setting.
 fn render_glass_scale2_buttons(rows: &[reprisekit::glass::Settings]) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes(1300, 120 * rows.len() as i32);
@@ -249,10 +247,10 @@ fn render_glass_scale2_buttons(rows: &[reprisekit::glass::Settings]) -> Canvas {
     c
 }
 
-/// How many rows [`glass_popups_at_2`] draws, 1300 px wide.
+/// How many rows [`glass_popups_at_2`] draws.
 const POPUPS_AT_2: i32 = 1960;
 
-/// Glass's Start panel, Alt+Tab panel and task preview at scale 2 in Sky, drawn into `c` from row `y0` down.
+/// Start panel, Alt+Tab panel and task preview, into `c` from row `y0` down.
 fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     use reprisekit::startpanel::{self as sp, PlaceRow, ProgramRow, Spot, StartPanel};
     let theme = cued(interfaces::theme_for(Interface::Glass));
@@ -406,10 +404,9 @@ fn glass_popups_at_2(c: &mut Canvas, y0: i32, text: &TextRenderer) {
     c.blit_over(20, y0 + 1500, &panel);
 }
 
-/// How tall [`glass_scale2_bars`] is.
 const GLASS_SCALE2_BARS: i32 = 4 * 92 + 90 + 580;
 
-/// Glass taskbars at scale 2 into `c` from row `top`: a 640 px bar per setting in `rows` along the bottom, then 40 px and small bars as columns at least 70 px wide up the left of a 280 px output.
+/// Into `c` from row `top`: a bar per setting along the bottom, then left bars as columns.
 fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: i32) {
     use reprisekit::taskbar::{
         Bands, BarSpan, ClockText, Edge, PagerButton, TaskEntry, TaskRow, TaskbarCounts,
@@ -570,7 +567,7 @@ fn glass_scale2_bars(c: &mut Canvas, rows: &[reprisekit::glass::Settings], top: 
     );
 }
 
-/// Dark Glass's taskbar over the stripes with two windows lacking icons: each shows the light window glyph.
+/// Two windows lacking icons: each shows the light window glyph.
 fn render_glass_dark_bar(theme: &Theme) -> Canvas {
     use reprisekit::taskbar::{TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
@@ -637,7 +634,6 @@ fn render_glass_dark_bar(theme: &Theme) -> Canvas {
     c
 }
 
-/// Two restored dark Glass windows over the stripes, 950x80, the focused one first.
 fn render_glass_dark_captions(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let style = theme.look.style().unwrap();
@@ -662,9 +658,7 @@ fn render_glass_dark_captions(theme: &Theme) -> Canvas {
     c
 }
 
-/// Two Glass windows over the stripes and a white window, the focused one first, 950x110, each
-/// with Explorer's menu bar across its client's top: the bar clear over the frame's glass, its
-/// titles glowing, the client below.
+/// Explorer's menu bar across the client's top is clear over the frame's glass.
 fn render_glass_client_glass(theme: &Theme) -> Canvas {
     use reprisekit::controls::menubar::Bar;
     let text = TextRenderer::load(&FontConfig::default());
@@ -719,9 +713,8 @@ fn render_glass_client_glass(theme: &Theme) -> Canvas {
     c
 }
 
-/// A program's menu bar in four Glass windows over the stripes and a white window, 950x110 at
-/// scale `n` under a theme scaled `n`: a pale band inside the client under the frame's glass,
-/// focused at rest, with Edit hot and with View open, then unfocused at rest.
+/// A menu bar as a pale band under the frame's glass: focused at rest, with Edit hot, with View
+/// open, then unfocused.
 fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
     use reprisekit::controls::menubar::{self, Title};
     let text = TextRenderer::load(&FontConfig::default());
@@ -784,8 +777,7 @@ fn render_glass_menu_bands(theme: &Theme, n: i32) -> Canvas {
     c
 }
 
-/// Onyx's menu bar in its windows ([`render_glass_menu_bands`]), light above dark, 950x220 at
-/// scale `n`.
+/// [`render_glass_menu_bands`] under Onyx, light above dark.
 pub fn render_onyx_menu_bands(n: i32) -> Canvas {
     let mut c = Canvas::new((950 * n) as u32, (220 * n) as u32);
     for (i, mode) in reprisekit::glass::Mode::ALL.into_iter().enumerate() {
@@ -805,8 +797,8 @@ pub fn render_onyx_menu_bands(n: i32) -> Canvas {
     c
 }
 
-/// Explorer's toolbar strip clear over a client's glass, 950x50: over the stripes, then over a
-/// bright backdrop, Back and Forward greyed, Up and Folders live, the label glow under them.
+/// Explorer's toolbar strip clear over a client's glass, over the stripes, then over a bright
+/// backdrop.
 fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
     use reprisekit::controls::toolbar::{self, Item, ToolBar};
     let text = TextRenderer::load(&FontConfig::default());
@@ -871,14 +863,11 @@ fn render_glass_toolbar_on_glass(theme: &Theme) -> Canvas {
     c
 }
 
-/// The nav row's Back and Forward pill, recent places drop and search field over the stripes in
-/// each state, light Glass above dark, drawn at scale `n`: 520x(2 x 5 x 36), rows taller with
-/// the text. Glass adds light rows in black glass at intensity 0 and red glass at 75.
+/// The nav row in each state, light above dark; Glass adds black and red glass.
 pub fn render_glass_navrow(n: i32) -> Canvas {
     render_navrow(reprisekit::glass::Style::Glass, n)
 }
 
-/// [`render_glass_navrow`] in `style`.
 pub fn render_navrow(style: reprisekit::glass::Style, n: i32) -> Canvas {
     use reprisekit::controls::navbuttons::{self, Hit, NavButtons};
     use reprisekit::controls::searchfield::{self, SearchField};
@@ -972,8 +961,7 @@ pub fn render_navrow(style: reprisekit::glass::Style, n: i32) -> Canvas {
     c
 }
 
-/// An inactive window, then the glass sheet and the outline a peek draws in its place, over the
-/// stripes, 950x150.
+/// An inactive window, then the glass sheet and the outline a peek draws in its place.
 fn render_glass_peek_sheet(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let caption_text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
@@ -1001,7 +989,7 @@ fn render_glass_peek_sheet(theme: &Theme) -> Canvas {
     c
 }
 
-/// Smoked then Molten windows in `mode` over the stripes, 950x150.
+/// Smoked then Molten.
 fn render_glass_materials(mode: reprisekit::glass::Mode) -> Canvas {
     use reprisekit::glass::{Material, Settings};
     let text = TextRenderer::load(&FontConfig::default());
@@ -1039,7 +1027,7 @@ fn render_glass_materials(mode: reprisekit::glass::Mode) -> Canvas {
     c
 }
 
-/// Glass's Square frame (`[glass] frame = "square"`) over the stripes, 950x980: windows, caption button states, dialogs, dark Glass and an overlong title.
+/// `[glass] frame = "square"`.
 fn render_glass_square_frames() -> Canvas {
     use reprisekit::glass::{self, square};
     let square_settings = |mode| glass::Settings {
@@ -1207,9 +1195,8 @@ pub fn stretched(piece: &Canvas, p: &shadow::Placed) -> Canvas {
     out
 }
 
-/// Onyx under `opaque_when_maximized` over the stripes, 950x300: a maximized window's frame,
-/// focused then not, its navy band under a white title, then the bar over glass and over opaque
-/// glass ([`interfaces::opaque_bar`]).
+/// Onyx under `opaque_when_maximized`: a maximized window's frame, then the bar over glass and over
+/// opaque glass ([`interfaces::opaque_bar`]).
 fn render_glass_opaque_max() -> Canvas {
     use reprisekit::glass;
     let g = glass::Settings {
@@ -1252,10 +1239,7 @@ fn render_glass_opaque_max() -> Canvas {
     c
 }
 
-/// Glass's dialogs at scale `n`, light over dark, 1290x780: an interior wizard page with the
-/// round Back button, a
-/// Yes/No/Cancel box and the folder picker, each with its buttons on the band under the content,
-/// and a tile list with its second row selected in the item box.
+/// A wizard page, a Yes/No/Cancel box, the folder picker and a tile list, light over dark.
 pub fn render_glass_dialogs(n: i32) -> Canvas {
     use reprisekit::controls::tilelist::{self, Entry, TILE_H, Tile, TileList};
     use reprisekit::controls::treeview::{self, Node, TreeView};

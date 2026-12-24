@@ -1,7 +1,4 @@
-//! The window overview in Reprise Blue: the selected cell in a rounded box of
-//! the scheme's `hilight` at half strength with a light rim, the hot one in a
-//! fainter one, titles in bold white over a dark shadow. A window with no picture
-//! gets a rounded `button_face` box with its icon centred. Layout is the shared `crate::overview`.
+//! The window overview in Reprise Blue; the layout is the shared `crate::overview`.
 
 use crate::overview::{Cell, OverviewLayout, STAND_IN_PX, title_run};
 use crate::raster::{Canvas, Rect, rounded_border, rounded_fill};
@@ -14,8 +11,8 @@ const HOT: (u32, u32) = (56, 100);
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const SHADOW: Color = Color::rgb(0, 0, 0);
 
-/// Draw the cells of `layout` (device pixels) into the clear `canvas` covering `layout.area`:
-/// `cells[i]` is window `i`, with the `selected` and `hot` ones boxed. The host lays live pictures over each `picture` rect.
+/// `canvas` is clear and covers `layout.area` in device px; the host lays live pictures over each
+/// `picture` rect.
 pub fn draw(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -99,7 +96,7 @@ pub fn draw(
     }
 }
 
-/// A rounded box over `r`: `color` at `fill`/255 inside a `s` px white rim at `rim`/255.
+/// `fill` and `rim` are alphas out of 255, `s` the rim's width in px.
 fn boxed(canvas: &mut Canvas, r: Rect, radius: i32, s: i32, color: Color, fill: u32, rim: u32) {
     let (w, h) = (r.width.max(1) as u32, r.height.max(1) as u32);
     let mut inside = Canvas::new(w, h);

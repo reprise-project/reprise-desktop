@@ -1,7 +1,5 @@
-//! The snap layouts panel's model (the lit tile, by the pointer or the
-//! keys), its access part, and Classic's and Blue's painter: the look's
-//! flyout frame with flat tiles. The geometry is the root
-//! [`crate::snaplayouts`], re-exported here.
+//! The snap layouts panel's model, its access part, and Classic's and Blue's painter.
+//! [`crate::snaplayouts`] holds the geometry.
 
 pub use crate::snaplayouts::*;
 
@@ -35,8 +33,7 @@ pub struct SnapPicker {
 }
 
 impl SnapPicker {
-    /// The pointer is on free tile `zone` (None: off every free tile).
-    /// Leaving the tiles keeps the lit one, so the keys go on from it.
+    /// `None` is off every free tile; that keeps the lit one, so the keys go on from it.
     pub fn hover(&mut self, zone: Option<Zone>) -> Event {
         match zone {
             Some(z) if self.hot != Some(z) => {
@@ -51,10 +48,8 @@ impl SnapPicker {
         zone.map_or(Event::None, Event::Pick)
     }
 
-    /// Right and Left step through the free tiles in reading order, round
-    /// from the last to the first; Down and Up go to the cell below or
-    /// above ([`vertical`]). With nothing lit, any arrow lights the first
-    /// free tile. Enter picks the lit tile, Escape closes.
+    /// Right and Left step in reading order, round the ends; Down and Up as [`vertical`] does. With
+    /// nothing lit, any arrow lights the first free tile.
     pub fn key(&mut self, layout: &PickerLayout, key: Key) -> Event {
         let order = layout.order();
         if order.is_empty() {
@@ -87,11 +82,8 @@ impl SnapPicker {
     }
 }
 
-/// The free tile Down (`down`) or Up goes to from lit tile `hot`: in the
-/// nearest row of cells below (above) that has one, round to the top
-/// (bottom) row past the last; there the cell nearest `hot`'s centre
-/// across, and in it the tile nearest across, then the one on the side
-/// it is entered from. None with no other row.
+/// In the nearest row of cells that way, round the ends: the cell nearest `hot` across, in it the
+/// tile nearest across, then the one on the side it is entered from. None with no other row.
 fn vertical(layout: &PickerLayout, order: &[Zone], hot: Zone, down: bool) -> Option<Zone> {
     let row = layout.cells.get(hot.0)?.y;
     let at = *layout.tiles.get(hot.0)?.get(hot.1)?;
@@ -109,13 +101,7 @@ fn vertical(layout: &PickerLayout, order: &[Zone], hot: Zone, down: bool) -> Opt
         })
 }
 
-/// Classic's and Blue's panel, `layout` in device pixels at
-/// `theme.scale`: the look's flyout frame in the face colour, each tile
-/// flat in the face colour inside a 1 px [`line`](crate::schemes::line)
-/// edge, the lit one `hilight`; a filled tile `button_shadow` with its
-/// window's icon (`icons`) centred, its edge `hilight` while its cell
-/// holds the lit tile. A High Contrast scheme's lit tile keeps the line,
-/// and its filled one is `gray_text`.
+/// `layout` is in device pixels at `theme.scale`.
 pub fn draw(
     theme: &Theme,
     layout: &PickerLayout,
@@ -160,10 +146,7 @@ pub fn draw(
     c
 }
 
-/// The panel's access part, from its top-left: a group per cell, "Layout
-/// 2 of 9" ("..., suggestion" for a suggestion), holding a button per
-/// zone, "Zone 1 of 3" ("..., Notepad" for a filled zone, which takes no
-/// focus). Returns the lit tile's node, else `parent`.
+/// From the panel's top left. Returns the lit tile's node, else `parent`.
 pub fn access(
     layout: &PickerLayout,
     specs: &[CellSpec],
@@ -311,9 +294,6 @@ mod tests {
         assert_eq!(p.click(None), Event::None);
     }
 
-    /// Classic: a raised panel, flat tiles in the face colour with a 1 px
-    /// shadow edge, the lit tile `hilight`, a filled tile `button_shadow`
-    /// with the window's icon and, beside the lit tile, a `hilight` edge.
     #[test]
     fn classic_draws_flat_tiles_on_its_raised_panel() {
         let t = Theme::default();
@@ -430,8 +410,6 @@ mod tests {
         assert_eq!(tree.get(focus).unwrap().label(), Some("Zone 4 of 4"));
     }
 
-    /// A one-grey window icon on a filled tile of a dark scheme takes the button text, at scale 1
-    /// and 2.
     #[test]
     fn a_dark_symbolic_icon_takes_the_button_text_on_a_dark_tile() {
         use crate::icon::testing::{dark_glyph_hash, dark_themes};
@@ -451,8 +429,6 @@ mod tests {
         crate::pins::check("controls/snappicker_dark_icon", &got);
     }
 
-    /// A one-grey window icon on the lit tile takes the selection's text, in High Contrast White
-    /// and Classic's Standard scheme, at scale 1 and 2.
     #[test]
     fn a_dark_symbolic_icon_on_the_lit_tile_takes_the_selection_text() {
         use crate::icon::testing::dark_glyph_hash;

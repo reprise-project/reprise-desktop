@@ -1,23 +1,11 @@
-//! The 3D switcher's card: a window's picture laid on a tilted plane in
-//! perspective (`reprisekit::flip`), as one Smithay render element.
+//! The 3D switcher's card: a window's picture on a tilted plane in perspective
+//! (`reprisekit::flip`), as one Smithay render element that damages its whole geometry when its
+//! map, alpha or picture changed, and nothing otherwise.
 //!
-//! The element covers the card's bounds on the output and draws them
-//! through the tilted-card program (`shaders`), which maps every pixel
-//! back into the picture. It damages its whole geometry when its map,
-//! alpha or picture changed since the card's last element, and nothing
-//! otherwise, so a stack standing still draws no frames.
-//!
-//! The host compiles the program once per renderer ([`FlipFx::new`]),
-//! keeps a [`FlipCard`] per card for the stack's life (one element Id),
-//! and per frame and output makes [`FlipCard::element`] with a map from
-//! the picture's texels to the output's physical pixels and a count it
-//! bumps on every draw into the picture.
-//!
-//! Cards are drawn far smaller than their pictures. On a GLES 3 context
-//! the card samples its picture's mipmaps (trilinear, through a sampler
-//! object, which the renderer's own filter settings do not reach); the
-//! host builds them with [`mipmaps`] whenever it draws into a picture.
-//! Without GLES 3 a card samples the picture alone.
+//! Cards are drawn far smaller than their pictures. On GLES 3 a card samples its picture's mipmaps,
+//! which the host builds with [`mipmaps`] after each draw into the picture, through a sampler
+//! object, which the renderer's own filter settings do not reach. Without GLES 3 it samples the
+//! picture alone.
 
 use std::cell::Cell;
 
@@ -33,15 +21,11 @@ use smithay::utils::{Buffer, Physical, Rectangle, Scale, Transform};
 
 use crate::shaders;
 
-/// How much of its picture's translucent art a card keeps (a frame's
-/// glass, which the picture draws without the blur behind it): a texel
-/// of alpha `a` keeps `GLASS + (1 - GLASS) * a` of itself, so the glass
-/// reads almost clear, its sheen and outline still show and opaque
-/// texels stay as they are.
+/// How much of its picture's translucent art a card keeps, as the picture draws a frame's glass
+/// without the blur behind it: a texel of alpha `a` keeps `GLASS + (1 - GLASS) * a` of itself.
 const GLASS: f32 = 0.25;
 
-/// The card's outline: black at this alpha over the picture's outermost
-/// screen pixel, all round.
+/// Alpha of the black outline over the picture's outermost screen pixel.
 const RIM: f32 = 0.5;
 
 /// The tilted-card program and its trilinear sampler (0 for none), for
@@ -97,8 +81,7 @@ pub(crate) fn gles3(gl: &ffi::Gles2) -> bool {
         .is_some_and(|major| major >= 3)
 }
 
-/// Build `texture`'s mipmaps from what it holds now, for cards that draw
-/// it smaller. No-op without GLES 3, where cards sample it alone.
+/// No-op without GLES 3, where cards sample `texture` alone.
 pub fn mipmaps(renderer: &mut GlesRenderer, texture: &GlesTexture) -> Result<(), GlesError> {
     let id = texture.tex_id();
     renderer.with_context(|gl| {
@@ -148,11 +131,9 @@ impl FlipCard {
         }
     }
 
-    /// The card showing `texture` mapped to the output by `to_screen`
-    /// (texels to physical pixels) at `alpha`; None when no part of it
-    /// lies in front of the eye or the map collapses. `drawn` counts the
-    /// host's draws into `texture`. With `mipmapped` the texture's mipmaps
-    /// are built ([`mipmaps`]) and the card samples them.
+    /// `to_screen` maps texels to physical pixels, `drawn` counts the host's draws into `texture`,
+    /// and `mipmapped` says its [`mipmaps`] are built. None when no part of the card lies in front
+    /// of the eye or the map collapses.
     pub fn element(
         &self,
         fx: &FlipFx,
@@ -194,7 +175,6 @@ impl FlipCard {
     }
 }
 
-/// A card for one frame; see [`FlipCard::element`].
 #[derive(Debug)]
 pub struct FlipCardElement {
     id: Id,
@@ -261,9 +241,8 @@ impl RenderElement<GlesRenderer> for FlipCardElement {
         _opaque_regions: &[Rectangle<i32, Physical>],
         _cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        // The element may be drawn away from where it was made (a region
-        // capture moves everything by its corner); the map runs from
-        // where it was made.
+        // The element may be drawn away from where it was made (a region capture moves everything);
+        // the map runs from where it was made.
         let shift = dst.loc - self.geometry.loc;
         let s = self.texture.size();
         let uniforms = [

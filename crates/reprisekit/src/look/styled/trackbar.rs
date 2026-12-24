@@ -1,6 +1,5 @@
-//! The trackbar through the style's track and thumb parts, with flat ticks placed by
-//! [`TrackMarks`](crate::style::TrackMarks); the vertical trackbar uses the `V` parts. `st` is the
-//! style built at the layout's grown scale; marks and parts grow by [`Layout::grow`].
+//! The trackbar through the style's track and thumb parts, with flat ticks from
+//! [`TrackMarks`](crate::style::TrackMarks). `st` is the style built at the layout's grown scale.
 
 use crate::look::Paint;
 use crate::pointer::Interaction;
@@ -8,7 +7,7 @@ use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 use crate::trackbar::{Layout, boost_shade, boost_zone, vertical_ticks};
 
-/// `false` when `st` lacks the track or thumb part; horizontal only.
+/// Horizontal only.
 pub fn draw_trackbar(
     st: &Style,
     c: &mut Canvas,
@@ -421,8 +420,8 @@ mod tests {
         assert_eq!(TrackMarks::LOW.end_len, 3, "a horizontal end tick");
     }
 
-    /// A volume slider at 120 % of 150 %, as the speaker popup draws it: logical lengths on a
-    /// canvas `n` device px each, the look's parts at `n`.
+    /// 120 % of 150 %, as the speaker popup draws it: logical lengths on a canvas of `n` device px
+    /// each.
     fn boosted(look: Interface, n: i32, enabled: bool) -> (Canvas, trackbar::Layout) {
         let theme = theme_for(look);
         let look = theme.look.at_scale(n);
@@ -478,7 +477,7 @@ mod tests {
         crate::pins::check("look/boosted_volume_slider", &got);
     }
 
-    /// A flat volume slider at 130 % of 150 %, as the Sounds and Audio Devices sheet draws it.
+    /// 130 % of 150 %, as the Sounds and Audio Devices sheet draws it.
     fn boosted_flat(look: Interface, n: i32, enabled: bool) -> (Canvas, trackbar::Layout) {
         let theme = theme_for(look);
         let look = theme.look.at_scale(n);

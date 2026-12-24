@@ -188,8 +188,6 @@ fn the_differing_rect_holds_every_changed_pixel_in_logical_px() {
     assert_eq!(m.pixels, b.pixels, "a mix inside it reaches the other");
 }
 
-/// A scratch canvas takes the preedit and the caret's blink down; its blit brings the spot
-/// back up, moved by where it lands.
 #[test]
 fn a_scratch_canvas_carries_the_preedit_and_the_blink_down_and_the_spot_up() {
     use crate::textedit::{Preedit, TextEdit};
@@ -236,8 +234,7 @@ fn col(c: &Canvas, x: i32, y0: i32, y1: i32) -> Vec<u32> {
 
 #[test]
 fn window_raised_edge_columns() {
-    // The left column of a window frame at x=0..4 is face, hilight,
-    // face, face; the right column mirrored is face, face, shadow, dk_shadow.
+    // A window frame's columns: face, hilight, face, face; mirrored: face, face, shadow, dk_shadow.
     let cs = ColorScheme::default();
     let mut c = Canvas::new(20, 20);
     c.fill_rect(Rect::new(0, 0, 20, 20), cs.button_face);
@@ -262,7 +259,7 @@ fn window_raised_edge_columns() {
             cs.button_dk_shadow.argb()
         ]
     );
-    // bottom-right corner is dk_shadow, top-right outer corner is dk_shadow too (drawn last)
+    // Bottom and right are drawn last.
     assert_eq!(c.get(19, 19), cs.button_dk_shadow.argb());
     assert_eq!(c.get(19, 0), cs.button_dk_shadow.argb());
     assert_eq!(c.get(0, 19), cs.button_dk_shadow.argb());
@@ -328,8 +325,6 @@ fn a_stepped_gradient_keeps_a_channel_equal_at_both_ends_flat() {
     assert_eq!(c.get(39, 0) & 0xFF, 6, "blue ends on 6");
 }
 
-/// A gradient hanging off both sides keeps each column's colour from
-/// the full rect.
 #[test]
 fn clipped_gradients_match_the_unclipped_columns() {
     let (l, r) = (Color::rgb(0, 10, 200), Color::rgb(160, 90, 8));
@@ -383,7 +378,6 @@ fn with_clip_limits_drawing_and_lifts_after() {
     let mut c = Canvas::new(10, 10);
     let red = Color::rgb(255, 0, 0);
     c.with_clip(Rect::new(2, 2, 4, 4), |c| {
-        // A nested clip only narrows the outer one.
         c.with_clip(Rect::new(0, 0, 5, 10), |c| c.fill_rect(c.bounds(), red));
     });
     let painted: Vec<(i32, i32)> = (0..10)
@@ -520,8 +514,7 @@ fn canvas_blit_is_premultiplied_source_over() {
     small.blit_canvas(5, 5, &src);
 }
 
-/// The clipped row loop must match a per-pixel source-over at every
-/// edge: a source hanging off the top-left and bottom-right corners.
+/// Also at a source hanging off the top-left and bottom-right corners.
 #[test]
 fn partly_off_canvas_blits_match_a_per_pixel_reference() {
     let mut src = Canvas::new(5, 4);
@@ -830,7 +823,7 @@ fn thick_edge_rings_and_etched_lines() {
     let cs = ColorScheme::default();
     let mut c = Canvas::new(12, 12);
     c.edge_t(Rect::new(0, 0, 12, 12), EdgeStyle::ButtonRaised, &cs, 2);
-    // outer ring 2 px hilight, inner ring 2 px light, on the left column
+    // Left column: outer ring 2 px hilight, inner ring 2 px light.
     assert_eq!(col(&c, 0, 4, 6), vec![cs.button_hilight.argb(); 2]);
     assert_eq!(col(&c, 1, 4, 6), vec![cs.button_hilight.argb(); 2]);
     assert_eq!(c.get(2, 6), cs.button_light.argb());
@@ -879,7 +872,6 @@ fn dither_cells_follow_thickness() {
         col(&c, 2, 0, 4),
         vec![b.argb(), b.argb(), a.argb(), a.argb()]
     );
-    // t = 1 is the 1 px checkerboard: colours alternate every pixel
     let mut c = Canvas::new(4, 2);
     c.dither_rect_t(Rect::new(0, 0, 4, 2), a, b, 1);
     assert_eq!(col(&c, 0, 0, 2), vec![a.argb(), b.argb()]);
@@ -917,7 +909,6 @@ fn rotate_ccw_turns_left_edge_into_bottom() {
     assert_eq!(r.get(1, 0), Color::rgb(0, 1, 0).argb());
 }
 
-/// Device rows of a canvas as 0/1 per pixel against `ink`.
 fn device_rows(c: &Canvas, ink: u32) -> Vec<String> {
     let (w, _) = c.device_size();
     c.pixels
@@ -1065,8 +1056,7 @@ fn nine_grid_tiles_the_middle() {
 
 #[test]
 fn a_nine_grid_tiled_across_stretches_down() {
-    // Middle columns alternate 10 and 30, middle rows 1 then 2
-    // (green), between 1 px margins of 5 and 50.
+    // Middle columns alternate 10 and 30, middle rows 1 and 2 (green), between 1 px margins.
     let mut a = Canvas::new(4, 4);
     for (x, r) in [(0, 5), (1, 10), (2, 30), (3, 50)] {
         for (y, g) in [(0, 0), (1, 1), (2, 2), (3, 3)] {
@@ -1111,8 +1101,7 @@ fn a_nine_grid_tiled_across_stretches_down() {
 
 #[test]
 fn a_centred_stretch_puts_an_edge_where_it_scales_to() {
-    // Two columns, 10 then 90, stretched to five: the edge scales to
-    // 2.5, so the third pixel's centre is already past it.
+    // Two columns stretched to five: the edge scales to 2.5, so the third px's centre is past it.
     let mut a = Canvas::new(2, 1);
     a.fill_rect(Rect::new(0, 0, 1, 1), Color::rgb(10, 0, 0));
     a.fill_rect(Rect::new(1, 0, 1, 1), Color::rgb(90, 0, 0));
@@ -1137,8 +1126,7 @@ fn a_centred_stretch_puts_an_edge_where_it_scales_to() {
 
 #[test]
 fn a_clipped_nine_grid_equals_the_full_one_inside_the_clip() {
-    // A 9x9 atlas, one colour per pixel, tiled or stretched into a frame
-    // running past the canvas on the left and bottom.
+    // One colour per px, in a frame running past the canvas on the left and bottom.
     let mut a = Canvas::new(9, 9);
     for y in 0..9 {
         for x in 0..9 {
@@ -1277,8 +1265,7 @@ fn row_and_column_lists_repeat_their_last_entry() {
 
 #[test]
 fn a_nine_axis_magnified_k_times_doubles_the_scale_1_axis() {
-    // Every fill, source length, margin pair and target length at k times
-    // magnification: pixel d shows what pixel d / k shows at scale 1.
+    // Px `d` at `k` times shows what px `d / k` shows at scale 1.
     for fill in [Fill::Stretch, Fill::Tile, Fill::StretchCentred] {
         for src_len in 1..8 {
             for a in 0..=src_len {
@@ -1338,8 +1325,8 @@ fn margins_larger_than_the_frame_never_read_outside_it() {
 
 #[test]
 fn blit_nine_draws_what_nine_source_gives_each_pixel() {
-    // A 7x6 atlas of opaque, half and clear pixels over a patterned canvas:
-    // blit_nine must equal composing the per-pixel `nine_source` build.
+    // Opaque, half and clear px over a patterned canvas: blit_nine must equal composing the per-px
+    // `nine_source` build.
     let mut atlas = Canvas::new(7, 6);
     for y in 0..6 {
         for x in 0..7 {
@@ -1452,13 +1439,12 @@ fn a_transposed_picture_lies_on_its_side_its_first_row_down_the_inner_column() {
         "mirrored, row 0 down r's last column"
     );
     assert_eq!([left.get(1, 1), left.get(1, 2), left.get(1, 3)], [c, c, c]);
-    // At scale 2 each logical pixel turns as a whole 2x2 block.
+    // Each logical px turns as a whole 2x2 block.
     let mut two = Canvas::with_scale(4, 5, 2);
     two.with_transposed(Rect::new(1, 1, 2, 3), false, draw);
     assert_eq!(two.get(1, 3), b);
     assert_eq!(two.pixels[7 * 8 + 3], b, "the block's far device pixel");
-    // It lies over what is there: a clear pixel of the picture leaves
-    // the canvas's own.
+    // A clear px of the picture leaves the canvas's own.
     let grey = Color::rgb(9, 9, 9);
     let mut under = Canvas::new(4, 5);
     under.fill_rect(Rect::new(0, 0, 4, 5), grey);
@@ -1480,8 +1466,7 @@ fn a_transposed_picture_blends_clips_and_mirrors_at_scale_2() {
         p.put_raw(1, 0, 0x8080_0000)
     });
     assert_eq!(under.get(1, 2), 0xFF84_0404, "half red over grey");
-    // A rect running off the canvas's foot, under a clip cutting its
-    // second column: only the part on the canvas and in the clip.
+    // Off the canvas's foot, under a clip cutting its second column.
     let mut cut = Canvas::new(4, 5);
     cut.with_clip(Rect::new(0, 0, 2, 5), |c| {
         c.with_transposed(Rect::new(1, 3, 2, 3), false, |p| {
@@ -1522,7 +1507,7 @@ fn blit_alpha_inks_each_device_pixel_of_the_source_at_its_alpha() {
     assert_eq!(c.get(3, 1), 0xFF80_0000, "half alpha is half the ink");
 }
 
-/// A 6x4 canvas whose pixel at (x, y) is opaque grey `10 * (y * 6 + x) + 5`.
+/// Opaque grey `10 * (y * 6 + x) + 5` at (x, y).
 fn numbered_6x4() -> Canvas {
     let px = (0..24u32)
         .map(|i| 0xFF00_0000 | ((10 * i + 5) * 0x01_01_01))

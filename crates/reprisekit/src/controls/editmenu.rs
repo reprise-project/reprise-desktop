@@ -1,6 +1,6 @@
-//! The right-click menu of a text box: Undo, Redo, Cut, Copy, Paste, Delete and Select All, greyed
-//! like an Edit menu. A host opens [`tree`] as a [`PopupMenu`] and maps the chosen path back
-//! through [`command`], or holds a whole open [`Menu`] and runs a pick as its [`shortcut`].
+//! The right-click menu of a text box. A host opens [`tree`] as a [`PopupMenu`] and maps the chosen
+//! path back through [`command`], or holds a whole open [`Menu`] and runs a pick as its
+//! [`shortcut`].
 
 use super::hosted::{Anchor, Chain};
 use super::menu::{MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu};
@@ -22,7 +22,7 @@ pub enum Command {
     SelectAll,
 }
 
-/// What the text box can do right now.
+/// What the text box can do now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Live {
     pub undo: bool,
@@ -30,14 +30,14 @@ pub struct Live {
     pub selection: bool,
     /// The clipboard holds text.
     pub paste: bool,
-    /// A password field: Cut and Copy stay greyed over a selection.
+    /// A password field: Cut and Copy stay greyed.
     pub secret: bool,
-    /// A read-only field: only Copy and Select All are live.
+    /// Only Copy and Select All are live.
     pub read_only: bool,
 }
 
 impl Live {
-    /// What the focused field `spot` can do; `paste` says whether the clipboard holds text.
+    /// For the focused field; `paste` says whether the clipboard holds text.
     pub fn of(spot: &TextSpot, paste: bool) -> Live {
         Live {
             undo: spot.can_undo,
@@ -49,7 +49,7 @@ impl Live {
         }
     }
 
-    /// What `edit` can do; `paste` says whether the clipboard holds text.
+    /// `paste` says whether the clipboard holds text.
     pub fn of_edit(edit: &TextEdit, paste: bool) -> Live {
         Live {
             undo: edit.can_undo(),
@@ -62,7 +62,7 @@ impl Live {
     }
 }
 
-/// The rows top to bottom, `None` a separator.
+/// Top to bottom, `None` a separator.
 const ROWS: [Option<Command>; 9] = [
     Some(Command::Undo),
     Some(Command::Redo),
@@ -91,7 +91,7 @@ pub fn tree(live: Live) -> MenuTree {
     MenuTree::flat(items(live))
 }
 
-/// [`tree`]'s rows, for a host that opens its own menus.
+/// For a host that opens its own menus.
 pub fn items(live: Live) -> Vec<MenuItem> {
     ROWS.iter()
         .map(|row| match row {
@@ -109,7 +109,7 @@ pub fn items(live: Live) -> Vec<MenuItem> {
         .collect()
 }
 
-/// The command a chosen path (`MenuAction::Chosen`) names.
+/// `path` is `MenuAction::Chosen`'s.
 pub fn command(path: &[usize]) -> Option<Command> {
     match path {
         [i] => ROWS.get(*i).copied().flatten(),
@@ -117,12 +117,12 @@ pub fn command(path: &[usize]) -> Option<Command> {
     }
 }
 
-/// Whether a key press opens the menu of the focused field: the Menu key or Shift+F10.
+/// The Menu key or Shift+F10.
 pub fn opens(sym: u32, shift: bool) -> bool {
     sym == keysym::MENU || (sym == keysym::F10 && shift)
 }
 
-/// Where the keyboard opens the menu: under the caret, kept inside the field.
+/// Under the caret, kept inside the field.
 pub fn under_caret(spot: &TextSpot) -> (i32, i32) {
     let f = spot.field;
     (
@@ -131,8 +131,7 @@ pub fn under_caret(spot: &TextSpot) -> (i32, i32) {
     )
 }
 
-/// The key press a command stands for, as (keysym, Ctrl held): a host runs a pick through the
-/// field's own handling of that shortcut.
+/// (keysym, Ctrl held): a host runs a pick through the field's own handling of that shortcut.
 pub fn shortcut(cmd: Command) -> (u32, bool) {
     match cmd {
         Command::Undo => (0x7a, true),
@@ -145,7 +144,6 @@ pub fn shortcut(cmd: Command) -> (u32, bool) {
     }
 }
 
-/// The menu while it is open over a field.
 pub struct Menu {
     tree: MenuTree,
     chain: PopupMenu,
@@ -153,17 +151,14 @@ pub struct Menu {
     first_extra: Option<usize>,
 }
 
-/// What a key, press or pick did to an open [`Menu`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     None,
     Redraw,
-    /// It closed without a pick.
+    /// Without a pick.
     Close,
-    /// It closed on this pick.
     Run(Command),
-    /// It closed on the host's row `i`: of [`Menu::open_with`]'s `extra`, or of
-    /// [`Menu::of_rows`].
+    /// The host's row `i`: of [`Menu::open_with`]'s `extra`, or of [`Menu::of_rows`].
     Extra(usize),
 }
 
@@ -173,7 +168,7 @@ impl Menu {
         Menu::open_with(live, Vec::new(), at, cx, by_keyboard)
     }
 
-    /// [`Menu::open`] with the host's own rows `extra` under a separator below Select All.
+    /// `extra` are the host's own rows, under a separator below Select All.
     pub fn open_with(
         live: Live,
         extra: Vec<MenuItem>,
@@ -217,7 +212,7 @@ impl Menu {
         self.chain.rect()
     }
 
-    /// The chain, for a host that shows each level on a surface of its own.
+    /// For a host that shows each level on a surface of its own.
     pub fn chain(&self) -> &PopupMenu {
         &self.chain
     }
@@ -227,8 +222,7 @@ impl Menu {
         self.chain.place(i, origin);
     }
 
-    /// Every key while the menu is open: the menu keys ([`MenuKey::from_keysym`]) work it, the
-    /// rest do nothing.
+    /// Takes every key while the menu is open; those that are no [`MenuKey`] do nothing.
     pub fn key(&mut self, sym: u32, utf8: Option<&str>, cx: &MenuCtx) -> Step {
         let Some(key) = MenuKey::from_keysym(sym, utf8) else {
             return Step::None;
@@ -237,7 +231,7 @@ impl Menu {
         self.step(act)
     }
 
-    /// A press anywhere: on a live row it picks it, off the menu it closes it.
+    /// On a live row it picks it, off the menu it closes it.
     pub fn press(&mut self, x: i32, y: i32, cx: &MenuCtx) -> Step {
         let act = self.chain.click(&self.tree, x, y, cx);
         self.step(act)
@@ -252,7 +246,7 @@ impl Menu {
         self.chain.draw(c, theme, text, underline);
     }
 
-    /// The menu's nodes under `parent`; the returned node takes the focus.
+    /// The returned node takes the focus.
     pub fn access(&self, tree: &mut Tree, parent: NodeId) -> NodeId {
         self.chain.access(tree, parent, "editmenu")
     }

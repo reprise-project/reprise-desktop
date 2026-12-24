@@ -1,7 +1,6 @@
 //! A list of tall rows, each an icon beside two lines of text, with optional group headers. The
-//! host owns the rows; the list owns the first entry on screen, the selection and the scrollbar
-//! thumb. [`layout`], [`hit`] and [`draw`] work on the entries, handing each visible row's rect to
-//! the host's painter ([`draw_tile`] is the stock one).
+//! host owns the rows; [`draw`] hands each visible row's rect to its painter ([`draw_tile`] is the
+//! stock one).
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{
@@ -29,15 +28,15 @@ const ICON_PX: i32 = 32;
 const TEXT_X: i32 = 9;
 const NAME_Y: i32 = 9;
 const CAPTION_Y: i32 = 28;
-/// A three-line tile's step from one line's top to the next.
+/// A three-line tile's line pitch.
 const LINE_STEP: i32 = 15;
 const TEXT_RIGHT: i32 = 8;
 const TAG_GAP: i32 = 8;
-/// An empty list's message: its first line's top below the list's, and its margin to each side.
+/// An empty list's message: its top and its margin to each side.
 const BLANK_TOP: i32 = 24;
 const BLANK_SIDE: i32 = 8;
 
-/// A group header's title box: its top offset and height, at 100% text.
+/// A group header's title box: top offset and height at 100% text.
 const HEADER_TITLE: (i32, i32) = (1, 19);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,14 +50,12 @@ pub struct TileList {
     pub entries: Vec<Entry>,
     pub top: usize,
     pub selected: Option<usize>,
-    /// A row's height at 100% text; [`layout`] grows it with the text.
+    /// At 100% text.
     pub row_h: i32,
-    /// Per row, the tile's title, which type-ahead matches.
+    /// Per row, the title type-ahead matches.
     pub labels: Vec<String>,
-    /// The letters typed on the list in a row, for type-ahead.
     pub typed: TypeAhead,
-    /// Whether the selected row wears the dotted focus rectangle; the host sets it while the
-    /// list holds the keyboard.
+    /// The host sets it while the list holds the keyboard.
     pub focus_ring: bool,
     thumb_drag: Option<i32>,
     bars: Pointer<ScrollHit>,
@@ -74,13 +71,11 @@ pub struct Slot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub inner: Rect,
-    /// The entries in view from the top: `page` whole ones, then the one the list's bottom cuts.
+    /// `page` whole entries from the top, then the one the list's bottom cuts.
     pub slots: Vec<Slot>,
     pub scrollbar: Option<Rect>,
-    /// How many entries show whole.
     pub page: usize,
     pub thumb_min: i32,
-    /// How the rows and headers grew with the text ([`ControlMetrics::text`]).
     pub text: TextUnits,
 }
 
@@ -95,7 +90,7 @@ pub enum Hit {
 pub enum Press {
     None,
     Redraw,
-    /// `activate`: the second press on the row within the double-click time and distance (Enter's twin).
+    /// `activate`: the second press of a double-click.
     Row {
         row: usize,
         changed: bool,
@@ -155,8 +150,7 @@ impl TileList {
         0
     }
 
-    /// Drops a selection that is no longer a row and pulls `top` back so `rect`, its rows grown
-    /// by `u`, stays full.
+    /// Drops a selection that is no longer a row and pulls `top` back so `rect` stays full.
     pub fn clamp(&mut self, rect: Rect, u: TextUnits) {
         if self
             .selected
@@ -204,8 +198,7 @@ impl TileList {
         }
     }
 
-    /// A key on the focused list: the arrows, Home / End and the Page keys move the selection,
-    /// and a typed character jumps ([`TileList::jump`]), a Space only after a first letter. False
+    /// A typed character jumps ([`TileList::jump`]), a Space only after a first letter. False
     /// leaves the key to the host, whose access key a first letter no row starts with may be.
     pub fn key(&mut self, key: &form::Key, rect: Rect, cm: &ControlMetrics) -> bool {
         let key = match key {
@@ -236,9 +229,8 @@ impl TileList {
         self.step(delta, rect, cm)
     }
 
-    /// Type-ahead: selects the row whose [`TileList::labels`] entry starts with the letters typed
-    /// so far ([`TypeAhead`]) and scrolls it in. Whether the selection changed, or None when `ch`
-    /// is a first letter no row starts with.
+    /// Type-ahead over [`TileList::labels`]. Whether the selection changed, or None when `ch` is a
+    /// first letter no row starts with.
     pub fn jump(&mut self, ch: char, rect: Rect, cm: &ControlMetrics) -> Option<bool> {
         let later = self.typed.under_way();
         let rows: Vec<(usize, usize)> = (self.entries.iter().enumerate())
@@ -366,7 +358,6 @@ impl TileList {
         self.bars.leave()
     }
 
-    /// Scrolls by `rows` entries in `rect`, its rows grown by `u`.
     pub fn scroll(&mut self, rows: i32, rect: Rect, u: TextUnits) -> bool {
         let max = self.max_top(rect.inset(2).height, u) as i64;
         let top = (self.top as i64 + i64::from(rows)).clamp(0, max) as usize;
@@ -379,7 +370,6 @@ impl TileList {
 }
 
 impl Layout {
-    /// The slots that show whole.
     pub fn whole(&self) -> &[Slot] {
         &self.slots[..self.page]
     }
@@ -468,7 +458,6 @@ pub fn draw(
         y: title_h - 1,
         ..list_rule(cs)
     };
-    // A look with pane faces titles a group in their heading ink, as a list does.
     let heading = (p.look.style().and_then(|st| st.panes)).map_or(cs.window_text, |pn| pn.heading);
     c.with_clip(lay.inner, |c| {
         for slot in &lay.slots {
@@ -517,9 +506,8 @@ pub fn draw(
     }
 }
 
-/// An empty list in `rect` showing `message` in grey, centred and wrapped inside the list's
-/// margins, its top [`BLANK_TOP`] down. Lines past the list's bottom are cut, the last kept
-/// ending in "...".
+/// `message` in grey, centred and wrapped inside the margins. Lines past the list's bottom are cut,
+/// the last kept ending in "...".
 pub fn draw_blank(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -553,14 +541,13 @@ pub struct Tile<'a> {
     pub icon: Option<&'a Canvas>,
     pub title: &'a str,
     pub tag: &'a str,
-    /// A line between the title and the caption, when not empty; the row needs room for three.
+    /// A line between title and caption, empty for none; the row needs room for three.
     pub detail: &'a str,
     pub caption: &'a str,
     pub greyed: bool,
 }
 
-/// Row `r`'s ground, and the ink its text takes: the window, or for a selected row the look's
-/// item box 1 px in from the sides, else the highlight.
+/// Gives the ink the row's text takes. A selected row is the look's item box, else the highlight.
 pub fn draw_ground(c: &mut Canvas, p: &Paint, r: Rect, selected: bool, greyed: bool) -> Color {
     let cs = p.cs;
     let boxed = selected && item::boxed(p);
@@ -586,9 +573,8 @@ pub fn draw_ground(c: &mut Canvas, p: &Paint, r: Rect, selected: bool, greyed: b
     }
 }
 
-/// A tile in row `r`: its two lines sit where a 100% row puts them, grown by `u` and moved down by
-/// half of any height the row has past [`TILE_H`]; three lines (a `detail`) are centred down the
-/// row. The icon draws at its own size, centred down the row, and the text starts past it.
+/// Two lines move down by half of any height the row has past [`TILE_H`]; three (a `detail`) are
+/// centred down it. The icon draws at its own size and the text starts past it.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_tile(
     c: &mut Canvas,
@@ -679,8 +665,7 @@ pub fn draw_tile(
     );
 }
 
-/// The tile list's `access` part: a list named `name`, a header or option per entry. Returns the
-/// selected option's node, else the list.
+/// Returns the selected option's node, else the list's.
 pub fn access(
     list: &TileList,
     lay: &Layout,
@@ -1062,9 +1047,6 @@ mod tests {
         assert_eq!(list.selected, None);
     }
 
-    /// At 150% and 200% rows and headers grow with the text, hits and the page follow them,
-    /// the header's rule moves under its taller title and a tile's lines move down its row while
-    /// the icon keeps its 32 px, centred.
     #[test]
     fn grown_text_grows_rows_headers_and_tile_lines() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -1173,8 +1155,7 @@ mod tests {
         }
     }
 
-    /// A tile's title, tag and caption keep their ink at every text size and at scale 2: bold
-    /// "Memory" and a caption's brackets reach past the grown 13 px line.
+    /// Bold "Memory" and a caption's brackets reach past the grown 13 px line.
     #[test]
     fn tiles_keep_their_ink_at_every_text_size_and_scale() {
         use crate::theme::text_px;
@@ -1305,8 +1286,6 @@ mod tests {
         }
     }
 
-    /// A 64 px picture in a 200% row is centred down it and the title starts 9 px past it; a
-    /// 16 px one keeps the 32 px slot.
     #[test]
     fn a_grown_picture_widens_its_slot() {
         use crate::theme::Color;
@@ -1391,8 +1370,6 @@ mod tests {
         assert!(inked, "the title is drawn in hilight_text");
     }
 
-    /// Under Glass, light and dark, a selected tile stands in the list's item box 1 px in from
-    /// the row's sides with its text in the window's ink, and nothing takes the highlight.
     #[test]
     fn a_glass_selected_tile_stands_in_the_item_box() {
         use crate::glass::{Mode, Settings};
@@ -1461,8 +1438,6 @@ mod tests {
         crate::pins::check("controls/tilelist_glass", &got);
     }
 
-    /// The selected row wears the dotted ring only while the host says the list holds the
-    /// keyboard: in the highlight's text ink in Classic, in the window's ink in the item box.
     #[test]
     fn the_focus_ring_rings_the_selected_row_only_while_set() {
         use crate::interface::Interface;
