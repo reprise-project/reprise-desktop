@@ -92,27 +92,35 @@ pub fn save<T: Serialize>(path: &Path, state: &T) {
 /// changes. A missing, empty or unreadable file gets all of `state`. False when nothing was
 /// written.
 pub fn save_changes<T: Serialize + DeserializeOwned>(path: &Path, base: &T, state: &T) -> bool {
-    let written = (|| {
-        let base = toml::Table::try_from(base).map_err(std::io::Error::other)?;
-        let ours = toml::Table::try_from(state).map_err(std::io::Error::other)?;
-        crate::edit_or_reset(path, |text| {
-            if let Ok(mut disk) = text.parse::<toml::Table>()
-                && !text.trim().is_empty()
-            {
-                merge(&mut disk, &base, &ours);
-                let merged = toml::to_string(&disk)?;
-                if toml::from_str::<T>(&merged).is_ok() {
-                    return Ok(merged);
-                }
-            }
-            toml::to_string(&ours)
-        })?
-        .map_err(std::io::Error::other)
-    })();
+    let written = try_save_changes(path, base, state);
     if let Err(e) = &written {
         log::warn!("{}: could not write the state: {e}", path.display());
     }
     written.is_ok()
+}
+
+/// [`save_changes`] for a caller that tells why nothing was written.
+pub fn try_save_changes<T: Serialize + DeserializeOwned>(
+    path: &Path,
+    base: &T,
+    state: &T,
+) -> std::io::Result<()> {
+    let base = toml::Table::try_from(base).map_err(std::io::Error::other)?;
+    let ours = toml::Table::try_from(state).map_err(std::io::Error::other)?;
+    crate::edit_or_reset(path, |text| {
+        if let Ok(mut disk) = text.parse::<toml::Table>()
+            && !text.trim().is_empty()
+        {
+            merge(&mut disk, &base, &ours);
+            let merged = toml::to_string(&disk)?;
+            if toml::from_str::<T>(&merged).is_ok() {
+                return Ok(merged);
+            }
+        }
+        toml::to_string(&ours)
+    })?
+    .map_err(std::io::Error::other)?;
+    Ok(())
 }
 
 fn merge(disk: &mut toml::Table, base: &toml::Table, ours: &toml::Table) {

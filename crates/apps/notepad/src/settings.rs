@@ -110,8 +110,13 @@ pub(crate) fn load(path: &Path) -> Settings {
 }
 
 /// Writes what changed since `saved`, what this process last read or wrote, which then moves on.
-pub(crate) fn save(path: &Path, saved: &mut Settings, s: &Settings) {
-    if repriseconf::statefile::save_changes(path, saved, s) {
-        *saved = s.clone();
+/// A file that does not read is kept beside the new one; without that copy nothing is written.
+pub(crate) fn save(path: &Path, saved: &mut Settings, s: &Settings) -> std::io::Result<()> {
+    let reads = |bytes: Vec<u8>| toml::from_slice::<Settings>(&bytes).is_ok();
+    if !std::fs::read(path).map_or(true, reads) {
+        repriseconf::keep_bad(path)?;
     }
+    repriseconf::statefile::try_save_changes(path, saved, s)?;
+    *saved = s.clone();
+    Ok(())
 }

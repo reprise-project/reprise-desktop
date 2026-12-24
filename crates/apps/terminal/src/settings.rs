@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use reprisekit::{ioerr, tr};
 use serde::{Deserialize, Serialize};
 
 pub const SCROLLBACK_MAX: usize = 100_000;
@@ -30,7 +31,7 @@ pub enum TabPosition {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Empty runs the login shell from the password database.
+    /// Empty runs `$SHELL`, else the password database's shell.
     pub shell: String,
     /// Takes effect for windows opened after a change.
     pub tab_position: TabPosition,
@@ -89,46 +90,111 @@ pub fn path() -> PathBuf {
         .join("terminal.toml")
 }
 
-/// The defaults when it is missing; an error when it cannot be read or does not parse.
-pub fn try_load(path: &Path) -> Result<Settings, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str::<toml::Table>(&text)
-            .map_err(|e| e.to_string())
-            .and_then(upgraded)
-            .and_then(|t| t.try_into::<Settings>().map_err(|e| e.to_string()))
-            .map(|s| Settings {
-                scrollback: s.scrollback.min(SCROLLBACK_MAX),
-                ..s
-            }),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
-        Err(e) => Err(e.to_string()),
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Loaded {
+    pub settings: Settings,
+    /// The keys whose values do not read, which take their defaults.
+    pub dropped: Vec<String>,
+}
+
+impl Loaded {
+    /// The settings, with `live` for the values that do not read.
+    pub fn over(&self, live: &Settings) -> Settings {
+        let key = |k: &String| match k.as_str() {
+            SIZE_PX => "size".to_owned(),
+            k => k.to_owned(),
+        };
+        overlay(
+            &self.settings,
+            live,
+            &self.dropped.iter().map(key).collect(),
+        )
     }
 }
 
-/// Takes an older file's `size_px` as the nearest size in points, unless it names `size` too.
-fn upgraded(mut t: toml::Table) -> Result<toml::Table, String> {
-    let Some(v) = t.remove("size_px") else {
-        return Ok(t);
+/// Why nothing of the settings file reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// It is no TOML from this line on, counted from 1.
+    Line(usize),
+    /// The system's reason, worded by [`ioerr::why`].
+    File(String),
+}
+
+/// None when it is missing.
+pub fn try_load(path: &Path) -> Result<Option<Loaded>, Unread> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(Unread::File(ioerr::why(&e))),
     };
-    let Some(px) = v.as_integer() else {
-        return Err(format!(
-            "size_px: expected a whole number of pixels, found {v}"
-        ));
-    };
-    if !t.contains_key("size") {
+    let line = |at: usize| Unread::Line(1 + bytes.iter().take(at).filter(|b| **b == b'\n').count());
+    let text = std::str::from_utf8(&bytes).map_err(|e| line(e.valid_up_to()))?;
+    let table = text
+        .parse::<toml::Table>()
+        .map_err(|e| line(e.span().map_or(0, |s| s.start)))?;
+    let mut out = Loaded::default();
+    let mut good = toml::Table::new();
+    for (key, value) in upgraded(table) {
+        let mut with = good.clone();
+        with.insert(key.clone(), value);
+        match with.clone().try_into() {
+            Ok(s) if key != SIZE_PX => (out.settings, good) = (s, with),
+            _ => out.dropped.push(key),
+        }
+    }
+    out.settings.scrollback = out.settings.scrollback.min(SCROLLBACK_MAX);
+    Ok(Some(out))
+}
+
+/// An older file's size, in pixels.
+const SIZE_PX: &str = "size_px";
+
+/// Takes [`SIZE_PX`] as the nearest size in points, unless the file names `size` too. One that is
+/// no whole number stays.
+fn upgraded(mut t: toml::Table) -> toml::Table {
+    if let Some(px) = t.get(SIZE_PX).and_then(toml::Value::as_integer) {
+        t.remove(SIZE_PX);
         let pt = (px.clamp(0, i64::from(u32::MAX)) * 72 + 48) / 96;
-        t.insert("size".into(), toml::Value::Integer(pt));
+        t.entry("size").or_insert(toml::Value::Integer(pt));
     }
-    Ok(t)
+    t
 }
 
-/// [`try_load`], with the defaults for a file that cannot be read.
+/// What a box says of a file at `path` that did not read whole.
+pub fn told(path: &Path, read: &Result<Loaded, Unread>) -> Option<String> {
+    let file = shown(path);
+    let dropped = read.as_ref().map(|l| &l.dropped);
+    let lost = match read {
+        Ok(l) if l.dropped.is_empty() => return None,
+        Ok(l) => tr!(
+            "settings-dropped",
+            file = file,
+            count = l.dropped.len() as i64,
+            keys = l.dropped.join(", ")
+        ),
+        Err(Unread::Line(n)) => tr!("settings-broken", file = file, line = *n as i64),
+        Err(Unread::File(why)) => tr!("settings-unread", file = file, why = why.clone()),
+    };
+    log::warn!("{}: not read whole: {dropped:?}", path.display());
+    let then = match read {
+        Err(Unread::File(_)) => tr!("settings-unread-then"),
+        _ => tr!("settings-kept"),
+    };
+    Some([lost, then].join("\n\n"))
+}
+
+pub fn shown(path: &Path) -> String {
+    reprisefs::names::shown_line(&path.to_string_lossy(), usize::MAX)
+}
+
+/// [`try_load`], with the defaults for what cannot be read.
 #[cfg(test)]
 pub fn load(path: &Path) -> Settings {
-    try_load(path).unwrap_or_else(|e| {
-        log::warn!("{}: {e}; running on the defaults", path.display());
-        Settings::default()
-    })
+    try_load(path)
+        .unwrap_or_default()
+        .unwrap_or_default()
+        .settings
 }
 
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
@@ -136,15 +202,59 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
     repriseconf::write_atomic(path, &text)
 }
 
+/// What was changed on the Options sheet, which may show older settings than the file now holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Change {
+    keys: BTreeSet<String>,
+    /// The settings before the change.
+    shown: Settings,
+    pub want: Settings,
+}
+
+impl Change {
+    pub fn new(shown: Settings, want: Settings) -> Change {
+        Change {
+            keys: differing(&shown, &want),
+            shown,
+            want,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    pub fn add(&mut self, later: Change) {
+        self.shown = overlay(&later.shown, &self.shown, &self.keys);
+        self.keys.extend(later.keys);
+        self.want = later.want;
+    }
+
+    pub fn onto(&self, s: &Settings) -> Settings {
+        overlay(s, &self.want, &self.keys)
+    }
+
+    /// Gives way to the values of `file` that came after it.
+    pub fn yield_to(&mut self, file: &Settings) {
+        let newer = differing(&self.shown, file);
+        self.keys.retain(|k| !newer.contains(k));
+    }
+
+    /// Whether it replaces a value of `file` that the sheet did not show.
+    pub fn hides(&self, file: &Settings) -> bool {
+        !differing(&self.shown, file).is_disjoint(&self.keys)
+    }
+}
+
 /// By their key in the settings file.
-pub fn differing(a: &Settings, b: &Settings) -> BTreeSet<String> {
+fn differing(a: &Settings, b: &Settings) -> BTreeSet<String> {
     let (a, b) = (table(a), table(b));
     let keys = a.keys().chain(b.keys());
     keys.filter(|k| a.get(*k) != b.get(*k)).cloned().collect()
 }
 
 /// `onto` with the fields named in `keys` taken from `from`.
-pub fn overlay(onto: &Settings, from: &Settings, keys: &BTreeSet<String>) -> Settings {
+fn overlay(onto: &Settings, from: &Settings, keys: &BTreeSet<String>) -> Settings {
     let (mut out, given) = (table(onto), table(from));
     for k in keys {
         match given.get(k) {
@@ -239,12 +349,27 @@ mod tests {
     }
 
     #[test]
-    fn a_size_in_pixels_that_is_not_whole_fails_to_load() {
+    fn a_value_that_does_not_read_costs_only_its_key() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("terminal.toml");
-        for px in ["13.5", "\"13\""] {
-            std::fs::write(&p, format!("size_px = {px}\n")).unwrap();
-            assert!(try_load(&p).is_err(), "size_px = {px}");
+        let profile = "[[profiles]]\nname = \"Top\"\ncommand = \"htop\"\n";
+        for (bad, keys) in [
+            ("size = 10.5", &["size"][..]),
+            ("cursor = \"beam\"\nopacity = 300", &["cursor", "opacity"]),
+            ("size_px = 13.5", &["size_px"]),
+            ("size_px = \"13\"", &["size_px"]),
+        ] {
+            std::fs::write(&p, format!("{bad}\nshell = \"/bin/zsh\"\n{profile}")).unwrap();
+            let mut l = try_load(&p).unwrap().unwrap();
+            l.dropped.sort();
+            assert_eq!(l.dropped, keys);
+            assert_eq!(l.settings.profiles.len(), 1, "{bad}");
+            let read = Settings {
+                shell: "/bin/zsh".into(),
+                profiles: l.settings.profiles.clone(),
+                ..Settings::default()
+            };
+            assert_eq!(l.settings, read, "{bad}");
         }
     }
 
@@ -285,13 +410,14 @@ mod tests {
     fn a_broken_file_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("terminal.toml");
-        assert_eq!(
-            try_load(&p),
-            Ok(Settings::default()),
-            "a missing file is the defaults"
-        );
-        std::fs::write(&p, "scrollback = 500\nsize = [").unwrap();
-        assert!(try_load(&p).is_err());
+        assert_eq!(try_load(&p), Ok(None), "a missing file is no error");
+        for text in [
+            &b"scrollback = 500\nsize = = 3\n"[..],
+            b"size = 9\nfont = \"\xe9\"\n",
+        ] {
+            std::fs::write(&p, text).unwrap();
+            assert_eq!(try_load(&p), Err(Unread::Line(2)));
+        }
         assert_eq!(
             load(&p),
             Settings::default(),

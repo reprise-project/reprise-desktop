@@ -52,6 +52,23 @@ start-failed = { $program } did not start: { $why }.
 start-login-shell = Your login shell runs instead.
 start-shell-setting = To change the shell, click Settings and open the General tab.
 
+# At the start, about the settings file. $file is its path, $keys the names of the lines it could not use.
+settings-dropped =
+    { $count ->
+        [one] The value of { $keys } in { $file } cannot be read, so Terminal uses the default for it.
+       *[other] The values of { $keys } in { $file } cannot be read, so Terminal uses the defaults for them.
+    }
+# $line is the number of the line where the file stops making sense.
+settings-broken = { $file } has a mistake on line { NUMBER($line, useGrouping: "false") }, so Terminal uses its default settings.
+# $why is one of io-why's reasons, such as "Access is denied".
+settings-unread = { $file } cannot be read, so Terminal uses its default settings: { $why }.
+# After the one above.
+settings-unread-then = Terminal leaves the file as it is, and takes the settings from it once it can be read.
+# After settings-dropped or settings-broken. .bad is the end of the copy's name: keep it as it is.
+settings-kept = Correct the file and open Terminal again, or change a setting: the file is then replaced, and a copy of it is kept with .bad after its name.
+# After OK or Apply on the Options sheet.
+settings-not-saved = Terminal cannot save the settings in { $file }: { $why }. They hold until Terminal closes.
+
 ## Options sheet
 tab-general = General
 tab-appearance = Appearance

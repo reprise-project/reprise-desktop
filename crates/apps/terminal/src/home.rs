@@ -1,8 +1,9 @@
 //! The settings and state files, read and written on a worker, since home may lie on a network
 //! mount that stopped answering. The loop waits [`WAIT`] at most.
 
-use crate::settings::{self, Settings, State};
+use crate::settings::{self, Change, Loaded, Settings, State, Unread};
 use crate::sshhosts;
+use reprisekit::ioerr;
 use reprisexdg::worker::Worker;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -16,16 +17,28 @@ pub(crate) const WAIT: Duration = if cfg!(test) {
 
 /// The settings are None when the mtime is the one last loaded or the file is missing.
 pub(crate) struct Read {
+    /// None for a file that cannot be read too: the next read tries it again, as what makes it
+    /// readable may leave its mtime alone.
     pub(crate) mtime: Option<SystemTime>,
-    pub(crate) settings: Option<Result<Settings, String>>,
+    pub(crate) settings: Option<Result<Loaded, Unread>>,
     /// [`Home::writes`] when it was asked.
     writes: u64,
+}
+
+pub(crate) enum Write {
+    /// The settings the file now holds, and its mtime.
+    Done(Settings, Option<SystemTime>),
+    /// [`Home::failed`] has the change back.
+    Failed,
+    /// Past [`WAIT`].
+    Late,
 }
 
 pub(crate) struct Home {
     worker: Worker,
     wake: Arc<OnceLock<repriseapp::Waker>>,
     late: Arc<Mutex<Option<Read>>>,
+    failed: Arc<Mutex<Vec<(Change, String)>>>,
     /// Terminal's own writes so far: a read asked before the last one is older than the settings in
     /// force.
     writes: u64,
@@ -35,8 +48,34 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// None when the file is missing or cannot be looked at.
 pub(crate) fn mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// Keeps a file that did not read whole, or loses a value the sheet did not show, beside the new
+/// one; without that copy nothing is written.
+fn written(
+    path: &Path,
+    change: &Change,
+    live: Settings,
+) -> Result<(Settings, Option<SystemTime>), String> {
+    let (settings, keep) = match settings::try_load(path) {
+        Ok(None) => (live, false),
+        Ok(Some(l)) => (
+            change.onto(&l.over(&live)),
+            !l.dropped.is_empty() || change.hides(&l.settings),
+        ),
+        Err(Unread::Line(_)) => (live, true),
+        Err(Unread::File(why)) => return Err(why),
+    };
+    let kept = match keep {
+        true => repriseconf::keep_bad(path).map(drop),
+        false => Ok(()),
+    };
+    kept.and_then(|()| settings::save(path, &settings))
+        .map_err(|e| ioerr::why(&e))?;
+    Ok((settings, mtime(path)))
 }
 
 impl Home {
@@ -51,6 +90,7 @@ impl Home {
             }),
             wake,
             late: Arc::default(),
+            failed: Arc::default(),
             writes: 0,
         }
     }
@@ -69,10 +109,13 @@ impl Home {
         let late = self.late.clone();
         let read = move || {
             let mtime = mtime(&path);
-            let settings = (mtime.is_some() && mtime != loaded).then(|| settings::try_load(&path));
+            let settings = match mtime.is_some() && mtime == loaded {
+                true => Ok(None),
+                false => settings::try_load(&path),
+            };
             Read {
-                mtime,
-                settings,
+                mtime: mtime.filter(|_| !matches!(settings, Err(Unread::File(_)))),
+                settings: settings.transpose(),
                 writes,
             }
         };
@@ -90,26 +133,38 @@ impl Home {
         lock(&self.late).take().filter(|r| r.writes == self.writes)
     }
 
-    /// The file's mtime once written, None past [`WAIT`].
-    pub(crate) fn write_settings(&mut self, path: PathBuf, s: Settings) -> Option<SystemTime> {
+    /// Writes `change` onto the settings the file holds by then, or `live` when it holds none.
+    pub(crate) fn write_settings(
+        &mut self,
+        path: PathBuf,
+        change: Change,
+        live: Settings,
+    ) -> Write {
         self.writes += 1;
+        let failed = self.failed.clone();
         let write = move || {
-            if let Err(e) = settings::try_load(&path) {
-                log::warn!(
-                    "{}: replacing a file that did not load ({e})",
-                    path.display()
-                );
-            }
-            if let Err(e) = settings::save(&path, &s) {
-                log::warn!("{}: {e}", path.display());
-            }
-            mtime(&path)
+            // Another Terminal may write its change at the same moment.
+            let written = reprisefs::ops::locked_with(&path, || written(&path, &change, live))
+                .unwrap_or_else(|e| Err(ioerr::why(&e)));
+            let refused = |why| {
+                log::warn!("{}: not written: {why}", path.display());
+                lock(&failed).push((change, why));
+            };
+            written.map_err(refused).ok()
         };
-        let written = self.worker.run(WAIT, write);
-        if written.is_none() {
-            log::warn!("home does not answer; the settings are written once it does");
+        match self.worker.run(WAIT, write) {
+            Some(Some((settings, mtime))) => Write::Done(settings, mtime),
+            Some(None) => Write::Failed,
+            None => {
+                log::warn!("home does not answer; the settings are written once it does");
+                Write::Late
+            }
         }
-        written.flatten()
+    }
+
+    /// The changes that were not written, late ones too, and why.
+    pub(crate) fn failed(&self) -> Vec<(Change, String)> {
+        std::mem::take(&mut *lock(&self.failed))
     }
 
     /// None past [`WAIT`].

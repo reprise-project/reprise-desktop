@@ -11,7 +11,7 @@ use reprisekit::trackbar::{self, TrackBar};
 use reprisekit::{kit_tr, tr};
 
 use crate::schemes;
-use crate::settings::{Cursor, Profile, SCROLLBACK_MAX, Settings, TabPosition};
+use crate::settings::{Change, Cursor, Profile, SCROLLBACK_MAX, Settings, TabPosition};
 
 pub const CLIENT: (i32, i32) = (398, 317);
 pub const PROFILE_CLIENT: (i32, i32) = (300, 112);
@@ -41,8 +41,8 @@ const OPACITY_STEPS: usize = 91;
 pub enum Outcome {
     None,
     Redraw,
-    Apply(Settings),
-    ApplyAndClose(Settings),
+    Apply(Change),
+    ApplyAndClose(Change),
     Close,
 }
 
@@ -144,9 +144,9 @@ impl Options {
                 self.sheet.set_apply_enabled(self.dirty());
                 Outcome::Redraw
             }
-            propsheet::Event::Apply if self.dirty() => Outcome::Apply(self.baseline()),
+            propsheet::Event::Apply if self.dirty() => Outcome::Apply(self.change()),
             propsheet::Event::Apply => Outcome::Redraw,
-            propsheet::Event::Ok if self.dirty() => Outcome::ApplyAndClose(self.baseline()),
+            propsheet::Event::Ok if self.dirty() => Outcome::ApplyAndClose(self.change()),
             propsheet::Event::Ok | propsheet::Event::Cancel => Outcome::Close,
         }
     }
@@ -159,11 +159,11 @@ impl Options {
     }
 
     /// The fields now are the saved settings: Apply greys until the next change.
-    fn baseline(&mut self) -> Settings {
-        let s = self.settings();
-        self.applied = s.clone();
+    fn change(&mut self) -> Change {
+        let want = self.settings();
+        let shown = std::mem::replace(&mut self.applied, want.clone());
         self.sheet.set_apply_enabled(false);
-        s
+        Change::new(shown, want)
     }
 
     fn page_event(&mut self, ev: form::Event) {
@@ -753,17 +753,20 @@ mod tests {
         };
         assert_eq!(
             o.event(propsheet::Event::Apply),
-            Outcome::Apply(want.clone())
+            Outcome::Apply(Change::new(Settings::default(), want.clone()))
         );
         assert!(!o.dirty(), "the applied settings are the new baseline");
         o.sheet.pages[APPEARANCE].set_combo("scheme", 1);
         changed(&mut o, APPEARANCE, "scheme");
         assert_eq!(
             o.event(propsheet::Event::Ok),
-            Outcome::ApplyAndClose(Settings {
-                scheme: "light".into(),
-                ..want
-            })
+            Outcome::ApplyAndClose(Change::new(
+                want.clone(),
+                Settings {
+                    scheme: "light".into(),
+                    ..want
+                }
+            ))
         );
         assert_eq!(o.event(propsheet::Event::Cancel), Outcome::Close);
     }

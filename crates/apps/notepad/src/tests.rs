@@ -5048,6 +5048,55 @@ fn two_windows_keep_each_others_settings() {
 }
 
 #[test]
+fn a_settings_file_that_does_not_read_is_kept_beside_the_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notepad.toml");
+    let broken = "font = \"Courier\"\nsize = 10.5\n";
+    std::fs::write(&path, broken).unwrap();
+    let s = Settings {
+        status_bar: true,
+        ..Settings::default()
+    };
+    settings::save(&path, &mut Settings::default(), &s).unwrap();
+    assert_eq!(settings::load(&path), s);
+    let kept = std::fs::read_to_string(dir.path().join("notepad.toml.bad")).unwrap();
+    assert_eq!(kept, broken);
+}
+
+#[test]
+fn settings_that_cannot_be_saved_are_told_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notepad.toml");
+    std::fs::write(&path, "size = 10.5\n").unwrap();
+    let mut np = Notepad::new(None);
+    np.settings_path = Some(path.clone());
+    np.load_settings();
+    let mode = |m| std::fs::set_permissions(dir.path(), PermissionsExt::from_mode(m)).unwrap();
+    mode(0o500);
+    for told in [true, false] {
+        np.settings.status_bar = !np.settings.status_bar;
+        np.save_settings();
+        written(&np);
+        np.closing = told.then(|| std::time::Instant::now() + repriseapp::CLOSE_WAIT);
+        let quit = np.event(MAIN, Event::Wake, &mut ctx).quit;
+        assert!(!quit, "a close waits for the box");
+        assert_eq!(box_text(&np).is_some(), told);
+        if let Some(win) = np.asks.win() {
+            let text = box_text(&np).unwrap();
+            assert!(
+                text.starts_with("Notepad cannot save its settings in /"),
+                "{text}"
+            );
+            np.event(win, enter(), &mut ctx);
+        }
+    }
+    mode(0o700);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "size = 10.5\n");
+}
+
+#[test]
 fn page_setup_keeps_the_header_and_footer_and_a_footer_that_is_no_text_reads_as_none() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notepad.toml");
@@ -5059,7 +5108,7 @@ fn page_setup_keeps_the_header_and_footer_and_a_footer_that_is_no_text_reads_as_
         }),
         ..Settings::default()
     };
-    settings::save(&path, &mut Settings::default(), &s);
+    settings::save(&path, &mut Settings::default(), &s).unwrap();
     let page = settings::load(&path).page.unwrap();
     assert_eq!(
         (page.header.as_str(), page.footer.as_str()),
