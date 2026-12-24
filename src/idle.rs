@@ -614,9 +614,28 @@ fn config(state: &State) -> IdleConfig {
     cfg
 }
 
+/// Lifts the dim once the lock it leads to is held off, or put off past the fade's start.
+fn lift_early_dim(state: &mut State, elapsed_ms: u64, inhibited: bool) {
+    let steps = &state.idle.steps;
+    if !steps.dimming || steps.locked_fired || state.console_locked() {
+        return;
+    }
+    let after = dim_after_ms(&config(state));
+    if inhibited || after == 0 || elapsed_ms < after {
+        state.idle.steps.dimming = false;
+        if !state.idle.dim.is_empty() {
+            end_dim(state);
+            crate::wake::wait_for(state, state.scene.outputs().to_vec());
+        }
+        let idle = state.idle.steps.is_idle();
+        crate::power::hint(state, crate::power::Hint::Idle(idle));
+    }
+}
+
 pub fn arm(state: &mut State) {
     let elapsed = state.idle.since_activity.elapsed().as_millis() as u64;
     let held = inhibited(state);
+    lift_early_dim(state, elapsed, held);
     let next = state
         .idle
         .steps
@@ -714,6 +733,19 @@ pub fn config_changed(state: &mut State) {
     arm(state);
     arm_console(state);
     crate::nightlight::update(state);
+}
+
+/// An output that joins while its side's screens are off goes dark with them, before its first
+/// frame, until the next input.
+pub fn output_added(state: &mut State, output: &Output) {
+    let off = if crate::console::on_desk(state, output) {
+        state.idle.steps.screen_off
+    } else {
+        state.idle.console.off
+    };
+    if off {
+        power_outputs(state, vec![output.clone()], false);
+    }
 }
 
 pub fn outputs_changed(state: &mut State) {
@@ -1606,6 +1638,7 @@ mod tests {
     mod unlock {
         use std::time::Duration;
 
+        use crate::compositor::State;
         use crate::config::Config;
         use crate::harness::Harness;
         use crate::inputproto::InputSource;
@@ -1752,6 +1785,118 @@ mod tests {
             assert_eq!(crate::backend::output_power(&h.state, &out), Some(false));
             h.from(InputSource::Physical, crate::idle::notify_activity);
             assert_eq!(crate::backend::output_power(&h.state, &out), Some(true));
+        }
+
+        /// `DP-1` drops its link and comes back after `off` darkened the screens; its power then,
+        /// and after an input from the computer.
+        fn replugged_under(h: &mut Harness, off: fn(&mut State)) -> [Option<bool>; 2] {
+            let dp = h.head("DP-1", 1920, 1080);
+            h.state.test_power.push((dp.clone(), true));
+            h.state.set_in_layout(&dp, false);
+            off(&mut h.state);
+            h.state.set_in_layout(&dp, true);
+            assert!(h.state.scene.outputs().contains(&dp));
+            h.dispatch();
+            let returned = crate::backend::output_power(&h.state, &dp);
+            h.from(InputSource::Physical, crate::idle::notify_activity);
+            [returned, crate::backend::output_power(&h.state, &dp)]
+        }
+
+        #[test]
+        fn a_monitor_that_returns_under_screen_off_stays_dark_until_input() {
+            let mut h = locks_after_a_minute(0, 90);
+            let power = replugged_under(&mut h, crate::idle::screen_off);
+            assert_eq!(power, [Some(false), Some(true)]);
+        }
+
+        #[test]
+        fn a_monitor_that_returns_to_a_dark_console_in_lock_mode_stays_dark_until_input() {
+            let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
+            let power = replugged_under(&mut h, crate::idle::console_off);
+            assert_eq!(power, [Some(false), Some(true)]);
+        }
+    }
+
+    mod fade {
+        use std::time::Duration;
+
+        use crate::config::Config;
+        use crate::harness::Harness;
+        use crate::power::{Call, Hint, Report, capture_calls, report};
+
+        /// On battery, 5 s into the 10 s fade before the lock at 60 s; `on_mains` is the
+        /// `lock_after` of mains power.
+        fn fading(on_mains: u32) -> Harness {
+            let mut config = Config::default();
+            config.idle.lock_after = on_mains;
+            config.idle_battery.lock_after = Some(60);
+            config.idle.lock_fade = 10;
+            config.idle.blank_after = 0;
+            config.idle.screen_off_after = 0;
+            config.idle.suspend_after = 0;
+            let mut h = Harness::with_config(config);
+            h.output("eDP-1", 800, 600);
+            report(&mut h.state, Report::OnBattery(true));
+            crate::idle::setup(&mut h.state);
+            crate::idle::idle_for(&mut h.state, Duration::from_secs(55));
+            assert!(!h.state.idle.dim.is_empty(), "the desktop fades");
+            h
+        }
+
+        fn assert_lifted(h: &Harness) {
+            assert!(h.state.idle.dim.is_empty(), "the grey goes");
+            assert!(!h.state.idle.steps.dimming);
+        }
+
+        #[test]
+        fn an_inhibitor_during_the_fade_lifts_the_grey_and_the_idle_hint() {
+            let mut h = fading(600);
+            let calls = capture_calls(&mut h.state);
+            while calls.try_recv().is_ok() {}
+            h.state.idle.bus_inhibited = true;
+            crate::idle::inhibition_changed(&mut h.state);
+            assert_lifted(&h);
+            assert_eq!(calls.try_recv(), Ok(Call::Hint(Hint::Idle(false))));
+        }
+
+        #[test]
+        fn a_prompt_opened_under_the_grey_waits_for_the_picture_once_the_grey_lifts() {
+            const KEY_ESC: u32 = 1;
+            let mut h = fading(600);
+            let out = h.state.scene.outputs()[0].clone();
+            h.state.test_power.push((out.clone(), true));
+            crate::consent::tests::open_location_prompt(&mut h);
+            crate::consent::tests::arm(&mut h);
+            h.state.idle.bus_inhibited = true;
+            crate::idle::inhibition_changed(&mut h.state);
+            assert_lifted(&h);
+            assert!(crate::wake::awaits_picture(&h.state));
+            h.key(KEY_ESC, true);
+            h.key(KEY_ESC, false);
+            assert_eq!(h.state.dialogs.views.len(), 1, "no key answers it yet");
+            crate::wake::rendered(&mut h.state, &out, true, false);
+            crate::wake::presented(&mut h.state, &out);
+            h.dispatch();
+            assert!(!crate::wake::awaits_picture(&h.state));
+            h.key(KEY_ESC, true);
+            h.key(KEY_ESC, false);
+            assert_eq!(h.state.dialogs.views.len(), 1, "its arm delay starts again");
+        }
+
+        #[test]
+        fn mains_power_that_locks_later_or_never_lifts_the_grey() {
+            for on_mains in [600, 0] {
+                let mut h = fading(on_mains);
+                report(&mut h.state, Report::OnBattery(false));
+                assert_lifted(&h);
+            }
+        }
+
+        #[test]
+        fn mains_power_with_the_fade_already_due_keeps_the_grey() {
+            let mut h = fading(62);
+            report(&mut h.state, Report::OnBattery(false));
+            assert!(!h.state.idle.dim.is_empty());
         }
     }
 }

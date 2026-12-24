@@ -387,6 +387,7 @@ pub struct HeadRequest {
 impl State {
     pub fn output_added(&mut self, output: &Output) {
         let replaced = crate::standby::monitor_added(self, output);
+        crate::idle::output_added(self, output);
         self.cancel_switch_anim();
         self.close_overview();
         self.finish_window_anims();
