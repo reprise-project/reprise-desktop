@@ -211,7 +211,7 @@ impl DmabufHandler for State {
 impl SeatHandler for State {
     type KeyboardFocus = WlSurface;
     type PointerFocus = crate::xdnd::PointerFocus;
-    type TouchFocus = WlSurface;
+    type TouchFocus = crate::xdnd::PointerFocus;
 
     fn seat_state(&mut self) -> &mut SeatState<State> {
         &mut self.seat_state

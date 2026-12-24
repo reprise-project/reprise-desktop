@@ -39,6 +39,7 @@ use crate::{
     popups::Popup,
     power::is_internal_output,
     window::WindowId,
+    xdnd::PointerFocus,
 };
 
 /// The touchscreens and where each finger that is down went.
@@ -142,10 +143,10 @@ impl TouchGrab<State> for EachFinger {
         &mut self,
         data: &mut State,
         handle: &mut TouchInnerHandle<'_, State>,
-        focus: Option<(WlSurface, Point<f64, Logical>)>,
+        focus: Option<(PointerFocus, Point<f64, Logical>)>,
         event: &DownEvent,
     ) {
-        let to = focus.as_ref().and_then(|(s, _)| s.client());
+        let to = (focus.as_ref()).and_then(|(f, _)| f.surface()?.client());
         data.pressed_into(to.as_ref());
         handle.down(data, focus.clone(), event);
         (data.last_press).heard(to.map(|c| c.id()), event.serial);
@@ -165,7 +166,7 @@ impl TouchGrab<State> for EachFinger {
         &mut self,
         data: &mut State,
         handle: &mut TouchInnerHandle<'_, State>,
-        focus: Option<(WlSurface, Point<f64, Logical>)>,
+        focus: Option<(PointerFocus, Point<f64, Logical>)>,
         event: &MotionEvent,
     ) {
         handle.motion(data, focus, event);
@@ -207,17 +208,17 @@ impl TouchGrab<State> for EachFinger {
 /// The implicit grab of the first finger down: its serial and start data
 /// let that finger's client start a drag or a move. Ends when that finger
 /// lifts or the clients' touch is cancelled.
-struct FirstFinger(EachFinger);
+pub(crate) struct FirstFinger(EachFinger);
 
 impl TouchGrab<State> for FirstFinger {
     fn down(
         &mut self,
         data: &mut State,
         handle: &mut TouchInnerHandle<'_, State>,
-        focus: Option<(WlSurface, Point<f64, Logical>)>,
+        focus: Option<(PointerFocus, Point<f64, Logical>)>,
         event: &DownEvent,
     ) {
-        let to = focus.as_ref().and_then(|(s, _)| s.client());
+        let to = (focus.as_ref()).and_then(|(f, _)| f.surface()?.client());
         data.pressed_into(to.as_ref());
         (data.last_press).heard(to.map(|c| c.id()), event.serial);
         handle.down(data, focus, event);
@@ -234,7 +235,7 @@ impl TouchGrab<State> for FirstFinger {
         &mut self,
         data: &mut State,
         handle: &mut TouchInnerHandle<'_, State>,
-        focus: Option<(WlSurface, Point<f64, Logical>)>,
+        focus: Option<(PointerFocus, Point<f64, Logical>)>,
         event: &MotionEvent,
     ) {
         handle.motion(data, focus, event);
@@ -403,8 +404,8 @@ impl State {
         let Some(start) = touch.grab_start_data().filter(|_| touch.has_grab(serial)) else {
             return false;
         };
-        let theirs =
-            (start.focus.as_ref()).is_some_and(|(f, _)| f.id().same_client_as(&surface.id()));
+        let theirs = (start.focus.as_ref().and_then(|(f, _)| f.surface()))
+            .is_some_and(|f| f.id().same_client_as(&surface.id()));
         if !theirs || self.console_locked() || self.inputproto.gated() {
             return false;
         }
@@ -444,7 +445,7 @@ impl State {
             .map(|&(_, r)| r)
     }
 
-    fn accepts_touch(&self, surface: &WlSurface) -> bool {
+    pub(crate) fn accepts_touch(&self, surface: &WlSurface) -> bool {
         let Some(touch) = self.seat.get_touch() else {
             return false;
         };
@@ -499,7 +500,7 @@ impl State {
                     let heard = self.drag_finger().is_none();
                     touch.down(
                         self,
-                        Some((surface, origin)),
+                        Some((surface.into(), origin)),
                         &DownEvent {
                             slot,
                             location: pos,
@@ -549,22 +550,8 @@ impl State {
                 {
                     *r = Route::Client { at: pos };
                 }
-                if self.drag_touch_motion(slot, pos, Event::time(ev)) {
-                    return;
-                }
-                let Some(touch) = self.seat.get_touch() else {
-                    return;
-                };
-                touch.motion(
-                    self,
-                    None,
-                    &MotionEvent {
-                        slot,
-                        location: pos,
-                        time: Event::time(ev),
-                    },
-                );
-                self.devices.touch.frame_due = true;
+                let heard = self.client_touch_motion(slot, pos, Event::time(ev));
+                self.devices.touch.frame_due |= heard;
             }
             Some(Route::Pointer) => {
                 let pos = self.touch_point(ev);
@@ -593,10 +580,14 @@ impl State {
             return;
         };
         match points.remove(i).1 {
-            Route::Client { .. } => {
+            Route::Client { at } => {
                 if self.drag_finger() == Some(slot) {
                     self.drag_refocus_before_drop(time);
                 }
+                // An X11 program drops at its button's release, which it hears before the drag's
+                // end takes the window it drops on away.
+                self.x11_drag_pointer(slot, at, time);
+                self.x11_drag_release(slot, at, time);
                 if let Some(touch) = self.seat.get_touch() {
                     touch.up(
                         self,
@@ -667,6 +658,7 @@ impl State {
             })
             .collect();
         for &(slot, at) in &clients {
+            let at = self.x11_drag_aside(slot, time).unwrap_or(at);
             touch.motion(
                 self,
                 None,
@@ -678,6 +670,9 @@ impl State {
             );
         }
         touch.cancel(self);
+        for &(slot, at) in &clients {
+            self.x11_drag_release(slot, at, time);
+        }
         self.devices.touch.frame_due = false;
         for (_, r) in self.devices.touch.points.iter_mut() {
             if matches!(r, Route::Client { .. }) {

@@ -11,12 +11,12 @@ use std::{
 };
 
 use smithay::{
-    backend::input::{InputTime, TouchSlot},
+    backend::input::{ButtonState, InputTime, TouchSlot},
     desktop::PopupGrab,
     input::{
         Seat,
         dnd::{DnDGrab, DndAction, DndGrabHandler, DndTarget, GrabType, Source, SourceMetadata},
-        pointer::{CursorImageStatus, Focus, GrabStartData, MotionEvent},
+        pointer::{ButtonEvent, CursorImageStatus, Focus, GrabStartData, MotionEvent},
         touch::{GrabStartData as TouchStartData, MotionEvent as TouchMotion},
     },
     reexports::{
@@ -567,6 +567,12 @@ impl Source for DragSource {
 #[derive(Default)]
 pub struct Dnd {
     drag: Option<Drag>,
+    /// The finger whose motion the seat's touch is handling, and its point, while an X11
+    /// program's drag it holds waits for its first target.
+    x11_finger: Option<(TouchSlot, Point<f64, Logical>)>,
+    /// The finger of an X11 program's drag the pointer's left button is held for
+    /// (`x11_drag_pointer`).
+    x11_press: Option<TouchSlot>,
     /// A popup's grab asked for during the drag, or the menu's a drag out
     /// of it took, set again once it ends.
     held_popup: crate::popupgrab::Held<PopupGrab<State>>,
@@ -680,7 +686,7 @@ impl WaylandDndGrabHandler for State {
                 _ => {}
             },
             GrabType::Touch => match seat.get_touch().and_then(|t| t.grab_start_data()) {
-                Some(start) if ok(start.focus.as_ref().map(|(f, _)| f)) => {
+                Some(start) if ok(start.focus.as_ref().and_then(|(f, _)| f.surface())) => {
                     return self.start_touch_drag(source, icon, start, serial);
                 }
                 _ => {}
@@ -735,16 +741,15 @@ impl State {
         self.dnd.drag.as_ref().is_some_and(|d| d.source.is_x11())
     }
 
-    /// The X11 window manager's grab carries an X11 program's drag of
-    /// `source` (`xdnd`): Reprise takes it up as its own. This runs in
-    /// the grab, under the pointer's lock, so the action is asked for
-    /// from an idle.
+    /// Runs in the window manager's grab, under the pointer's or the touch's lock, so the action
+    /// is asked for from an idle.
     pub(crate) fn x11_drag_started(&mut self, source: DragSource) -> DragSource {
         log::debug!(
             "an X11 program's drag offers {:?}",
             source.metadata().map(|m| m.mime_types)
         );
-        self.begin_drag(source.clone(), None, BTN_LEFT, None, None);
+        let finger = self.dnd.x11_finger;
+        self.begin_drag(source.clone(), None, BTN_LEFT, finger, None);
         self.key_input.chord.spoil();
         crate::tooltip::hide(self);
         self.handle.insert_idle(|state| state.set_drag_action());
@@ -831,7 +836,8 @@ impl State {
         };
         let at = self.client_finger_at(start.slot);
         let finger = (start.slot, at.unwrap_or(start.location));
-        let pressed_in = self.drag_window(start.focus.as_ref().map(|(f, _)| f), serial);
+        let pressed_in =
+            self.drag_window(start.focus.as_ref().and_then(|(f, _)| f.surface()), serial);
         let grab = DnDGrab::new_touch(&self.dh, start, source.clone(), self.seat.clone());
         self.begin_drag(source, icon, BTN_LEFT, Some(finger), pressed_in);
         touch.set_grab(self, grab, serial);
@@ -949,7 +955,7 @@ impl State {
         if let Some(touch) = self.seat.get_touch() {
             touch.motion(
                 self,
-                focus,
+                focus.map(|(s, origin)| (s.into(), origin)),
                 &TouchMotion {
                     slot,
                     location: pos,
@@ -961,6 +967,161 @@ impl State {
         self.place_drag_icon(pos);
         self.carry_to(pos);
         true
+    }
+
+    /// The surface finger `slot` landed on and its origin, while the finger holds an X11 program's
+    /// drag, taken up by Reprise ([`Self::x11_drag_started`]) or not.
+    fn x11_drag_from(&self, slot: TouchSlot) -> Option<(PointerFocus, Point<f64, Logical>)> {
+        if self.drag_running() && !self.x11_drag_running() {
+            return None;
+        }
+        (self.seat.get_touch()?)
+            .with_grab(|_, g| {
+                (g.start_data().slot == slot && !g.is::<crate::touch::FirstFinger>())
+                    .then(|| g.start_data().focus.clone())
+            })
+            .flatten()?
+    }
+
+    /// Offers an X11 program's drag that Reprise has not taken up to the surface under the
+    /// finger, which starts it here. Returns whether the touch's frame is still due.
+    pub(crate) fn client_touch_motion(
+        &mut self,
+        slot: TouchSlot,
+        pos: Point<f64, Logical>,
+        time: InputTime,
+    ) -> bool {
+        self.x11_drag_pointer(slot, pos, time);
+        if self.drag_touch_motion(slot, pos, time) {
+            return false;
+        }
+        let Some(touch) = self.seat.get_touch() else {
+            return false;
+        };
+        let x11 = self.x11_drag_from(slot).is_some();
+        let focus = x11
+            .then(|| self.drag_focus(&self.scene_hit(pos), pos))
+            .flatten();
+        self.dnd.x11_finger = x11.then_some((slot, pos));
+        touch.motion(
+            self,
+            focus.map(|(s, origin)| (s.into(), origin)),
+            &TouchMotion {
+                slot,
+                location: pos,
+                time,
+            },
+        );
+        self.dnd.x11_finger = None;
+        true
+    }
+
+    /// GTK follows its own drag by the pointer alone, also one a finger began: the pointer goes
+    /// with the finger, its left button held on the surface the finger landed on.
+    pub(crate) fn x11_drag_pointer(
+        &mut self,
+        slot: TouchSlot,
+        pos: Point<f64, Logical>,
+        time: InputTime,
+    ) {
+        let (Some(pointer), Some(from)) = (self.seat.get_pointer(), self.x11_drag_from(slot))
+        else {
+            return;
+        };
+        let pressed = self.dnd.x11_press == Some(slot);
+        if !pressed && pointer.is_grabbed() {
+            return;
+        }
+        pointer.motion(
+            self,
+            Some(from),
+            &MotionEvent {
+                location: pos,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+        if !pressed {
+            self.dnd.x11_press = Some(slot);
+            self.x11_drag_button(ButtonState::Pressed, time);
+        }
+        pointer.frame(self);
+        self.redraw_pointer();
+    }
+
+    /// Finger `slot`, last at `at`, went: the button [`Self::x11_drag_pointer`] holds for it comes
+    /// up, which ends the X11 program's side of its drag.
+    pub(crate) fn x11_drag_release(
+        &mut self,
+        slot: TouchSlot,
+        at: Point<f64, Logical>,
+        time: InputTime,
+    ) {
+        if self.dnd.x11_press.take_if(|s| *s == slot).is_none() {
+            return;
+        }
+        self.x11_drag_button(ButtonState::Released, time);
+        if let Some(pointer) = self.seat.get_pointer() {
+            pointer.frame(self);
+        }
+        self.handle.insert_idle(move |state| {
+            state.repoint(at, InputTime::now());
+            state.redraw_pointer();
+        });
+    }
+
+    /// An X11 program takes a cancelled finger for a lifted one and drops on the X11 window under
+    /// it: pointer and finger first go to the returned point. None where X11 windows cover all.
+    pub(crate) fn x11_drag_aside(
+        &mut self,
+        slot: TouchSlot,
+        time: InputTime,
+    ) -> Option<Point<f64, Logical>> {
+        self.dnd.x11_press.filter(|s| *s == slot)?;
+        let location = self.beside_x11_windows()?;
+        let serial = SERIAL_COUNTER.next_serial();
+        let to = MotionEvent {
+            location,
+            serial,
+            time,
+        };
+        self.seat.get_pointer()?.motion(self, None, &to);
+        Some(location)
+    }
+
+    /// The left button is down for the finger of an X11 program's drag, not for a mouse.
+    pub(crate) fn finger_holds_left(&self) -> bool {
+        self.dnd.x11_press.is_some()
+    }
+
+    fn beside_x11_windows(&self) -> Option<Point<f64, Logical>> {
+        let x11: Vec<_> = (self.windows.iter())
+            .filter(|w| w.mapped && !w.hidden() && w.x11().is_some())
+            .map(|w| w.frame_rect())
+            .collect();
+        (self.scene.outputs().iter())
+            .filter_map(reprisescene::output_rect)
+            .flat_map(|o| {
+                let (l, t) = (o.loc.x, o.loc.y);
+                let (r, b) = (l + o.size.w - 1, t + o.size.h - 1);
+                [(l, b), (r, b), (l, t), (r, t)]
+            })
+            .find(|&(x, y)| !x11.iter().any(|f| f.contains(x, y)))
+            .map(|(x, y)| (f64::from(x), f64::from(y)).into())
+    }
+
+    fn x11_drag_button(&mut self, state: ButtonState, time: InputTime) {
+        if let Some(pointer) = self.seat.get_pointer() {
+            pointer.button(
+                self,
+                &ButtonEvent {
+                    button: BTN_LEFT,
+                    state,
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time,
+                },
+            );
+        }
     }
 
     /// The pointer moved to `pos` during the drag: the surface under it
@@ -1235,6 +1396,10 @@ impl State {
     }
 
     pub fn cancel_drag(&mut self) {
+        // The X11 program would drop at the button's release, so that must not wait for the lift.
+        if self.finger_holds_left() {
+            self.cancel_client_touch(InputTime::now());
+        }
         let Some(d) = self.dnd.drag.as_ref() else {
             return;
         };
