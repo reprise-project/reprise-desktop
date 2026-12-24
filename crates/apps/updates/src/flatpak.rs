@@ -5,11 +5,12 @@ use reprisefs::software::Installation;
 use reprisekit::tr;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
-use std::io;
+use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
@@ -853,6 +854,17 @@ fn update_args<'a>(flag: &'a str, refs: &'a [String]) -> Vec<&'a str> {
     let mut args = vec!["update", flag];
     args.extend(refs.iter().map(String::as_str));
     args
+}
+
+/// On a thread of its own, so a chatty child never fills the pipe while its stdout is read.
+pub fn drain_stderr(child: &mut Child) -> Option<JoinHandle<String>> {
+    child.stderr.take().map(|mut e| {
+        std::thread::spawn(move || {
+            let mut s = Vec::new();
+            let _ = e.read_to_end(&mut s);
+            String::from_utf8_lossy(&s).into_owned()
+        })
+    })
 }
 
 /// Opened before the child is reaped, so a signal sent after it is gone fails instead of reaching a

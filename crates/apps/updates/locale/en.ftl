@@ -194,8 +194,9 @@ installer-note-removes =
         [one] 1 package
        *[other] { NUMBER($count, useGrouping: "false") } packages
     }: { $list }.
-installer-note-also-removes =
-    { $added } It removes { $count ->
+# { $removes } is installer-note-removes.
+installer-note-removes-also =
+    { $removes } It also installs or updates { $count ->
         [one] 1 package
        *[other] { NUMBER($count, useGrouping: "false") } packages
     }: { $list }.

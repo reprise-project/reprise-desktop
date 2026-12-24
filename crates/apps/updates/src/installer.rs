@@ -374,23 +374,24 @@ fn also(names: &[String], verb: Verb) -> String {
     }
 }
 
-/// [`also`]'s install sentence, then "Installing it removes 1 package: foo."
+/// What goes stands before what comes along: a note too long for its room is cut at its end.
 fn install_note(t: &packagekit::Touched, native: &str) -> String {
-    let added = also(&names(&t.added, native), Verb::Install);
+    let added = names(&t.added, native);
     if t.removed.is_empty() {
-        return added;
+        return also(&added, Verb::Install);
     }
     let (n, list) = named(&names(&t.removed, native));
+    let removes = tr!("installer-note-removes", count = n, list = list);
     if added.is_empty() {
-        tr!("installer-note-removes", count = n, list = list)
-    } else {
-        tr!(
-            "installer-note-also-removes",
-            added = added,
-            count = n,
-            list = list
-        )
+        return removes;
     }
+    let (n, list) = named(&added);
+    tr!(
+        "installer-note-removes-also",
+        removes = removes,
+        count = n,
+        list = list
+    )
 }
 
 fn pk_text(e: packagekit::Error, verb: Verb) -> String {
@@ -2603,9 +2604,25 @@ mod tests {
         );
         assert_eq!(
             install_note(&touched(&["libbar"], &["foo", "baz"]), "amd64"),
-            "Installing it also installs or updates 1 package: libbar. It removes 2 packages: \
-             baz, foo."
+            "Installing it removes 2 packages: baz, foo. It also installs or updates 1 package: \
+             libbar."
         );
+        let long = |i: usize| format!("libqt6webenginewidgets{i}-plugins-base");
+        let long: Vec<String> = (0..8).map(long).collect();
+        let long: Vec<&str> = long.iter().map(String::as_str).collect();
+        let mut app = Installer::new(Target::Install("/d/x.deb".into()));
+        app.worker_msg(Msg::Found(Box::new(Found {
+            note: install_note(&touched(&long, &["foo"]), "amd64"),
+            ready: true,
+            ..Found::default()
+        })));
+        let form = app.form(&test_ctx(100)).clone();
+        let note = &form.item("note").unwrap().control;
+        let reprisekit::controls::form::Control::Lines(lines) = note else {
+            panic!("{note:?}");
+        };
+        assert!(lines.last().unwrap().ends_with("..."), "cut: {lines:?}");
+        assert!(lines.join(" ").contains("removes 1 package: foo."));
         let mut found = Found::default();
         let plan = file_plan(
             &touched(&[], &["foo"]),
