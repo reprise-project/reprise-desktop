@@ -8,6 +8,8 @@ update-kind-normal = Update
 update-kind-enhancement = Enhancement
 update-kind-low = Optional update
 update-group-packages = System packages
+# The heading where the system packages install all or none, so one check box sets them all.
+update-group-packages-together = System packages are updated together
 update-group-flatpak = Flatpak
 update-group-snap = Snaps
 update-group-firmware = Firmware

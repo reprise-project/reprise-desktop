@@ -5,8 +5,9 @@
 //! The [`ListView`] is hosted beside the form; focus runs from the list
 //! through the form's tab stops and back.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use reprisefs::sysinfo::Family;
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{self, Control, Form, Item};
@@ -20,7 +21,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::{TextUnits, Theme};
 use reprisekit::{kit_tr, tr};
 
-use crate::model::{self, Phase, Restart, Update};
+use crate::model::{self, Origin, Phase, Restart, Update};
 
 pub const CLIENT: (i32, i32) = (520, 400);
 
@@ -166,7 +167,9 @@ pub struct Window {
     pub form: Form,
     list: ListView<UpdateRows>,
     rows: Vec<Update>,
-    unchecked: BTreeSet<String>,
+    /// The keys of the updates left out, each with its origin.
+    unchecked: BTreeMap<String, Origin>,
+    family: Family,
     list_focus: bool,
     act: Outcome,
     /// Restart Now sits beside Install while a restart waits and there are updates to install.
@@ -191,7 +194,7 @@ fn button(label: &str, enabled: bool, default: bool) -> Control {
 }
 
 impl Window {
-    pub fn new(icon: Option<Canvas>) -> Window {
+    pub fn new(icon: Option<Canvas>, family: Family) -> Window {
         let items = vec![
             Item::picture("icon", ICON, icon),
             Item::new("message", Rect::default(), Control::Lines(Vec::new())),
@@ -226,7 +229,8 @@ impl Window {
                 ..ListView::default()
             },
             rows: Vec::new(),
-            unchecked: BTreeSet::new(),
+            unchecked: BTreeMap::new(),
+            family,
             brought: BTreeSet::new(),
             list_focus: true,
             act: Outcome::None,
@@ -377,7 +381,19 @@ impl Window {
     }
 
     pub fn wanted(&self, u: &Update) -> bool {
-        self.rights.covers(u) && !self.unchecked.contains(&u.key())
+        self.rights.covers(u)
+            && !self.unchecked.contains_key(&u.key())
+            && !(self.together(u.origin) && self.unchecked.values().any(|o| *o == u.origin))
+    }
+
+    /// Whether the updates of `origin` install all or none: Arch supports no partial upgrade, and
+    /// PackageKit there installs every waiting package whichever are asked for.
+    fn together(&self, origin: Origin) -> bool {
+        self.family == Family::Arch && origin == Origin::Package
+    }
+
+    fn recheck(&mut self) {
+        self.list.checks = Some(self.rows.iter().map(|u| self.wanted(u)).collect());
     }
 
     /// Check the updates with these keys.
@@ -385,8 +401,7 @@ impl Window {
         for k in keys {
             self.unchecked.remove(k);
         }
-        let checks = self.rows.iter().map(|u| self.wanted(u)).collect();
-        self.list.checks = Some(checks);
+        self.recheck();
     }
 
     #[cfg(test)]
@@ -403,7 +418,7 @@ impl Window {
         let keep = self.selected().map(Update::key);
         self.rows = updates.to_vec();
         let keys: BTreeSet<String> = self.rows.iter().map(Update::key).collect();
-        self.unchecked.retain(|k| keys.contains(k));
+        self.unchecked.retain(|k, _| keys.contains(k));
         self.list.rows = UpdateRows {
             rows: (self.rows.iter())
                 .map(|u| Row {
@@ -413,13 +428,13 @@ impl Window {
                 .collect(),
             greyed: self.rows.iter().map(|u| !self.rights.covers(u)).collect(),
         };
-        self.list.checks = Some(self.rows.iter().map(|u| self.wanted(u)).collect());
+        self.recheck();
         self.list.groups = Vec::new();
         for (i, u) in self.rows.iter().enumerate() {
             let g = u.origin.group();
             if i == 0 || self.rows[i - 1].origin.group() != g {
                 self.list.groups.push(Group {
-                    title: g.title(),
+                    title: g.title(self.family),
                     first: i,
                 });
             }
@@ -535,13 +550,21 @@ impl Window {
             .and_then(|c| c.get(i))
             .copied()
             .unwrap_or(true);
-        if let Some(u) = self.rows.get(i) {
+        let Some(origin) = self.rows.get(i).map(|u| u.origin) else {
+            return;
+        };
+        let together = self.together(origin);
+        for (at, u) in self.rows.iter().enumerate() {
+            if at != i && !(together && u.origin == origin) {
+                continue;
+            }
             if on {
                 self.unchecked.remove(&u.key());
             } else {
-                self.unchecked.insert(u.key());
+                self.unchecked.insert(u.key(), u.origin);
             }
         }
+        self.recheck();
     }
 
     fn focus_list(&mut self, on: bool) {
@@ -706,7 +729,7 @@ impl Window {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Install, Kind, Origin};
+    use crate::model::{Install, Kind};
     use reprisekit::controls::listview::Input as ListInput;
     use reprisekit::controls::listview::Rows as _;
     use reprisekit::theme::FontConfig;
@@ -827,12 +850,12 @@ mod tests {
             ]
             .into_iter()
             .map(|phase| {
-                let mut w = Window::new(None);
+                let mut w = Window::new(None, Family::Debian);
                 w.sync(&phase, &ups, false, text, forms);
                 (format!("{phase:?}"), w.form)
             })
             .chain([{
-                let mut w = Window::new(None);
+                let mut w = Window::new(None, Family::Debian);
                 w.rights = model::Rights {
                     packages: false,
                     flatpak: false,
@@ -851,7 +874,7 @@ mod tests {
     fn a_brought_row_checked_alone_leaves_install_greyed() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         let ups = [update("bash"), update("zlib")];
         w.brought = BTreeSet::from([ups[1].key()]);
         env.sync(&mut w, &Phase::Ready, &ups);
@@ -865,7 +888,7 @@ mod tests {
     fn install_is_there_only_with_checked_updates_and_nothing_running() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         env.sync(&mut w, &Phase::Ready, &[]);
         assert!(!enabled(&w, "act"));
         assert_eq!(w.event(form::Event::Default), Outcome::None);
@@ -904,7 +927,7 @@ mod tests {
     fn rows_the_account_cannot_install_are_greyed_and_install_follows_the_rest() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         w.rights = model::Rights {
             packages: false,
             flatpak: true,
@@ -953,7 +976,7 @@ mod tests {
             Phase::Installed(Restart::System),
             Phase::RestartDue(crate::restart::Due::Reprise),
         ] {
-            let mut w = Window::new(None);
+            let mut w = Window::new(None, Family::Debian);
             env.sync(&mut w, &phase, &[update("bash")]);
             assert_eq!(label(&w, "act"), "&Install");
             assert_eq!(label(&w, "restart"), "&Restart Now");
@@ -978,7 +1001,7 @@ mod tests {
     fn the_selection_follows_its_update_when_the_list_changes() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         env.sync(&mut w, &Phase::Ready, &[update("a"), update("b")]);
         w.list_key(&form::Key::Down, &cm);
         env.sync(&mut w, &Phase::Ready, &[update("b"), update("c")]);
@@ -988,7 +1011,7 @@ mod tests {
     #[test]
     fn an_empty_list_without_packagekit_is_not_called_up_to_date() {
         let env = Env::new();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         env.sync(&mut w, &Phase::Ready, &[]);
         assert_eq!(message(&w), "Your computer is up to date.");
         w.skipped.packages = true;
@@ -1006,7 +1029,7 @@ mod tests {
     fn each_source_gets_a_heading_and_an_unchecked_update_stays_unchecked() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         let ups = mixed();
         env.sync(&mut w, &Phase::Ready, &ups);
         let heads: Vec<(&str, usize)> = w
@@ -1062,10 +1085,58 @@ mod tests {
     }
 
     #[test]
+    fn on_arch_the_system_packages_are_checked_and_unchecked_together() {
+        let env = Env::new();
+        let cm = env.theme.look.controls_at_100();
+        let names =
+            |w: &Window| -> Vec<String> { w.checked().into_iter().map(|u| u.name).collect() };
+        let others = ["Editor", "Platform", "core24", "Integrated Webcam"];
+        let ups = mixed();
+        let mut w = Window::new(None, Family::Arch);
+        env.sync(&mut w, &Phase::Ready, &ups);
+        assert_eq!(
+            w.list.groups[0].title,
+            "System packages are updated together"
+        );
+        w.list_key(&form::Key::Space, &cm);
+        assert_eq!(names(&w), others);
+        assert_eq!(
+            w.list.checks,
+            Some(vec![false, false, true, true, true, true])
+        );
+
+        let mut more = ups.clone();
+        more.push(update("curl"));
+        model::sort(&mut more);
+        env.sync(&mut w, &Phase::Ready, &more);
+        assert_eq!(names(&w), others, "a package found later stays out too");
+        w.list_key(&form::Key::Down, &cm);
+        w.list_key(&form::Key::Space, &cm);
+        assert_eq!(names(&w).len(), more.len(), "any of them checks them all");
+
+        for _ in 0..2 {
+            w.list_key(&form::Key::Down, &cm);
+        }
+        w.list_key(&form::Key::Space, &cm);
+        assert_eq!(
+            names(&w),
+            [
+                "bash",
+                "curl",
+                "zlib",
+                "Platform",
+                "core24",
+                "Integrated Webcam"
+            ],
+            "a Flatpak has a box of its own"
+        );
+    }
+
+    #[test]
     fn a_row_a_picked_update_needs_is_checked_again() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         let ups = mixed();
         env.sync(&mut w, &Phase::Ready, &ups);
         let lay = listview::layout(&w.list, LIST, &cm);
@@ -1091,7 +1162,7 @@ mod tests {
         let forms = env.theme.with_text_size(150);
         let cm = forms.controls();
         assert_eq!(cm.list_row, forms.text.len(listview::ROW_H));
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         w.form.drawn_with(&forms.paint());
         w.sync(
             &Phase::Ready,
@@ -1146,7 +1217,7 @@ mod tests {
                 origin: Origin::App(Install::System),
                 ..update("Editor")
             };
-            let mut w = Window::new(None);
+            let mut w = Window::new(None, Family::Debian);
             let asked = forms.text.size(CLIENT);
             w.fit(asked, forms.text, &cm);
             w.sync(&Phase::Ready, &[snap, flatpak], false, &text, &forms);
@@ -1184,7 +1255,7 @@ mod tests {
         use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let rows = [long_version()];
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         for (i, pct) in [
             (Interface::Classic, 100),
             (Interface::Glass, 200),
@@ -1212,7 +1283,7 @@ mod tests {
         reprisekit::pins::fonts();
         let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
         let (text, cm) = (TextRenderer::load(&forms.fonts), forms.controls());
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         w.fit(forms.text.size(CLIENT), forms.text, &cm);
         let lay = listview::layout(&w.list, w.list_rect(), &cm);
         let edge = lay.header.x + lay.col_w(&w.list.columns[0]);
@@ -1246,7 +1317,7 @@ mod tests {
             let short = [466, 420].map(|h| (asked.0.min(944), h));
             for (width, height) in short.into_iter().chain([forms.text.size(LEAST)]) {
                 let at = format!("{i:?} at {pct}% in {width}x{height}");
-                let mut w = Window::new(None);
+                let mut w = Window::new(None, Family::Debian);
                 w.fit((width, height), forms.text, &cm);
                 w.sync(&Phase::Ready, &mixed(), false, &env.text, &forms);
                 let mut c = Canvas::new(width as u32, height as u32);
@@ -1262,7 +1333,7 @@ mod tests {
                 assert!(rect("check").right() < rect("restart").x, "{at}");
                 assert!(rect("check").right() < rect("programs").x, "{at}");
                 assert!(rect("programs").right() < rect("act").x, "{at}");
-                let mut due = Window::new(None);
+                let mut due = Window::new(None, Family::Debian);
                 due.fit((width, height), forms.text, &cm);
                 let phase = Phase::Installed(Restart::System);
                 due.sync(&phase, &mixed(), false, &env.text, &forms);
@@ -1320,7 +1391,7 @@ mod tests {
         let env = Env::new();
         let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
         let cm = forms.controls();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         let ups = [Update {
             current: "freedesktop-sdk-26.08.5".into(),
             version: "freedesktop-sdk-26.08.6".into(),
@@ -1355,7 +1426,7 @@ mod tests {
     fn a_dragged_column_keeps_its_share_when_the_client_narrows_and_grows_back() {
         let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
         let cm = forms.controls();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         w.fit(forms.text.size(CLIENT), forms.text, &cm);
         let lay = listview::layout(&w.list, w.list_rect(), &cm);
         let edge = lay.header.x + lay.col_w(&w.list.columns[0]);
@@ -1387,7 +1458,7 @@ mod tests {
     fn esc_puts_a_dragged_column_back_and_a_hidden_window_lets_go() {
         let forms = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Classic);
         let cm = forms.controls();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         w.fit(forms.text.size(CLIENT), forms.text, &cm);
         let lay = listview::layout(&w.list, w.list_rect(), &cm);
         let edge = lay.header.x + lay.col_w(&w.list.columns[0]);
@@ -1420,7 +1491,7 @@ mod tests {
             .with_text_size(200);
         let cm = forms.controls();
         let asked = forms.text.size(CLIENT);
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         w.fit(asked, forms.text, &cm);
         let ups = mixed();
         w.sync(&Phase::Ready, &ups, false, &env.text, &forms);
@@ -1442,7 +1513,7 @@ mod tests {
     fn tab_runs_from_the_list_through_the_buttons_and_back() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         env.sync(&mut w, &Phase::Ready, &[update("a")]);
         assert!(w.list_focus);
         w.list_key(&form::Key::Tab { back: false }, &cm);
@@ -1459,7 +1530,7 @@ mod tests {
     fn the_grouped_list_draws_its_headings_and_boxes() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         let ups = mixed();
         let phase = Phase::Installing {
             fraction: Some(0.5),
@@ -1515,7 +1586,7 @@ mod tests {
             doing: "Updating Editor".into(),
             request: None,
         };
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         env.sync(&mut w, &phase, &ups);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         w.draw(&mut c, &env.text, &env.theme, &env.theme, &phase);
@@ -1525,7 +1596,7 @@ mod tests {
     #[test]
     fn a_message_cut_to_its_lines_keeps_the_language_of_its_whole_text() {
         let env = Env::new();
-        let mut w = Window::new(None);
+        let mut w = Window::new(None, Family::Debian);
         let failed = format!("漢字 {}の", "word ".repeat(100));
         env.sync(&mut w, &Phase::Failed(failed), &[]);
         assert!(

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
 
 use reprisefs::flatpak::Added;
+use reprisefs::sysinfo::Family;
 use reprisekit::tr;
 
 use crate::restart::Due;
@@ -98,8 +99,10 @@ pub enum Group {
 }
 
 impl Group {
-    pub fn title(self) -> String {
+    /// The list's heading on a system of `family`.
+    pub fn title(self, family: Family) -> String {
         match self {
+            Group::Packages if family == Family::Arch => tr!("update-group-packages-together"),
             Group::Packages => tr!("update-group-packages"),
             Group::Flatpak => tr!("update-group-flatpak"),
             Group::Snap => tr!("update-group-snap"),
