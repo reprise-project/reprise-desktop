@@ -982,6 +982,8 @@ eject-held = Part of this drive is in use as swap space or by an LVM or RAID vol
 eject-not-stopped = Its volumes were unmounted, but the drive could not be stopped and may still be in use.
 eject-not-stopped-late = Its volumes were unmounted, but the password prompt for stopping the drive was open too long. The drive may still be in use.
 eject-not-stopped-unsure = Its volumes were unmounted, but no answer came about stopping the drive, so data may still be written to it. Do not unplug it. Eject it again in a while.
+# The drive was pulled out while its last data was still being written.
+eject-cut-short = The drive was removed while data was still being written to it. Files on it may be incomplete or damaged.
 eject-late = The password prompt was open too long, so '{ $volume }' was not ejected. Try again.
 eject-unsure = No answer came, so data may still be written to '{ $volume }'. Do not unplug it. Eject it again in a while.
 # The same for a volume of a disk image, which is only read.
