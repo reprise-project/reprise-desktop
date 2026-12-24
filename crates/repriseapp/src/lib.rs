@@ -152,7 +152,7 @@ pub use clipboard::{
     fake_clipboard_image, fake_clipboard_text,
 };
 pub use ctx::{Ctx, ERROR_ICON, INFO_ICON, Poster, QUESTION_ICON, WARNING_ICON, Waker};
-pub use deliver::{TICK_MS, fake_focus_cues, focus_cues};
+pub use deliver::{TICK_MS, fake_focus_cues, focus_cues, reaches};
 pub use dnd::{Accept, Actions, DragAction, DragOut, DropKind, Dropped, Offered, Staged, Uri};
 pub use event::{
     BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, DropId, Event, FinePoint, KeyInput, Mods, PointerInput,

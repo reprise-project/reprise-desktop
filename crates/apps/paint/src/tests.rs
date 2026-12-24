@@ -45,6 +45,16 @@ pub(crate) fn release(x: i32, y: i32, button: u32) -> Event {
     })
 }
 
+/// The main window's close box, which the host keeps from Paint under a modal child.
+pub(crate) fn press_close(p: &mut Paint, ctx: &mut Ctx) -> Reply {
+    assert!(close_reaches(p), "a modal child covers the main window");
+    p.event(MAIN, Event::CloseRequest, ctx)
+}
+
+pub(crate) fn close_reaches(p: &Paint) -> bool {
+    repriseapp::reaches(p, MAIN, &Event::CloseRequest)
+}
+
 fn alt(ch: char) -> Event {
     Event::Key(KeyInput {
         sym: ch as u32,
@@ -677,7 +687,7 @@ fn with_fake_helper(dir: &Path, body: &str) -> Paint {
     p
 }
 
-fn prompt_text(p: &Paint) -> Option<String> {
+pub(crate) fn prompt_text(p: &Paint) -> Option<String> {
     p.prompt.up().map(|(b, _)| b.fields.text.clone())
 }
 
@@ -1749,12 +1759,13 @@ fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.encoder = |_, how, _| Ok(format!("{how:?}").into_bytes().into());
+    p.wait = std::time::Duration::ZERO;
     p.doc.dirty = true;
     p.saveas_dialog();
     p.saveas.as_mut().unwrap().set_filter(2);
     p.saveas_driven(Driven::Picked(dir.path().join("cat")));
-    assert!(p.encoding.is_some(), "a JPEG XL encodes on a worker");
-    land_encode(&mut p, &mut ctx);
+    assert!(p.saving.is_some(), "a JPEG XL encodes on a worker");
+    land_save(&mut p, &mut ctx);
     let jxl = dir.path().join("cat.jxl");
     assert_eq!(p.path.as_deref(), Some(jxl.as_path()));
     assert_eq!(
@@ -1765,15 +1776,15 @@ fn save_as_offers_png_jpeg_jpeg_xl_and_bmp_in_that_order() {
     assert!(p.saveas.is_none() && !p.doc.dirty);
 }
 
-/// Wakes `p` until the JPEG XL encode lands; the reply of that wake.
-fn land_encode(p: &mut Paint, ctx: &mut Ctx) -> Reply {
+/// Wakes `p` until its save lands; the reply of that wake.
+fn land_save(p: &mut Paint, ctx: &mut Ctx) -> Reply {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let reply = p.event(MAIN, Event::Wake, ctx);
-        if p.encoding.is_none() {
+        if p.saving.is_none() {
             return reply;
         }
-        assert!(std::time::Instant::now() < until, "the encode ends");
+        assert!(std::time::Instant::now() < until, "the save ends");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
@@ -1784,12 +1795,13 @@ fn a_jxl_save_refuses_input_until_it_lands_then_acts_on_a_close_box_pressed_mean
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.encoder = |_, _, _| Ok(b"jxl".to_vec().into());
+    p.wait = std::time::Duration::ZERO;
     pick(&mut p, &mut ctx, Tool::Pencil);
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
     let jxl = dir.path().join("cat.jxl");
     p.path = Some(jxl.clone());
     p.save();
-    assert!(p.encoding.is_some());
+    assert!(p.saving.is_some());
     let l = p.lay(&ctx);
     let (bar, _) = p.status(&l, &ctx).expect("the status bar");
     assert_eq!(bar.panels[0].text, "Saving the picture...");
@@ -1797,9 +1809,9 @@ fn a_jxl_save_refuses_input_until_it_lands_then_acts_on_a_close_box_pressed_mean
     let before = p.doc.img.clone();
     drag(&mut p, &mut ctx, (1, 3), (6, 3), BTN_LEFT);
     assert_eq!(p.doc.img, before, "no drawing while the save runs");
-    assert!(!p.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+    assert!(!press_close(&mut p, &mut ctx).quit);
 
-    let reply = land_encode(&mut p, &mut ctx);
+    let reply = land_save(&mut p, &mut ctx);
     assert_eq!(std::fs::read(&jxl).unwrap(), b"jxl");
     assert!(!p.doc.dirty);
     assert!(
@@ -1814,11 +1826,15 @@ fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.encoder = |_, _, _| panic!("the codec broke");
+    p.wait = std::time::Duration::ZERO;
     let jxl = dir.path().join("cat.jxl");
     p.path = Some(jxl.clone());
-    p.doc.dirty = true;
+    pick(&mut p, &mut ctx, Tool::Pencil);
+    let (x, y) = at(&p, &p.lay(&ctx), 3, 3);
+    p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
     p.save();
-    let reply = land_encode(&mut p, &mut ctx);
+    p.event(MAIN, release(x, y, BTN_LEFT), &mut ctx);
+    let reply = land_save(&mut p, &mut ctx);
     assert!(!reply.quit);
     assert_eq!(
         prompt_text(&p),
@@ -1830,29 +1846,59 @@ fn a_jxl_encoder_that_panics_fails_the_save_and_paint_takes_input_again() {
     assert!(p.doc.dirty && !jxl.exists());
     p.prompt.close();
     let before = p.doc.img.clone();
-    pick(&mut p, &mut ctx, Tool::Pencil);
     drag(&mut p, &mut ctx, (1, 1), (6, 1), BTN_LEFT);
     assert_ne!(p.doc.img, before, "the picture takes drawing again");
 }
 
 #[test]
-fn a_close_box_pressed_while_a_copy_of_an_unchanged_picture_fails_leaves_its_box_up() {
+fn a_close_and_a_log_off_wait_until_the_box_of_a_failed_copy_of_an_unchanged_picture_is_read() {
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = test_ctx();
     let refused: files::Encoder = |_, _, _| Err("the codec refused".into());
-    let coded: files::Encoder = |_, _, _| Ok(b"jxl".to_vec().into());
-    for (encoder, folder) in [(refused, "."), (coded, "missing")] {
-        for copy in [None, Some(Bitmap::new(2, 2, BLACK))] {
+    let coded: files::Encoder = |_, _, _| Ok(b"new".to_vec().into());
+    let held = |p: &Paint| p.unsaved.lock().unwrap().clone();
+    for (encoder, name) in [
+        (refused, "cat.jxl"),
+        (refused, "cat.png"),
+        (coded, "missing/cat.jxl"),
+        (coded, "missing/cat.png"),
+    ] {
+        for (dialog, copy) in [
+            (false, None),
+            (true, None),
+            (true, Some(Bitmap::new(2, 2, BLACK))),
+        ] {
             let mut p = Paint::new(None);
             p.encoder = encoder;
-            p.saveas_dialog();
-            p.copy_to = copy;
-            p.saveas_driven(Driven::Picked(dir.path().join(folder).join("cat.jxl")));
-            p.event(MAIN, Event::CloseRequest, &mut ctx);
-            assert!(!land_encode(&mut p, &mut ctx).quit, "{folder}");
+            p.wait = std::time::Duration::ZERO;
+            let path = dir.path().join(name);
+            if dialog {
+                p.saveas_dialog();
+                p.copy_to = copy;
+                p.saveas_driven(Driven::Picked(path));
+            } else {
+                p.path = Some(path);
+                p.save();
+            }
+            p.event(MAIN, Event::Focus(true), &mut ctx);
+            let saving = "The picture is still being saved";
+            assert_eq!(held(&p).as_deref(), Some(saving), "{name}");
+            let cancel = p.prompt.win().expect("the save's box is up");
+            assert!(repriseapp::reaches(&p, cancel, &key(0xff1b, false)));
+            match dialog {
+                true => assert!(!close_reaches(&p), "Save As closes first"),
+                false => assert!(!press_close(&mut p, &mut ctx).quit),
+            }
+            assert!(!land_save(&mut p, &mut ctx).quit, "{name}");
             let text = prompt_text(&p).expect("the box is up");
             assert!(text.starts_with("Paint cannot save "), "{text}");
-            assert!(p.saveas.is_some() && !p.doc.dirty);
+            assert!(!close_reaches(&p), "{name}: not before it is read");
+            assert!(p.saveas.is_some() == dialog && !p.doc.dirty);
+            let unread = "A message about saving the picture has not been read";
+            assert_eq!(held(&p).as_deref(), Some(unread), "{name}");
+            let win = p.prompt.win().unwrap();
+            p.event(win, key(0xff0d, false), &mut ctx);
+            assert_eq!(held(&p), None, "{name}");
         }
     }
 }
@@ -2086,13 +2132,14 @@ fn a_jpeg_xl_copy_to_encodes_the_selection_on_the_worker() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.encoder = |img, _, _| Ok(format!("{}x{}", img.w, img.h).into_bytes().into());
+    p.wait = std::time::Duration::ZERO;
     pick(&mut p, &mut ctx, Tool::Select);
     drag(&mut p, &mut ctx, (2, 2), (5, 3), BTN_LEFT);
     p.command(menu::title::EDIT, menu::row::COPY_TO, &ctx);
     p.saveas.as_mut().unwrap().set_filter(2);
     p.saveas_driven(Driven::Picked(dir.path().join("part")));
-    assert!(p.encoding.is_some());
-    land_encode(&mut p, &mut ctx);
+    assert!(p.saving.is_some());
+    land_save(&mut p, &mut ctx);
     assert_eq!(std::fs::read(dir.path().join("part.jxl")).unwrap(), b"4x2");
     assert!(p.path.is_none() && p.saveas.is_none());
 }
@@ -2275,6 +2322,7 @@ fn a_file_changed_while_its_jxl_encodes_asks_and_yes_acts_on_the_close_pressed_m
     p.path = Some(path.clone());
     p.stamp = Stamp::of(&path);
     p.doc.dirty = true;
+    p.wait = std::time::Duration::ZERO;
     p.encoder = |_, _, _| {
         if let Some(path) = OTHER.lock().unwrap().take() {
             std::fs::write(path, "theirs").unwrap();
@@ -2285,19 +2333,19 @@ fn a_file_changed_while_its_jxl_encodes_asks_and_yes_acts_on_the_close_pressed_m
         *OTHER.lock().unwrap() = Some(path.clone());
         p.save();
         p.event(MAIN, Event::CloseRequest, &mut ctx);
-        assert!(!land_encode(&mut p, &mut ctx).quit);
+        assert!(!land_save(&mut p, &mut ctx).quit);
         assert_eq!(p.prompt.len(), 1, "no Save changes behind the question");
         assert!(matches!(prompt_up(&p), Some((Prompt::Changed(..), _))));
         assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
         assert!(!answer(&mut p, Some(pick)).quit && p.doc.dirty);
         p.stamp = Stamp::of(&path);
     }
-    assert!(land_encode(&mut p, &mut ctx).quit);
+    assert!(land_save(&mut p, &mut ctx).quit);
     assert_eq!(std::fs::read(&path).unwrap(), b"ours");
 }
 
 /// Closes the box that is up with button `pick` and acts on it.
-fn answer(p: &mut Paint, pick: Option<usize>) -> Reply {
+pub(crate) fn answer(p: &mut Paint, pick: Option<usize>) -> Reply {
     let (what, _) = prompt_up(p).expect("a box is up");
     p.prompt.close();
     p.answered(what, pick)
@@ -2498,6 +2546,74 @@ fn no_on_a_pick_after_a_paste_under_open_that_fails_to_load_keeps_the_paste_unsa
         prompt_up(&p).map(|(what, _)| what),
         Some(Prompt::SaveChanges(Then::Quit))
     );
+}
+
+#[test]
+fn an_open_that_does_not_end_shows_a_box_and_cancel_keeps_the_picture_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let picked = dir.path().join("picked.png");
+    file::save(&Bitmap::new(3, 3, BLACK), &picked, &PNG).unwrap();
+    let mut ctx = test_ctx();
+    type Ask<'a> = &'a dyn Fn(&mut Paint, &Ctx);
+    let asks: [(&str, Ask); 3] = [
+        ("open", &|p, ctx| {
+            p.open_driven(Driven::Picked(picked.clone()), ctx);
+        }),
+        ("paste", &|p, ctx| {
+            p.paste_picked(&picked, ctx);
+        }),
+        ("recovered", &|p, _| {
+            p.recovered_answered(picked.clone(), Some(0));
+        }),
+    ];
+    for (how, ask) in asks {
+        let (mut p, kept) = no_then_open(dir.path(), &mut ctx);
+        p.wait = std::time::Duration::ZERO;
+        let before = (p.doc.img.clone(), p.path.clone());
+        ask(&mut p, &ctx);
+        assert_eq!(prompt_text(&p).as_deref(), Some("Opening picked.png..."));
+        p.event(MAIN, key(0x69, true), &mut ctx);
+        assert!(!p.fx.applying, "{how}: no keys meanwhile");
+        let win = p.prompt.win().unwrap();
+        p.event(win, key(0xff1b, false), &mut ctx);
+        assert!(p.loading.is_none() && p.prompt.is_empty(), "{how}");
+        assert_eq!((p.doc.img.clone(), p.path.clone()), before, "{how}");
+        kept_unsaved(&p, &kept);
+
+        ask(&mut p, &ctx);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while p.loading.is_some() {
+            assert!(std::time::Instant::now() < until, "{how}: the read ends");
+            p.event(MAIN, Event::Wake, &mut ctx);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(p.prompt.is_empty(), "{how}");
+        let landed = match &p.doc.sel {
+            Some(sel) => (sel.rect.width, sel.rect.height),
+            None => (p.doc.img.w, p.doc.img.h),
+        };
+        assert_eq!(landed, (3, 3), "{how}");
+    }
+}
+
+#[test]
+fn a_close_lets_go_of_an_open_that_does_not_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let picked = dir.path().join("picked.png");
+    file::save(&Bitmap::new(3, 3, BLACK), &picked, &PNG).unwrap();
+    for dialog in [false, true] {
+        let mut p = Paint::new(None);
+        p.wait = std::time::Duration::ZERO;
+        if dialog {
+            p.open_dialog_files();
+            assert!(!close_reaches(&p), "Open closes first");
+        }
+        p.open_picked(picked.clone());
+        assert!(p.loading.is_some());
+        let cancel = p.prompt.win().expect("the open's box is up");
+        assert!(repriseapp::reaches(&p, cancel, &key(0xff1b, false)));
+        assert!(press_close(&mut p, &mut test_ctx()).quit);
+    }
 }
 
 #[test]
@@ -3891,7 +4007,7 @@ fn save_as_onto_a_read_only_picture_says_so_before_asking_to_replace_it() {
     p.saveas_dialog();
     p.saveas_driven(Driven::Picked(pic.clone()));
     let (what, _) = prompt_up(&p).expect("a box");
-    assert_eq!(what, Prompt::Error);
+    assert_eq!(what, Prompt::NotSaved);
     assert!(prompt_text(&p).is_some_and(|t| t.starts_with("dunes.png is read-only.\n")));
     assert!(p.saveas.is_some());
     assert_eq!(std::fs::read(&pic).unwrap(), bytes);
@@ -3996,12 +4112,13 @@ fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.encoder = |_, _, _| Ok(b"new".to_vec().into());
+    p.wait = std::time::Duration::ZERO;
     p.path = Some(pic.clone());
     p.zip_entry = Some((zip.clone(), "dunes.jxl".into(), true));
     p.doc.dirty = true;
     p.save();
-    assert!(p.encoding.is_some() && !p.zip_save.running());
-    land_encode(&mut p, &mut ctx);
+    assert!(p.saving.is_some() && !p.zip_save.running());
+    land_save(&mut p, &mut ctx);
     assert!(p.zip_save.running(), "the bytes go to the zip's job");
     finish_zip_save(&mut p);
     assert!(!p.doc.dirty);
@@ -4023,12 +4140,13 @@ fn a_close_pressed_during_a_jxl_save_into_a_zip_quits_once_the_zip_holds_it() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.encoder = |_, _, _| Ok(b"new".to_vec().into());
+    p.wait = std::time::Duration::ZERO;
     p.path = Some(pic.clone());
     p.zip_entry = Some((zip, "dunes.jxl".into(), true));
     p.doc.dirty = true;
     p.save();
     p.event(MAIN, Event::CloseRequest, &mut ctx);
-    let reply = land_encode(&mut p, &mut ctx);
+    let reply = land_save(&mut p, &mut ctx);
     assert!(!reply.quit && p.zip_save.running());
     assert!(
         prompt_up(&p).is_none(),
@@ -4053,6 +4171,7 @@ fn a_save_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_
                 profile_refused: true,
             })
         };
+        p.wait = std::time::Duration::ZERO;
         p.path = Some(pic.clone());
         p.stamp = Stamp::of(&pic);
         if zipped {
@@ -4062,7 +4181,7 @@ fn a_save_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_
         p.doc.dirty = true;
         p.save();
         p.event(MAIN, Event::CloseRequest, &mut ctx);
-        let landed = match (land_encode(&mut p, &mut ctx), zipped) {
+        let landed = match (land_save(&mut p, &mut ctx), zipped) {
             (reply, false) => reply,
             (_, true) => finish_zip_save(&mut p),
         };
@@ -4077,13 +4196,14 @@ fn a_second_save_while_a_jxl_encodes_is_refused() {
     let mut ctx = test_ctx();
     let mut p = Paint::new(None);
     p.encoder = |_, _, _| Ok(b"jxl".to_vec().into());
+    p.wait = std::time::Duration::ZERO;
     p.doc.dirty = true;
     let (first, second) = (dir.path().join("a.jxl"), dir.path().join("b.jxl"));
     p.path = Some(first.clone());
     p.save();
     p.path = Some(second.clone());
     p.save();
-    land_encode(&mut p, &mut ctx);
+    land_save(&mut p, &mut ctx);
     assert!(first.exists() && !second.exists());
 }
 

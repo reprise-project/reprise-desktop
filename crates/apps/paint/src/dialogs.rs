@@ -350,7 +350,12 @@ impl Paint {
     }
 
     pub(crate) fn ask(&mut self, text: String, buttons: Vec<String>, default: usize, then: Prompt) {
-        let b = MsgBox::new(
+        let b = self.question(text, buttons, default);
+        self.prompt.ask(b, then);
+    }
+
+    pub(crate) fn question(&self, text: String, buttons: Vec<String>, default: usize) -> MsgBox {
+        MsgBox::new(
             tr!("name"),
             msgbox::Fields {
                 text,
@@ -361,8 +366,7 @@ impl Paint {
                 ..Default::default()
             },
         )
-        .sounding(repriseapp::sound::Event::Warning);
-        self.prompt.ask(b, then);
+        .sounding(repriseapp::sound::Event::Warning)
     }
 
     pub(crate) fn prompt_event(&mut self, win: WinId, ev: Event) -> Reply {

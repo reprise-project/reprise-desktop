@@ -563,7 +563,7 @@ impl Paint {
             pad: statusbar::TEXT_PAD,
             icon: None,
         };
-        let hint = match (&self.encoding, self.fx.applying) {
+        let hint = match (&self.saving, self.fx.applying) {
             (Some(_), _) => tr!("status-saving"),
             (None, true) if self.fx.stretching() => tr!("status-resizing"),
             (None, true) => tr!("status-applying"),

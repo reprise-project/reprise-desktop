@@ -420,8 +420,8 @@ impl Paint {
         fx
     }
 
-    /// A modal child covers the window, which will not see the release: the drag on the picture
-    /// ends where the pointer last took it, and a sizing drag is dropped.
+    /// Under a modal child or a job's box the window will not see the release: the drag on the
+    /// picture ends where the pointer last took it, and a sizing drag is dropped.
     pub(crate) fn let_go(&mut self) {
         self.release_bars();
         self.sizing = None;

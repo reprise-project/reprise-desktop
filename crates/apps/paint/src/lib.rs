@@ -15,6 +15,7 @@ mod mapping;
 mod menu;
 mod print;
 mod ribbon;
+mod saving;
 mod scan;
 mod shapes;
 mod state;
@@ -37,7 +38,7 @@ use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
 use repriseapp::stamp::{Seen, Stamp};
 use repriseapp::{
-    App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Start, Waker, WinId,
+    App, Caption, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Start, Waker, WinId,
 };
 use reprisekit::access::Tree;
 use reprisekit::controls::filedlg::FileDlg;
@@ -69,6 +70,10 @@ const NEW_SIZE: (i32, i32) = (480, 320);
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Prompt {
     Error,
+    /// Why a save wrote nothing: a quit and a log off wait until it is read.
+    NotSaved,
+    /// A save or an open is out; Cancel lets go of it.
+    Working,
     /// Yes saves first, No goes ahead, Cancel stays.
     SaveChanges(Then),
     Overwrite(PathBuf, reprisefs::stillfile::Still),
@@ -124,9 +129,13 @@ struct Paint {
     profile_refused: bool,
     /// The save leaves out an Exif it cannot read and did not ask first ([`Paint::saved`]).
     exif_unread: bool,
-    /// A JPEG XL save's encode.
-    encoding: Option<files::Encoding>,
-    /// For a JPEG XL; tests put their own in.
+    saving: Option<saving::Saving>,
+    late: Vec<saving::Late>,
+    loading: Option<files::Loading>,
+    /// How long a save or an open holds the window before its box comes up. Zero looks for its end
+    /// on a wake only.
+    wait: std::time::Duration,
+    /// Tests put their own in.
     encoder: files::Encoder,
     /// What an effect, a resize and a grown picture may take ([`effects::memory_cap`]).
     memory_cap: u64,
@@ -239,7 +248,8 @@ struct Paint {
     forms: Theme,
     app_icon: Option<Canvas>,
     warn_icon: Option<Canvas>,
-    /// The icon scale `app_icon` and `warn_icon` were fetched at.
+    info_icon: Option<Canvas>,
+    /// The icon scale these three were fetched at.
     icons_scale: i32,
     glyphs: view::Glyphs,
     /// Shown in place of the menu bar, tool box and colour box under a look with ribbon art.
@@ -257,35 +267,26 @@ struct Paint {
 
 impl Paint {
     fn new(path: Option<PathBuf>) -> Paint {
-        let mut failed = None;
-        let blank = || Doc::new(Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE));
-        let (doc, path, stamp) = match path {
-            None => (blank(), None, None),
-            Some(p) => match file::open(&p) {
-                Ok((doc, stamp)) => (doc, Some(p), stamp),
-                Err(e) => {
-                    failed = Some((p, e));
-                    (blank(), None, None)
-                }
-            },
-        };
         let mut paint = Paint {
-            doc,
+            doc: Doc::new(Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE)),
             tool: Tool::Pencil,
             before_pick: Tool::Pencil,
-            zip_entry: path.as_deref().and_then(zip_entry),
+            zip_entry: None,
             zip_save: JobBox::default(),
             zip_then: None,
             profile_refused: false,
             exif_unread: false,
-            encoding: None,
+            saving: None,
+            late: Vec::new(),
+            loading: None,
+            wait: saving::WAIT,
             encoder: file::encode,
             memory_cap: effects::memory_cap(),
             effect_run: effects::run,
             fx: effects::Effects::default(),
             waker: None,
-            path,
-            stamp,
+            path: None,
+            stamp: None,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             zoom: view::ACTUAL,
             scale: 1,
@@ -365,18 +366,15 @@ impl Paint {
             forms: Theme::default(),
             app_icon: None,
             warn_icon: None,
+            info_icon: None,
             icons_scale: 0,
             glyphs: view::Glyphs::default(),
             decoders: Decoders::default_set(),
             scan: None,
             scan_backend: scan::Backend::SANE,
         };
-        if let Some((p, e)) = failed {
-            paint.error(tr!(
-                "open-failed",
-                path = p.display().to_string(),
-                error = e
-            ));
+        if let Some(path) = path {
+            paint.open_picked(path);
         }
         paint.sync_menus();
         paint
@@ -408,10 +406,14 @@ impl Paint {
         if ctx.icon_scale_moved(&mut self.icons_scale) {
             self.app_icon = ctx.icons.get("reprise-paint", 32);
             self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
+            self.info_icon = Some(ctx.box_icon(repriseapp::INFO_ICON));
         }
-        for (b, _) in self.prompt.iter_mut() {
+        for (b, what) in self.prompt.iter_mut() {
             if b.fields.icon.is_none() {
-                b.fields.icon = self.warn_icon.clone();
+                b.fields.icon = match what {
+                    Prompt::Working => self.info_icon.clone(),
+                    _ => self.warn_icon.clone(),
+                };
             }
         }
         self.host.icons.prime(&mut ctx.icons);
@@ -452,8 +454,8 @@ impl App for Paint {
 
     fn start(&mut self, waker: Waker) -> Start {
         let _ = self.home_wake.set(waker.clone());
-        if self.home.is_some() {
-            // For a read on home that landed before the loop ran.
+        if self.home.is_some() || self.loading.is_some() {
+            // For a read that landed before the loop ran.
             waker.wake();
         }
         self.recent.start(waker.clone());
@@ -495,13 +497,19 @@ impl App for Paint {
                     title: d.title().to_string(),
                     size: d.client(),
                     fixed: false,
-                    modal: true,
+                    // As the box of the job over it.
+                    modal: id != OPEN || self.loading.is_none(),
                 });
             }
         }
         kids.extend(self.printing.children());
         kids.extend(self.zip_save.child(&self.forms));
-        kids.extend(self.prompt.child(&self.dialog_text, &self.forms));
+        let asked = self.prompt.child(&self.dialog_text, &self.forms);
+        // A modal box would keep the close box from Paint, which refuses the other input itself.
+        kids.extend(asked.map(|c| Child {
+            modal: !self.is_working(c.id),
+            ..c
+        }));
         kids
     }
 
@@ -525,13 +533,18 @@ impl App for Paint {
                 _ => Reply::none(),
             };
         }
-        // A save into a zip or a JPEG XL save writes the picture as it was, and an effect being
-        // kept changes it: no window edits or saves meanwhile.
-        let busy = self.zip_save.running() || self.encoding.is_some() || self.fx.applying;
-        if busy && !self.zip_save.owns(win) && repriseapp::jobbox::is_input(&ev) {
+        if self.loading.is_some() && (win, &ev) == (MAIN, &Event::CloseRequest) {
+            self.stop_working();
+        }
+        // A save writes the picture as it was, an open replaces it and a kept effect changes it: no
+        // input meanwhile but to the box of the job, which is ahead of any other.
+        let working = self.saving.is_some() || self.loading.is_some();
+        let busy = working || self.zip_save.running() || self.fx.applying;
+        let of_box = self.zip_save.owns(win) || working && self.prompt.owns(win);
+        if busy && !of_box && repriseapp::jobbox::is_input(&ev) {
             if (win, &ev) == (MAIN, &Event::CloseRequest) {
-                match &mut self.encoding {
-                    Some(e) => e.close = true,
+                match &mut self.saving {
+                    Some(save) => save.close = true,
                     None => self.fx.close = self.fx.applying,
                 }
             }
@@ -549,8 +562,12 @@ impl App for Paint {
             (MAIN, Event::Wake) => self.zip_save.wake(),
             _ => Woke::Nothing,
         };
-        let encoded = match (win, &ev) {
-            (MAIN, Event::Wake) => self.encode_woke(),
+        let written = match (win, &ev) {
+            (MAIN, Event::Wake) => self.save_woke(),
+            _ => None,
+        };
+        let loaded = match (win, &ev) {
+            (MAIN, Event::Wake) => self.load_woke(ctx),
             _ => None,
         };
         let effected = match (win, &ev) {
@@ -578,7 +595,11 @@ impl App for Paint {
             Woke::Shown => reply.and(Reply::redraw_all()),
             Woke::Ended(ended) => reply.and(self.zip_saved(ended)),
         };
-        let reply = match encoded {
+        let reply = match written {
+            Some(landed) => reply.and(landed),
+            None => reply,
+        };
+        let reply = match loaded {
             Some(landed) => reply.and(landed),
             None => reply,
         };
@@ -654,6 +675,14 @@ impl Extended for Paint {
 
     fn hidden(&self) -> bool {
         self.closing
+    }
+
+    /// A prompt's gives the job's box input beside a file dialog that stays up under it.
+    fn caption(&self, win: WinId) -> Caption {
+        match self.is_working(win) {
+            true => Caption::Prompt,
+            false => Caption::Window,
+        }
     }
 
     fn follow_scale(&mut self, win: WinId, scale: i32, _ctx: &mut Ctx) {
@@ -813,12 +842,6 @@ pub fn main(args: Vec<std::ffi::OsString>) {
     let unsaved = paint.unsaved.clone();
     reprisebus::inhibit::on_query_end(move || reprisebus::mutex::lock(&unsaved).clone());
     repriseapp::run(Box::new(paint)).unwrap_or_else(|e| e.exit());
-}
-
-/// The zip and path inside it a save of the archive copy `path` writes into
-/// ([`reprisefs::archivecopy::updatable`]), not yet agreed to.
-fn zip_entry(path: &std::path::Path) -> Option<(PathBuf, PathBuf, bool)> {
-    reprisefs::archivecopy::updatable(path).map(|(zip, inner)| (zip, inner, false))
 }
 
 #[cfg(test)]

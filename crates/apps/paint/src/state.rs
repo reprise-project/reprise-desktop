@@ -123,16 +123,22 @@ impl Paint {
             .run(WAIT, move || save_custom_colors(&path, &colors));
     }
 
-    /// Quits once [`Paint::home`] wrote what is still out; until then the windows are hidden.
+    /// Hides the windows and waits while a write is out: a quit amid it could leave the file half
+    /// written. One that failed brings them back.
     pub(crate) fn quit(&mut self) -> Reply {
-        if self.home.as_ref().is_none_or(Worker::idle) {
+        self.reap();
+        if self.save_unread() {
+            self.closing = false;
+            return Reply::redraw_all();
+        }
+        if self.late.is_empty() && self.home.as_ref().is_none_or(Worker::idle) {
             return Reply {
                 quit: true,
                 ..Reply::none()
             };
         }
         if !std::mem::replace(&mut self.closing, true) {
-            log::warn!("home does not answer; Paint ends once its files are written");
+            log::warn!("a drive does not answer; Paint ends once its files are written");
         }
         Reply::redraw_all()
     }

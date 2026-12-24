@@ -3,25 +3,17 @@
 
 use super::*;
 use crate::file::Said;
-use repriseapp::filedlg::{Driven, taken};
-use repriseapp::saveas::{self, Worker};
-use reprisefs::exif::Fate;
+use crate::saving::{aside, ended, name_of, one_file};
+use repriseapp::filedlg::Driven;
+use repriseapp::saveas;
 use reprisefs::pictures::is_picture;
 use reprisefs::stillfile::{Coded, PngLevel, Still};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
+use reprisexdg::worker::Answer;
 use std::path::Path;
 
 /// Quick to write when Paint is ending.
 pub(crate) const RECOVERY: Still = Still::Png(PngLevel::Fast);
-
-/// A JPEG XL encode on its worker.
-pub(crate) struct Encoding {
-    job: Worker<Coded>,
-    how: Still,
-    to: Dest,
-    /// The main window's close box was pressed meanwhile: it is acted on once the encode ends.
-    pub(crate) close: bool,
-}
 
 /// What a worker encodes a picture with.
 pub(crate) type Encoder = fn(&Bitmap, &Still, Option<&[u8]>) -> Result<Coded, String>;
@@ -35,12 +27,61 @@ pub(crate) enum Dest {
     Zip(Option<Then>),
 }
 
+impl Dest {
+    pub(crate) fn path(&self) -> Option<&Path> {
+        match self {
+            Dest::File(path, _) | Dest::Copy(path, _) => Some(path),
+            Dest::Zip(_) => None,
+        }
+    }
+}
+
 /// What follows once a save's file landed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum After {
     Then(Option<Then>),
     /// Save As's file: the picture takes its name, Save As closes and what waited on it runs.
     SaveAs,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Load {
+    /// Shown in place of the picture.
+    Open,
+    /// Afloat on the picture.
+    Paste,
+    /// Shown as the unsaved Untitled picture a recovery file holds.
+    Recovered,
+}
+
+/// A picture being read on a thread of its own, which holds nothing: Cancel drops it.
+pub(crate) struct Loading {
+    job: Answer<Result<Loaded, String>>,
+    path: PathBuf,
+    what: Load,
+}
+
+pub(crate) struct Loaded {
+    doc: Doc,
+    stamp: Option<Stamp>,
+    /// The zip it was copied out of and the path inside it, for a save to update.
+    zip: Option<(PathBuf, PathBuf)>,
+}
+
+fn read(path: &Path, what: Load) -> Result<Loaded, String> {
+    if let Load::Paste = what {
+        let doc = Doc::new(file::load(path)?);
+        return Ok(Loaded {
+            doc,
+            stamp: None,
+            zip: None,
+        });
+    }
+    let (doc, stamp) = file::open(path)?;
+    let copy = path.to_path_buf();
+    // The zip may lie on a share that no longer answers: its copy opens without it.
+    let zip = aside(move || reprisefs::archivecopy::updatable(&copy)).flatten();
+    Ok(Loaded { doc, stamp, zip })
 }
 
 /// How many times its size a picture must grow to cover the screen before Paint asks to center it:
@@ -139,13 +180,21 @@ impl Paint {
 
     /// The folder tells the picture from another of its name.
     pub(crate) fn holds_log_off(&self) -> Option<String> {
-        self.unsaved_now().then(|| {
+        if self.saving.is_some() || self.zip_save.running() || !self.late.is_empty() {
+            return Some(tr!("logout-saving"));
+        }
+        if self.unsaved_now() {
             let folder = self.path.as_ref().and_then(|p| p.parent()?.file_name());
-            match folder {
+            return Some(match folder {
                 Some(f) => tr!("logout-unsaved-in", folder = f.to_string_lossy()),
                 None => tr!("logout-unsaved"),
-            }
-        })
+            });
+        }
+        self.save_unread().then(|| tr!("logout-save-unread"))
+    }
+
+    pub(crate) fn save_unread(&self) -> bool {
+        self.prompt.iter().any(|(_, p)| *p == Prompt::NotSaved)
     }
 
     /// Runs `then` once the changes are saved or let go. Open closes when it asks, since the
@@ -190,17 +239,15 @@ impl Paint {
         Reply::redraw_all()
     }
 
-    /// Shows `doc`, read from the file and stamp `from`, with the colours and tool options picked
-    /// before. None is Untitled.
-    pub(crate) fn show(&mut self, doc: Doc, from: Option<(PathBuf, Option<Stamp>)>) {
+    /// Shows `doc` with the colours and tool options picked before, as Untitled.
+    pub(crate) fn show(&mut self, doc: Doc) {
         let old = std::mem::replace(&mut self.doc, doc);
         self.doc.primary = old.primary;
         self.doc.secondary = old.secondary;
         self.doc.opts = old.opts;
-        let (path, stamp) = from.unzip();
-        self.zip_entry = path.as_deref().and_then(crate::zip_entry);
-        self.path = path;
-        self.stamp = stamp.flatten();
+        self.path = None;
+        self.stamp = None;
+        self.zip_entry = None;
         self.hscroll.top = 0;
         self.vscroll.top = 0;
     }
@@ -209,7 +256,7 @@ impl Paint {
         match then {
             Then::New => {
                 let blank = Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE);
-                self.show(Doc::new(blank), None);
+                self.show(Doc::new(blank));
                 Reply::redraw_all()
             }
             Then::Open => {
@@ -235,10 +282,7 @@ impl Paint {
                     self.saveas_dialog();
                     return Reply::redraw_all();
                 };
-                if self.refuses(&path, Some(then.clone())) {
-                    return Reply::redraw_all();
-                }
-                self.write(path, how, After::Then(Some(then)))
+                self.save_own(path, how, Some(then))
             }
             (Prompt::SaveChanges(then), Some(1)) => {
                 self.doc.finish();
@@ -253,17 +297,14 @@ impl Paint {
                 }
                 self.run(then)
             }
-            (Prompt::Overwrite(path, how), Some(0)) => self.saveas_write(path, how),
+            (Prompt::Overwrite(path, how), Some(0)) => self.saveas_write(path, how, false),
             (Prompt::Loses(how, to), Some(0)) => {
                 self.doc.untold = None;
-                // A paste may have landed under the box.
-                self.doc.finish();
-                self.encode_to(how, to)
+                self.start_save(how, to, false)
             }
             (Prompt::Changed(how, to, seen), Some(0)) => {
                 self.stamp = Some(seen.into());
-                self.doc.finish();
-                self.encode_to(how, to)
+                self.start_save(how, to, false)
             }
             (Prompt::Changed(..), _) => {
                 self.after_save = None;
@@ -274,11 +315,12 @@ impl Paint {
                 self.saveas_dialog();
                 Reply::redraw_all()
             }
-            (Prompt::Update(_), Some(0)) if self.zip_save.running() => Reply::redraw_all(),
             (Prompt::Update(then), Some(0)) => {
                 self.agree_to_zip();
-                self.update_then(then);
-                Reply::redraw_all()
+                match self.writable() {
+                    Some((path, how)) => self.save_own(path, how, then),
+                    None => Reply::redraw_all(),
+                }
             }
             (Prompt::SaveForBackground, Some(0)) => {
                 self.after_save = Some(Then::Background);
@@ -289,6 +331,10 @@ impl Paint {
                 self.background_on(&path, pick == 0)
             }
             (Prompt::Recovered(file), answer) => self.recovered_answered(file, answer),
+            (Prompt::Working, _) => {
+                self.stop_working();
+                Reply::redraw_all()
+            }
             _ => Reply::redraw_all(),
         }
     }
@@ -297,61 +343,33 @@ impl Paint {
     pub(crate) fn save(&mut self) -> Reply {
         self.commit_text();
         self.doc.finish();
-        match self.writable() {
-            Some((path, how)) if !self.refuses(&path, None) => {
-                return self.write(path, how, After::Then(None));
-            }
-            Some(_) => {}
-            None => self.saveas_dialog(),
+        if let Some((path, how)) = self.writable() {
+            return self.save_own(path, how, None);
         }
+        self.saveas_dialog();
         Reply::redraw_all()
     }
 
-    /// Whether `path` takes no writes: a box says so and its OK opens Save As, with `then` waiting
-    /// on that. A copy out of a zip asks to update the zip instead, or once agreed to updates it.
-    fn refuses(&mut self, path: &Path, then: Option<Then>) -> bool {
-        if self.zip_entry.is_none() && !reprisefs::ops::is_read_only(path) {
-            return false;
-        }
-        if self.zip_entry.as_ref().is_some_and(|z| z.2) {
-            if !self.zip_save.running() {
-                self.update_then(then);
-            }
-            return true;
-        }
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if let Some((zip, _, _)) = &self.zip_entry {
-            let archive = zip.file_name().unwrap_or_default().to_string_lossy();
-            let text = tr!(
-                "update-archive",
-                name = name.into_owned(),
-                archive = archive.into_owned()
-            );
-            let buttons = vec![
-                reprisekit::kit_tr!("yes"),
-                reprisekit::kit_tr!("no"),
-                reprisekit::kit_tr!("cancel"),
-            ];
-            self.ask(text, buttons, 0, Prompt::Update(then));
-            return true;
-        }
-        self.ask(
-            tr!("read-only", name = name.into_owned()),
-            vec![reprisekit::kit_tr!("ok")],
-            0,
-            Prompt::ReadOnly(then),
+    /// Over the picture's own file, then runs `then`. A copy out of a zip asks to update the zip
+    /// instead, or once agreed to updates it.
+    fn save_own(&mut self, path: PathBuf, how: Still, then: Option<Then>) -> Reply {
+        let zip = match &self.zip_entry {
+            None => return self.start_save(how, Dest::File(path, After::Then(then)), false),
+            Some((_, _, true)) => return self.start_save(how, Dest::Zip(then), false),
+            Some((zip, _, false)) => zip,
+        };
+        let text = tr!(
+            "update-archive",
+            name = name_of(&path),
+            archive = name_of(zip)
         );
-        true
-    }
-
-    /// Whether `path` takes no writes, in which case a box says so.
-    fn refused(&mut self, path: &Path) -> bool {
-        if !reprisefs::ops::is_read_only(path) {
-            return false;
-        }
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        self.error(tr!("read-only", name = name.into_owned()));
-        true
+        let buttons = vec![
+            reprisekit::kit_tr!("yes"),
+            reprisekit::kit_tr!("no"),
+            reprisekit::kit_tr!("cancel"),
+        ];
+        self.ask(text, buttons, 0, Prompt::Update(then));
+        Reply::redraw_all()
     }
 
     /// None for a GIF, WebP or TIFF, which goes through Save As.
@@ -366,36 +384,14 @@ impl Paint {
         }
     }
 
-    /// `then` runs once the zip's write lands.
-    fn update_then(&mut self, then: Option<Then>) {
-        let Some((_, how)) = self.writable() else {
-            return;
-        };
-        self.doc.finish();
-        self.encode_to(how, Dest::Zip(then));
-    }
-
     /// Writes `bytes` into the picture's zip, then over its copy. The windows take no input until
-    /// the job ends ([`Paint::zip_saved`]).
-    fn update_zip(&mut self, bytes: Result<Vec<u8>, String>, then: Option<Then>) {
+    /// the job ends ([`Paint::zip_saved`]), and `then` runs once it did.
+    pub(crate) fn update_zip(&mut self, bytes: Vec<u8>, then: Option<Then>) {
         let (Some((path, _)), Some((zip, inner, _))) = (self.writable(), self.zip_entry.clone())
         else {
             return;
         };
-        let bytes = match bytes {
-            Ok(bytes) => bytes,
-            Err(why) => {
-                self.error(reprisefs::zipwrite::failure(&zip, &why));
-                return;
-            }
-        };
-        let name = |p: &Path| {
-            p.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-        };
-        let names = (name(&path), name(&zip));
+        let names = (name_of(&path), name_of(&zip));
         let wake = self.waker.clone();
         let undo = match cfg!(test) {
             true => reprisefs::undo::SharedUndo::default(),
@@ -433,202 +429,16 @@ impl Paint {
             }
             Ended::Failed(text) => {
                 log::warn!("update a zip: {text}");
-                self.error(text);
+                self.save_refused(text);
                 Reply::redraw_all()
             }
             Ended::Cancelled => Reply::redraw_all(),
         }
     }
 
-    /// A paste that landed under the box that asked is laid down first.
-    fn write(&mut self, path: PathBuf, how: Still, after: After) -> Reply {
-        self.doc.finish();
-        if self.refused(&path) {
-            return Reply::redraw_all();
-        }
-        self.encode_to(how, Dest::File(path, after))
-    }
-
-    /// Encodes the picture `how` for `to`; refused while a save runs. A JPEG XL takes seconds,
-    /// so it encodes on a worker and Paint's windows take no input until it ends
-    /// ([`Paint::encode_woke`]). The first save over the picture's own file asks when it loses
-    /// something the file says about the picture, and every one when another program changed that
-    /// file since Paint read or wrote it: before the encode, and again before the write.
-    fn encode_to(&mut self, how: Still, to: Dest) -> Reply {
-        if self.encoding.is_some() || self.zip_save.running() {
-            return Reply::redraw_all();
-        }
-        let own = match &to {
-            Dest::File(path, _) => self.own_file(path),
-            Dest::Zip(_) => true,
-            Dest::Copy(..) => false,
-        };
-        if own
-            && let Some(lost) = self.doc.untold_loss(&how)
-            && let Some(name) = self.path.as_deref().and_then(Path::file_name)
-        {
-            let (said, text) = lost.said.selectors();
-            let gone = |gone: bool| if gone { "lost" } else { "none" };
-            let name = name.to_string_lossy().into_owned();
-            self.ask(
-                tr!(
-                    "save-loses",
-                    name = name,
-                    lost = said,
-                    text = text,
-                    frames = gone(lost.frames),
-                    depth = gone(lost.depth)
-                ),
-                vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                1,
-                Prompt::Loses(how, to),
-            );
-            return Reply::redraw_all();
-        }
-        match self.asks_changed(how, &to) {
-            Ok(false) => {}
-            Ok(true) => return Reply::redraw_all(),
-            Err(e) => return self.encoded(how, Err(e.to_string()), to),
-        }
-        let unread = self.doc.untold.is_some_and(|u| u.exif == Fate::Lost);
-        self.exif_unread = unread && !own && how != Still::Bmp && matches!(to, Dest::File(..));
-        let (img, said) = match &to {
-            Dest::Copy(_, pic) => (pic, Said::default()),
-            _ => (&self.doc.img, Said::of(&self.doc)),
-        };
-        if !matches!(how, Still::Jxl(_)) {
-            let bytes = file::encode_with(img, &how, &said, file::encode);
-            return self.encoded(how, bytes, to);
-        }
-        let waker = self.waker.clone().unwrap_or_else(Waker::noop);
-        let (img, encode) = (img.clone(), self.encoder);
-        let work = move || file::encode_with(&img, &how, &said, encode);
-        match Worker::spawn("paint-encode", waker, work) {
-            Ok(job) => {
-                self.encoding = Some(Encoding {
-                    job,
-                    how,
-                    to,
-                    close: false,
-                });
-                Reply::redraw_all()
-            }
-            Err(e) => self.encoded(how, Err(e.to_string()), to),
-        }
-    }
-
-    fn own_file(&self, path: &Path) -> bool {
-        (self.path.as_deref()).is_some_and(|own| same_file(own, path))
-    }
-
-    /// Asks before a save `how` to `to`, the picture's own file, writes over another program's
-    /// change to it; whether it asked. One that is gone is no change: the save replaces nothing.
-    fn asks_changed(&mut self, how: Still, to: &Dest) -> std::io::Result<bool> {
-        let Dest::File(path, _) = to else {
-            return Ok(false);
-        };
-        if !self.own_file(path) {
-            return Ok(false);
-        }
-        let held = |now: &Seen| self.stamp.is_some_and(|s| s.holds(path, *now));
-        let Some(seen) = Seen::now(path)?.filter(|now| !held(now)) else {
-            return Ok(false);
-        };
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        self.ask(
-            tr!("changed-on-disk", name = name.into_owned()),
-            vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-            1,
-            Prompt::Changed(how, to.clone(), seen),
-        );
-        Ok(true)
-    }
-
-    /// On `Event::Wake`. A close box pressed meanwhile follows the save, unless the save raises a
-    /// box: Paint would end before anyone reads it.
-    pub(crate) fn encode_woke(&mut self) -> Option<Reply> {
-        let bytes = self.encoding.as_ref()?.job.ended()?;
-        let Encoding { how, to, close, .. } = self.encoding.take()?;
-        let to = match to {
-            Dest::Zip(_) if close => Dest::Zip(Some(Then::Quit)),
-            Dest::File(path, After::Then(None)) if close => {
-                Dest::File(path, After::Then(Some(Then::Quit)))
-            }
-            to => to,
-        };
-        let boxes = self.prompt.len();
-        let landed = self.encoded(how, bytes, to);
-        let boxed = self.prompt.len() > boxes;
-        Some(match close && !boxed && !self.zip_save.running() {
-            true => landed.and(self.confirm(Then::Quit)),
-            false => landed,
-        })
-    }
-
-    /// Writes the picture encoded `how` where it was headed. One for the picture's own file, changed
-    /// while it encoded, is dropped for the question, whose Yes encodes again.
-    fn encoded(&mut self, how: Still, coded: Result<Coded, String>, to: Dest) -> Reply {
-        self.profile_refused = coded.as_ref().is_ok_and(|coded| coded.profile_refused);
-        let mut bytes = coded.map(|coded| coded.bytes);
-        if bytes.is_ok() {
-            match self.asks_changed(how, &to) {
-                Ok(false) => {}
-                Ok(true) => return Reply::redraw_all(),
-                Err(e) => bytes = Err(e.to_string()),
-            }
-        }
-        let (path, after) = match to {
-            Dest::File(path, after) => (path, Some(after)),
-            Dest::Copy(path, _) => (path, None),
-            Dest::Zip(then) => {
-                self.update_zip(bytes, then);
-                return Reply::redraw_all();
-            }
-        };
-        let written = bytes.and_then(|b| file::write(&path, &b));
-        let stamp = match written {
-            Ok(stamp) => stamp,
-            Err(e) => {
-                log::warn!("save {}: {e}", path.display());
-                self.error(tr!(
-                    "save-failed",
-                    path = path.display().to_string(),
-                    error = e
-                ));
-                return Reply::redraw_all();
-            }
-        };
-        let Some(after) = after else {
-            if self.own_file(&path) {
-                self.doc.dirty = true;
-                self.stamp = stamp;
-            }
-            self.close_saveas();
-            return Reply::redraw_all();
-        };
-        self.recent.record(&path);
-        self.doc.dirty = false;
-        self.doc.untold = None;
-        self.stamp = stamp;
-        self.forget_rescued();
-        let then = match after {
-            After::Then(then) => then,
-            After::SaveAs => {
-                self.close_saveas();
-                if let Some(from) = self.path.as_deref().filter(|from| *from != path) {
-                    reprisefs::meta::carry_summary(from, &path);
-                }
-                self.path = Some(path);
-                self.zip_entry = None;
-                self.after_save.take()
-            }
-        };
-        self.saved(then)
-    }
-
     /// Runs `then`. When the encoder refused the color profile, or the Exif could not be read, a
     /// box says so first, and Paint does not quit under it.
-    fn saved(&mut self, then: Option<Then>) -> Reply {
+    pub(crate) fn saved(&mut self, then: Option<Then>) -> Reply {
         let refused = std::mem::take(&mut self.profile_refused);
         let unread = std::mem::take(&mut self.exif_unread);
         let said = [
@@ -648,7 +458,7 @@ impl Paint {
     }
 
     /// Its JPEG quality is kept for the next save.
-    fn close_saveas(&mut self) {
+    pub(crate) fn close_saveas(&mut self) {
         if let Some(q) = self.saveas.as_ref().and_then(saveas::quality) {
             self.quality = q;
         }
@@ -665,10 +475,7 @@ impl Paint {
         let path = match (self.path.clone(), self.writable()) {
             (Some(path), _) if !self.doc.dirty && is_picture(&path) => path,
             (_, Some((path, how))) => {
-                if self.refuses(&path, Some(Then::Background)) {
-                    return Reply::redraw_all();
-                }
-                return self.write(path, how, After::Then(Some(Then::Background)));
+                return self.save_own(path, how, Some(Then::Background));
             }
             (_, None) => {
                 self.ask(
@@ -785,16 +592,8 @@ impl Paint {
             Some(0) => {
                 self.prompt.withdraw(|p| matches!(p, Prompt::Recovered(_)));
                 self.claims.retain(|c| c.path() == file);
-                match file::open(&file) {
-                    Ok((doc, _)) => self.show_rescued(doc, file),
-                    Err(e) => {
-                        self.claims.clear();
-                        self.error(tr!(
-                            "open-failed",
-                            path = file.display().to_string(),
-                            error = e
-                        ));
-                    }
+                if let Some(read) = self.load(&file, Load::Recovered) {
+                    self.opened(file, read, true);
                 }
             }
             Some(_) => {
@@ -816,7 +615,7 @@ impl Paint {
 
     /// As an unsaved Untitled picture.
     fn show_rescued(&mut self, doc: Doc, file: PathBuf) {
-        self.show(doc, None);
+        self.show(doc);
         self.doc.dirty = true;
         self.rescued = Some(file);
     }
@@ -862,56 +661,114 @@ impl Paint {
     }
 
     pub(crate) fn paste_picked(&mut self, path: &Path, ctx: &Ctx) -> Reply {
-        match file::load(path) {
-            Ok(pic) => {
-                if self.paste_picture(pic, ctx) {
-                    self.open = None;
-                    self.paste_from = false;
-                }
-            }
-            Err(e) => {
-                self.error(tr!(
-                    "open-failed",
-                    path = path.display().to_string(),
-                    error = e
-                ));
-            }
+        if let Some(read) = self.load(path, Load::Paste) {
+            self.paste_read(path, read, ctx);
         }
         Reply::redraw_all()
     }
 
-    /// The picture shown and its recovery file go when a No stands; a failure keeps the No only
-    /// while Open stays up. The recovery file itself opens as the unsaved Untitled picture it
-    /// holds, still backed by that file.
-    fn open_picked(&mut self, path: PathBuf) -> Reply {
-        match file::open(&path) {
-            Ok((doc, stamp)) => {
-                let is_it = |rescued: &PathBuf| *rescued == path || same_file(rescued, &path);
-                let rescued = self.rescued.clone().filter(is_it);
-                if self.discarding.take().is_some() && rescued.is_none() {
-                    self.forget_rescued();
+    fn paste_read(&mut self, path: &Path, read: Result<Loaded, String>, ctx: &Ctx) {
+        match read {
+            Ok(read) => {
+                if self.paste_picture(read.doc.img, ctx) {
+                    self.open = None;
+                    self.paste_from = false;
                 }
-                self.open = None;
-                self.zoom = view::ACTUAL;
-                if let Some(rescued) = rescued {
-                    self.show_rescued(doc, rescued);
-                    return Reply::redraw_all();
-                }
-                self.recent.record(&path);
-                self.show(doc, Some((path, stamp)));
             }
-            Err(e) => {
-                if self.open.is_none() {
-                    self.discarding = None;
-                }
-                self.error(tr!(
-                    "open-failed",
-                    path = path.display().to_string(),
-                    error = e
-                ));
-            }
+            Err(why) => self.open_failed(path, why),
+        }
+    }
+
+    pub(crate) fn open_picked(&mut self, path: PathBuf) -> Reply {
+        if let Some(read) = self.load(&path, Load::Open) {
+            self.opened(path, read, false);
         }
         Reply::redraw_all()
+    }
+
+    /// Reads the picture at `path`. None while the read is still out: its box is up, and it lands
+    /// on a wake ([`Paint::load_woke`]).
+    fn load(&mut self, path: &Path, what: Load) -> Option<Result<Loaded, String>> {
+        let from = path.to_path_buf();
+        let (job, done) = self.job(move || read(&from, what));
+        if let Some(read) = done {
+            return Some(read.unwrap_or_else(|| Err(tr!("unreadable"))));
+        }
+        self.working(tr!("opening", name = name_of(path)));
+        self.loading = Some(Loading {
+            job,
+            path: path.to_path_buf(),
+            what,
+        });
+        None
+    }
+
+    /// On `Event::Wake`; None while the read is still out.
+    pub(crate) fn load_woke(&mut self, ctx: &Ctx) -> Option<Reply> {
+        let read = ended(&self.loading.as_ref()?.job)?;
+        let read = read.unwrap_or_else(|| Err(tr!("unreadable")));
+        let Loading { path, what, .. } = self.loading.take()?;
+        self.prompt.withdraw(|p| *p == Prompt::Working);
+        match what {
+            Load::Open => self.opened(path, read, false),
+            Load::Paste => self.paste_read(&path, read, ctx),
+            Load::Recovered => self.opened(path, read, true),
+        }
+        Some(Reply::redraw_all())
+    }
+
+    pub(crate) fn stop_loading(&mut self) {
+        match self.loading.take().map(|l| l.what) {
+            Some(Load::Open) => self.not_opened(false),
+            Some(Load::Recovered) => self.not_opened(true),
+            Some(Load::Paste) | None => {}
+        }
+    }
+
+    /// The picture shown and its recovery file go when a No stands. The recovery file itself opens
+    /// as the unsaved Untitled picture it holds, still backed by that file.
+    fn opened(&mut self, path: PathBuf, read: Result<Loaded, String>, recovered: bool) {
+        let read = match read {
+            Ok(read) => read,
+            Err(why) => {
+                self.not_opened(recovered);
+                return self.open_failed(&path, why);
+            }
+        };
+        if recovered {
+            return self.show_rescued(read.doc, path);
+        }
+        let rescued = (self.rescued.clone()).filter(|rescued| one_file(rescued, &path));
+        if self.discarding.take().is_some() && rescued.is_none() {
+            self.forget_rescued();
+        }
+        self.open = None;
+        self.zoom = view::ACTUAL;
+        if let Some(rescued) = rescued {
+            return self.show_rescued(read.doc, rescued);
+        }
+        self.recent.record(&path);
+        self.show(read.doc);
+        self.path = Some(path);
+        self.stamp = read.stamp;
+        self.zip_entry = read.zip.map(|(zip, inner)| (zip, inner, false));
+    }
+
+    /// A No stands on only while Open stays up, and the recovery files are for the next start.
+    fn not_opened(&mut self, recovered: bool) {
+        if recovered {
+            self.claims.clear();
+        } else if self.open.is_none() {
+            self.discarding = None;
+        }
+    }
+
+    fn open_failed(&mut self, path: &Path, why: String) {
+        self.error(tr!(
+            "open-failed",
+            path = path.display().to_string(),
+            error = why
+        ));
     }
 
     pub(crate) fn saveas_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -934,49 +791,29 @@ impl Paint {
             }
         };
         let (path, how) = saveas::picked(self.saveas.as_ref(), path, self.quality);
-        if self.refused(&path) {
-            return Reply::redraw_all();
-        }
-        // The save would end by deleting it.
-        if (self.rescued.as_deref())
-            .is_some_and(|rescued| rescued == path || same_file(rescued, &path))
-        {
-            self.error(tr!(
-                "saveas-recovery-file",
-                path = path.display().to_string()
-            ));
-            return Reply::redraw_all();
-        }
-        let own_file = self.copy_to.is_none() && self.path.as_deref() == Some(&path);
-        if taken(&path) && !own_file {
-            self.ask(
-                tr!("overwrite", path = path.display().to_string()),
-                vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
-                1,
-                Prompt::Overwrite(path, how),
-            );
-            return Reply::redraw_all();
-        }
-        self.saveas_write(path, how)
+        self.saveas_write(path, how, true)
     }
 
-    /// The picture, or for Copy To its selection.
-    fn saveas_write(&mut self, path: PathBuf, how: Still) -> Reply {
-        let Some(pic) = self.copy_to.clone() else {
-            return self.write(path, how, After::SaveAs);
+    /// The picture, or for Copy To its selection. `taken`: asks before it replaces a file.
+    fn saveas_write(&mut self, path: PathBuf, how: Still, taken: bool) -> Reply {
+        let to = match self.copy_to.clone() {
+            Some(pic) => Dest::Copy(path, pic),
+            None => Dest::File(path, After::SaveAs),
         };
-        if self.refused(&path) {
-            return Reply::redraw_all();
-        }
-        self.encode_to(how, Dest::Copy(path, pic))
+        self.start_save(how, to, taken)
     }
 }
 
-/// Through a link or not; false when either is missing.
-fn same_file(a: &Path, b: &Path) -> bool {
+/// Through a link or not. A missing one, such as a save still out writes, goes by its folder and
+/// name.
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let id = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
-    id(a).is_some_and(|a| Some(a) == id(b))
+    if let (Some(a), Some(b)) = (id(a), id(b)) {
+        return a == b;
+    }
+    let place = |p: &Path| Some((p.parent()?.canonicalize().ok()?, p.file_name()?.to_owned()));
+    place(a).is_some_and(|a| Some(a) == place(b))
 }
 
 /// Its name, and for an Untitled one when it was kept.

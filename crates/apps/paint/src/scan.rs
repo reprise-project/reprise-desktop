@@ -527,7 +527,7 @@ impl Paint {
         if self.discarding.take().is_some() {
             self.forget_rescued();
         }
-        self.show(Doc::new(pic), None);
+        self.show(Doc::new(pic));
         self.doc.dirty = true;
         self.zoom = view::ACTUAL;
     }
