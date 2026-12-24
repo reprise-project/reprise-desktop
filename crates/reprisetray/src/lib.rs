@@ -519,7 +519,8 @@ impl TrayHandle {
         });
     }
 
-    /// For a balloon asking a decision, kept up for `expire` in place of the server's default.
+    /// For a balloon asking a decision, kept up for `expire` in place of the server's default, and
+    /// resident ([`TrayHandle::notify_resident`]): the asker withdraws it once it is answered.
     pub fn notify_ask(
         &self,
         summary: &str,
@@ -536,7 +537,7 @@ impl TrayHandle {
             icon: None,
             art: None,
             expire: Some(expire),
-            resident: false,
+            resident: true,
             urgent: false,
         });
     }
@@ -588,7 +589,7 @@ pub struct Sent(async_channel::Receiver<Cmd>);
 pub enum Seen {
     State(String),
     Balloon(String),
-    /// A balloon sent with [`TrayHandle::notify_resident`] or [`TrayHandle::notify_urgent`].
+    /// A resident balloon, which a withdraw still reaches after a click.
     Resident(String),
     Withdrawn(u32),
 }
