@@ -12,7 +12,7 @@ use reprisefs::places::UserDirs;
 use reprisekit::controls::printdlg::Range;
 use reprisekit::tr;
 use serde::{Deserialize, Serialize};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Seek, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -120,46 +120,16 @@ pub fn ask(input: &Input, handoff: &Handoff) -> Result<Option<PathBuf>, Failure>
 }
 
 /// `laid`'s pages in `range` drawn into a PDF at `path`, and what came out blank or was left out.
-/// The pages go to a new file beside `path` that replaces it once written whole, so a failed
-/// write, or one with no page, leaves a file already at `path` as it was. A replaced file keeps
-/// its permissions where the folder allows them, and a symlink at `path` to an existing file
-/// keeps pointing at the file written.
+/// Written as every document is ([`reprisefs::ops::write_document_with`]), once the PDF is whole
+/// in a file of its own: a save may rewrite the old file in place, which must not wait on the
+/// drawing. A failed write, or one with no page, leaves what is at `path` as it was.
 pub fn write(laid: &Laid, range: Range, path: &Path) -> io::Result<Missed> {
-    let resolved = std::fs::canonicalize(path).ok();
-    let path = resolved.as_deref().unwrap_or(path);
-    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty());
-    let mut partial = std::ffi::OsString::from(".");
-    partial.push(name);
-    partial.push(format!(".{}.partial", std::process::id()));
-    let partial = dir.unwrap_or(Path::new(".")).join(partial);
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&partial)?;
-    let written = spool::spool(laid, range, BufWriter::new(file)).and_then(|(out, missed)| {
-        if missed.nothing {
-            return Ok(missed);
-        }
-        let file = out.into_inner().map_err(io::IntoInnerError::into_error)?;
-        if let Ok(old) = std::fs::metadata(path)
-            && let Err(e) = file.set_permissions(old.permissions())
-        {
-            log::warn!("save as pdf: keeping the replaced file's permissions: {e}");
-        }
-        file.sync_all()?;
-        std::fs::rename(&partial, path)?;
-        if let Err(e) =
-            std::fs::File::open(dir.unwrap_or(Path::new("."))).and_then(|d| d.sync_all())
-        {
-            log::warn!("save as pdf: syncing the folder: {e}");
-        }
-        Ok(missed)
-    });
-    if !written.as_ref().is_ok_and(|m| !m.nothing) {
-        let _ = std::fs::remove_file(&partial);
+    let (mut pdf, missed) = spool::to_file(laid, range)?;
+    if !missed.nothing {
+        pdf.rewind()?;
+        reprisefs::ops::write_document_with(path, |mut f| io::copy(&mut pdf, &mut f).map(drop))?;
     }
-    written
+    Ok(missed)
 }
 
 /// What `reprise-portal --saved-pdf` reads as TOML on stdin: the balloon's program, document and
@@ -279,16 +249,53 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("report.pdf");
         std::fs::write(&target, b"old").unwrap();
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o444)).unwrap();
         let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
         assert!(write(&laid, Range::All, &target).is_err());
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        assert!(write(&laid, Range::All, &dir.path().join("new.pdf")).is_err());
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
             std::fs::read_dir(dir.path()).unwrap().count(),
             1,
             "nothing left beside it"
         );
+    }
+
+    #[test]
+    fn a_file_rewritten_in_place_keeps_its_text_until_the_pages_are_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let (target, twin) = (dir.path().join("a.pdf"), dir.path().join("twin.pdf"));
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::hard_link(&target, &twin).unwrap();
+        let (tx, held) = std::sync::mpsc::channel();
+        let read = target.clone();
+        let draw = move |_, (w, h)| {
+            let _ = tx.send(std::fs::read(&read).unwrap());
+            Some(reprisekit::raster::Canvas::new(w, h))
+        };
+        let doc = crate::print::Doc::Pages {
+            sizes: vec![(72.0, 72.0)],
+            draw: std::sync::Arc::new(draw),
+            copy: None,
+            protected: false,
+        };
+        let laid = Laid::new(doc, crate::print::locale_setup(), "a.pdf");
+        write(&laid, Range::All, &target).expect("the PDF is written");
+        assert_eq!(held.recv().unwrap(), b"old");
+        let written = std::fs::read(&twin).unwrap();
+        assert!(written.starts_with(b"%PDF") && written.ends_with(b"%%EOF\n"));
+    }
+
+    #[test]
+    fn a_name_as_long_as_a_name_may_be_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join(format!("{}.pdf", "n".repeat(246)));
+        std::fs::write(&target, b"old").unwrap();
+        let laid = Laid::new(text_doc(), crate::print::locale_setup(), "report.txt");
+        write(&laid, Range::All, &target).expect("the PDF is written");
+        assert!(std::fs::read(&target).unwrap().starts_with(b"%PDF"));
     }
 
     #[test]
@@ -300,7 +307,9 @@ mod tests {
         let laid = Laid::new(doc, crate::print::locale_setup(), "fake.jpg");
         let (kept, fresh) = (dir.path().join("kept.pdf"), dir.path().join("fresh.pdf"));
         std::fs::write(&kept, b"old").unwrap();
-        for target in [&kept, &fresh] {
+        let link = dir.path().join("link.pdf");
+        std::os::unix::fs::symlink("fresh.pdf", &link).unwrap();
+        for target in [&kept, &fresh, &link] {
             let missed = write(&laid, Range::All, target).expect("nothing fails");
             assert!(missed.nothing, "no page to save");
         }
@@ -308,7 +317,7 @@ mod tests {
         assert!(!fresh.exists(), "no file where none was");
         assert_eq!(
             std::fs::read_dir(dir.path()).unwrap().count(),
-            2,
+            3,
             "nothing left beside them"
         );
     }
