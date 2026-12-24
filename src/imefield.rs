@@ -197,6 +197,7 @@ pub fn spot_logical(mut spot: TextSpot, scale: i32) -> TextSpot {
         Rect::new(x0, y0, x1 - x0, y1 - y0)
     };
     spot.field = down(spot.field);
+    spot.home = down(spot.home);
     spot.caret = down(spot.caret);
     spot
 }
@@ -456,6 +457,7 @@ impl State {
                 let mut spot = spot_logical(spot, scale);
                 if editor == Editor::Rename {
                     spot.field = Rect::default();
+                    spot.home = Rect::default();
                 }
                 self.ime.drawn = Some(DrawnField {
                     editor,
@@ -556,7 +558,7 @@ impl State {
         let drawn = self.ime.drawn.as_ref().filter(|d| d.editor == editor);
         Some(OwnField {
             editor,
-            drawn: drawn.map(|d| d.spot.field),
+            drawn: drawn.map(|d| d.spot.home),
         })
     }
 
@@ -728,6 +730,7 @@ mod tests {
     fn spot(x: i32, text: &str, cursor: usize) -> TextSpot {
         TextSpot {
             field: Rect::new(100, 50, 200, 15),
+            home: Rect::new(100, 50, 200, 15),
             caret: Rect::new(x, 51, 1, 13),
             surrounding: Some(Surrounding {
                 text: text.into(),
@@ -922,11 +925,13 @@ mod tests {
     fn a_spot_drawn_at_scale_two_comes_down_to_logical_px() {
         let s = TextSpot {
             field: Rect::new(10, 20, 101, 30),
+            home: Rect::new(8, 20, 0, 30),
             caret: Rect::new(41, 22, 2, 26),
             ..spot(0, "", 0)
         };
         let l = spot_logical(s, 2);
         assert_eq!(l.field, Rect::new(5, 10, 51, 15));
+        assert_eq!(l.home, Rect::new(4, 10, 0, 15));
         assert_eq!(l.caret, Rect::new(20, 11, 2, 13));
     }
 

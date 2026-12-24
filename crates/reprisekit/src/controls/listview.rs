@@ -2132,6 +2132,8 @@ pub(crate) fn draw_rename_box(
     caret: Caret,
 ) {
     let Paint { cs, s, .. } = *p;
+    // `b` is as wide as the text, and `rename_box` grows it as tall.
+    let home = Rect { width: 0, ..b };
     let (b, inner) = rename_box(text, ed.text(), b, px, s, c.scale());
     c.fill_rect(b, cs.window);
     c.ring_t(b, cs.window_frame, cs.window_frame, s);
@@ -2139,7 +2141,11 @@ pub(crate) fn draw_rename_box(
     draw_edit_text(c, text, ed, inner, px, p, caret, first);
     // The field is the whole box: a press on its frame is a press in the field.
     if let Some(spot) = c.take_spot() {
-        c.report_spot(TextSpot { field: b, ..spot });
+        c.report_spot(TextSpot {
+            field: b,
+            home,
+            ..spot
+        });
     }
 }
 

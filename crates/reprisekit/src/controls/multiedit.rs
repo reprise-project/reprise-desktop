@@ -412,6 +412,7 @@ impl MultiEdit {
         };
         TextSpot {
             field,
+            home: field,
             caret,
             surrounding: Some(Surrounding::around(line, self.caret.col, anchor)),
             secret: false,

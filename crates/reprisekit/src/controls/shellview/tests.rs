@@ -1684,6 +1684,59 @@ fn the_rename_field_is_the_whole_box_in_every_mode() {
 }
 
 #[test]
+fn a_rename_box_growing_with_its_text_stays_one_field_for_the_input_method() {
+    use crate::imeclient::{ImeClient, Request};
+    use crate::textedit::Preedit;
+    let (text, px) = rend();
+    let theme = Theme::default();
+    for mode in [
+        Mode::List,
+        Mode::Details,
+        Mode::LargeThumbnails,
+        Mode::Thumbnails,
+        Mode::Tiles,
+        Mode::Icons,
+    ] {
+        let drawn = |i: usize, name: &str, composed: &str| {
+            let mut sv = view(3);
+            sv.mode = mode;
+            sv.edit = Some((i, TextEdit::new(name, false)));
+            let lay = layout(&sv, Rect::new(0, 0, 800, 600), &ControlMetrics::CLASSIC);
+            let mut c = Canvas::new(800, 600);
+            let at = composed.len() as i32;
+            c.set_preedit(Preedit::new(composed.into(), at, at));
+            let p = classic_paint(&theme.colors, 1);
+            draw(&mut c, &text, &p, &sv, &lay, None, px);
+            c.take_spot().expect("the rename box reports its field")
+        };
+        let mut ime = ImeClient::default();
+        assert_eq!(ime.sync(Some(drawn(1, "item1", "")))[0], Request::Enable);
+        let mut fields = std::collections::HashSet::new();
+        for (name, composed) in [
+            ("item1", "n"),
+            ("item1", "nihao wo men qu"),
+            ("item1\u{4f60}\u{597d}", "zhong guo ren min"),
+            ("item1\u{c9}\u{c2} a name that takes lines", ""),
+        ] {
+            let spot = drawn(1, name, composed);
+            fields.insert((spot.field.x, spot.field.width, spot.field.height));
+            let sent = ime.sync(Some(spot));
+            assert!(
+                !sent.contains(&Request::Disable) && !sent.contains(&Request::Enable),
+                "{mode:?}: {name:?} composing {composed:?} sent {sent:?}"
+            );
+        }
+        assert!(fields.len() > 1, "{mode:?}: the box grew");
+        let next = ime.sync(Some(drawn(2, "item2", "")));
+        assert_eq!(
+            next[..3],
+            [Request::Disable, Request::Commit, Request::Enable],
+            "{mode:?}: the next entry's box is another field"
+        );
+    }
+}
+
+#[test]
 fn a_thumbnail_or_tile_rename_box_wraps_a_long_name_inside_its_cell() {
     let (text, px) = rend();
     let name = "New Text Document with a name too long for one line.txt";

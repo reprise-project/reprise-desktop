@@ -1226,6 +1226,7 @@ impl Terminal {
         );
         c.report_spot(TextSpot {
             field: lay.grid,
+            home: lay.grid,
             caret,
             surrounding: None,
             secret: false,

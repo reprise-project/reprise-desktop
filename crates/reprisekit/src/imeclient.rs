@@ -156,6 +156,7 @@ mod tests {
     fn spot(field_x: i32, caret_x: i32, text: &str, cursor: usize) -> TextSpot {
         TextSpot {
             field: Rect::new(field_x, 10, 100, 15),
+            home: Rect::new(field_x, 10, 100, 15),
             caret: Rect::new(caret_x, 11, 1, 13),
             surrounding: Some(Surrounding {
                 text: text.into(),
