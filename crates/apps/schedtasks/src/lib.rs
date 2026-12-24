@@ -640,6 +640,13 @@ impl SchedTasks {
                     let icon = self.warn_icon.clone();
                     self.note.show(&tr!("name"), text, icon);
                 }
+                Update::Returns(timer) => {
+                    let task = self.tasks.iter().find(|t| t.timer == timer);
+                    let name = task.map_or(&*timer, Task::name);
+                    let text = tr!("disable-returns", name = name);
+                    let icon = self.warn_icon.clone();
+                    self.note.show(&tr!("name"), text, icon);
+                }
                 Update::Unloaded(timer, why) => {
                     let text = tr!("edit-unloaded", unit = timer, why = why);
                     let icon = self.warn_icon.clone();
