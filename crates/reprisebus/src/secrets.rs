@@ -3,6 +3,7 @@
 //! It ends with the person's answer, when the service leaves the bus, or when the `Until` ends,
 //! which dismisses it.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fmt;
 use std::pin::{Pin, pin};
@@ -226,12 +227,12 @@ impl Secrets {
         crate::within(CALL, call).await
     }
 
-    /// The first unlocked item whose attributes include every one of the first of `queries` that
-    /// has any, its collection unlocked first when every match is locked. `None` when there is none
-    /// or the unlock prompt was dismissed, or ended by `stop` or after [`PROMPT_WAIT`].
+    /// The unlocked item saved last (then with fewest attributes) that `fits` takes, from the first
+    /// of `queries` with one. If every match is locked the unlock prompt comes first, until `stop`.
     pub fn lookup(
         &self,
         queries: &[HashMap<&str, &str>],
+        fits: impl Fn(&HashMap<String, String>) -> bool,
         stop: impl Future<Output = ()> + Send,
     ) -> Option<Found> {
         crate::wait(async {
@@ -239,7 +240,21 @@ impl Secrets {
             for attributes in queries {
                 let items = self.search(attributes, Some(until.as_mut())).await.ok()?;
                 let dismissed = !items.is_empty() && items.iter().all(|i| i.locked);
-                if let Some(item) = items.into_iter().find(|i| !i.locked) {
+                let mut newest: Option<((u64, Reverse<usize>), Item)> = None;
+                for item in items {
+                    if item.locked || !fits(&item.attributes) {
+                        continue;
+                    }
+                    let at = self.modified(&item.path).await.unwrap_or_else(|e| {
+                        log::info!("no Modified of {} ({e})", item.path.as_str());
+                        0
+                    });
+                    let rank = (at, Reverse(item.attributes.len()));
+                    if newest.as_ref().is_none_or(|(best, _)| rank > *best) {
+                        newest = Some((rank, item));
+                    }
+                }
+                if let Some((_, item)) = newest {
                     let secret = self.secret(&item).await.ok()?;
                     return Some(Found {
                         attributes: item.attributes,
@@ -255,17 +270,48 @@ impl Secrets {
         })
     }
 
-    /// [`Self::write`], blocking; the service's prompt ends after [`PROMPT_WAIT`].
+    /// [`Self::write`], blocking, after which [`Self::lookup`] takes this item for the newest. The
+    /// service's prompt ends after [`PROMPT_WAIT`].
     pub fn store(
         &self,
         label: &str,
         attributes: &HashMap<&str, &str>,
         secret: &str,
     ) -> Result<(), String> {
-        let until: Until<'_> = pin!(prompt_wait());
-        crate::wait(self.write(label, attributes, secret, Some(until)))
-            .map(drop)
-            .map_err(|e| e.to_string())
+        let mut until: Until<'_> = pin!(prompt_wait());
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        crate::wait(async {
+            let written = self.write(label, attributes, secret, Some(until.as_mut()));
+            let Some(item) = written.await? else {
+                return Ok(());
+            };
+            // gnome-keyring leaves the date of an item that gets the secret it has.
+            if self.modified(&item).await.is_ok_and(|at| at < since)
+                && let Err(e) = (self.renew(&item, label, attributes, secret, until)).await
+            {
+                log::info!("cannot renew the date of a password saved again ({e})");
+            }
+            Ok(())
+        })
+        .map_err(|e: Error| e.to_string())
+    }
+
+    /// Puts a new item in the place of `old`, which goes last so that a failure loses nothing.
+    async fn renew(
+        &self,
+        old: &OwnedObjectPath,
+        label: &str,
+        attributes: &HashMap<&str, &str>,
+        secret: &str,
+        until: Until<'_>,
+    ) -> Result<(), Error> {
+        let made = self.create(label, attributes, secret, false, Some(until));
+        match made.await? {
+            Some(new) if new != *old => self.delete_at(old).await,
+            _ => Ok(()),
+        }
     }
 
     /// The items whose attributes include every one of `attributes`. When every match is locked
@@ -359,6 +405,18 @@ impl Secrets {
         label: &str,
         attributes: &HashMap<&str, &str>,
         secret: &str,
+        prompt: Option<Until<'_>>,
+    ) -> Result<Option<OwnedObjectPath>, Error> {
+        self.create(label, attributes, secret, true, prompt).await
+    }
+
+    /// [`Self::write`]; without `replace` an item with the same attributes stays beside the new.
+    async fn create(
+        &self,
+        label: &str,
+        attributes: &HashMap<&str, &str>,
+        secret: &str,
+        replace: bool,
         mut prompt: Option<Until<'_>>,
     ) -> Result<Option<OwnedObjectPath>, Error> {
         let collection = match self.default_collection().await? {
@@ -379,7 +437,7 @@ impl Secrets {
             value.as_slice(),
             "text/plain",
         );
-        let body = (props, secret, true);
+        let body = (props, secret, replace);
         let create = || self.call(collection.as_str(), COLLECTION, "CreateItem", &body);
         let reply = match create().await {
             Err(e) if is_locked(&e) => {
@@ -1098,6 +1156,37 @@ mod tests {
         assert!(matches!(answer, Err(Error::Dismissed)), "{answer:?}");
         assert_eq!(seen.recv_timeout(WAIT), Ok("shown"));
         assert_eq!(seen.recv_timeout(WAIT), Ok("dismissed"));
+    }
+
+    /// A service whose one item is locked behind the prompt at [`PROMPT_PATH`].
+    struct Locked;
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Service")]
+    impl Locked {
+        fn search_items(
+            &self,
+            _attributes: HashMap<String, String>,
+        ) -> (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) {
+            (Vec::new(), vec![OwnedObjectPath::try_from(FOUND).unwrap()])
+        }
+
+        fn unlock(&self, _items: Vec<OwnedObjectPath>) -> (Vec<OwnedObjectPath>, OwnedObjectPath) {
+            (Vec::new(), prompt_path())
+        }
+    }
+
+    #[test]
+    fn a_lookup_whose_unlock_prompt_ended_does_not_ask_again_for_its_next_query() {
+        let Some(bus) = bus() else {
+            return;
+        };
+        let (shown, seen, tell) = Seen::new();
+        let (service, secrets) = serving_to(&bus, false, shown);
+        crate::wait(crate::testbus::serve(&service, PATH, Locked));
+        let queries = ["nas", "NAS"].map(|server| HashMap::from([("server", server)]));
+        let found = secrets.lookup(&queries, |_| true, told(&tell, "shown"));
+        assert!(found.is_none());
+        assert_eq!(next(&seen, 2), ["shown", "dismissed"]);
     }
 
     #[test]

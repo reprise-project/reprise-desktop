@@ -458,16 +458,9 @@ const MOST_TRIED: usize = 8;
 
 /// On its port, or else its scheme's usual ones, at any address its name resolves to.
 fn reach(addr: &Address) -> Reach {
-    let ports: &[u16] = match (addr.port, addr.scheme.as_str()) {
-        (Some(p), _) => &[p],
-        (None, "smb") => &[445, 139],
-        (None, "sftp") => &[22],
-        (None, "ftp" | "ftps") => &[21],
-        (None, "dav") => &[80],
-        (None, "davs") => &[443],
-        (None, "afp") => &[548],
-        (None, "nfs") => &[2049],
-        (None, _) => &[],
+    let ports = match &addr.port {
+        Some(p) => std::slice::from_ref(p),
+        None => addr.usual_ports(),
     };
     let host = addr
         .host
@@ -566,7 +559,7 @@ fn stored(
     capitals.insert("server", &addr.host);
     let mut queries = vec![query, capitals];
     queries.dedup();
-    let found = secrets.lookup(&queries, stop)?;
+    let found = secrets.lookup(&queries, |kept| addr.takes_login(kept), stop)?;
     let get = |k: &str| found.attributes.get(k).cloned().unwrap_or_default();
     Some(Credentials {
         user: get("user"),
@@ -717,11 +710,29 @@ mod tests {
         assert!(!again.undo, "it was connected before this connection");
     }
 
-    /// A Secret Service with these items' attributes and passwords.
-    struct Keyring(Vec<(HashMap<String, String>, &'static str)>);
+    #[derive(Clone)]
+    struct Login {
+        attributes: HashMap<String, String>,
+        password: String,
+        modified: u64,
+    }
+
+    /// A Secret Service with these items, None for a deleted one.
+    #[derive(Clone)]
+    struct Keyring(Arc<Mutex<Vec<Option<Login>>>>);
+
+    const COLLECTION: &str = "/org/freedesktop/secrets/collection/login";
 
     fn item(i: usize) -> OwnedObjectPath {
         OwnedObjectPath::try_from(format!("/org/freedesktop/secrets/i{i}")).unwrap()
+    }
+
+    impl Keyring {
+        fn logins(&self) -> Vec<(usize, Login)> {
+            let kept = reprisebus::mutex::lock(&self.0);
+            let kept = kept.iter().cloned().enumerate();
+            kept.filter_map(|(i, l)| Some((i, l?))).collect()
+        }
     }
 
     #[zbus::interface(name = "org.freedesktop.Secret.Service")]
@@ -734,9 +745,13 @@ mod tests {
             &self,
             wanted: HashMap<String, String>,
         ) -> (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) {
-            let has = |i: &usize| wanted.iter().all(|(k, v)| self.0[*i].0.get(k) == Some(v));
-            let found = (0..self.0.len()).filter(has).map(item).collect();
-            (found, Vec::new())
+            let has = |l: &Login| wanted.iter().all(|(k, v)| l.attributes.get(k) == Some(v));
+            let found = self.logins().into_iter().filter(|(_, l)| has(l));
+            (found.map(|(i, _)| item(i)).collect(), Vec::new())
+        }
+
+        fn read_alias(&self, _name: String) -> OwnedObjectPath {
+            OwnedObjectPath::try_from(COLLECTION).unwrap()
         }
 
         fn get_secrets(
@@ -744,62 +759,144 @@ mod tests {
             items: Vec<OwnedObjectPath>,
             session: OwnedObjectPath,
         ) -> HashMap<OwnedObjectPath, (OwnedObjectPath, Vec<u8>, Vec<u8>, String)> {
-            let secret = |i: usize| {
-                let password = self.0[i].1.as_bytes().to_vec();
+            let secret = |l: Login| {
+                let password = l.password.into_bytes();
                 (session.clone(), Vec::new(), password, "text/plain".into())
             };
-            (0..self.0.len())
-                .filter(|i| items.contains(&item(*i)))
-                .map(|i| (item(i), secret(i)))
+            (self.logins().into_iter())
+                .filter(|(i, _)| items.contains(&item(*i)))
+                .map(|(i, l)| (item(i), secret(l)))
                 .collect()
         }
     }
 
-    struct Kept(HashMap<String, String>);
+    struct Collection(Keyring);
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Collection")]
+    impl Collection {
+        /// Like gnome-keyring, leaves `Modified` of an item that gets the secret it has.
+        fn create_item(
+            &self,
+            mut properties: HashMap<String, OwnedVariant>,
+            secret: (OwnedObjectPath, Vec<u8>, Vec<u8>, String),
+            replace: bool,
+        ) -> (OwnedObjectPath, OwnedObjectPath) {
+            let attributes = properties.remove("org.freedesktop.Secret.Item.Attributes");
+            let made = Login {
+                attributes: attributes.unwrap().try_into().unwrap(),
+                password: String::from_utf8(secret.2).unwrap(),
+                modified: u64::MAX,
+            };
+            let mut kept = reprisebus::mutex::lock(&self.0.0);
+            let same =
+                |l: &Option<Login>| (l.as_ref()).is_some_and(|l| l.attributes == made.attributes);
+            let i = match kept.iter().position(same) {
+                Some(i) if replace => i,
+                _ => {
+                    kept.push(None);
+                    kept.len() - 1
+                }
+            };
+            if (kept[i].as_ref()).is_none_or(|l| l.password != made.password) {
+                kept[i] = Some(made);
+            }
+            (item(i), OwnedObjectPath::try_from("/").unwrap())
+        }
+    }
+
+    struct Kept(Keyring, usize);
+
+    impl Kept {
+        fn login(&self) -> zbus::fdo::Result<Login> {
+            let login = reprisebus::mutex::lock(&self.0.0).get(self.1).cloned();
+            (login.flatten()).ok_or_else(|| zbus::fdo::Error::UnknownObject(String::new()))
+        }
+    }
 
     #[zbus::interface(name = "org.freedesktop.Secret.Item")]
     impl Kept {
         #[zbus(property)]
-        fn attributes(&self) -> HashMap<String, String> {
-            self.0.clone()
+        fn attributes(&self) -> zbus::fdo::Result<HashMap<String, String>> {
+            Ok(self.login()?.attributes)
+        }
+
+        #[zbus(property)]
+        fn modified(&self) -> zbus::fdo::Result<u64> {
+            Ok(self.login()?.modified)
+        }
+
+        fn delete(&self) -> OwnedObjectPath {
+            reprisebus::mutex::lock(&self.0.0)[self.1] = None;
+            OwnedObjectPath::try_from("/").unwrap()
         }
     }
 
-    #[test]
-    fn a_login_is_found_whatever_the_case_of_the_servers_name() {
+    /// A session with a [`Keyring`] of these attributes, passwords and dates, and its service.
+    fn keyring(
+        bus: &reprisebus::testbus::Bus,
+        logins: Vec<(HashMap<String, String>, &str, u64)>,
+    ) -> (Secrets, Keyring, zbus::Connection) {
         use reprisebus::testbus;
-        let Some(bus) = testbus::bus_with_no_services() else {
-            return;
-        };
-        let kept = |protocol: &str, server: &str| -> HashMap<String, String> {
-            let schema = ("xdg:schema", "org.gnome.keyring.NetworkPassword");
-            [schema, ("protocol", protocol), ("server", server)]
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .into()
-        };
-        let items = vec![
-            (kept("smb", "DiskStation.local"), "with capitals"),
-            (kept("smb", "BOX"), "with capitals"),
-            (kept("smb", "box"), "in small letters"),
-        ];
-        let (secrets, _service) = zbus::block_on(async {
+        let logins = logins.into_iter().map(|(attributes, password, modified)| {
+            Some(Login {
+                attributes,
+                password: password.into(),
+                modified,
+            })
+        });
+        let keyring = Keyring(Arc::new(Mutex::new(logins.collect())));
+        zbus::block_on(async {
             let service = testbus::connect(&bus.1).await;
-            for (i, (attributes, _)) in items.iter().enumerate() {
-                testbus::serve(&service, item(i), Kept(attributes.clone())).await;
+            // One more, for an item made later.
+            for i in 0..=keyring.logins().len() {
+                testbus::serve(&service, item(i), Kept(keyring.clone(), i)).await;
             }
-            testbus::serve(&service, "/org/freedesktop/secrets", Keyring(items)).await;
+            testbus::serve(&service, COLLECTION, Collection(keyring.clone())).await;
+            testbus::serve(&service, "/org/freedesktop/secrets", keyring.clone()).await;
             service
                 .request_name("org.freedesktop.secrets")
                 .await
                 .unwrap();
             let secrets = Secrets::connect(testbus::connect(&bus.1).await).await;
-            (secrets.unwrap(), service)
-        });
+            (secrets.unwrap(), keyring, service)
+        })
+    }
+
+    fn kept(protocol: &str, server: &str, more: &[(&str, &str)]) -> HashMap<String, String> {
+        let schema = ("xdg:schema", "org.gnome.keyring.NetworkPassword");
+        let all = [schema, ("protocol", protocol), ("server", server)];
+        (all.iter().chain(more))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_login_is_found_whatever_the_case_of_the_servers_name_but_for_its_port_alone() {
+        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
+            return;
+        };
+        let on_port = |server: &str, port: &str| kept("sftp", server, &[("port", port)]);
+        let work = &[("domain", "WORK")];
+        let logins = vec![
+            (kept("smb", "DiskStation.local", &[]), "with capitals", 1),
+            (kept("smb", "BOX", &[]), "with capitals", 1),
+            (kept("smb", "box", &[]), "in small letters", 1),
+            (kept("smb", "office", &[]), "saved first", 1),
+            (kept("smb", "office", work), "saved last", 2),
+            (on_port("nas", "2222"), "of port 2222", 1),
+            (on_port("pi", "22"), "with its own port", 1),
+            (kept("sftp", "pi", &[]), "without a port", 1),
+        ];
+        let (secrets, _, _service) = keyring(&bus, logins);
         for (address, password) in [
             ("smb://DiskStation.local/photos", Some("with capitals")),
             ("smb://BOX/photos", Some("in small letters")),
             ("smb://box/photos", Some("in small letters")),
             ("smb://other/photos", None),
+            ("smb://office/photos", Some("saved last")),
+            ("sftp://nas/", None),
+            ("sftp://nas:2222/", Some("of port 2222")),
+            ("sftp://pi:22/", Some("without a port")),
         ] {
             let addr = Address::parse(address).unwrap();
             let found = stored(&secrets, &addr, std::future::pending());
@@ -808,6 +905,27 @@ mod tests {
             let found = found.map(|c| c.password.to_string());
             assert_eq!(found.as_deref(), password, "{address}");
         }
+    }
+
+    #[test]
+    fn a_login_saved_again_unchanged_goes_before_a_later_one_that_stays() {
+        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
+            return;
+        };
+        let of = |user: &str| kept("smb", "nas", &[("user", user)]);
+        let logins = vec![(of("ann"), "ann's", 1), (of("bob"), "bob's", 2)];
+        let (secrets, keyring, _service) = keyring(&bus, logins);
+        let addr = Address::parse("smb://nas/photos").unwrap();
+        let next = || stored(&secrets, &addr, std::future::pending()).map(|c| c.user);
+        assert_eq!(next().as_deref(), Some("bob"));
+        let ann = Credentials {
+            domain: String::new(),
+            ..creds("ann", "ann's")
+        };
+        assert_eq!(remember(&secrets, &addr, &ann), Ok(()));
+        assert_eq!(next().as_deref(), Some("ann"));
+        let left = keyring.logins().into_iter().map(|(_, l)| l.password);
+        assert_eq!(left.collect::<Vec<_>>(), ["bob's", "ann's"]);
     }
 
     fn talk(addr: &Address, stored: Option<Credentials>) -> Talk<'_> {
