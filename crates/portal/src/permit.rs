@@ -760,6 +760,7 @@ fn prompt(
         job: None,
         fit: None,
         on_token: None,
+        asked_by: None,
         answered: false,
     }
 }

@@ -7,6 +7,7 @@ use crate::dialog;
 use repriseapp::keys::armed;
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{App, Ctx, Event, Reply, Waker, WinId};
+use reprisebus::asker::Asker;
 use reprisefs::apps::{AppEntry, DesktopId};
 use reprisekit::access::Tree;
 use reprisekit::controls::form::Arm;
@@ -310,6 +311,10 @@ impl repriseapp::Extended for Choose {
 
     fn foreign_parent(&self) -> Option<String> {
         self.input.parent.clone()
+    }
+
+    fn asked_by(&self, _win: WinId) -> Option<Asker> {
+        Some(self.input.asked_by.clone())
     }
 
     fn modal(&self) -> bool {

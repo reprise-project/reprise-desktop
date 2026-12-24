@@ -43,7 +43,7 @@ impl DynamicLauncher {
             &app_id,
             owner,
             crate::OnLeave::Close,
-            move |parent, cancel| {
+            move |parent, _, cancel| {
                 let who = crate::permit::who(&crate::remotedesktop::display_name(&id));
                 access::ask(&input(&who, parent, &shown), Some(&id), cancel)
             },
@@ -228,6 +228,7 @@ fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
             icon: ask.icon.clone(),
         }),
         opens: false,
+        asked_by: None,
     }
 }
 

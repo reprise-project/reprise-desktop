@@ -250,7 +250,7 @@ impl FileChooser {
             &app_id,
             owner,
             crate::OnLeave::Close,
-            move |parent, cancel| {
+            move |parent, _, cancel| {
                 input.parent = parent;
                 input.start = start_in(asked);
                 dialog::run_toml(&["--file"], &input, None, &cancel)
