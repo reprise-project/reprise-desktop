@@ -394,3 +394,50 @@ impl State {
         Some(self.x11_drag_started(drag))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::harness::{Harness, LEFT};
+    use crate::window::WindowId;
+
+    #[test]
+    fn an_x11_drag_starts_only_from_a_press_in_an_x11_window() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let mut c = h.connect();
+        let target = h.map_toplevel(&mut c, "target.app", 300, 200);
+        c.side.takes_drags = true;
+        c.data_device();
+        h.roundtrip(&mut c);
+        let source = h.map_x11(&x, "source", 300, 200);
+        h.state.move_to(target.id, 40, 40);
+        h.state.move_to(source, 600, 400);
+        let xid = h.x11_id(source);
+        let centre = |h: &Harness, id: WindowId| {
+            let w = h.state.win(id).expect("the window");
+            let g = w.geom.client;
+            (
+                f64::from(w.x + g.x + g.width / 2),
+                f64::from(w.y + g.y + g.height / 2),
+            )
+        };
+        let (tx, ty) = centre(&h, target.id);
+        for (from, drags) in [(target.id, false), (source, true)] {
+            let (px, py) = centre(&h, from);
+            h.pointer_to(px, py);
+            h.button(LEFT, true);
+            x.drag_text(xid);
+            h.x11_handled(&x, source, if drags { "second" } else { "first" });
+            h.pointer_to(tx - 20.0, ty);
+            h.pointer_to(tx - 40.0, ty);
+            assert_eq!(h.state.x11_drag_running(), drags, "pressed in {from:?}");
+            h.roundtrip(&mut c);
+            h.button(LEFT, false);
+            h.roundtrip(&mut c);
+            assert_eq!(c.side.drops, u32::from(drags), "pressed in {from:?}");
+        }
+    }
+}
