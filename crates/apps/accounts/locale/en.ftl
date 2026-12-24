@@ -216,7 +216,25 @@ account-linger-not-restored =
        *[failed] The account was not deleted, and it no longer starts its programs with the computer. { $why }
     }
 account-name-unreadable = The account was not deleted, because its user name could not be read. { $why }
-account-password-kept = The new password was set, but the account will not be asked for a new one at the next log on.
+# An Apply of several changes stopped at one of them, after it made some. $left is about those that
+# were not made: "none" when only the one that failed is left, which is told after this; "password" or
+# "password-unsure" when a new password is one of them; "expire" when the tick props-at-next-login is.
+account-partly-changed =
+    { $left ->
+        [none] The other changes to the account were made.
+        [password] Some of the changes to the account were made. The password was not changed.
+        [password-unsure] Some of the changes to the account were made. The password may not have been changed.
+        [expire] Some of the changes to the account were made. The account will not be asked for a new password at the next log on.
+       *[some] Some of the changes to the account were made, but not all of them.
+    }
+# The same when the new password is one of the changes made. $others is "some" when more of the others failed.
+account-password-kept =
+    { $others ->
+        [made] The new password was set, but the account will not be asked for a new one at the next log on.
+       *[some] The new password was set, but the account will not be asked for a new one at the next log on. Some of the other changes to the account were not made.
+    }
+# Under the reason why an account could not be switched on, when a new password was typed for it.
+account-switch-on-unsure = The password of the account may already have been changed.
 account-unreadable = The accounts could not be read, so nothing was changed.
 account-passwd-stopped = passwd stopped unexpectedly
 # $places lists the shared folders searched, such as "/tmp, /var/tmp".
