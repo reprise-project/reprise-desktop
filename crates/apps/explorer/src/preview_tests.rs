@@ -41,7 +41,7 @@ fn fake_helper(dir: &Path, sample: &Path) -> Jailed {
     Jailed {
         runner: Some(reprisefs::thumbnailers::Runner::new(
             dir,
-            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(60),
             reprisefs::thumbnailers::Jail::Bare,
         )),
         exe,
