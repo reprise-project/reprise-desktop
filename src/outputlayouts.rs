@@ -250,16 +250,44 @@ impl ConnectorChanges {
 
 impl State {
     /// One layout pass for a scan's `changes`: the connected set's saved layout, else each
-    /// plugged monitor placed from `[[outputs]]`.
+    /// plugged monitor placed from `[[outputs]]`. A scan never leaves a connected computer without
+    /// a monitor in the layout: monitors that were off come on when it takes the last one shown.
     pub fn connectors_changed(&mut self, changes: ConnectorChanges) {
         if changes.publish {
             crate::outputmgmt::publish(self);
         }
-        if !changes.relayout || self.monitors_changed() {
+        if !changes.relayout {
             return;
         }
-        for output in &changes.plugged {
-            self.set_in_layout(output, true);
+        if !self.monitors_changed() {
+            for output in &changes.plugged {
+                self.set_in_layout(output, true);
+            }
+        }
+        self.light_a_monitor();
+    }
+
+    /// With no monitor in the layout or on its way there, put in the built-in panel, else every
+    /// monitor.
+    fn light_a_monitor(&mut self) {
+        let heads = crate::backend::heads(self);
+        // A queued enable the layout in force holds off is dropped when its turn comes.
+        let coming = |s: &State| {
+            heads.iter().any(|h| {
+                let held_off = s.saved_layout_of(&h.output).is_some_and(|m| !m.enabled);
+                s.scene.outputs().contains(&h.output)
+                    || (crate::backend::enable_queued(s, &h.output) && !held_off)
+            })
+        };
+        if heads.is_empty() || coming(self) {
+            return;
+        }
+        log::info!("monitors: none shows the desktop, turning on one that was off");
+        crate::power::follow_lid(self);
+        if !coming(self) {
+            for h in &heads {
+                self.set_in_layout(&h.output, true);
+            }
         }
     }
 
@@ -1189,6 +1217,103 @@ mod tests {
         assert_eq!(a_on_2.current_location().x, 0, "A stays left on DP-2");
         assert_eq!(b_on_1.current_location().x, 1920, "B stays right on DP-1");
         assert!(h.state.test_mode_retries.is_empty(), "no mode retried");
+    }
+
+    /// The desktop shown on `only` alone, which is head `k`.
+    fn show_only(h: &mut crate::harness::Harness, k: usize, only: &Output) {
+        h.state
+            .project(repriseconf::projection::Projection::Only(k));
+        h.dispatch();
+        crate::state::flush();
+        assert_eq!(h.state.scene.outputs(), std::slice::from_ref(only));
+    }
+
+    /// A scan that finds `o` unplugged, with its layout pass.
+    fn unplug_scan(h: &mut crate::harness::Harness, o: &Output) {
+        let mut changes = ConnectorChanges::default();
+        unplug(h, o, &mut changes);
+        h.state.connectors_changed(changes);
+        h.dispatch();
+    }
+
+    #[test]
+    fn unplugging_the_only_monitor_on_lights_the_one_that_was_off() {
+        let mut h = crate::harness::Harness::new();
+        let a = driven(&mut h, "DP-1", "A");
+        let b = driven(&mut h, "DP-2", "B");
+        show_only(&mut h, 1, &b);
+        unplug_scan(&mut h, &b);
+        assert_eq!(h.state.scene.outputs(), [a]);
+    }
+
+    #[test]
+    fn unplugging_the_only_monitor_on_lights_the_laptops_panel_with_the_lid_open_or_shut() {
+        use smithay::backend::input::{Switch, SwitchState};
+        for shut in [false, true] {
+            let mut h = crate::harness::Harness::new();
+            let dp = driven(&mut h, "DP-1", "A");
+            let panel = driven(&mut h, "eDP-1", "P");
+            show_only(&mut h, 0, &dp);
+            if shut {
+                crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
+                h.dispatch();
+            }
+            unplug_scan(&mut h, &dp);
+            assert_eq!(h.state.scene.outputs(), [panel]);
+            assert_eq!(crate::power::lid_check_armed(&h.state), shut);
+        }
+    }
+
+    #[test]
+    fn unplugging_the_only_monitor_on_lights_the_one_its_own_layout_saves_as_on() {
+        let mut h = crate::harness::Harness::new();
+        let a = driven(&mut h, "DP-1", "A");
+        let b = driven(&mut h, "DP-2", "B");
+        save_layouts(&h, &[&[("DP-1", "A", 0, 1.5)]]);
+        show_only(&mut h, 1, &b);
+        unplug_scan(&mut h, &b);
+        assert_eq!(h.state.scene.outputs(), std::slice::from_ref(&a));
+        assert_eq!(a.current_scale().fractional_scale(), 1.5, "its saved scale");
+    }
+
+    /// The heads of `h` with a queued enable, by name.
+    fn queued(h: &crate::harness::Harness) -> Vec<String> {
+        (crate::backend::heads(&h.state).iter())
+            .filter(|x| crate::backend::enable_queued(&h.state, &x.output))
+            .map(|x| x.output.name())
+            .collect()
+    }
+
+    #[test]
+    fn an_unplug_that_queues_the_laptops_panel_leaves_the_other_monitor_off() {
+        let mut h = crate::harness::Harness::new();
+        driven(&mut h, "DP-1", "A");
+        let b = driven(&mut h, "DP-2", "B");
+        driven(&mut h, "eDP-1", "P");
+        show_only(&mut h, 1, &b);
+        h.state.test_enable = vec![(0, Enable::Queued)];
+        unplug_scan(&mut h, &b);
+        assert_eq!(queued(&h), ["eDP-1"]);
+    }
+
+    #[test]
+    fn a_monitor_swapped_for_another_in_one_scan_leaves_the_ones_turned_off_dark() {
+        for other in ["DP-1", "eDP-1"] {
+            let mut h = crate::harness::Harness::new();
+            let off = driven(&mut h, other, "A");
+            let b = driven(&mut h, "DP-2", "B");
+            let k = usize::from(other == "DP-1");
+            show_only(&mut h, k, &b);
+            h.state.test_enable = vec![(0, Enable::Queued)];
+            let mut changes = ConnectorChanges::default();
+            unplug(&mut h, &b, &mut changes);
+            let c = plugged(&mut h, "DP-2", "C");
+            changes.plugged(c);
+            h.state.connectors_changed(changes);
+            h.dispatch();
+            assert_eq!(queued(&h), ["DP-2"], "{other} stays off");
+            assert!(!h.state.scene.outputs().contains(&off));
+        }
     }
 
     /// Output management turning connector `name` on at (`x`, 0) or off, as wlr-randr does.

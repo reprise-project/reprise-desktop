@@ -403,6 +403,20 @@ pub fn outputs_pending(state: &State) -> bool {
     }
 }
 
+/// Whether an enable of the parked `output` is queued (`Enable::Queued`).
+pub fn enable_queued(state: &State, output: &Output) -> bool {
+    match state.backend.as_ref() {
+        Some(b) => match screen_of(output) {
+            Some(Screen::Monitor(head)) => b.reenable.contains(&head),
+            _ => false,
+        },
+        #[cfg(test)]
+        None => state.test_reenable.contains(output),
+        #[cfg(not(test))]
+        None => false,
+    }
+}
+
 /// Whether the session has the seat. Without a DRM backend: as `pause` and `activate` last left it.
 pub fn session_active(state: &State) -> bool {
     match state.backend.as_ref() {

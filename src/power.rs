@@ -1182,6 +1182,11 @@ fn arm_lid_check(state: &mut State) {
     }
 }
 
+#[cfg(test)]
+pub fn lid_check_armed(state: &State) -> bool {
+    state.power.lid_timer.is_some()
+}
+
 fn lid_grace_over(state: &mut State) {
     if state.power.lid_closed && !external_in_layout(state) {
         log::info!("power: lid still closed, nothing external");

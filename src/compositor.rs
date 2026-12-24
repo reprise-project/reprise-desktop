@@ -367,10 +367,12 @@ pub struct State {
     /// listed.
     #[cfg(test)]
     pub test_enable: Vec<(usize, crate::backend::Enable)>,
-    /// `test_heads` whose commit thread still runs after `backend::disable`, each with whether an
-    /// enable waits for it.
+    /// `test_heads` whose commit thread still runs after `backend::disable`.
     #[cfg(test)]
-    pub test_retiring: Vec<(smithay::output::Output, bool)>,
+    pub test_retiring: Vec<smithay::output::Output>,
+    /// `test_heads` with a queued enable.
+    #[cfg(test)]
+    pub test_reenable: Vec<smithay::output::Output>,
     /// The connected sets whose saved layout `monitors_changed` ran, in order.
     #[cfg(test)]
     pub test_layouts: Vec<Vec<(String, String)>>,
@@ -941,6 +943,8 @@ impl State {
             test_enable: Vec::new(),
             #[cfg(test)]
             test_retiring: Vec::new(),
+            #[cfg(test)]
+            test_reenable: Vec::new(),
             #[cfg(test)]
             test_layouts: Vec::new(),
             #[cfg(test)]
