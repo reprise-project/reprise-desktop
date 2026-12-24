@@ -1029,9 +1029,16 @@ fn drives_and_images(
 /// partition of.
 fn image_name(device: &str) -> Option<String> {
     let disk = resolve_disk(device.strip_prefix("/dev/")?);
-    let file = std::fs::read(format!("/sys/block/{disk}/loop/backing_file")).ok()?;
-    let file = Path::new(std::ffi::OsStr::from_bytes(file.trim_ascii_end()));
+    let file = loop_file(Path::new("/sys"), &disk)?;
     Some(file.file_name()?.to_string_lossy().into_owned())
+}
+
+/// The file on loop device `name` (`loop0`) as the kernel names it now: one that was deleted or
+/// replaced ends in " (deleted)". `sys` is where sysfs is.
+pub(crate) fn loop_file(sys: &Path, name: &str) -> Option<PathBuf> {
+    let file = std::fs::read(sys.join("block").join(name).join("loop/backing_file")).ok()?;
+    let file = file.strip_suffix(b"\n").unwrap_or(&file);
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(file)))
 }
 
 pub fn drives() -> Vec<Drive> {

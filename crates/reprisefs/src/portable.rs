@@ -11,6 +11,7 @@ use zbus::zvariant::Type;
 
 use crate::netshare::{self, Problem, Share};
 use crate::places::Gadget;
+use crate::udisks::own_name;
 
 /// Of gvfs-mtp and gvfs-gphoto2. A missing one answers with an error and lists nothing.
 const MONITORS: [&str; 2] = [
@@ -71,9 +72,10 @@ pub fn dress(shares: &mut [Share], devices: &[Device]) {
 
 /// Its own name, else its host's words: `Google_Pixel_7_2A0F` as `Google Pixel 7 2A0F`.
 fn mount_name(s: &Share) -> String {
-    match s.name.is_empty() || s.name == s.backend {
-        true => s.host.replace('_', " "),
-        false => s.name.clone(),
+    let own = own_name(&s.name);
+    match own.is_empty() || s.name == s.backend {
+        true => own_name(&s.host.replace('_', " ")),
+        false => own,
     }
 }
 
@@ -246,14 +248,14 @@ fn devices(mut volumes: Vec<Volume>) -> Vec<Device> {
     volumes.sort_by(|a, b| a.11.cmp(&b.11).then_with(|| a.1.cmp(&b.1)));
     volumes
         .into_iter()
-        .filter(|v| v.6 && !v.1.is_empty())
-        .filter(|v| split(&v.5).is_some_and(|(scheme, _)| SCHEMES.contains(&scheme)))
+        .filter(|v| v.6 && split(&v.5).is_some_and(|(scheme, _)| SCHEMES.contains(&scheme)))
         .map(|v| Device {
             kind: Gadget::from_icon(netshare::themed_icon(&v.2).unwrap_or_default()),
-            name: v.1,
+            name: own_name(&v.1),
             uri: v.5,
             mount: None,
         })
+        .filter(|d| !d.name.is_empty())
         .collect()
 }
 
@@ -442,11 +444,12 @@ mod tests {
     fn a_monitors_volumes_list_as_devices_named_and_iconed_by_it() {
         let got = devices(vec![
             volume(
-                "Pixel 7",
+                "\u{202e}Pixel 7\n",
                 ". GThemedIcon phone multimedia-player",
                 "mtp://Google_Pixel_7_2A0F/",
                 "b",
             ),
+            volume("\u{200f}", "phone", "mtp://Nameless/", "d"),
             volume(
                 "Canon EOS 250D",
                 "camera-photo",
@@ -548,7 +551,7 @@ mod tests {
             share(
                 "mtp",
                 "mtp",
-                "Other_Phone",
+                "Other_Phone\u{202e}",
                 "/run/user/1000/gvfs/mtp:host=Other_Phone",
             ),
             share(
