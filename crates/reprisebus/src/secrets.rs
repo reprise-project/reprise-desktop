@@ -226,23 +226,32 @@ impl Secrets {
         crate::within(CALL, call).await
     }
 
-    /// The first unlocked item whose attributes include every one of `attributes`, its
-    /// collection unlocked first when every match is locked. `None` when there is none or the
-    /// unlock prompt was dismissed, or ended by `stop` or after [`PROMPT_WAIT`].
+    /// The first unlocked item whose attributes include every one of the first of `queries` that
+    /// has any, its collection unlocked first when every match is locked. `None` when there is none
+    /// or the unlock prompt was dismissed, or ended by `stop` or after [`PROMPT_WAIT`].
     pub fn lookup(
         &self,
-        attributes: &HashMap<&str, &str>,
+        queries: &[HashMap<&str, &str>],
         stop: impl Future<Output = ()> + Send,
     ) -> Option<Found> {
         crate::wait(async {
-            let until: Until<'_> = pin!(futures_lite::future::or(stop, prompt_wait()));
-            let items = self.search(attributes, Some(until)).await.ok()?;
-            let item = items.into_iter().find(|i| !i.locked)?;
-            let secret = self.secret(&item).await.ok()?;
-            Some(Found {
-                attributes: item.attributes,
-                secret,
-            })
+            let mut until: Until<'_> = pin!(futures_lite::future::or(stop, prompt_wait()));
+            for attributes in queries {
+                let items = self.search(attributes, Some(until.as_mut())).await.ok()?;
+                let dismissed = !items.is_empty() && items.iter().all(|i| i.locked);
+                if let Some(item) = items.into_iter().find(|i| !i.locked) {
+                    let secret = self.secret(&item).await.ok()?;
+                    return Some(Found {
+                        attributes: item.attributes,
+                        secret,
+                    });
+                }
+                // The next query would ask again.
+                if dismissed {
+                    return None;
+                }
+            }
+            None
         })
     }
 

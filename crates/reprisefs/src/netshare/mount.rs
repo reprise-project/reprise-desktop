@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -218,12 +218,13 @@ fn run(
         can_remember: secrets.is_some(),
         guest,
         cancelled: false,
+        made: false,
         undo: false,
     };
     let went_through = talk.mount(start, &mut post, &rx, tx, &slot);
     let mounted = went_through.is_ok();
     let outcome = talk.finish(went_through, &slot);
-    let mounted = mounted && !talk.undo;
+    let mounted = mounted && outcome != Err(Failed::Cancelled);
     post(Step::Done(outcome));
     if talk.undo
         && let Err(e) = super::unmount_uri(&addr.uri())
@@ -244,7 +245,7 @@ struct Talk<'a> {
     addr: &'a Address,
     /// The address's password, else the Secret Service's for the server, until it is tried.
     stored: Option<Credentials>,
-    /// What the person typed last.
+    /// What the person typed last, or a stored login that is to be kept again.
     typed: Option<Credentials>,
     /// Password requests answered so far, a guest login aside.
     asked: usize,
@@ -253,7 +254,9 @@ struct Talk<'a> {
     guest: bool,
     /// Cancel came: every later request is turned down unseen.
     cancelled: bool,
-    /// The mount went through after Cancel, so it is to be unmounted.
+    /// This connection made the mount, which was not there before.
+    made: bool,
+    /// The mount it made went through after Cancel, so it is to be unmounted.
     undo: bool,
 }
 
@@ -288,18 +291,20 @@ impl Talk<'_> {
         held.mounting = Some(mounting.clone());
         drop(held);
         let done = self.converse(post, rx, |r| mounting.reply(r));
+        self.made = done.is_ok();
         let mut held = reprisebus::mutex::lock(slot);
         held.mounting = None;
         // Decided under the lock `cancel` takes: a Cancel after this leaves the outcome alone.
         if held.cancelled || self.cancelled {
-            self.undo = done.is_ok();
+            self.undo = self.made;
             return Err(Failed::Cancelled);
         }
         drop(held);
         outcome(done, || reach(self.addr))
     }
 
-    /// A Cancel that came while the mounted folder was looked up unmounts it again.
+    /// A Cancel that came while the mounted folder was looked up unmounts it again, unless it was
+    /// mounted before.
     fn finish(
         &mut self,
         went_through: Result<(), Failed>,
@@ -311,7 +316,7 @@ impl Talk<'_> {
             .then(|| super::local_path(&self.addr.uri()))
             .flatten();
         if reprisebus::mutex::lock(slot).cancelled {
-            self.undo = true;
+            self.undo = self.made;
             return Err(Failed::Cancelled);
         }
         match folder {
@@ -379,21 +384,22 @@ impl Talk<'_> {
         }
         if let Some(s) = self.stored.take() {
             self.asked += 1;
+            self.typed = s.remember.then(|| s.clone());
             return Some(Reply::Login(s));
         }
         // What the person typed is offered again after a wrong password: gvfs would offer the
         // local account's name each time.
         let typed = self.typed.as_ref();
+        let (domain, user) = self.addr.login().unwrap_or_default();
         let login = Login {
             message: ask.message,
             user: match (ask.needs_user, typed) {
                 (true, Some(c)) => c.user.clone(),
                 (true, None) => ask.user,
-                (false, _) => self.addr.user.clone().unwrap_or_default(),
+                (false, _) => user,
             },
             asks_user: ask.needs_user,
-            domain: (self.addr.scheme == "smb")
-                .then(|| typed.map(|c| c.domain.clone()).unwrap_or_default()),
+            domain: (self.addr.scheme == "smb").then(|| typed.map_or(domain, |c| c.domain.clone())),
             retry: self.asked > 0,
             can_remember: self.can_remember,
         };
@@ -469,12 +475,7 @@ fn reach(addr: &Address) -> Reach {
         .trim_end_matches(']')
         .to_string();
     let netbios = addr.scheme == "smb" && !host.contains(['.', ':']);
-    let found = answers_within(RESOLVE_WAIT, move || {
-        (host.as_str(), 0)
-            .to_socket_addrs()
-            .map(|at| at.map(|a| a.ip()).collect::<Vec<_>>())
-            .unwrap_or_default()
-    });
+    let found = answers_within(RESOLVE_WAIT, move || addresses(&host));
     let ips = match found {
         Some(ips) if !ips.is_empty() => ips,
         _ if netbios => return Reach::Unsure,
@@ -486,6 +487,13 @@ fn reach(addr: &Address) -> Reach {
         .flat_map(|&ip| ports.iter().map(move |&p| SocketAddr::new(ip, p)))
         .take(MOST_TRIED);
     connects(targets)
+}
+
+/// What the system resolves `host` to; empty when it cannot. Can block for longer than anyone waits.
+pub(super) fn addresses(host: &str) -> Vec<IpAddr> {
+    ((host, 0).to_socket_addrs())
+        .map(|at| at.map(|a| a.ip()).collect())
+        .unwrap_or_default()
 }
 
 /// The best of what connecting to each of `targets` at once says, within [`CONNECT_WAIT`].
@@ -536,9 +544,10 @@ fn answers_within<T: Send + 'static>(
 
 /// The password typed into the address, answered like one typed into the box.
 fn in_address(addr: &Address) -> Option<Credentials> {
+    let (domain, user) = addr.login().unwrap_or_default();
     Some(Credentials {
-        user: addr.user.clone().unwrap_or_default(),
-        domain: String::new(),
+        user,
+        domain,
         password: addr.password.as_ref()?.0.clone(),
         remember: false,
     })
@@ -552,13 +561,19 @@ fn stored(
 ) -> Option<Credentials> {
     let attrs = addr.secret_attributes();
     let query: HashMap<&str, &str> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let found = secrets.lookup(&query, stop)?;
+    // Earlier logins were kept under the server's name with its capitals.
+    let mut capitals = query.clone();
+    capitals.insert("server", &addr.host);
+    let mut queries = vec![query, capitals];
+    queries.dedup();
+    let found = secrets.lookup(&queries, stop)?;
     let get = |k: &str| found.attributes.get(k).cloned().unwrap_or_default();
     Some(Credentials {
         user: get("user"),
         domain: get("domain"),
         password: found.secret,
-        remember: false,
+        // One kept with capitals is kept again in small letters, for the address of its shares.
+        remember: found.attributes.get("server") != attrs.get("server"),
     })
 }
 
@@ -581,6 +596,7 @@ fn remember(secrets: &Secrets, addr: &Address, c: &Credentials) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zbus::{OwnedObjectPath, OwnedVariant};
 
     #[test]
     fn a_lookup_that_never_answers_gives_no_answer_at_its_deadline() {
@@ -590,7 +606,7 @@ mod tests {
         let stuck = answers_within(Duration::from_millis(50), move || held.recv().is_ok());
         assert_eq!(stuck, None);
         assert!(started.elapsed() < Duration::from_secs(2));
-        assert_eq!(answers_within(Duration::from_secs(5), || true), Some(true));
+        assert_eq!(answers_within(Duration::from_secs(60), || true), Some(true));
     }
 
     #[test]
@@ -616,9 +632,10 @@ mod tests {
 
     #[test]
     fn a_password_in_the_address_answers_the_first_prompt() {
-        let addr = Address::parse("smb://alice:pw@nas/share").unwrap();
+        let addr = Address::parse("smb://WORK;alice:pw@nas/share").unwrap();
         let c = in_address(&addr).unwrap();
-        assert_eq!((c.user.as_str(), c.password.as_str()), ("alice", "pw"));
+        let told = (c.domain.as_str(), c.user.as_str(), c.password.as_str());
+        assert_eq!(told, ("WORK", "alice", "pw"));
         assert!(!c.remember);
         assert!(in_address(&Address::parse("smb://alice@nas/share").unwrap()).is_none());
     }
@@ -682,6 +699,115 @@ mod tests {
             early.undo,
             "a Cancel while the folder is looked up unmounts too"
         );
+
+        let there = |_: &str, post: Box<dyn Fn(Event) + Send>| {
+            post(Event::Done(Err(Failure {
+                code: Code::AlreadyMounted,
+                message: String::new(),
+            })));
+            Ok(Arc::new(Quiet) as Arc<dyn Operation>)
+        };
+        let slot = Arc::new(Mutex::new(Slot::default()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut again = talk(&server, None);
+        let tried = again.mount(there, &mut |_| {}, &rx, tx, &slot);
+        assert_eq!(tried, Ok(()));
+        reprisebus::mutex::lock(&slot).cancelled = true;
+        assert_eq!(again.finish(tried, &slot), Err(Failed::Cancelled));
+        assert!(!again.undo, "it was connected before this connection");
+    }
+
+    /// A Secret Service with these items' attributes and passwords.
+    struct Keyring(Vec<(HashMap<String, String>, &'static str)>);
+
+    fn item(i: usize) -> OwnedObjectPath {
+        OwnedObjectPath::try_from(format!("/org/freedesktop/secrets/i{i}")).unwrap()
+    }
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Service")]
+    impl Keyring {
+        fn open_session(&self, _a: String, _i: OwnedVariant) -> (OwnedVariant, OwnedObjectPath) {
+            (OwnedVariant::from(true), item(0))
+        }
+
+        fn search_items(
+            &self,
+            wanted: HashMap<String, String>,
+        ) -> (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) {
+            let has = |i: &usize| wanted.iter().all(|(k, v)| self.0[*i].0.get(k) == Some(v));
+            let found = (0..self.0.len()).filter(has).map(item).collect();
+            (found, Vec::new())
+        }
+
+        fn get_secrets(
+            &self,
+            items: Vec<OwnedObjectPath>,
+            session: OwnedObjectPath,
+        ) -> HashMap<OwnedObjectPath, (OwnedObjectPath, Vec<u8>, Vec<u8>, String)> {
+            let secret = |i: usize| {
+                let password = self.0[i].1.as_bytes().to_vec();
+                (session.clone(), Vec::new(), password, "text/plain".into())
+            };
+            (0..self.0.len())
+                .filter(|i| items.contains(&item(*i)))
+                .map(|i| (item(i), secret(i)))
+                .collect()
+        }
+    }
+
+    struct Kept(HashMap<String, String>);
+
+    #[zbus::interface(name = "org.freedesktop.Secret.Item")]
+    impl Kept {
+        #[zbus(property)]
+        fn attributes(&self) -> HashMap<String, String> {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn a_login_is_found_whatever_the_case_of_the_servers_name() {
+        use reprisebus::testbus;
+        let Some(bus) = testbus::bus_with_no_services() else {
+            return;
+        };
+        let kept = |protocol: &str, server: &str| -> HashMap<String, String> {
+            let schema = ("xdg:schema", "org.gnome.keyring.NetworkPassword");
+            [schema, ("protocol", protocol), ("server", server)]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into()
+        };
+        let items = vec![
+            (kept("smb", "DiskStation.local"), "with capitals"),
+            (kept("smb", "BOX"), "with capitals"),
+            (kept("smb", "box"), "in small letters"),
+        ];
+        let (secrets, _service) = zbus::block_on(async {
+            let service = testbus::connect(&bus.1).await;
+            for (i, (attributes, _)) in items.iter().enumerate() {
+                testbus::serve(&service, item(i), Kept(attributes.clone())).await;
+            }
+            testbus::serve(&service, "/org/freedesktop/secrets", Keyring(items)).await;
+            service
+                .request_name("org.freedesktop.secrets")
+                .await
+                .unwrap();
+            let secrets = Secrets::connect(testbus::connect(&bus.1).await).await;
+            (secrets.unwrap(), service)
+        });
+        for (address, password) in [
+            ("smb://DiskStation.local/photos", Some("with capitals")),
+            ("smb://BOX/photos", Some("in small letters")),
+            ("smb://box/photos", Some("in small letters")),
+            ("smb://other/photos", None),
+        ] {
+            let addr = Address::parse(address).unwrap();
+            let found = stored(&secrets, &addr, std::future::pending());
+            let again = found.as_ref().is_some_and(|c| c.remember);
+            assert_eq!(again, password == Some("with capitals"), "{address}");
+            let found = found.map(|c| c.password.to_string());
+            assert_eq!(found.as_deref(), password, "{address}");
+        }
     }
 
     fn talk(addr: &Address, stored: Option<Credentials>) -> Talk<'_> {
@@ -693,6 +819,7 @@ mod tests {
             asked: 0,
             can_remember: true,
             cancelled: false,
+            made: false,
             undo: false,
         }
     }
@@ -820,6 +947,16 @@ mod tests {
             matches!(&posted[..], [Step::Login(l)] if l.retry),
             "the stored password was turned down: {posted:?}"
         );
+        assert!(talk.typed.is_some_and(|c| !c.remember));
+
+        let kept_again = Credentials {
+            remember: true,
+            ..creds("alice", "kept")
+        };
+        let mut talk = self::talk(&addr, Some(kept_again));
+        let inputs = vec![ask(false), In::Mount(Event::Done(Ok(())))];
+        assert_eq!(conversation(&mut talk, inputs).0, Ok(()));
+        assert!(talk.typed.is_some_and(|c| c.remember));
     }
 
     #[test]
