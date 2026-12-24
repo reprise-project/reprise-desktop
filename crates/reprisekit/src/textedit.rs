@@ -688,6 +688,9 @@ impl Surrounding {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextSpot {
     pub field: crate::raster::Rect,
+    /// What tells the field from the next one: `field`, or for a box sized by its text a rect
+    /// that stays as the text grows.
+    pub home: crate::raster::Rect,
     pub caret: crate::raster::Rect,
     /// `None` for a secret field, which never hands its text out.
     pub surrounding: Option<Surrounding>,
@@ -708,7 +711,7 @@ pub struct TextSpot {
 impl TextSpot {
     /// Both are the same field, whatever changed in it.
     pub fn same_field(&self, other: &TextSpot) -> bool {
-        (self.field, self.secret, self.multiline) == (other.field, other.secret, other.multiline)
+        (self.home, self.secret, self.multiline) == (other.home, other.secret, other.multiline)
     }
 }
 
@@ -716,6 +719,8 @@ impl TextSpot {
     pub fn offset(mut self, dx: i32, dy: i32) -> TextSpot {
         self.field.x += dx;
         self.field.y += dy;
+        self.home.x += dx;
+        self.home.y += dy;
         self.caret.x += dx;
         self.caret.y += dy;
         self
@@ -1148,6 +1153,7 @@ impl TextEdit {
     pub fn spot(&self, field: crate::raster::Rect, caret: crate::raster::Rect) -> TextSpot {
         TextSpot {
             field,
+            home: field,
             caret,
             surrounding: (!self.secret)
                 .then(|| Surrounding::around(&self.text, self.caret, self.anchor)),

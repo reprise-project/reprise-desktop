@@ -79,7 +79,7 @@ pub(crate) fn draw_wrapped_rename(
     };
     let (s, px) = (theme.scale, theme.fonts.size_px);
     let caret = Caret::new(theme.active, c.caret_on());
-    iconview::draw_edit(c, theme, text, ed, caret, |ed, dev| {
+    iconview::draw_edit(c, theme, text, ed, caret, label, |ed, dev| {
         wrapped_box(sv.mode, label, room, ed, text, px, theme.text, (s, dev))
     });
 }

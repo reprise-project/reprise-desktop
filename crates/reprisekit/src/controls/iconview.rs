@@ -15,7 +15,7 @@ use crate::look::widgets::item;
 use crate::pointer::Axis;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, CaretBar, TextRenderer, highlight_by};
-use crate::textedit::{Caret, Preedit, TextEdit};
+use crate::textedit::{Caret, Preedit, TextEdit, TextSpot};
 use crate::theme::{Color, TextUnits, Theme};
 
 /// Grid cell edge, the icon's inset from its cell's top edge, and icon size, in logical px.
@@ -763,14 +763,15 @@ pub fn rename_shown<'a>(
     }
 }
 
-/// The rename box `place` lays out (in `c`'s device px) for `own`, with `c`'s preedit wrapped in
-/// at the caret; without the focus it hides its selection ([`TextEdit::unfocused`]).
+/// `place` lays the box out in `c`'s device px for `own` with the preedit in it; `home` is its
+/// [`TextSpot::home`]. Without the focus it hides its selection.
 pub(crate) fn draw_edit(
     c: &mut Canvas,
     theme: &Theme,
     text: &TextRenderer,
     own: &TextEdit,
     caret_state: Caret,
+    home: Rect,
     place: impl Fn(&TextEdit, i32) -> EditLayout,
 ) {
     let s = theme.scale.max(1);
@@ -899,7 +900,10 @@ pub(crate) fn draw_edit(
         }
     }
     if caret_state.focused() {
-        c.report_spot(own.spot(r, bar));
+        c.report_spot(TextSpot {
+            home,
+            ..own.spot(r, bar)
+        });
         c.report_caret(reach);
     }
 }
@@ -1097,7 +1101,8 @@ fn draw_cell_with(
     let line_h = line_h(font, s, theme.text);
 
     if let Some((own, caret_state)) = rename {
-        draw_edit(c, theme, text, own, caret_state, |edit, dev| {
+        let home = Rect::new(x0, y0, size, cell.h * s);
+        draw_edit(c, theme, text, own, caret_state, home, |edit, dev| {
             let (px, u) = (theme.fonts.size_px, theme.text);
             let mut lay = edit_layout_at(s, dev, px, u, text, edit, cell);
             lay.moved(x0 + shift.0, y0 + shift.1);
