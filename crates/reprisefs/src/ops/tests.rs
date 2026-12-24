@@ -3219,6 +3219,23 @@ fn a_failed_copy_of_a_read_only_folder_leaves_nothing_behind() {
     assert!(!dest.exists(), "no partial copy left behind");
 }
 
+#[test]
+fn a_copy_of_a_folder_whose_listing_breaks_off_fails_and_names_that_folder() {
+    use std::os::unix::fs::MetadataExt;
+    let t = tempfile::tempdir().unwrap();
+    let (src, dir) = (t.path().join("src"), t.path().join("to"));
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::create_dir(&dir).unwrap();
+    for n in ["a.txt", "b.txt"] {
+        fs::write(src.join("sub").join(n), "x").unwrap();
+    }
+    super::erase::BREAKS_OFF.set(Some(fs::metadata(src.join("sub")).unwrap().ino()));
+    let (text, _) = copy_failure(&src, &dir, None);
+    super::erase::BREAKS_OFF.set(None);
+    assert!(text.starts_with("Cannot copy 'src/sub': "), "{text}");
+    assert_eq!(walkdir(&dir), Vec::<String>::new(), "no short copy stays");
+}
+
 /// The box text of a failed copy of `src` into `dir`, and the error's kind.
 fn copy_failure(src: &Path, dir: &Path, replace: Option<&Replacing>) -> (String, io::ErrorKind) {
     let err = put_in_with(

@@ -609,6 +609,29 @@ fn clearing_read_only_gives_nothing_back_that_a_choice_took() {
 }
 
 #[test]
+fn a_folder_whose_listing_breaks_off_is_named_and_nothing_in_it_changes() {
+    let t = tempfile::tempdir().unwrap();
+    let top = t.path().join("top");
+    folder(&top, 0o755);
+    for d in ["broken", "sound"] {
+        folder(&top.join(d), 0o755);
+        file(&top.join(d).join("a"), 0o644);
+        file(&top.join(d).join("b"), 0o644);
+    }
+    let broken = std::fs::metadata(top.join("broken")).unwrap().ino();
+    crate::ops::BREAKS_OFF.set(Some(broken));
+    let done = allow_inside(&top, both(Access::None), &Meter::default());
+    crate::ops::BREAKS_OFF.set(None);
+    let kept = done.unwrap().kept;
+    assert!(
+        matches!(&kept[..], [(rel, Kept::Failed(_))] if rel == Path::new("top/broken")),
+        "{kept:?}"
+    );
+    let modes = ["broken/a", "broken/b", "sound/a", "sound/b"].map(|f| mode(&top.join(f)));
+    assert_eq!(modes, [0o644, 0o644, 0o600, 0o600]);
+}
+
+#[test]
 fn a_deep_tree_changes_to_the_bottom_and_back_to_the_top() {
     let t = tempfile::tempdir().unwrap();
     let top = t.path().join("top");

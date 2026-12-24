@@ -570,6 +570,9 @@ thread_local! {
     /// Tests: run with each folder's name once a removal on this thread has listed it.
     pub(crate) static LISTED: std::cell::RefCell<Listed> =
         const { std::cell::RefCell::new(None) };
+    /// Tests: the inode of a folder whose listing on this thread breaks off after one name.
+    pub(crate) static BREAKS_OFF: std::cell::Cell<Option<libc::ino_t>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// The open folder of `stack`'s last level. One [`remove_tree_at`] closed on its way down is
@@ -604,65 +607,91 @@ fn reopen<'a>(
     Ok(last.fd.as_ref().expect("opened above").as_fd())
 }
 
-/// A stream listing the folder open as `dir`, on a descriptor of its own that a program started
-/// meanwhile does not inherit.
-fn dir_stream(dir: BorrowedFd) -> io::Result<*mut libc::DIR> {
-    let copy = dir.try_clone_to_owned()?;
-    // SAFETY: `copy` is an open folder descriptor; the stream owns it once `fdopendir` succeeds.
-    let stream = unsafe { libc::fdopendir(copy.as_raw_fd()) };
-    if stream.is_null() {
-        return Err(io::Error::last_os_error());
+/// The names of an open folder with their `d_type`, `.` and `..` left out. A listing that breaks off
+/// ends with its error.
+struct Entries(*mut libc::DIR);
+
+impl Entries {
+    /// Lists the folder open as `dir`, on a descriptor of its own that a program started meanwhile
+    /// does not inherit.
+    fn new(dir: BorrowedFd) -> io::Result<Entries> {
+        let copy = dir.try_clone_to_owned()?;
+        // SAFETY: `copy` is an open folder descriptor; the stream owns it once `fdopendir` succeeds.
+        let stream = unsafe { libc::fdopendir(copy.as_raw_fd()) };
+        if stream.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let _ = copy.into_raw_fd();
+        // The copy shares `dir`'s offset, which an earlier listing left at the end.
+        // SAFETY: `stream` is open.
+        unsafe { libc::rewinddir(stream) };
+        Ok(Entries(stream))
     }
-    let _ = copy.into_raw_fd();
-    Ok(stream)
 }
 
-/// The names in the folder open as `dir`, each with whether it is a folder (not a link to one).
-pub(crate) fn entries_at(dir: BorrowedFd) -> io::Result<Vec<(std::ffi::CString, bool)>> {
-    let stream = dir_stream(dir)?;
-    // The copy shares `dir`'s offset, which an earlier listing left at the end.
-    // SAFETY: `stream` is open.
-    unsafe { libc::rewinddir(stream) };
-    let mut out = Vec::new();
-    loop {
-        // SAFETY: `stream` is open until the `closedir` below.
-        let ent = unsafe { libc::readdir(stream) };
-        if ent.is_null() {
-            break;
-        }
-        // SAFETY: `readdir` returned a valid entry whose `d_name` is NUL-terminated.
-        let (name, kind) = unsafe {
-            (
-                std::ffi::CStr::from_ptr((*ent).d_name.as_ptr()),
-                (*ent).d_type,
-            )
-        };
-        if name.to_bytes() == b"." || name.to_bytes() == b".." {
-            continue;
-        }
-        let is_dir = match kind {
-            libc::DT_DIR => true,
-            libc::DT_UNKNOWN => {
-                // SAFETY: a zeroed `stat` is a valid out-buffer; `name` is NUL-terminated.
-                let (r, mode) = unsafe {
-                    let mut st: libc::stat = std::mem::zeroed();
-                    let r = libc::fstatat(
-                        dir.as_raw_fd(),
-                        name.as_ptr(),
-                        &mut st,
-                        libc::AT_SYMLINK_NOFOLLOW,
-                    );
-                    (r, st.st_mode)
-                };
-                r == 0 && mode & libc::S_IFMT == libc::S_IFDIR
+impl Iterator for Entries {
+    type Item = io::Result<(CString, u8)>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            // SAFETY: errno is this thread's.
+            unsafe { *libc::__errno_location() = 0 };
+            // SAFETY: `self.0` is an open stream this value alone holds.
+            let ent = unsafe { libc::readdir(self.0) };
+            if ent.is_null() {
+                // Null is the end and an error alike; errno tells them apart.
+                let e = io::Error::last_os_error();
+                return (e.raw_os_error() != Some(0)).then_some(Err(e));
             }
-            _ => false,
-        };
-        out.push((name.to_owned(), is_dir));
+            // SAFETY: `readdir` returned a valid entry whose `d_name` is NUL-terminated and stays
+            // until the next `readdir`; it is copied out before that.
+            let (name, kind) = unsafe { (CStr::from_ptr((*ent).d_name.as_ptr()), (*ent).d_type) };
+            if name != c"." && name != c".." {
+                return Some(Ok((name.to_owned(), kind)));
+            }
+        }
     }
-    // SAFETY: `stream` came from `fdopendir` and is closed once.
-    unsafe { libc::closedir(stream) };
-    Ok(out)
+}
+
+impl Drop for Entries {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is an open stream this value alone holds.
+        unsafe { libc::closedir(self.0) };
+    }
+}
+
+/// The names in the folder open as `dir`, each with whether it is a folder (not a link to one). A
+/// listing that breaks off fails whole.
+pub(crate) fn entries_at(dir: BorrowedFd) -> io::Result<Vec<(CString, bool)>> {
+    let entries = Entries::new(dir)?;
+    #[cfg(test)]
+    let entries = {
+        let breaks = BREAKS_OFF.get() == Some(stat_fd(dir)?.st_ino);
+        let error = breaks.then(|| Err(io::Error::from_raw_os_error(libc::EIO)));
+        entries
+            .take(if breaks { 1 } else { usize::MAX })
+            .chain(error)
+    };
+    whole(dir, entries)
+}
+
+/// [`entries_at`] of `dir` from its `entries`, the first error among them failing it.
+fn whole(
+    dir: BorrowedFd,
+    entries: impl Iterator<Item = io::Result<(CString, u8)>>,
+) -> io::Result<Vec<(CString, bool)>> {
+    entries
+        .map(|entry| {
+            let (name, kind) = entry?;
+            let is_dir = match kind {
+                libc::DT_UNKNOWN => {
+                    stat_at(dir, &name).is_ok_and(|st| st.st_mode & libc::S_IFMT == libc::S_IFDIR)
+                }
+                kind => kind == libc::DT_DIR,
+            };
+            Ok((name, is_dir))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -736,16 +765,28 @@ mod tests {
     }
 
     #[test]
+    fn a_listing_that_breaks_off_is_an_error_and_not_a_short_list() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = std::fs::File::open(t.path()).unwrap();
+        let entry = |name: &CStr| Ok((name.to_owned(), libc::DT_REG));
+        let broken = [
+            entry(c"a"),
+            Err(io::Error::from_raw_os_error(libc::ESTALE)),
+            entry(c"b"),
+        ];
+        let e = whole(dir.as_fd(), broken.into_iter()).unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(libc::ESTALE));
+        let list = whole(dir.as_fd(), [entry(c"a"), entry(c"b")].into_iter()).unwrap();
+        assert_eq!(list, [(c"a".to_owned(), false), (c"b".to_owned(), false)]);
+    }
+
+    #[test]
     fn a_listing_holds_no_descriptor_a_started_program_inherits() {
         let t = tempfile::tempdir().unwrap();
         let dir = std::fs::File::open(t.path()).unwrap();
-        let stream = dir_stream(dir.as_fd()).unwrap();
-        // SAFETY: `stream` is open until the `closedir`, and its descriptor with it.
-        let flags = unsafe {
-            let flags = libc::fcntl(libc::dirfd(stream), libc::F_GETFD);
-            libc::closedir(stream);
-            flags
-        };
+        let entries = Entries::new(dir.as_fd()).unwrap();
+        // SAFETY: the stream is open as long as `entries`, and its descriptor with it.
+        let flags = unsafe { libc::fcntl(libc::dirfd(entries.0), libc::F_GETFD) };
         assert!(flags >= 0 && flags & libc::FD_CLOEXEC != 0);
     }
 }

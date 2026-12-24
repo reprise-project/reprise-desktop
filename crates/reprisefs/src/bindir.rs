@@ -96,12 +96,13 @@ impl BinDir {
         })
     }
 
-    pub(crate) fn files(&self) -> Vec<OsString> {
+    /// The names in `files/`. An error is no empty folder: a record is orphaned only by a whole list.
+    pub(crate) fn files(&self) -> io::Result<Vec<OsString>> {
         names(&self.files)
     }
 
     pub(crate) fn infos(&self) -> Vec<OsString> {
-        names(&self.info)
+        names(&self.info).unwrap_or_default()
     }
 
     /// `files/NAME`'s `lstat`.
@@ -215,7 +216,10 @@ impl BinDir {
     /// Erases everything that is still aside; what stays, with why. For the one that
     /// [`BinDir::clear_alone`] lets.
     pub(crate) fn erase_left_aside(&self) -> Vec<(OsString, io::Error)> {
-        let left = (self.expunged()).map_or_else(|_| Vec::new(), |fd| names(&Sub::Dir(fd)));
+        let left = (self.expunged()).map_or_else(
+            |_| Vec::new(),
+            |fd| names(&Sub::Dir(fd)).unwrap_or_default(),
+        );
         (left.into_iter())
             .filter_map(|aside| self.erase_aside(&aside).err().map(|e| (aside, e)))
             .collect()
@@ -779,15 +783,14 @@ fn not_a_bin(e: io::Error) -> io::Error {
     }
 }
 
-fn names(sub: &Sub) -> Vec<OsString> {
+fn names(sub: &Sub) -> io::Result<Vec<OsString>> {
     let Sub::Dir(fd) = sub else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    crate::ops::entries_at(fd.as_fd())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(n, _)| OsString::from_vec(n.into_bytes()))
-        .collect()
+    let entries = crate::ops::entries_at(fd.as_fd())
+        .inspect_err(|e| log::warn!("trash: could not list a folder of the Recycle Bin: {e}"))?;
+    let name = |(n, _): (std::ffi::CString, bool)| OsString::from_vec(n.into_bytes());
+    Ok(entries.into_iter().map(name).collect())
 }
 
 #[cfg(test)]
