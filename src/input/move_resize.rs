@@ -211,8 +211,10 @@ impl State {
         self.start_resize(w, edges, false);
     }
 
+    /// Size `w` with the pointer or, for `keyboard`, the arrows. A shaded, maximized or
+    /// full-screen window keeps its size.
     pub(crate) fn start_resize(&mut self, w: WindowId, edges: Edges, keyboard: bool) {
-        if self.win(w).is_some_and(|x| x.shaded) {
+        if (self.win(w)).is_some_and(|x| !x.mapped || x.shaded || x.maximized || x.fullscreen) {
             return;
         }
         if self.interaction != Interaction::Idle {

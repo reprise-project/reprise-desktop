@@ -55,10 +55,11 @@ pub struct LauncherView {
 /// for a file row's folder), Escape, the arrows, the menu key or
 /// Shift+F10, or an edit key for the field; None for a key it does not use.
 fn key_of(k: &DialogKey) -> Option<Key> {
-    let ctrl = k.mods & keys::MOD_CTRL != 0;
+    let mods = k.mods & !(keys::MOD_CAPS | keys::MOD_MOD2);
+    let ctrl = mods & keys::MOD_CTRL != 0;
     let special = k.syms.iter().find_map(|&sym| match sym {
         keys::KEY_Menu => Some(Key::Menu),
-        keys::KEY_F10 if k.mods == keys::MOD_SHIFT => Some(Key::Menu),
+        keys::KEY_F10 if mods == keys::MOD_SHIFT => Some(Key::Menu),
         keys::KEY_Return | keys::KEY_KP_Enter if ctrl => Some(Key::CtrlEnter),
         keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
         keys::KEY_Escape => Some(Key::Escape),
@@ -773,6 +774,14 @@ mod tests {
         assert_eq!(
             key_of(&press(keys::KEY_F10, keys::MOD_SHIFT)),
             Some(Key::Menu)
+        );
+        assert_eq!(
+            key_of(&press(
+                keys::KEY_F10,
+                keys::MOD_SHIFT | keys::MOD_MOD2 | keys::MOD_CAPS
+            )),
+            Some(Key::Menu),
+            "the lock keys make no difference"
         );
         assert_ne!(key_of(&press(keys::KEY_F10, 0)), Some(Key::Menu));
         assert_eq!(
