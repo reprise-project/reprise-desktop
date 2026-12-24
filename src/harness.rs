@@ -343,10 +343,10 @@ impl StoppedMount {
 
 impl Drop for StoppedMount {
     fn drop(&mut self) {
-        // Closing the last device aborts the connection, failing every call waiting on it.
-        drop(self.device.take());
+        // MNT_FORCE, as a child waiting on its exec may hold a copy of the device.
         // SAFETY: `dir` is a NUL-terminated path that outlives the call.
-        unsafe { libc::umount2(self.dir.as_ptr(), libc::MNT_DETACH) };
+        unsafe { libc::umount2(self.dir.as_ptr(), libc::MNT_FORCE | libc::MNT_DETACH) };
+        drop(self.device.take());
     }
 }
 

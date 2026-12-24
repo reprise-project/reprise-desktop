@@ -200,18 +200,21 @@ impl State {
         }
         self.spawn_job(move || {
             let text = text(&w.name, &output_of(&w));
-            Box::new(move |state: &mut State| {
-                let up = state.dialogs.start_failed;
-                if up.is_some_and(|id| state.dialog_index(id).is_some()) {
-                    return;
-                }
-                let d = Dialog::error(&w.name, text);
-                state.dialogs.start_failed = match state.turns.count() == w.turns {
-                    true => state.open_dialog_id(d),
-                    false => state.open_dialog_behind(d),
-                };
-            })
+            Box::new(move |state: &mut State| state.tell_start_failed(&w.name, text, w.turns))
         });
+    }
+
+    /// Nothing while such a box is up. Behind the windows once the user turned from `turns`.
+    pub(crate) fn tell_start_failed(&mut self, name: &str, text: String, turns: u64) {
+        let up = self.dialogs.start_failed;
+        if up.is_some_and(|id| self.dialog_index(id).is_some()) {
+            return;
+        }
+        let d = Dialog::error(name, text);
+        self.dialogs.start_failed = match self.turns.count() == turns {
+            true => self.open_dialog_id(d),
+            false => self.open_dialog_behind(d),
+        };
     }
 
     /// `left` are the processes it left running.

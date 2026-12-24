@@ -977,10 +977,8 @@ impl State {
         }
     }
 
-    /// A program that is gone gets
-    /// [`Dialog::ask_remove_pin`](crate::dialog::Dialog::ask_remove_pin); one uninstalled under
-    /// Wine is asked about with the entries left beside it ([`reprisefs::wine::leftovers`]).
-    /// Checked off the loop; with no thread to be had it starts unchecked.
+    /// Runs `start` once `app`'s program is found, and offers to remove a `pin` whose program is
+    /// gone. With no thread to be had it starts unchecked.
     pub(crate) fn start_pin(
         &mut self,
         app: reprisefs::apps::AppEntry,
@@ -995,11 +993,24 @@ impl State {
             Pin::Entry(_) => self.wine_entries_beside(&app.id),
             _ => Vec::new(),
         };
+        let gate = crate::fsjobs::Gate::default();
+        let (name, turns) = (app.name.clone(), self.turns.at_act());
+        self.time_out_folder_start(&gate, Some(app.id.to_string().into()), move |state| {
+            let name = crate::dialog::shown_program(&name);
+            let text = reprisekit::tr!("start-silent", name = name.as_str());
+            state.tell_start_failed(&name, text, turns);
+        });
+        let (made, waited) = (gate.clone(), gate.clone());
         let start = std::sync::Arc::new(std::sync::Mutex::new(Some(start)));
         let take = |start: &std::sync::Mutex<Option<_>>| reprisebus::mutex::lock(start).take();
         let checked = start.clone();
         let work = move || -> crate::fsjobs::OnLoop {
-            if reprisefs::wine::lacks_shortcut(&app) {
+            let unlinked = reprisefs::wine::lacks_shortcut(&app);
+            let gone = reprisefs::apps::gone(&app);
+            if made.land() != reprisefs::deadline::Landing::Landed {
+                return Box::new(|_| {});
+            }
+            if unlinked {
                 let left = reprisefs::wine::leftovers(&app, beside);
                 let pin = match pin {
                     Pin::Entry(file) if left.len() > 1 && left.iter().any(|l| l.file == file) => {
@@ -1011,7 +1022,6 @@ impl State {
                     state.open_dialog(Dialog::ask_remove_uninstalled(&app.name, pin))
                 });
             }
-            let gone = reprisefs::apps::gone(&app);
             Box::new(move |state: &mut State| match gone {
                 Some(gone) => {
                     state.open_dialog(Dialog::ask_remove_pin(&app.name, &gone, pin));
@@ -1023,9 +1033,10 @@ impl State {
                 }
             })
         };
-        if !self.spawn_start_job(work, Box::new(|| true))
+        if !self.spawn_start_job(work, Box::new(move || !waited.given_up()))
             && let Some(start) = take(&start)
         {
+            gate.land();
             start(self);
         }
     }

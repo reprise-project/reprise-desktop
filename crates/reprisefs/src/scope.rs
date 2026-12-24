@@ -7,7 +7,22 @@ use std::io::{Read, Write};
 use std::num::NonZeroUsize;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
+
+/// With its path: a bare name is looked up along `PATH`, whose first folder may be in a home that
+/// does not answer.
+static SYSTEMD_RUN: LazyLock<&str> = LazyLock::new(|| {
+    [
+        "/usr/bin/systemd-run",
+        "/bin/systemd-run",
+        "/usr/local/bin/systemd-run",
+    ]
+    .into_iter()
+    .find(|p| Path::new(p).is_file())
+    .unwrap_or("systemd-run")
+});
 
 /// A `systemctl` pattern for every app scope.
 pub const PATTERN: &str = "app-reprise-*.scope";
@@ -51,9 +66,17 @@ pub fn in_scope<S: AsRef<OsStr>>(argv: &[S], app: Option<&AppId>) -> Vec<OsStrin
         .collect()
 }
 
+/// Whether [`in_scope`] puts a prefix before a start of `app`.
+pub fn scopes(app: Option<&AppId>) -> bool {
+    app.is_some_and(|app| {
+        user_manager_running() && session_kept() && scope_unit(app, &unit_suffix()).is_some()
+    })
+}
+
 /// The program `argv` runs, past an [`in_scope`] prefix.
 pub fn program<S: AsRef<OsStr>>(argv: &[S]) -> Option<&OsStr> {
-    let scoped = argv.first().is_some_and(|a| a.as_ref() == "systemd-run");
+    let scoped = (argv.first())
+        .is_some_and(|a| Path::new(a.as_ref()).file_name() == Some(OsStr::new("systemd-run")));
     let skip = match scoped {
         true => argv.iter().position(|a| a.as_ref() == "--")? + 1,
         false => 0,
@@ -316,7 +339,7 @@ fn unit_name(app: &AppId, suffix: &str) -> String {
 fn scope_argv(app: &AppId, suffix: &str) -> Option<Vec<String>> {
     let unit = scope_unit(app, suffix)?;
     Some(vec![
-        "systemd-run".into(),
+        SYSTEMD_RUN.to_string(),
         "--user".into(),
         "--scope".into(),
         "--quiet".into(),
@@ -485,6 +508,11 @@ mod tests {
 
     #[test]
     fn a_desktop_entry_launch_runs_in_an_app_scope_named_by_its_id() {
+        assert!(
+            SYSTEMD_RUN.starts_with('/') || !Path::new("/usr/bin/systemd-run").exists(),
+            "{}",
+            *SYSTEMD_RUN
+        );
         assert_eq!(
             scope_argv(
                 &"org.deskflow.deskflow.desktop"
@@ -495,7 +523,7 @@ mod tests {
             )
             .unwrap(),
             [
-                "systemd-run",
+                *SYSTEMD_RUN,
                 "--user",
                 "--scope",
                 "--quiet",

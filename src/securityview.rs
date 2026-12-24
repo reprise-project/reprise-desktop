@@ -20,7 +20,7 @@ use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle};
 
-const ACCOUNTS: &str = "reprise-accounts";
+pub(crate) const ACCOUNTS: &str = "reprise-accounts";
 const PASSWORD_COMMAND: &str = "reprise-accounts --remote-password";
 
 #[derive(Default)]
@@ -47,12 +47,11 @@ impl SecurityView {
 /// Switch User needs a login screen to switch to, Change a password the accounts program and
 /// `passwd`.
 fn greyed(state: &State) -> Vec<Item> {
-    let find = reprisefs::autostart::find_program;
     let mut greyed = Vec::new();
     if !crate::console::disconnect_offered(state) && !crate::loginlink::desk_offers(state) {
         greyed.push(Item::SwitchUser);
     }
-    if find(ACCOUNTS).is_none() || find("passwd").is_none() {
+    if !state.apps_watch.tools.password {
         greyed.push(Item::Password);
     }
     greyed

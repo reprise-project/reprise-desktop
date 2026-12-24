@@ -2057,7 +2057,7 @@ pub fn spawn_in(cmd: &str, app: Option<&AppId>, env: &SessionEnv, launch: Option
         app,
         &crate::session::program(cmd).unwrap_or_else(|| "sh".into()),
     );
-    let argv = reprisefs::scope::in_scope(&["sh", "-c", cmd], AppId::new(&name).as_ref());
+    let argv = reprisefs::scope::in_scope(&["/bin/sh", "-c", cmd], AppId::new(&name).as_ref());
     let Some(c) = command_argv(&name, &argv[0], &argv[1..], env, launch) else {
         return false;
     };
@@ -2070,33 +2070,45 @@ pub fn spawn_in(cmd: &str, app: Option<&AppId>, env: &SessionEnv, launch: Option
     }
 }
 
-/// An empty `argv` is logged and skipped.
-pub fn spawn_argv<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
-    argv: &[S],
-    env: &SessionEnv,
-    launch: Option<&Launch>,
-) {
-    spawn_argv_in(argv, None, None, env, launch);
-}
-
 /// Runs in `app-reprise-<app, else program>-*.scope`, which gives the portal its app id. A `dir`
-/// that is no folder fails the start. False when it did not start, which is logged.
+/// that is no folder fails the start. A failed start is logged.
 pub fn spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     argv: &[S],
     app: Option<&AppId>,
     dir: Option<&std::path::Path>,
     env: &SessionEnv,
     launch: Option<&Launch>,
-) -> bool {
-    let program = argv.first().map(|p| p.as_ref().to_string_lossy());
-    let name = (program.as_ref()).and_then(|p| AppId::new(&log_name(app, p)));
-    match try_spawn_argv_in(argv, name.as_ref(), dir, env, launch) {
-        Ok(_) => true,
-        Err(e) => {
+) -> std::io::Result<()> {
+    try_spawn_argv_in(argv, scope_app(argv, app).as_ref(), dir, env, launch)
+        .map(drop)
+        .inspect_err(|e| {
+            let program = argv.first().map(|p| p.as_ref().to_string_lossy());
             // Not the arguments: they may hold text the user typed.
             log::error!("spawn {}: {e}", program.unwrap_or_default());
-            false
-        }
+        })
+}
+
+/// The app whose scope [`spawn_argv_in`] starts `argv` in.
+fn scope_app<S: AsRef<std::ffi::OsStr>>(argv: &[S], app: Option<&AppId>) -> Option<AppId> {
+    let program = argv.first()?.as_ref().to_string_lossy();
+    AppId::new(&log_name(app, &program))
+}
+
+/// Whether [`spawn_argv_in`] itself waits for the look for `argv`'s program: without a scope no
+/// `systemd-run` does it in the child.
+pub fn waits_on_program<S: AsRef<std::ffi::OsStr>>(argv: &[S], app: Option<&AppId>) -> bool {
+    // A recorded start runs nothing, and only this thread's recorder sees it.
+    #[cfg(test)]
+    if RECORDED.with_borrow(Option::is_some) {
+        return false;
+    }
+    !reprisefs::scope::scopes(scope_app(argv, app).as_ref())
+}
+
+/// Returns once the folders the exec of `argv`'s program looks in have answered.
+pub fn await_program<S: AsRef<std::ffi::OsStr>>(argv: &[S]) {
+    if let Some(program) = argv.first() {
+        reprisefs::autostart::find_program(&program.as_ref().to_string_lossy());
     }
 }
 

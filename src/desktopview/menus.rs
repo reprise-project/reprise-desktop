@@ -523,7 +523,7 @@ impl State {
                     .then(|| reprisefs::startentry::listed(&self.app_index, &entry.path));
                 icon_menu(IconMenu {
                     is_dir,
-                    print: reprisefs::props::prints(mime.as_deref(), reprisefs::props::has_lp()),
+                    print: reprisefs::props::prints(mime.as_deref(), self.apps_watch.tools.lp),
                     edit: !is_dir
                         && reprisefs::props::editor(&entry.path, mime.as_deref()).is_some(),
                     rotate: self.rotatable(index),
@@ -546,7 +546,7 @@ impl State {
                     extract: extract.map(|(label, _)| label),
                     paste: self.clip_pastable(),
                     compress: self.compress_label(index),
-                    no_bsdtar: !reprisefs::archive::has_bsdtar(),
+                    no_bsdtar: !self.apps_watch.tools.bsdtar,
                     disk_image: !is_dir
                         && matches!(entry.target, Target::Open(_))
                         && self.selection_around(index).len() <= 1
