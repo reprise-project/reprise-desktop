@@ -502,16 +502,13 @@ fn run(
             send(ArchiveEvent::Finished);
             return;
         }
-        if let Ok(l) = listed {
-            m.add_totals(Totals {
-                bytes: 0,
-                items: l.entries,
-            });
+        if let Ok(l) = &listed {
+            m.add_totals(measure(a, l));
         }
         lists.push(listed);
     }
     m.set_phase(Phase::Copying);
-    let mut done = 0;
+    let mut done = Totals::default();
     let mut index = 0;
     let mut again = false;
     while let Some(a) = items.get(index) {
@@ -522,11 +519,8 @@ fn run(
         m.set_current(&name(a));
         if std::mem::take(&mut again) && lists[index].is_err() {
             lists[index] = list_unlocked((index, &a.src), &mut keys[index], given, m, send);
-            if let Ok(l) = lists[index] {
-                m.add_totals(Totals {
-                    bytes: 0,
-                    items: l.entries,
-                });
+            if let Ok(l) = &lists[index] {
+                m.add_totals(measure(a, l));
             }
         }
         let r = match &lists[index] {
@@ -593,16 +587,26 @@ fn run(
                 Decision::Pending | Decision::Abort => break,
             }
         }
-        if let Ok(l) = lists[index] {
-            done += l.entries;
-            m.settle(Totals {
-                bytes: 0,
-                items: done,
-            });
+        if let Ok(l) = &lists[index] {
+            done = done + measure(a, l);
+            m.settle(done);
         }
         index += 1;
     }
     send(ArchiveEvent::Finished);
+}
+
+/// What `a`, listed as `l`, counts on the bar: a lone compressed file, whose size inside is not
+/// known, by the bytes it takes.
+fn measure(a: &Archive, l: &Listed) -> Totals {
+    let lone = unpacker(a.src.file_name().unwrap_or_default()).is_some();
+    Totals {
+        bytes: match lone {
+            true => crate::archive::archive_bytes(&a.src),
+            false => l.bytes,
+        },
+        items: l.entries,
+    }
 }
 
 /// The [`Cause`] of extracting `a` failing with `e`: by the folder it goes to, by the system's
@@ -864,7 +868,7 @@ impl Extracted {
     }
 }
 
-/// Extracts `a`, the batch having counted `before` items, into a fresh folder that Extract to keeps
+/// Extracts `a`, the bar standing at `before`, into a fresh folder that Extract to keeps
 /// and Extract Here merges into place. The entries of `apart` come out in runs of their own, each
 /// with only the key it names; on [`Failure::WrongKey`], `failed` holds those to try alone with the
 /// next key. docs/security.md "Extracting archives" has the rules.
@@ -872,7 +876,7 @@ fn extract(
     (a, keys, apart): (&Archive, &[Key], &[Apart]),
     failed: &mut Vec<Vec<u8>>,
     m: &Meter,
-    before: u64,
+    before: Totals,
     listed: Listed,
     limits: fn(&Path) -> Limits,
 ) -> Result<Extracted, Failure> {
@@ -895,7 +899,7 @@ fn extract(
     }
     if let Some(tool) = unpacker(a.src.file_name().unwrap_or_default()) {
         let file = into.join(&name);
-        unpack(tool, &a.src, &file, limits(dir), m).map_err(undo)?;
+        unpack(tool, &a.src, &file, limits(dir), (m, before)).map_err(undo)?;
         if !here {
             return Ok(Extracted::made(into));
         }
@@ -922,7 +926,12 @@ fn extract(
     let said_bytes = std::cell::Cell::new(0u64);
     let spent = std::cell::Cell::new(0u64);
     let landed = std::cell::RefCell::new(Landed::default());
-    let mut n = 0;
+    let out = std::cell::Cell::new(Totals::default());
+    let count = |done: Totals| {
+        if out.replace(done) != done {
+            m.settle(before + done);
+        }
+    };
     let mut first = None;
     let mut others = 0;
     let mut locked = false;
@@ -947,11 +956,11 @@ fn extract(
             unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
         };
         let wrote = || io_count(pid, "wchar");
-        let wrote_past = || {
+        let is_past = |w: u64| {
             let allowed = (listed.bytes)
                 .saturating_add(said_bytes.get())
                 .saturating_add(WRITE_SLACK);
-            wrote().map(|w| spent.get().saturating_add(w) > allowed)
+            spent.get().saturating_add(w) > allowed
         };
         // Without a write count (no /proc, or one that does not show it), each entry bsdtar
         // reports is measured once as it lands instead. A count lost mid-run starts that from
@@ -966,13 +975,21 @@ fn extract(
             }
         }
         let mut sampled: Option<std::time::Instant> = None;
-        let tick = |_: &[u8]| {
+        let mut named = Vec::new();
+        let tick = |started: &[u8]| {
             let due = sampled.is_none_or(|s| s.elapsed() >= WRITES_EVERY);
             if !due || past.get() {
                 return;
             }
             sampled = Some(std::time::Instant::now());
-            match wrote_past() {
+            if named != started {
+                named = started.to_vec();
+                if let Some(entry) = started.strip_prefix(b"x ") {
+                    m.set_current(OsStr::from_bytes(without_asks(entry)));
+                }
+            }
+            let now = wrote();
+            match now.map(is_past) {
                 Some(true) => stop(),
                 Some(false) => {}
                 None if counted.get() => {
@@ -984,6 +1001,14 @@ fn extract(
                 }
                 None => {}
             }
+            let bytes = match now {
+                Some(w) => (spent.get().saturating_add(w)).saturating_sub(said_bytes.get()),
+                None => landed.borrow().bytes,
+            };
+            count(Totals {
+                bytes: bytes.min(listed.bytes),
+                ..out.get()
+            });
         };
         let read = lines_ticking(
             &mut child,
@@ -993,11 +1018,11 @@ fn extract(
                 said_bytes.set(said_bytes.get() + line.len() as u64 + 1);
                 match line.strip_prefix(b"x ") {
                     Some(entry) => {
-                        n += 1;
                         m.set_current(OsStr::from_bytes(without_asks(entry)));
-                        m.settle(Totals {
-                            bytes: 0,
-                            items: before + n,
+                        let done = out.get();
+                        count(Totals {
+                            items: done.items + 1,
+                            ..done
                         });
                         // bsdtar ends an entry's line once it is written, with `: why` when that
                         // failed. A name holding `: ` is told apart by having landed.
@@ -1048,7 +1073,7 @@ fn extract(
             tick,
         );
         // The child is unreaped, so its count is still there when it ended between samples.
-        if !past.get() && matches!(read, Ok(true)) && wrote_past() == Some(true) {
+        if !past.get() && matches!(read, Ok(true)) && wrote().is_some_and(is_past) {
             past.set(true);
         }
         spent.set(spent.get().saturating_add(wrote().unwrap_or(0)));
@@ -1124,8 +1149,15 @@ fn extract(
 
 /// `to` takes `src`'s date and at most the bytes `limits` allows. Only its owner reads it until it
 /// is whole and takes `src`'s permissions, less execute and what its folder denies: that one was
-/// made under the umask, and a drive without modes shows every file as open to all.
-fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Result<(), Failure> {
+/// made under the umask, and a drive without modes shows every file as open to all. The bar, at
+/// `before`, moves with what the tool has read of `src`.
+fn unpack(
+    tool: &str,
+    src: &Path,
+    to: &Path,
+    limits: Limits,
+    (m, before): (&Meter, Totals),
+) -> Result<(), Failure> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     let io = |e: std::io::Error| Failure::of(&e);
     if crate::search::which(tool).is_none() {
@@ -1155,11 +1187,23 @@ fn unpack(tool: &str, src: &Path, to: &Path, limits: Limits, m: &Meter) -> Resul
     })?;
     let err = child.stderr.take().ok_or_else(no_pipe)?;
     let mut last = Vec::new();
-    let read = lines(&mut child, err, m, |line| {
+    let each = |line: &[u8]| {
         if !line.is_empty() {
             last = line.to_vec();
         }
         true
+    };
+    let pid = child.id();
+    let mut looked = Instant::now();
+    let read = lines_ticking(&mut child, err, m, each, |_| {
+        if looked.elapsed() < WRITES_EVERY {
+            return;
+        }
+        looked = Instant::now();
+        if let Some(read) = io_count(pid, "rchar") {
+            let bytes = read.min(meta.len());
+            m.settle(before + Totals { bytes, items: 0 });
+        }
     });
     let status = finish_status(child, &read)?;
     if status.success() {
@@ -2158,6 +2202,61 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_bar_of_an_extraction_moves_and_names_a_file_while_it_comes_out() {
+        use std::io::Write;
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::write(d.join("big.bin"), vec![7; 4 << 20]).unwrap();
+        bsdtar(d, &["-cf", "whole.tar", "big.bin"]);
+        let whole = std::fs::read(d.join("whole.tar")).unwrap();
+        let src = d.join("a.tar");
+        let pipe = crate::ops::at::c_path(&src).unwrap();
+        // SAFETY: the name is NUL-terminated.
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        let m = Arc::new(Meter::default());
+        let half = {
+            let (m, src) = (m.clone(), src.clone());
+            std::thread::spawn(move || {
+                let mut to = std::fs::OpenOptions::new().write(true).open(src).unwrap();
+                let (first, rest) = whole.split_at(whole.len() / 2);
+                to.write_all(first).unwrap();
+                let until = Instant::now() + Duration::from_secs(60);
+                while m.snapshot().bytes < 100 + (1 << 20) && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let half = m.snapshot();
+                to.write_all(rest).unwrap();
+                half
+            })
+        };
+        let a = Archive {
+            src,
+            here: false,
+            to: None,
+        };
+        let listed = Listed {
+            entries: 1,
+            bytes: 4 << 20,
+            longest: 7,
+            ..Listed::default()
+        };
+        let before = Totals {
+            bytes: 100,
+            items: 5,
+        };
+        let on = (&a, &[][..], &[][..]);
+        let out = extract(on, &mut Vec::new(), &m, before, listed, Limits::of);
+        assert!(out.is_ok(), "{out:?}");
+        let half = half.join().unwrap();
+        assert_eq!((half.current.as_str(), half.items), ("big.bin", 5));
+        assert!(
+            (100 + (1 << 20)..100 + (3 << 20)).contains(&half.bytes),
+            "{half:?}"
+        );
+        assert_eq!(m.snapshot().items, 6);
+    }
+
+    #[test]
     fn a_write_error_on_a_full_drive_is_said_as_no_room() {
         let size = crate::props::short_size(5 << 30);
         let no_room = format!("it takes {size}, and there is not that much room here.");
@@ -2794,7 +2893,14 @@ pub(crate) mod tests {
             std::fs::set_permissions(&into, PermissionsExt::from_mode(folder)).unwrap();
             let to = into.join("dump.sql");
             let limits = Limits::from_free(1 << 20, None);
-            unpack("gzip", &src, &to, limits, &Meter::default()).unwrap();
+            unpack(
+                "gzip",
+                &src,
+                &to,
+                limits,
+                (&Meter::default(), Totals::default()),
+            )
+            .unwrap();
             let mode = to.metadata().unwrap().permissions().mode();
             assert_eq!(mode & 0o7777, out, "{folder:o}");
         }
@@ -2832,7 +2938,13 @@ pub(crate) mod tests {
                 bytes: 1 << 20,
                 entries: 1,
             };
-            let r = unpack(tool, &src, &to, limits, &Meter::default());
+            let r = unpack(
+                tool,
+                &src,
+                &to,
+                limits,
+                (&Meter::default(), Totals::default()),
+            );
             let Err(Failure::Refused(why)) = r else {
                 panic!("{tool}: {r:?}");
             };
@@ -2883,7 +2995,7 @@ pub(crate) mod tests {
                     (&a, &[], &[]),
                     &mut Vec::new(),
                     &Meter::default(),
-                    0,
+                    Totals::default(),
                     lying,
                     room
                 ),
@@ -2946,9 +3058,14 @@ pub(crate) mod tests {
         };
         let m = Meter::default();
         assert_eq!(
-            extract((&a, &[], &[]), &mut Vec::new(), &m, 0, lying, |_| {
-                Limits::from_free(u64::MAX, None)
-            }),
+            extract(
+                (&a, &[], &[]),
+                &mut Vec::new(),
+                &m,
+                Totals::default(),
+                lying,
+                |_| { Limits::from_free(u64::MAX, None) }
+            ),
             Err(Failure::Refused(
                 "it holds more than its listing says.".into()
             ))
