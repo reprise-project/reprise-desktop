@@ -1,6 +1,7 @@
 //! Tests of the client's picture, one screen at a time.
 
 use super::*;
+use crate::seat::Seat;
 use crate::stream::{FrameBuffer, Rect};
 use repriseconf::remote::LaptopScreen;
 
@@ -134,6 +135,58 @@ fn ending_on_console(client: ClientLayout, console: Console, ending: Ending) -> 
             console,
         },
     )
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_joins_before_the_first_seat_read_gets_the_configured_mode() {
+    const READ: Duration = Duration::from_millis(20);
+    for (away, laptop_screen, lock) in [
+        (false, LaptopScreen::Show, false),
+        (true, LaptopScreen::Show, true),
+        (false, LaptopScreen::Lock, true),
+    ] {
+        let (seat_tx, seat) = Seat::reading(None);
+        let console = console::tests::on_seat(laptop_screen, false, seat).0;
+        let mut first = on_console(ClientLayout::default(), console.clone());
+        let mut second = on_console(ClientLayout::default(), console);
+        let read = async {
+            tokio::time::sleep(READ).await;
+            seat_tx.send_replace(Some(away));
+        };
+        let (offered, (_, locked), ()) =
+            tokio::join!(first.offers_display_control(), second.decided(), read);
+        assert_eq!(
+            (offered, locked),
+            (lock, lock),
+            "away: {away}, {laptop_screen:?}"
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_whose_display_is_found_late_still_waits_for_the_seat() {
+    let (seat_tx, seat) = Seat::reading(None);
+    let console = console::tests::on_seat(LaptopScreen::Show, false, seat).0;
+    let mut display = on_console(ClientLayout::default(), console);
+    let (found, picture) = watch::channel(None);
+    display.picture = picture;
+    let starting = async {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        found.send_replace(Some(Arc::default()));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        seat_tx.send_replace(Some(false));
+    };
+    let ((_, locked), ()) = tokio::join!(display.decided(), starting);
+    assert!(!locked);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_seat_that_is_never_read_gives_lock_mode() {
+    let (_unread, seat) = Seat::reading(None);
+    let console = console::tests::on_seat(LaptopScreen::Show, false, seat).0;
+    let mut display = on_console(ClientLayout::default(), console);
+    let decided = tokio::time::timeout(Duration::from_secs(5), display.decided());
+    assert!(decided.await.expect("the wait ends").1);
 }
 
 #[tokio::test]

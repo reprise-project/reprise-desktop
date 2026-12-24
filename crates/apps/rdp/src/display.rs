@@ -263,6 +263,14 @@ impl Display {
         self.joined.insert(joined)
     }
 
+    /// The probe's find, and whether the run this viewer joined is in lock mode. Joined after the
+    /// probe, as a hand-over server's seat is read only once the probe found its display.
+    async fn decided(&mut self) -> (Arc<Picture>, bool) {
+        let picture = probed(&mut self.picture).await;
+        self.console.seat_read().await;
+        (picture, self.join().lock())
+    }
+
     fn first_join(&mut self) -> Joined {
         let monitors = self.client.console_layout(self.asked_size());
         let joined = match self.ending.taken_over() {
@@ -467,7 +475,9 @@ impl RdpServerDisplay for Display {
 
     /// Offered to every viewer of a lock-mode run, as the channel opens only at connection: a
     /// non-owner's layouts refit its own picture, and are published once it owns the screens.
+    /// Asked before the client is offered its size, so [`Display::offer_whole`] has the seat too.
     async fn offers_display_control(&mut self) -> bool {
+        self.console.seat_read().await;
         self.console.would_lock()
     }
 
@@ -504,8 +514,7 @@ impl RdpServerDisplay for Display {
         context: DisplayContext,
     ) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
         if !self.started {
-            let lock = self.join().lock();
-            let picture = probed(&mut self.picture).await;
+            let (picture, lock) = self.decided().await;
             // Watched from before the grant, so a monitor plugged in meanwhile is shared too once
             // the watch (started by the first connection) has listed the outputs.
             let outputs = regrant::Watched::start();
