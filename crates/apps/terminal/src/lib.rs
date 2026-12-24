@@ -467,9 +467,7 @@ impl Terminal {
                 self.options = Some(Options::new(&self.settings, &default_face()));
                 None
             }
-            Some(o) if o.font_box.is_some() => Some(FONT),
-            Some(o) if o.editing.is_some() => Some(PROFILE),
-            Some(_) => Some(OPTIONS),
+            Some(o) => Some(o.front()),
         };
         Reply {
             raise,
@@ -912,7 +910,14 @@ impl Terminal {
             ..Default::default()
         };
         let shown = MsgBox::new(title, fields).sounding(repriseapp::sound::Event::Error);
-        (self.w.asks).ask(shown, Asking::Told);
+        let sheet = self
+            .options
+            .as_ref()
+            .filter(|_| self.options_on == self.cur);
+        match sheet.map(Options::front) {
+            Some(front) => (self.w.asks).ask_over(front, shown, Asking::Told),
+            None => (self.w.asks).ask(shown, Asking::Told),
+        }
         Reply::redraw()
     }
 
