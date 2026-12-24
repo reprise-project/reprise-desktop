@@ -25,7 +25,7 @@ Buttons had edges. Dialogs had OK, Cancel and Apply. Right-click opened a menu. 
 
 - **Taskbar.** Start menu, Quick Launch, tray and clock calendar. Place it on any edge, auto-hide it, pin apps or group windows.
 - **Windows.** Alt+Tab previews, window overview, virtual desktops, window tabs and snap layouts.
-- **Bundled apps.** Explorer, Notepad, Volume Control, Printers, Network Connections, Power Options, Bluetooth, User Accounts, Software Updates and Reprise Settings.
+- **Bundled apps.** Explorer, Terminal, Notepad, Paint, Image Viewer, Document Viewer for PDFs, Calculator, Task Manager, Screen Recorder, Software Updates and Reprise Settings, with sheets for sound, network, Bluetooth, printers, power and user accounts.
 - **Desktop tools.** Launcher with maths, clipboard history, emoji picker, Do Not Disturb, night light, magnifier, colour filters and screen reader support.
 - **Modern Linux.** PipeWire, NetworkManager, BlueZ, UPower, systemd-logind and desktop portals. Runs GTK, Qt, Flatpak and X11 apps.
 - **About boxes.** Reports memory in kilobytes with thousands separators. You paid for all that RAM. You should get a long number.
@@ -47,7 +47,10 @@ Video encodes H.264 on VA-API, NVENC or x264, with full-colour sharp text, multi
 Install the [requirements](docs/install.md#requirements), then build and run from a TTY (not nested):
 
     cargo build --release --workspace
-    PATH="$PWD/target/release:$PATH" ./target/release/reprise --startup alacritty
+    scripts/link-apps target/release
+    PATH="$PWD/target/release:$PATH" ./target/release/reprise --startup reprise-terminal
+
+The tray programs (sound, network, power and the rest) start from autostart entries, so they run only once Reprise is installed.
 
 Use `packaging/arch/PKGBUILD` on Arch, or download the Nightly Arch package or Ubuntu 26.04 .deb. Elsewhere, [install by hand](docs/install.md#install-by-hand) and pick "Reprise" in your login manager.
 
