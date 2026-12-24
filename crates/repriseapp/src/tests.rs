@@ -132,6 +132,14 @@ fn a_reply_names_what_changed_beside_the_answers_joined_to_it() {
         "a reader reads it again"
     );
     assert!(both.and(Reply::redraw()).redraw);
+
+    let same = || Reply {
+        unchanged: true,
+        ..Reply::none()
+    };
+    assert!(same().names() && same().and(same()).names() && !same().draws());
+    assert!(!same().and(Reply::none()).names(), "the other said nothing");
+    assert!(!same().and(Reply::redraw()).names());
 }
 
 /// A kept canvas damages what it reported and where moving parts moved; one reporting nothing
