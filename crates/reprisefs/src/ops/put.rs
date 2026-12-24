@@ -1283,24 +1283,36 @@ fn read_only() -> PutError {
 /// Make the temporary file beside the one being replaced with `make`,
 /// under a short hidden name naming this process (the file's name with more
 /// around it could run past the file system's limit), numbered past one
-/// already there, whether a file or a dangling link ([`at_free_name`]). Parts a program that is
-/// gone left in `dir` are removed first ([`super::parts::sweep`]), and each name is recorded
-/// before `make` tries it. `make` calls [`super::parts::Dest::made`] once the top entry exists,
-/// before it fills it; one that makes the entry in one step need not.
-fn make_part(dir: &Path, make: impl Fn(&Part) -> io::Result<()>) -> io::Result<Part> {
+/// already there, whether a file or a dangling link, and past the name of another part of this
+/// process ([`Part::making`]). Parts a program that is gone left in `dir` are removed first
+/// ([`super::parts::sweep`]), and each name is recorded before `make` tries it. `make` calls
+/// [`super::parts::Dest::made`] once the top entry exists, before it fills it; one that makes the
+/// entry in one step need not.
+pub(super) fn make_part(dir: &Path, make: impl Fn(&Part) -> io::Result<()>) -> io::Result<Part> {
     super::parts::sweep(dir);
-    let mut made = None;
-    at_free_name(dir, &super::parts::own(), false, |p| {
-        let part = Part::making(p.to_path_buf());
-        if let Err(e) = make(&part) {
-            part.unmade(&e);
+    let mut last = io::Error::from(io::ErrorKind::AlreadyExists);
+    let own = super::parts::own();
+    for name in crate::names::numbered(&own, crate::names::paren).take(1000) {
+        let path = dir.join(name);
+        // Another job's old file can wait here without a record: a failed `make` must not take it
+        // for its own.
+        if path.symlink_metadata().is_ok() {
+            continue;
+        }
+        let Some(part) = Part::making(path.clone()) else {
+            continue;
+        };
+        let Err(e) = make(&part) else {
+            part.made();
+            return Ok(part);
+        };
+        part.unmade(&e);
+        if !held(&e, &path) {
             return Err(e);
         }
-        part.made();
-        made = Some(part);
-        Ok(())
-    })?;
-    Ok(made.expect("the name taken was made"))
+        last = e;
+    }
+    Err(last)
 }
 
 /// Make `to` under a hidden part name beside it ([`make_part`] with `make`), run `ready` on the

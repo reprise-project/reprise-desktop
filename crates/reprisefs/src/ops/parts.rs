@@ -159,17 +159,30 @@ pub(crate) fn settle_left(stop: &AtomicBool) -> Vec<PathBuf> {
 }
 
 impl Part {
-    /// Record `path`, under an [`own`] name, as a part this process is about to make.
-    pub(super) fn making(path: PathBuf) -> Part {
-        let record = own_start()
-            .and_then(|start| record_of(std::process::id(), start, &path))
-            .filter(|r| match new_record(r) {
-                Ok(()) => true,
-                Err(e) => {
-                    log::warn!("reprisefs: cannot record {}: {e}", r.display());
-                    false
-                }
-            });
+    /// Records `path`, under an [`own`] name, as a part this process is about to make. None when
+    /// another part has that name: a file about to be replaced is linked beside the part that takes
+    /// its place, and another job may be putting into the folder. A name the drive will not look at
+    /// is still tried, for its own failure to be the one told.
+    pub(super) fn making(path: PathBuf) -> Option<Part> {
+        let record = own_start().and_then(|start| record_of(std::process::id(), start, &path));
+        let recorded = record.as_deref().map(new_record);
+        let answers = || match std::fs::symlink_metadata(&path) {
+            Ok(_) => true,
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        if matches!(recorded, Some(Ok(false))) && answers() {
+            return None;
+        }
+        if let (Some(r), Some(Err(e))) = (&record, &recorded) {
+            log::warn!("reprisefs: cannot record {}: {e}", r.display());
+        }
+        Some(Part::at(
+            path,
+            record.filter(|_| matches!(recorded, Some(Ok(true)))),
+        ))
+    }
+
+    fn at(path: PathBuf, record: Option<PathBuf>) -> Part {
         let at = super::erase::parent_and_name(&path).ok();
         let at = at.map(|(dir, name)| (Arc::new(dir), name));
         // A merge's folder is a descriptor's path.
@@ -370,8 +383,8 @@ impl Drop for Part {
     }
 }
 
-/// Make the empty record `record`. One already there is another part's, never taken over.
-fn new_record(record: &Path) -> std::io::Result<()> {
+/// Makes the empty record `record`. False when it is there: another part's, never taken over.
+fn new_record(record: &Path) -> std::io::Result<bool> {
     use std::os::unix::fs::DirBuilderExt;
     if let Some(dir) = record.parent() {
         std::fs::DirBuilder::new()
@@ -379,12 +392,15 @@ fn new_record(record: &Path) -> std::io::Result<()> {
             .mode(0o700)
             .create(dir)?;
     }
-    std::fs::OpenOptions::new()
+    let made = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(record)
-        .map(drop)
+        .open(record);
+    match made {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        made => made.map(|_| true),
+    }
 }
 
 /// The start time of `pid` in clock ticks since boot (`/proc/<pid>/stat` field 22), which tells a
@@ -749,7 +765,7 @@ mod tests {
     fn a_part_is_recorded_as_soon_as_its_top_entry_exists() {
         use std::fs;
         let t = tempfile::tempdir().unwrap();
-        let part = Part::making(t.path().join(own()));
+        let part = Part::making(t.path().join(own())).unwrap();
         let record = part.record.clone().unwrap();
         let recorded = std::cell::RefCell::new(None);
         let src = t.path().join("a.txt");
@@ -762,6 +778,27 @@ mod tests {
         );
         drop(part);
         assert!(!record.exists(), "a dropped part's record goes");
+    }
+
+    #[test]
+    fn a_part_passes_over_the_name_of_another_one_and_is_recorded_itself() {
+        let t = tempfile::tempdir().unwrap();
+        let make = || {
+            let make = |p: &Part| std::fs::File::create_new(p).map(drop);
+            super::super::put::make_part(t.path(), make).unwrap()
+        };
+        let recorded = |part: &Part| read_record(&record_path(part));
+        let first = make();
+        let beside = make();
+        std::fs::rename(&first, t.path().join("landed.txt")).unwrap();
+        let after = make();
+        assert_eq!(first.file_name(), Some(&*own()));
+        for part in [&beside, &after] {
+            assert_ne!(part.file_name(), first.file_name());
+            assert_eq!(recorded(part), Some(Recorded::Made(id_of(part))));
+        }
+        drop(first);
+        assert_eq!(make().file_name(), Some(&*own()), "the name is free again");
     }
 
     /// A [`Part`] that reads its record back once the top entry is made.
@@ -799,7 +836,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let part_in = |dir: &str| {
             fs::create_dir(t.path().join(dir)).unwrap();
-            Part::making(t.path().join(dir).join(own()))
+            Part::making(t.path().join(dir).join(own())).unwrap()
         };
         let stays = part_in("stays");
         fs::create_dir(&*stays).unwrap();
@@ -844,7 +881,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let path = t.path().join(own());
         let half_made = |e: ErrorKind| {
-            let part = Part::making(path.clone());
+            let part = Part::making(path.clone()).unwrap();
             std::fs::write(&path, "").unwrap();
             part.unmade(&e.into());
         };
@@ -856,7 +893,7 @@ mod tests {
         collect_left();
         super::super::LOST.set(true);
         half_made(ErrorKind::NotConnected);
-        half_made(ErrorKind::NotConnected);
+        assert!(Part::making(path.clone()).is_none(), "the name is in use");
         assert_eq!(
             settle_left(&AtomicBool::new(false)),
             [path.as_path()],
@@ -879,7 +916,7 @@ mod tests {
         for held in [false, true] {
             let path = t.path().join(format!("{held}.part"));
             std::fs::write(&path, "half").unwrap();
-            let part = Part::making(path.clone());
+            let part = Part::making(path.clone()).unwrap();
             let file = std::fs::File::open(&path).unwrap();
             match held {
                 true => {
@@ -905,7 +942,7 @@ mod tests {
         collect_left();
         super::super::LOST.set(true);
         for path in &paths {
-            let part = Part::making(path.clone());
+            let part = Part::making(path.clone()).unwrap();
             std::fs::write(path, "half").unwrap();
             part.made();
             part.give_up();
@@ -923,7 +960,7 @@ mod tests {
         collect_left();
         super::super::LOST.set(true);
         for n in 0..200 {
-            let part = Part::making(t.path().join(format!("{n}{SUFFIX}")));
+            let part = Part::making(t.path().join(format!("{n}{SUFFIX}"))).unwrap();
             let made = std::fs::File::create(&*part).unwrap();
             let m = made.metadata().unwrap();
             part.made_as(made.as_fd(), (m.dev(), m.ino()));
@@ -941,7 +978,7 @@ mod tests {
         let (share, other) = (t.path().join("share"), t.path().join("other"));
         let left = [&share, &other].map(|dir| {
             std::fs::create_dir(dir).unwrap();
-            let part = Part::making(dir.join(own()));
+            let part = Part::making(dir.join(own())).unwrap();
             std::fs::write(&*part, "half").unwrap();
             part.made();
             let path = part.to_path_buf();
