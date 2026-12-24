@@ -14,6 +14,7 @@ use crate::ops::at::{c_path, cwd, open_dir, stat_fd};
 use crate::ops::{Failures, entries_at, erase_all_at};
 use crate::trash::{Bins, Counted};
 use crate::{pkexec, subprocess};
+use reprisebus::polkit::Verdict;
 use std::collections::HashSet;
 use std::ffi::{CStr, OsStr, OsString};
 use std::fs::{File, Metadata};
@@ -75,6 +76,24 @@ pub struct Found {
     pub items: Vec<Runtime>,
     /// The cache folder's entries, largest first.
     pub caches: Vec<Cache>,
+}
+
+/// Why [`Places::clean`] left something of a part.
+#[derive(Debug)]
+pub enum Uncleaned {
+    /// The password prompt was dismissed: nothing to tell.
+    Dismissed,
+    /// polkit refused.
+    NotAllowed,
+    /// See [`Found::held`].
+    Held,
+    Failed(io::Error),
+}
+
+impl From<io::Error> for Uncleaned {
+    fn from(e: io::Error) -> Self {
+        Uncleaned::Failed(e)
+    }
 }
 
 impl Found {
@@ -254,18 +273,16 @@ impl Packages {
     /// The bytes on disk of the files it would remove, of those the user may see.
     fn size(&self) -> u64 {
         match self {
-            Packages::Pacman { paccache } => {
-                match run(paccache, &PACCACHE_LIST, LIST_DEADLINE, true) {
-                    Ok(ran) => (ran.stdout.lines().filter(|l| l.starts_with('/')))
-                        .filter_map(|l| std::fs::symlink_metadata(l).ok())
-                        .map(|m| m.blocks() * 512)
-                        .sum(),
-                    Err(e) => {
-                        log::warn!("clean up: paccache: {e}");
-                        0
-                    }
+            Packages::Pacman { paccache } => match run(paccache, &PACCACHE_LIST) {
+                Ok(ran) => (ran.stdout.lines().filter(|l| l.starts_with('/')))
+                    .filter_map(|l| std::fs::symlink_metadata(l).ok())
+                    .map(|m| m.blocks() * 512)
+                    .sum(),
+                Err(e) => {
+                    log::warn!("clean up: paccache: {e}");
+                    0
                 }
-            }
+            },
             Packages::Apt { cache, .. } => {
                 let archives = cache.join("archives");
                 files_size(&archives, |name, _| name != "lock")
@@ -371,6 +388,9 @@ fn installed(path: &str) -> Option<PathBuf> {
 
 /// Flatpak's installations, by the option that picks each.
 const INSTALLATIONS: [(&str, bool); 2] = [("--user", false), ("--system", true)];
+
+/// The polkit action that Flatpak's helper checks for a runtime of the system installation.
+const RUNTIME_UNINSTALL: &str = "org.freedesktop.Flatpak.runtime-uninstall";
 
 const LIST_DEADLINE: Duration = Duration::from_secs(60);
 /// Long enough for a password asked for the system installation.
@@ -490,44 +510,46 @@ impl Places {
         }
     }
 
-    /// For the Recycle Bin, Flatpak and the cache folder only what `confirmed` lists goes.
-    /// [`io::ErrorKind::ResourceBusy`] when a prepared update holds the packages. One item that
-    /// fails does not stop the rest; the error is the first failure.
-    pub fn clean(&self, part: Part, confirmed: &Found) -> io::Result<()> {
+    /// For the Recycle Bin, Flatpak and the cache folder only what `confirmed` lists goes. One item
+    /// that fails does not stop the rest; the error is the first failure.
+    pub fn clean(&self, part: Part, confirmed: &Found) -> Result<(), Uncleaned> {
         match part {
-            Part::RecycleBin => confirmed.bin.erase().map(|_| ()),
+            Part::RecycleBin => confirmed.bin.erase().map(|_| ())?,
             Part::Thumbnails => {
                 let (fd, path) = self.thumbnails()?;
-                empty_folder(fd.as_fd(), &path, &[], &|_| true)
+                empty_folder(fd.as_fd(), &path, &[], &|_| true)?;
             }
             Part::Caches => {
                 let (fd, path) = self.cache()?;
                 let names: HashSet<&OsStr> = confirmed.names().collect();
                 empty_folder(fd.as_fd(), &path, &caches_kept(&path), &|name| {
                     names.contains(name)
-                })
+                })?;
             }
-            Part::Coredumps => Err(io::ErrorKind::PermissionDenied.into()),
-            Part::Flatpak => match &self.flatpak {
-                Some(p) => remove_confirmed(p, &confirmed.items),
-                None => Ok(()),
-            },
+            Part::Coredumps => return Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
+            Part::Flatpak => {
+                if let Some(p) = &self.flatpak {
+                    remove_confirmed(p, &confirmed.items, crate::flatpak::verdict)?;
+                }
+            }
             Part::Packages => match &self.packages {
-                Some(Packages::Pacman { paccache }) => self.as_root(paccache, &PACCACHE_REMOVE),
-                Some(p) if p.held() => Err(io::ErrorKind::ResourceBusy.into()),
-                Some(Packages::Apt { apt_get, .. }) => self.as_root(apt_get, &APT_CLEAN),
-                None => Ok(()),
+                Some(Packages::Pacman { paccache }) => self.as_root(paccache, &PACCACHE_REMOVE)?,
+                Some(p) if p.held() => return Err(Uncleaned::Held),
+                Some(Packages::Apt { apt_get, .. }) => self.as_root(apt_get, &APT_CLEAN)?,
+                None => {}
             },
-            Part::Journals => match &self.journals {
-                Some(j) => self.as_root(&j.journalctl, &JOURNAL_VACUUM),
-                None => Ok(()),
-            },
+            Part::Journals => {
+                if let Some(j) = &self.journals {
+                    self.as_root(&j.journalctl, &JOURNAL_VACUUM)?;
+                }
+            }
         }
+        Ok(())
     }
 
-    /// pkexec's prompt shows the command line. `PermissionDenied` when no administrator allowed it.
-    fn as_root(&self, program: &Path, args: &[&str]) -> io::Result<()> {
-        let pkexec = self.pkexec.as_deref().ok_or(io::ErrorKind::NotFound)?;
+    /// pkexec's prompt shows the command line.
+    fn as_root(&self, program: &Path, args: &[&str]) -> Result<(), Uncleaned> {
+        let pkexec = (self.pkexec.as_deref()).ok_or(io::Error::from(io::ErrorKind::NotFound))?;
         let mut cmd = pkexec::command_by(pkexec, program)?;
         let ran = output(quiet(&mut cmd, args), REMOVE_DEADLINE)?;
         if ran.status.success() {
@@ -537,10 +559,10 @@ impl Places {
         let program = program.display();
         log::warn!("clean up: pkexec {program} {}: {e}", args.join(" "));
         let code = ran.status.code();
-        let refused = pkexec::not_authorized(code, &ran.stderr);
-        Err(match refused || code == Some(pkexec::DISMISSED) {
-            true => io::ErrorKind::PermissionDenied.into(),
-            false => e,
+        Err(match code {
+            Some(pkexec::DISMISSED) => Uncleaned::Dismissed,
+            _ if pkexec::not_authorized(code, &ran.stderr) => Uncleaned::NotAllowed,
+            _ => Uncleaned::Failed(e),
         })
     }
 
@@ -764,19 +786,10 @@ fn empty_folder(
     first.map_or(Ok(()), Err)
 }
 
-/// Nothing on stdin, so a question is answered no; the C locale when its output is read.
-fn run(program: &Path, args: &[&str], within: Duration, read: bool) -> io::Result<subprocess::Ran> {
-    let mut cmd = command(program, args);
-    if read {
-        cmd.env("LC_ALL", "C");
-    }
-    output(&mut cmd, within)
-}
-
-fn command(program: &Path, args: &[&str]) -> Command {
+/// Nothing on stdin, so a question is answered no; the C locale, as its output is read.
+fn run(program: &Path, args: &[&str]) -> io::Result<subprocess::Ran> {
     let mut cmd = Command::new(program);
-    quiet(&mut cmd, args);
-    cmd
+    output(quiet(&mut cmd, args).env("LC_ALL", "C"), LIST_DEADLINE)
 }
 
 /// Its output read, nothing to read itself.
@@ -800,7 +813,7 @@ fn failure(ran: &subprocess::Ran) -> io::Error {
 
 fn coredumps(coredumpctl: &Path, uid: u32) -> u64 {
     let args = ["list", "--json=short", "--no-pager", "--quiet"];
-    match run(coredumpctl, &args, LIST_DEADLINE, true) {
+    match run(coredumpctl, &args) {
         Ok(ran) => dumps_size(&ran.stdout, uid),
         Err(e) => {
             log::warn!("clean up: coredumpctl: {e}");
@@ -853,15 +866,22 @@ fn unused_rows(table: &str, arch: &str, system: bool) -> Vec<Runtime> {
         .collect()
 }
 
+fn ask(flatpak: &Path, args: &[&str]) -> io::Result<subprocess::Ran> {
+    output(
+        quiet(&mut crate::flatpak::command(flatpak), args),
+        LIST_DEADLINE,
+    )
+}
+
 /// With nothing on its input `flatpak uninstall --unused` lists the changes and declines them.
 fn unused_in(flatpak: &Path, option: &str, system: bool) -> io::Result<Vec<Runtime>> {
-    let arch = run(flatpak, &["--default-arch"], LIST_DEADLINE, true)?;
+    let arch = ask(flatpak, &["--default-arch"])?;
     let arch = arch.stdout.trim();
     if !arch.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') || arch.is_empty() {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let args = ["uninstall", "--unused", option];
-    let table = run(flatpak, &args, LIST_DEADLINE, true)?.stdout;
+    let table = ask(flatpak, &args)?.stdout;
     Ok(unused_rows(&table, arch, system))
 }
 
@@ -908,7 +928,7 @@ fn unused_runtimes(
             }
             let arch = format!("--arch={}", r.arch);
             let args = ["info", "--show-size", option, &arch, &r.id, &r.branch];
-            let size = run(flatpak, &args, LIST_DEADLINE, true)
+            let size = ask(flatpak, &args)
                 .ok()
                 .filter(|ran| ran.status.success())
                 .and_then(|ran| ran.stdout.trim().parse::<u64>().ok());
@@ -923,9 +943,8 @@ fn unused_runtimes(
 /// Any other question closes the terminal, which declines it.
 fn proceed(flatpak: &Path, args: &[&str]) -> io::Result<subprocess::Ran> {
     let (mut master, slave) = terminal()?;
-    let mut cmd = command(flatpak, args);
-    cmd.env("LC_ALL", "C.UTF-8")
-        .env_remove("LANGUAGE")
+    let mut cmd = crate::flatpak::command(flatpak);
+    quiet(&mut cmd, args)
         .stdin(slave.try_clone()?)
         .stdout(slave);
     let answers = std::thread::spawn(move || {
@@ -977,7 +996,11 @@ fn terminal() -> io::Result<(File, OwnedFd)> {
 }
 
 /// Only those Flatpak still calls unused go, by full ref.
-fn remove_confirmed(flatpak: &Path, confirmed: &[Runtime]) -> io::Result<()> {
+fn remove_confirmed(
+    flatpak: &Path,
+    confirmed: &[Runtime],
+    verdict: impl Fn(&str) -> Verdict,
+) -> Result<(), Uncleaned> {
     let mut first = None;
     for (option, system) in INSTALLATIONS {
         if !confirmed.iter().any(|r| r.system == system) {
@@ -986,7 +1009,7 @@ fn remove_confirmed(flatpak: &Path, confirmed: &[Runtime]) -> io::Result<()> {
         let still = match unused_in(flatpak, option, system) {
             Ok(rows) => rows,
             Err(e) => {
-                first.get_or_insert(e);
+                first.get_or_insert(e.into());
                 continue;
             }
         };
@@ -1003,10 +1026,17 @@ fn remove_confirmed(flatpak: &Path, confirmed: &[Runtime]) -> io::Result<()> {
         args.extend(refs.iter().map(String::as_str));
         let failed = match proceed(flatpak, &args) {
             Ok(ran) if ran.status.success() => continue,
-            Ok(ran) => failure(&ran),
-            Err(e) => e,
+            Ok(ran) => {
+                let why = failure(&ran).to_string();
+                match crate::flatpak::not_allowed(&why) {
+                    true if verdict(RUNTIME_UNINSTALL) == Verdict::Refused => Uncleaned::NotAllowed,
+                    true => Uncleaned::Dismissed,
+                    false => io::Error::other(why.trim_start_matches("error: ").to_string()).into(),
+                }
+            }
+            Err(e) => e.into(),
         };
-        log::warn!("clean up: flatpak uninstall {option}: {failed}");
+        log::warn!("clean up: flatpak uninstall {option}: {failed:?}");
         first.get_or_insert(failed);
     }
     first.map_or(Ok(()), Err)

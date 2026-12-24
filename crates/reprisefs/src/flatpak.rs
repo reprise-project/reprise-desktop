@@ -9,7 +9,35 @@ pub fn app_of_pid(pid: u32) -> Option<String> {
 
 pub use reprisebus::peer::app_of_flatpak_info as app_of_info;
 
+use reprisebus::polkit::{self, Verdict};
 use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// `flatpak` is Flatpak's own program, for a job whose words are read. In a charset without them it
+/// writes `?` for `…` and the no-break space of a size, and it colours its errors by its stdout.
+pub fn command(flatpak: &Path) -> Command {
+    let mut cmd = Command::new(flatpak);
+    cmd.env("LC_ALL", "C.UTF-8")
+        .env_remove("LANGUAGE")
+        .env("FLATPAK_FANCY_OUTPUT", "0");
+    cmd
+}
+
+/// Whether this line of its errors says that polkit did not let it go on: the prompt was dismissed,
+/// or [`verdict`] on the action is Refused.
+pub fn not_allowed(line: &str) -> bool {
+    line.contains("not allowed for user")
+}
+
+/// polkit's word on `action` now.
+pub fn verdict(action: &str) -> Verdict {
+    zbus::block_on(async {
+        match zbus::Connection::system().await {
+            Ok(c) => polkit::verdict(&c, action).await,
+            Err(_) => Verdict::Allowed,
+        }
+    })
+}
 
 /// The system one, the user's, and those `/etc/flatpak/installations.d` adds.
 pub fn installations() -> Vec<PathBuf> {
@@ -148,6 +176,15 @@ pub fn valid_app_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flatpak_writes_plain_english_in_utf8() {
+        let cmd = command(Path::new("flatpak"));
+        let env = |k: &str| (cmd.get_envs().find(|(n, _)| *n == k)).map(|(_, v)| v);
+        assert_eq!(env("LC_ALL"), Some(Some("C.UTF-8".as_ref())));
+        assert_eq!(env("LANGUAGE"), Some(None), "it would pick a translation");
+        assert_eq!(env("FLATPAK_FANCY_OUTPUT"), Some(Some("0".as_ref())));
+    }
 
     #[test]
     fn the_app_is_named_in_the_application_group() {

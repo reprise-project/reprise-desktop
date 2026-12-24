@@ -22,7 +22,7 @@ use repriseapp::{
 };
 use reprisefs::apps::MimeDb;
 use reprisefs::bincap::{self, BinLack, ConfirmKind, DeleteMode};
-use reprisefs::cleanup::{Found, Part, Places};
+use reprisefs::cleanup::{Found, Part, Places, Uncleaned};
 use reprisefs::owners::Others;
 use reprisefs::props::short_size;
 use reprisefs::usage::{Kind, ROOT, Scan, Sort};
@@ -708,14 +708,18 @@ impl DiskUsage {
         let freed = done.iter().map(|c| c.freed).sum();
         let failed: Vec<String> = (done.iter())
             .filter_map(|c| {
-                let reason = c.result.as_ref().err()?;
+                let part = cleanup::name(c.part);
                 Some(tr!(
                     "cleanup-failed-row",
-                    part = cleanup::name(c.part),
-                    reason = reason.as_str()
+                    part = part,
+                    reason = c.failure()?
                 ))
             })
             .collect();
+        let dismissed = |c: &cleanup::Cleaned| matches!(c.left, Some(Uncleaned::Dismissed));
+        if freed == 0 && failed.is_empty() && done.iter().any(dismissed) {
+            return;
+        }
         let mut said = Message::from(tr!("cleanup-freed", size = short_size(freed)));
         let (icon, sound) = match failed.is_empty() {
             true => (self.info_icon.clone(), None),

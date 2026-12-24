@@ -1,7 +1,7 @@
 //! The Clean Up box over [`reprisefs::cleanup`]'s parts. Program caches, the last one, gets a row
 //! per cache once it is counted: its check sets theirs, and is set while all of theirs are.
 
-use reprisefs::cleanup::{Cache, Found, JOURNAL_DAYS, Packages, Part, Places};
+use reprisefs::cleanup::{Cache, Found, JOURNAL_DAYS, Packages, Part, Places, Uncleaned};
 use reprisefs::props::short_size;
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::form::{BAND_ABOVE, Control, Form, Item};
@@ -11,7 +11,6 @@ use reprisekit::icontheme::IconCache;
 use reprisekit::raster::Rect;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
-use std::io::ErrorKind;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,10 +40,22 @@ pub enum Msg {
 
 pub struct Cleaned {
     pub part: Part,
-    /// Bytes gone: the confirmed size, or for a part that failed what a count afterwards misses;
-    /// crash dumps and Flatpak runtimes are not counted again, so their failure frees 0.
+    /// Bytes gone: the confirmed size, or for a part that failed what a count afterwards misses.
+    /// None of the crash dumps go.
     pub freed: u64,
-    pub result: Result<(), String>,
+    pub left: Option<Uncleaned>,
+}
+
+impl Cleaned {
+    /// Why some of it stays; None as well where the password prompt was dismissed.
+    pub fn failure(&self) -> Option<String> {
+        Some(match self.left.as_ref()? {
+            Uncleaned::Dismissed => return None,
+            Uncleaned::NotAllowed => tr!("cleanup-not-allowed"),
+            Uncleaned::Held => tr!("cleanup-held"),
+            Uncleaned::Failed(e) => e.to_string(),
+        })
+    }
 }
 
 fn icon_name(p: Part) -> &'static str {
@@ -517,21 +528,15 @@ pub fn clean(places: Places, parts: Vec<(Part, Found)>, post: impl FnOnce(Msg) +
     std::thread::spawn(move || {
         let done = (parts.into_iter())
             .map(|(part, f)| {
-                let result = places.clean(part, &f).map_err(|e| match e.kind() {
-                    ErrorKind::PermissionDenied if part.as_root() => tr!("cleanup-not-allowed"),
-                    ErrorKind::ResourceBusy if part.as_root() => tr!("cleanup-held"),
-                    _ => e.to_string(),
-                });
-                let freed = match (&result, part) {
-                    (Ok(()), _) => f.size,
-                    (Err(_), Part::Coredumps | Part::Flatpak) => 0,
-                    (Err(_), _) => f.size.saturating_sub(places.left(part, &f)),
+                let left = places.clean(part, &f).err();
+                let freed = match (&left, part) {
+                    (None, _) => f.size,
+                    (Some(_), Part::Coredumps) => 0,
+                    // pkexec asks before its tool starts, Flatpak between two installations.
+                    (Some(Uncleaned::Dismissed | Uncleaned::NotAllowed), p) if p.as_root() => 0,
+                    (Some(_), _) => f.size.saturating_sub(places.left(part, &f)),
                 };
-                Cleaned {
-                    part,
-                    freed,
-                    result,
-                }
+                Cleaned { part, freed, left }
             })
             .collect();
         post(Msg::Cleaned(done));

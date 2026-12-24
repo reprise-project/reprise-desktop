@@ -1,5 +1,5 @@
 //! Flatpak's application and runtime updates, through the `flatpak` command, which does the pull,
-//! signature checks and polkit prompt itself. Its output is read in the C locale.
+//! signature checks and polkit prompt itself.
 
 use reprisefs::software::Installation;
 use reprisekit::tr;
@@ -19,11 +19,14 @@ use crate::access::{self, Access};
 use crate::flatpakrun::{self, Job, Ran, Stop};
 use crate::model::{Change, Fetch, Install, Kind, Op, Origin, Update};
 
-const FLATPAK: &str = "flatpak";
+pub(crate) fn command(args: &[&str]) -> Command {
+    let mut cmd = reprisefs::flatpak::command("flatpak".as_ref());
+    cmd.args(args);
+    cmd
+}
 
 pub fn present() -> bool {
-    Command::new(FLATPAK)
-        .arg("--version")
+    command(&["--version"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -53,9 +56,7 @@ fn run(args: &[&str]) -> Result<String, String> {
 }
 
 fn ran(args: &[&str]) -> Result<Output, String> {
-    Command::new(FLATPAK)
-        .args(args)
-        .env("LC_ALL", "C")
+    command(args)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| tr!("flatpak-start-failed", why = e.to_string()))
@@ -512,10 +513,8 @@ fn metadata(args: &[&str], stop: &dyn Fn() -> bool) -> Option<String> {
     if stop() {
         return None;
     }
-    let mut cmd = Command::new(FLATPAK);
-    cmd.args(args)
-        .env("LC_ALL", "C.UTF-8")
-        .stdin(Stdio::null())
+    let mut cmd = command(args);
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     match reprisefs::subprocess::run_until(&mut cmd, METADATA_WAIT, METADATA_MOST, stop) {

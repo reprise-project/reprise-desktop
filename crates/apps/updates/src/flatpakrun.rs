@@ -57,32 +57,13 @@ pub struct Watch<'a> {
 
 /// Without `-y`.
 pub fn run(args: &[&str], job: Job, watch: Watch<'_>) -> Ran {
-    run_command(command(args), job, ASK_IDLE, watch, judge)
+    let judge = reprisefs::flatpak::verdict;
+    run_command(flatpak::command(args), job, ASK_IDLE, watch, judge)
 }
 
 /// How long an unfinished line may stand before the job's progress starts. A password prompt
 /// never meets it: flatpak has written nothing after its last answered question then.
 const ASK_IDLE: Duration = Duration::from_secs(30);
-
-/// On a terminal flatpak writes `?` for the no-break space in a size and the `…` of a progress line
-/// unless the locale's charset has them.
-fn command(args: &[&str]) -> Command {
-    let mut cmd = Command::new("flatpak");
-    cmd.args(args)
-        .env("LC_ALL", "C.UTF-8")
-        .env_remove("LANGUAGE")
-        .env("FLATPAK_FANCY_OUTPUT", "0");
-    cmd
-}
-
-fn judge(action: &str) -> Verdict {
-    zbus::block_on(async {
-        match zbus::Connection::system().await {
-            Ok(c) => reprisebus::polkit::verdict(&c, action).await,
-            Err(_) => Verdict::Allowed,
-        }
-    })
-}
 
 /// The polkit action that Flatpak's helper was refused.
 fn action(rows: &[Row], bundle: bool) -> &'static str {
@@ -98,12 +79,11 @@ fn action(rows: &[Row], bundle: bool) -> &'static str {
     }
 }
 
-/// Flatpak says the same when polkit forbids it outright and when the prompt was dismissed. What
-/// failed beside a dismissed prompt is told.
+/// What failed beside a dismissed prompt is told.
 fn stop(stderr: &str, verdict: impl FnOnce() -> Verdict) -> Stop {
     let mut why = flatpak::reasons(stderr);
     let all = why.len();
-    why.retain(|line| !line.contains("not allowed for user"));
+    why.retain(|line| !reprisefs::flatpak::not_allowed(line));
     if why.len() < all && verdict() == Verdict::Refused {
         why.push(reprisekit::kit_tr!("polkit-not-allowed"));
     }
@@ -678,14 +658,6 @@ mod tests {
         );
         let other = stop("error: no space left", || Verdict::Refused);
         assert_eq!(other, Stop::Failed("No space left.".into()));
-    }
-
-    #[test]
-    fn flatpak_writes_english_in_utf8() {
-        let cmd = command(&["install"]);
-        let env = |k: &str| (cmd.get_envs().find(|(n, _)| *n == k)).map(|(_, v)| v);
-        assert_eq!(env("LC_ALL"), Some(Some("C.UTF-8".as_ref())));
-        assert_eq!(env("LANGUAGE"), Some(None), "it would pick a translation");
     }
 
     #[test]
