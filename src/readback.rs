@@ -1,7 +1,6 @@
 //! The textures an shm capture renders into and the pixel-pack buffers they are read into, kept
-//! between captures so a screencast does not allocate and free two GPU buffers on the loop each
-//! frame. A slot sits in the pool only while no capture holds it, so a capture still in flight
-//! never shares its buffer.
+//! between captures so a screencast does not allocate two GPU buffers on the loop each frame. A
+//! slot sits in the pool only while no capture holds it, so one in flight never shares its buffer.
 
 use std::{
     cell::RefCell,
@@ -21,7 +20,7 @@ use smithay::{
     utils::{Physical, Size, Transform},
 };
 
-/// How long a free slot is kept before it is freed.
+/// How long a free slot is kept.
 pub const IDLE: Duration = Duration::from_secs(5);
 /// Free slots kept at most; past it the longest free goes.
 const KEPT: usize = 4;
@@ -45,7 +44,7 @@ impl<T> Default for Pool<T> {
 }
 
 impl<T> Pool<T> {
-    /// The item freed last for `key`.
+    /// The one freed last.
     pub fn take(&mut self, key: Key) -> Option<T> {
         let i = self.free.iter().rposition(|(k, ..)| *k == key)?;
         Some(self.free.remove(i).1)
@@ -58,7 +57,7 @@ impl<T> Pool<T> {
         }
     }
 
-    /// Drops the items free for `IDLE` by `now`; when the next of the rest is due.
+    /// Returns when the next of the rest is due.
     pub fn expire(&mut self, now: Instant) -> Option<Instant> {
         self.free
             .retain(|(_, _, at)| now.saturating_duration_since(*at) < IDLE);
@@ -87,7 +86,7 @@ pub fn after_render(renderer: &mut GlesRenderer) -> bool {
     after
 }
 
-/// Sets which way `renderer`'s captures are read, unless it was asked already.
+/// No effect once [`after_render`] has asked `renderer`.
 pub fn set_after_render(renderer: &GlesRenderer, after: bool) {
     let data = renderer.egl_context().user_data();
     data.insert_if_missing(|| AfterRender(after));
@@ -95,7 +94,7 @@ pub fn set_after_render(renderer: &GlesRenderer, after: bool) {
 
 struct AfterRender(bool);
 
-/// `renderer`'s `GL_RENDERER` string.
+/// `GL_RENDERER`.
 pub fn renderer_name(renderer: &mut GlesRenderer) -> Option<String> {
     renderer
         .with_context(|gl| {
@@ -124,7 +123,6 @@ impl Drop for Pbo {
     }
 }
 
-/// A texture to render a capture into and a buffer its pixels are read into.
 pub struct Slot {
     key: Key,
     texture: GlesTexture,
@@ -139,7 +137,7 @@ pub struct Readbacks {
 }
 
 impl Readbacks {
-    /// A free slot for `key`, or a new one.
+    /// A free one, or a new one.
     pub fn slot(&mut self, renderer: &mut GlesRenderer, key: Key) -> Result<Slot, String> {
         self.bury(renderer)?;
         match self.pool.take(key) {
@@ -153,7 +151,7 @@ impl Readbacks {
         self.pool.give(slot.key, slot, now);
     }
 
-    /// Frees the slots idle for `IDLE`; when the next is due, if any is left.
+    /// Returns when the next slot is due, if any is left.
     pub fn expire(&mut self, renderer: &mut GlesRenderer, now: Instant) -> Option<Instant> {
         let next = self.pool.expire(now);
         if let Err(e) = self.bury(renderer) {
@@ -162,7 +160,7 @@ impl Readbacks {
         next
     }
 
-    /// Whether an expiry timer has to be started: true once until `disarm`.
+    /// True once until `disarm`.
     pub fn arm(&mut self) -> bool {
         !std::mem::replace(&mut self.expiring, true)
     }
@@ -282,8 +280,7 @@ impl Slot {
         }
     }
 
-    /// Runs `with` on the bytes of `rows` that `read` left in the buffer. The GPU must have
-    /// finished the read: mapping an unfinished one waits for it.
+    /// The GPU must have finished `read`: mapping an unfinished one waits for it.
     pub fn bytes<R>(
         &self,
         renderer: &mut GlesRenderer,

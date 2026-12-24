@@ -1,6 +1,5 @@
-//! Reads the recent files again when `recently-used.xbel` changes, and checks the recent files
-//! and document folders again when a listed file or a document folder goes or `user-dirs.dirs`
-//! changes, so open lists follow them.
+//! Reads the recent files again when `recently-used.xbel` changes, and checks them and the document
+//! folders again when one goes or `user-dirs.dirs` changes, so open lists follow.
 
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, Landed, Want};
@@ -42,7 +41,7 @@ fn folder_wants(dirs: &[PathBuf]) -> Vec<Want> {
         .collect()
 }
 
-/// `user-dirs.dirs`, and the document folders `dirs` read from it.
+/// `dirs` are read from `user_dirs`.
 fn document_wants(user_dirs: &Path, dirs: &[PathBuf]) -> Vec<Want> {
     let mut want = wants(user_dirs);
     want.extend(folder_wants(dirs));
@@ -98,8 +97,7 @@ pub fn follow_recent(state: &mut State) {
     state.spawn_watch_adds(adds, |s| s.recent.folder_watch.as_mut(), folder_landed);
 }
 
-/// A folder's add landed: a want that widened while it was out is planned again, and the
-/// recent files and folders are checked when [`checks`] says so.
+/// A want that widened while the add was out is planned again.
 fn folder_landed(state: &mut State, landed: Landed) {
     if landed.grew {
         follow_recent(state);
@@ -115,8 +113,7 @@ fn checks(landed: Landed) -> bool {
     landed.grew || landed.hit
 }
 
-/// A menu or the Start panel closed: once the loop is idle, the watch drops the folders only
-/// its files held.
+/// Once the loop is idle, the watch drops the folders only a closed list's files held.
 pub fn lists_closed(state: &mut State) {
     state.handle.insert_idle(follow_recent);
 }
@@ -161,7 +158,6 @@ fn file_wants(files: &[PathBuf]) -> Vec<Want> {
         .collect()
 }
 
-/// Reads the recent files again whenever the xbel at `xbel` is replaced.
 fn watch_xbel(state: &mut State, xbel: PathBuf) {
     let watch = match DirWatch::new() {
         Ok(w) => w,
@@ -187,8 +183,7 @@ fn watch_xbel(state: &mut State, xbel: PathBuf) {
     sync_xbel(state, xbel);
 }
 
-/// Watches the xbel's folder again on a file job (it may sit on a mount that stopped
-/// answering), then reads the recent files when an event came.
+/// On a file job, as the xbel's folder may sit on a mount that stopped answering.
 fn sync_xbel(state: &mut State, xbel: PathBuf) {
     let Some(job) = state.recent.xbel_watch.start() else {
         return;

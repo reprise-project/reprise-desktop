@@ -1,7 +1,5 @@
-//! Tooltip glue: the show delay, hide timer and scene node for taskbar, tray, Welcome, Start menu
-//! and desktop tips. A tip sits in `layers.overlay` with no owner tag, so the pointer passes through.
-//! With `[effects] tooltip_fade` a tip fades in as it shows and out as it goes; one going stays on
-//! the scene until it has faded (`leaving`).
+//! Tooltip glue: the show delay, hide timer and scene node. A tip sits in `layers.overlay` with no
+//! owner tag, so the pointer passes through.
 
 use std::time::{Duration, Instant};
 
@@ -46,7 +44,7 @@ enum Target {
     Desktop(usize),
     StartPanel(Spot),
     Caption(WindowId, CaptionButton),
-    /// A notification's icon button: its id and the button.
+    /// A notification's id and its icon button.
     Notify(u32, usize),
 }
 
@@ -58,7 +56,7 @@ enum Tip {
     Icon(Vec<String>),
 }
 
-/// A tip on screen and what it was drawn from, so it can be drawn again.
+/// With what it was drawn from, so it can be drawn again.
 struct Shown {
     target: Target,
     tree: TreeId,
@@ -67,7 +65,7 @@ struct Shown {
     fade: HoverFade,
 }
 
-/// A tip taken down and fading out.
+/// A tip fading out.
 struct Leaving {
     tree: TreeId,
     output: Output,
@@ -80,9 +78,8 @@ pub struct TooltipView {
     pending: Option<(Target, Tip)>,
     shown: Option<Shown>,
     resting: Option<Target>,
-    /// The target a press landed on: it gets no tip again until the
-    /// pointer rests on another, so a click whose target moves or changes
-    /// its text (the tray arrow) leaves no stale tip behind.
+    /// The target a press landed on gets no tip until the pointer rests on another, so a click
+    /// whose target moves or changes its text (the tray arrow) leaves no stale tip.
     pressed: Option<Target>,
     /// The pointer where the shown tip opened, so a tip whose text changes redraws in place.
     at: (i32, i32),
@@ -98,7 +95,6 @@ impl TooltipView {
         }
     }
 
-    /// Whether a tip shows or waits to.
     #[cfg(test)]
     pub(crate) fn up_or_waiting(&self) -> bool {
         self.pending.is_some() || self.shown.is_some()
@@ -140,10 +136,8 @@ fn arm(state: &mut State, ms: u64) {
     }
 }
 
-/// The pointer is over `hit` on bar `bar`. A new target with a tip
-/// replaces whatever is showing or waiting and starts the show delay; the
-/// same target as before changes nothing, so the tip stays up while the
-/// pointer wanders within one button.
+/// The same target as before changes nothing, so the tip stays up while the pointer wanders within
+/// one button.
 pub fn hover(state: &mut State, bar: TreeId, hit: TaskbarHit) {
     rest_on(state, Target::Taskbar { bar, hit }, |s| {
         label_for(s, bar, hit).map(Tip::Label)
@@ -198,7 +192,7 @@ pub fn hover_caption(state: &mut State, window: WindowId, hit: FrameHit) {
     });
 }
 
-/// The pointer is over a notification's icon button, `(id, button, label)`, or over none.
+/// `icon` is (id, button, label).
 pub fn hover_notify(state: &mut State, icon: Option<(u32, usize, String)>) {
     let Some((id, button, label)) = icon else {
         if state.tooltip.any(|t| matches!(t, Target::Notify(..))) {
@@ -211,7 +205,7 @@ pub fn hover_notify(state: &mut State, icon: Option<(u32, usize, String)>) {
     });
 }
 
-/// The `snap-layouts` bind's first chord, as the key sheet spells it.
+/// The bind's first chord, as the key sheet spells it.
 fn snap_layouts_keys(binds: &[crate::config::Keybind]) -> Option<String> {
     (binds.iter())
         .find(|b| b.action == crate::config::Action::SnapLayouts)
@@ -236,7 +230,7 @@ pub fn hover_menu(state: &mut State, depth: usize, row: Option<usize>) {
     });
 }
 
-/// A click on greyed row `row` of menu `depth` did nothing: the tip saying why comes up at once.
+/// A click on a greyed row brings the tip saying why up at once.
 pub fn explain_greyed(state: &mut State, depth: usize, row: usize) {
     let Some(tip) = state.menus.get(depth).and_then(|m| m.kind.tip(row)) else {
         return;
@@ -248,7 +242,7 @@ pub fn explain_greyed(state: &mut State, depth: usize, row: usize) {
     fired(state);
 }
 
-/// Menu `depth` opened a submenu: the tip of the row it hangs off goes, so it never covers it.
+/// The tip of the row it hangs off goes, so it never covers the submenu.
 pub fn submenu_opened(state: &mut State, depth: usize) {
     if state.tooltip.any(
         |t| matches!(*t, Target::Menu { depth: d, row } if d == depth && submenu_open(state, d, row)),
@@ -257,7 +251,7 @@ pub fn submenu_opened(state: &mut State, depth: usize) {
     }
 }
 
-/// Whether row `row` of menu `depth` has its submenu open: such a row shows no tip.
+/// Such a row shows no tip.
 fn submenu_open(state: &State, depth: usize, row: usize) -> bool {
     (state.menus.get(depth + 1)).is_some_and(|m| m.parent_row == Some(row))
 }
@@ -330,8 +324,8 @@ pub fn press(state: &mut State) {
     take_down(state);
 }
 
-/// A drag dropped: the desktop icon or taskbar button under the pointer gets no tip until the
-/// pointer rests on another, so a Recycle Bin dropped on does not tip over the question it raises.
+/// The icon or button dropped on gets no tip until the pointer rests on another, so the Recycle
+/// Bin's does not cover the question it raises.
 pub fn dropped(state: &mut State) {
     state.tooltip.pressed = match state.scene_hit(state.pointer_location()) {
         Hit::Desktop { index: Some(i) } => Some(Target::Desktop(i)),
@@ -358,7 +352,7 @@ fn take_down(state: &mut State) {
     crate::netspeed::sync(state);
 }
 
-/// (in, out) of a tip's fade: both 0, at once, while `tooltip_fade` is off.
+/// (in, out); both 0 with `tooltip_fade` off.
 fn fade_ms(state: &State) -> (u32, u32) {
     if state.config.effects.tooltip_fade {
         (FADE_IN_MS, FADE_OUT_MS)
@@ -367,7 +361,7 @@ fn fade_ms(state: &State) -> (u32, u32) {
     }
 }
 
-/// `shown` fades out from where its fade is, or goes at once with the fade off.
+/// From where its fade is.
 fn fade_out(state: &mut State, shown: Shown) {
     let now = crate::animclock::now();
     let (fade_in, fade_out) = fade_ms(state);
@@ -385,7 +379,7 @@ fn fade_out(state: &mut State, shown: Shown) {
     state.animate(crate::animclock::Anim::TipFade);
 }
 
-/// One frame of the shown tip fading in and of each tip fading out; whether one still fades.
+/// Whether a tip still fades.
 pub(crate) fn fade_step(state: &mut State, now: Instant) -> bool {
     let v = &state.tooltip;
     let shown = (v.shown.iter()).map(|s| (s.tree, s.output.clone(), s.fade));
@@ -443,7 +437,7 @@ fn fired(state: &mut State) {
     arm(state, HIDE_MS);
 }
 
-/// Whether `target`'s tip carries the network speed: the meter's, and the network icon's.
+/// The meter's tip and the network icon's.
 fn speed_target(state: &State, target: Target) -> bool {
     let Target::Taskbar { bar, hit } = target else {
         return false;
@@ -462,7 +456,7 @@ pub fn shows_speed(state: &State) -> bool {
     state.tooltip.any(|&t| speed_target(state, t))
 }
 
-/// The speed changed: a tip showing it is drawn again in place, its hide timer left running.
+/// Redraws in place, the hide timer left running.
 pub fn speed_changed(state: &mut State) {
     let Some(target) = state.tooltip.shown.as_ref().map(|s| s.target) else {
         return;
@@ -479,13 +473,12 @@ pub fn speed_changed(state: &mut State) {
     redraw_shown(state, Some(Tip::Label(label)));
 }
 
-/// The fonts changed: a shown tip is drawn again in the new face where it opened, its hide timer
-/// left running.
+/// Redraws where it opened, the hide timer left running.
 pub fn refont(state: &mut State) {
     redraw_shown(state, None);
 }
 
-/// Draws the shown tip again where it opened, as `tip` or else as before.
+/// `tip` None keeps the text.
 fn redraw_shown(state: &mut State, tip: Option<Tip>) {
     let Some(shown) = state.tooltip.shown.take() else {
         return;
@@ -505,7 +498,7 @@ fn tray_item(state: &State, bar: TreeId, i: usize) -> Option<&crate::tray::TrayI
     }
 }
 
-/// Draws `tip` and puts it on the scene at `fade`'s level, fading in from there while it moves.
+/// On the scene at `fade`'s level.
 fn show_tip(
     state: &mut State,
     target: Target,
@@ -539,8 +532,8 @@ fn show_tip(
     }
 }
 
-/// `tip` drawn at `output`'s scale and where it goes, in layout px. It is sized as it draws
-/// there: hinted text at a larger size can run wider than the scale times its width at scale 1.
+/// With its place in layout px. Sized at `output`'s scale: hinted text at a larger size can run
+/// wider than the scale times its width at scale 1.
 fn drawn_tip(
     state: &State,
     target: Target,
@@ -555,9 +548,7 @@ fn drawn_tip(
     let text = state.text.for_target(drawn_for);
     let layout = |(w, h): (i32, i32)| ((w + scale - 1) / scale, (h + scale - 1) / scale);
     let screen = state.layout_box(Some(output));
-    // A taskbar tip opens on the screen side of the bar: above the
-    // pointer over a bottom bar, under it below a top bar, beside a side
-    // bar level with the pointer.
+    // On the screen side of the bar.
     let p = state.bar_placement(output);
     let below = p.edge == reprisekit::taskbar::Edge::Top;
     let beside = matches!(target, Target::Taskbar { .. }) && p.edge.is_side();
@@ -592,8 +583,7 @@ fn drawn_tip(
                 Target::Menu { depth, row } => menu_row_rect(state, depth, row),
                 _ => None,
             };
-            // A menu row's tip hangs under the row unless the pointer is
-            // on it; every other infotip hangs under the pointer.
+            // A menu row's tip hangs under the row unless the pointer is on it.
             let anchor = match row {
                 Some(r) if !r.contains(cursor.0, cursor.1) => {
                     (r.x + INFO_BELOW_ROW.0, r.bottom() + INFO_BELOW_ROW.1)
@@ -621,7 +611,7 @@ fn menu_row_rect(state: &State, depth: usize, row: usize) -> Option<Rect> {
     Some(Rect::new(m.x + r.x, m.y + r.y, r.width, r.height))
 }
 
-/// Caption button `b` of window `w` in layout coordinates.
+/// In layout coordinates.
 fn caption_button_rect(state: &State, w: WindowId, b: CaptionButton) -> Option<Rect> {
     let win = state.win(w)?;
     let frame = win.frame_rect();
@@ -629,8 +619,8 @@ fn caption_button_rect(state: &State, w: WindowId, b: CaptionButton) -> Option<R
     Some(Rect::new(frame.x + r.x, frame.y + r.y, r.width, r.height))
 }
 
-/// Where caption `button`'s tip goes: under the pointer, or above it while the snap layout
-/// `picker` hangs under the button; with no room above (a maximized window), left of the button.
+/// Under the pointer, or above it while the snap layout `picker` hangs under the button; with no
+/// room above, left of the button.
 fn place_caption(
     cursor: (i32, i32),
     size: (i32, i32),
@@ -648,8 +638,7 @@ fn place_caption(
     place_beside(cursor, button.x, false, size, screen)
 }
 
-/// A caption button's tip; the maximize button's names the `snap-layouts`
-/// keys on a second line when they are bound.
+/// The maximize button's names the `snap-layouts` keys when they are bound.
 fn caption_tip(button: CaptionButton, maximized: bool, snap_keys: Option<&str>) -> String {
     let name = button.name(maximized);
     match snap_keys {
@@ -704,8 +693,7 @@ pub(crate) fn label_for(state: &State, bar: TreeId, hit: TaskbarHit) -> Option<S
         },
         TaskbarHit::Task(i) => {
             let b = state.bar(bar)?;
-            // The preview panel (`taskpreview`) names the windows instead;
-            // a pinned app with none has no panel, so it keeps its tip.
+            // The preview panel names the windows instead; an idle pin has no panel.
             if state.config.previews.taskbar
                 && b.slots.get(i).is_some_and(|s| !s.windows.is_empty())
             {
@@ -1040,7 +1028,7 @@ mod tests {
         }
     }
 
-    /// A harness on one output with the desktop icon's tip shown from `fired`.
+    /// The desktop icon's tip, shown from `fired`.
     fn tip_up(fade: bool) -> crate::harness::Harness {
         let mut config = crate::config::Config::default();
         config.effects.tooltip_fade = fade;

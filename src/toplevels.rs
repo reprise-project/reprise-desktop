@@ -1,9 +1,6 @@
-//! ext-foreign-toplevel-list: one handle per mapped window, so a portal backend can list and
-//! capture windows and a bar can show them. The handle closes when the window unmaps.
-//!
-//! wlr-foreign-toplevel-management: the same windows with state and output, for docks and
-//! task switchers. `State::refresh_toplevels` brings every handle up to date at the end of a
-//! loop iteration that set `Toplevels::dirty`. Adapted from niri's `src/protocols/foreign_toplevel.rs` (GPL-3.0-or-later).
+//! ext-foreign-toplevel-list, for portal backends and bars, and wlr-foreign-toplevel-management,
+//! with state and output, for docks and task switchers. Adapted from niri's
+//! `src/protocols/foreign_toplevel.rs` (GPL-3.0-or-later).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -44,12 +41,12 @@ pub struct Toplevels {
     sandboxed: HashMap<WindowId, String>,
     /// Listed windows not yet looked up for `sandboxed`, with their failed lookups.
     unresolved: HashMap<WindowId, u8>,
-    /// The portal's `reprise_sandboxed_v1` objects, told each change of `sandboxed_apps`.
+    /// Portal objects told each change of `sandboxed_apps`.
     pub sandbox_watchers: Vec<RepriseSandboxedV1>,
     /// A window's title, app id, state, focus, place, desktop or owner, an output, a work area or
-    /// the config may have changed since the last turn's end, which then refreshes the toplevel
-    /// handles, what X11 programs read of windows and desktops, and the bars' opaque state. Set by
-    /// every scene redraw ask, and by each change that may ask none.
+    /// the config may have changed: the turn's end refreshes the toplevel handles, what X11
+    /// programs read and the bars' opaque state. Set by every scene redraw ask, and by each change
+    /// that may ask none.
     pub dirty: bool,
     #[cfg(test)]
     refreshes: u32,
@@ -82,7 +79,7 @@ impl Toplevels {
         }
     }
 
-    /// The identifier of `w`'s ext-foreign-toplevel-list handle; None for a window not listed.
+    /// None for a window not listed.
     pub fn identifier(&self, w: WindowId) -> Option<String> {
         self.handles.get(&w).map(|h| h.identifier())
     }
@@ -94,12 +91,11 @@ impl Toplevels {
             .map(|(w, _)| *w)
     }
 
-    /// The Flatpak app ids of the sandboxed clients with a listed window.
+    /// Of clients with a listed window.
     pub fn sandboxed_apps(&self) -> BTreeSet<String> {
         self.sandboxed.values().cloned().collect()
     }
 
-    /// Send the current `sandboxed_apps` to `watcher`.
     pub fn send_sandboxed(&self, watcher: &RepriseSandboxedV1) {
         for app in self.sandboxed_apps() {
             watcher.app(app);
@@ -107,8 +103,7 @@ impl Toplevels {
         watcher.done();
     }
 
-    /// Take `got`, the lookup of `w`'s app, into `sandboxed`; a failed lookup stays unresolved
-    /// for a later sync, at most [`LOOKUP_TRIES`] times.
+    /// A failed lookup stays unresolved for a later sync, at most [`LOOKUP_TRIES`] times.
     fn resolved(&mut self, w: WindowId, got: Result<Option<String>, ()>) {
         match got {
             Ok(app) => {
@@ -145,8 +140,7 @@ impl ForeignToplevelListHandler for State {
 }
 
 impl State {
-    /// List a mapped `w`, or send its title and app id when they changed;
-    /// an unmapped window, an X11 menu or a tooltip is not listed.
+    /// An unmapped window, an X11 menu or a tooltip is not listed.
     pub fn sync_toplevel(&mut self, w: WindowId) {
         let Some(win) = self.win(w).filter(|w| w.mapped && !w.override_redirect) else {
             return;
@@ -171,8 +165,7 @@ impl State {
         self.resolve_sandboxed(w);
     }
 
-    /// Look up unresolved `w`'s app while a portal watches the list: an X11 window costs an XRes
-    /// round trip.
+    /// Only while a portal watches the list, as an X11 window costs an XRes round trip.
     fn resolve_sandboxed(&mut self, w: WindowId) {
         if !self.toplevels.sandbox_watchers.is_empty() {
             self.look_up_sandboxed(w);
@@ -190,7 +183,7 @@ impl State {
         self.toplevels.resolved(w, got);
     }
 
-    /// Bind `watcher` to the list, first looking up the windows mapped while none watched.
+    /// First looks up the windows mapped while none watched.
     pub fn watch_sandboxed(&mut self, watcher: RepriseSandboxedV1) {
         let pending: Vec<WindowId> = self.toplevels.unresolved.keys().copied().collect();
         for w in pending {
@@ -220,8 +213,8 @@ struct Wlr {
     windows: HashMap<WindowId, WlrWindow>,
 }
 
-/// What the instances last heard about a window, and its handle in each
-/// manager with the wl_outputs it was told it entered.
+/// What clients last heard about a window, and its handle in each manager with the wl_outputs it
+/// entered.
 struct WlrWindow {
     shown: Shown,
     handles: Vec<(ZwlrForeignToplevelHandleV1, Vec<WlOutput>)>,
@@ -257,7 +250,6 @@ impl Wlr {
     }
 }
 
-/// The wlr state values for a window's flags.
 fn wlr_states(maximized: bool, minimized: bool, activated: bool, fullscreen: bool) -> Vec<u32> {
     use zwlr_foreign_toplevel_handle_v1::State as S;
     [
@@ -334,8 +326,7 @@ impl WlrWindow {
     }
 }
 
-/// Send `output_enter` for each of `client`'s `output` bindings not in
-/// `entered` yet; whether any was sent.
+/// For `client`'s `output` bindings not in `entered` yet; whether any was sent.
 fn enter_outputs(
     handle: &ZwlrForeignToplevelHandleV1,
     client: &Client,
@@ -357,14 +348,11 @@ fn enter_outputs(
 }
 
 impl State {
-    /// Bring every wlr foreign-toplevel handle up to date: new windows
-    /// are announced, gone ones closed, changes sent. The focused window
-    /// goes last, so a client sees the old one deactivated first.
+    /// The focused window goes last, so a client sees the old one deactivated first.
     pub fn refresh_toplevels(&mut self) {
         let dirty = std::mem::take(&mut self.toplevels.dirty);
         let wlr = &mut self.toplevels.wlr;
-        // With no manager and no handle left, nobody hears of a window: forget them all, and a
-        // manager bound later announces each anew.
+        // Nobody hears of a window now; a manager bound later has each announced anew.
         if wlr.managers.is_empty() && wlr.windows.values().all(|d| d.handles.is_empty()) {
             wlr.windows.clear();
             return;
@@ -427,7 +415,6 @@ impl State {
         }
     }
 
-    /// A wlr foreign-toplevel client's request on window `w`.
     fn wlr_toplevel_request(
         &mut self,
         w: WindowId,
@@ -458,8 +445,7 @@ impl State {
         }
     }
 
-    /// A taskbar client's or Task Manager's activate on window `w`. A hidden tab reads as
-    /// minimized to them.
+    /// From a taskbar client or Task Manager, which see a hidden tab as minimized.
     pub(crate) fn activate_listed(&mut self, w: WindowId) {
         self.pick_window(w);
         self.redraw_taskbars();

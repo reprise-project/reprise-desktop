@@ -1,5 +1,5 @@
-//! The screen fading in from black at session start and out to black at its end (`[effects]
-//! session_fade`): a black rectangle over each output's screen frames, so no capture shows it.
+//! The screen's fade in from black at session start and out to black at its end: a black rectangle
+//! over each output's screen frames, so no capture shows it.
 
 use std::time::{Duration, Instant};
 
@@ -15,18 +15,18 @@ use smithay::{
 
 use crate::compositor::State;
 
-/// How long a fade out's action waits past its end, so the black frame reaches the screen first.
+/// From a fade out's end to its action, so the black frame reaches the screen first.
 const LAST_FRAME: Duration = Duration::from_millis(50);
-/// How long a starting output stays black waiting for its wallpaper before it fades in anyway.
+/// How long a starting output stays black waiting for its wallpaper.
 const WAIT_CAP: Duration = Duration::from_secs(2);
-/// The most a fade in moves on between two of its frames on screen, so an output whose frames
-/// stall (its own or another output's modeset) resumes the fade where the screen left it.
+/// The most a fade in moves on between two presented frames, so an output whose frames stall (a
+/// modeset) resumes the fade where the screen left it.
 const STEP: Duration = Duration::from_millis(50);
-/// How long a fade in stays black after a modeset's first frame is on screen: the kernel
-/// reports that flip done while a monitor relocking to the new signal may still show nothing.
+/// Black after a modeset's first frame: the kernel reports that flip done while a monitor relocking
+/// to the new signal may still show nothing.
 const SETTLE: Duration = Duration::from_secs(1);
 
-/// The fade out's black from start to end, linear in alpha.
+/// The fade out; its black is linear in alpha.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Ramp {
     started: Instant,
@@ -54,12 +54,12 @@ impl Ramp {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum In {
-    /// Black from this instant until the output's first full frame, then a fade of this many ms.
+    /// Black since this instant, until the wallpaper is ready; then a fade of this many ms.
     Waiting(Instant, u32),
-    /// The full frame went out under the black: the fade starts once a frame is on screen and
-    /// the screen has settled after its last modeset.
+    /// Still black: the fade starts once a frame is on screen and the screen has settled after its
+    /// last modeset.
     Drawn(u32),
-    /// A fade of `ms`, `shown` of it on screen by the frame presented at `last`.
+    /// `shown` of the fade was on screen by the frame presented at `last`.
     Fading {
         ms: u32,
         shown: Duration,
@@ -68,17 +68,16 @@ enum In {
 }
 
 impl In {
-    /// How much of a fade in the screen shows by `now`.
     fn shown(shown: Duration, last: Instant, now: Instant) -> Duration {
         shown + now.saturating_duration_since(last).min(STEP)
     }
 }
 
-/// When each step of an output's fade in happened, for the log line once it has faded in.
+/// For the log line once the output has faded in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Timeline {
     armed: Instant,
-    /// When its wallpaper was on it, and whether the wait ran out instead.
+    /// When its wallpaper was on it; true when the wait ran out instead.
     ready: Option<(Instant, bool)>,
     modesets: Vec<Instant>,
     first_flip: Option<Instant>,
@@ -112,34 +111,30 @@ impl std::fmt::Display for Timeline {
     }
 }
 
-/// One starting output's fade in.
 struct Entry<K> {
     key: K,
     state: In,
-    /// A frame carrying a modeset went out and has not reached the screen yet.
+    /// One went out and is not on screen yet.
     modeset: bool,
-    /// The earliest a presented frame starts the fade: the settle after the last modeset.
+    /// The earliest a presented frame starts the fade.
     settled: Option<Instant>,
     log: Timeline,
 }
 
-/// What an output's frame asks of the loop after it is drawn or presented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
     Idle,
-    /// The fade moves on: draw the next frame.
     Frame,
-    /// The fade waits: draw again after this long at the latest.
+    /// Draw again after this long at the latest.
     After(Duration),
 }
 
-/// The fades over outputs keyed by `K`; a fade out runs `T` once it is black.
+/// A fade out hands `T` back once it is black.
 pub struct Fade<K, T> {
-    /// The fade in's length until the first starting output has faded in: an output first
-    /// drawn after that does not fade.
+    /// The fade in's length until the first output has faded in; an output first drawn after that
+    /// does not fade.
     opening: Option<u32>,
     ins: Vec<Entry<K>>,
-    /// Outputs that faded in since the last `take_faded`.
     faded: Vec<(K, Timeline)>,
     out: Option<(Ramp, Option<T>)>,
 }
@@ -159,8 +154,7 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         self.ins.iter_mut().find(|e| e.key == *key)
     }
 
-    /// The black's alpha over `key`'s frame at `now`. `ready`: the output's wallpaper is on it,
-    /// so the fade in may start.
+    /// The black's alpha over `key`'s frame. `ready`: its wallpaper is on it.
     pub fn frame(&mut self, key: &K, ready: bool, now: Instant) -> (f32, Next) {
         let mut next = Next::Idle;
         let i = match self.ins.iter().position(|e| e.key == *key) {
@@ -223,9 +217,8 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         (shown, next)
     }
 
-    /// A frame of `key`'s carrying a modeset went out at `now`: its fade in, even one under way,
-    /// starts over once that frame is on screen and the screen has settled. None when `key`
-    /// has no fade in; true when a fade under way went back to black.
+    /// As a frame carrying a modeset goes out: the fade in starts over once it is on screen and the
+    /// screen has settled. None without a fade in; true when one under way went back to black.
     pub fn modeset(&mut self, key: &K, now: Instant) -> Option<bool> {
         let e = self.entry(key)?;
         e.modeset = true;
@@ -240,9 +233,8 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         }
     }
 
-    /// A frame of `key`'s reached the screen at `now`: a fade in waiting for that starts, a
-    /// running one moves on. `Next::Frame` when one started, `Next::After` while the screen
-    /// settles after a modeset; the caller draws the next frame then.
+    /// `Next::Frame` when a fade in started, `Next::After` while the screen settles after a
+    /// modeset; the caller draws the next frame then.
     pub fn presented(&mut self, key: &K, now: Instant) -> Next {
         let Some(e) = self.entry(key) else {
             return Next::Idle;
@@ -276,8 +268,8 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         }
     }
 
-    /// Whether `key`'s screen is all black still: its fade in, or the one its first frame
-    /// starts, has not begun to show it.
+    /// Whether the screen is all black still; an output not drawn yet counts while a fade in is to
+    /// come.
     pub fn hides(&self, key: &K) -> bool {
         match self.ins.iter().find(|e| e.key == *key) {
             Some(e) => matches!(e.state, In::Waiting(..) | In::Drawn(_)),
@@ -285,13 +277,13 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         }
     }
 
-    /// The outputs that faded in since the last call, with their timelines.
+    /// Since the last call.
     pub fn take_faded(&mut self) -> Vec<(K, Timeline)> {
         std::mem::take(&mut self.faded)
     }
 
-    /// Fade every output to black over `ms`, then hand `then` back from `ended`. Returns `then`
-    /// to run at once when `ms` is 0 or a fade out is already under way.
+    /// [`Self::ended`] hands `then` back once all is black. Returns `then`, to run at once, when
+    /// `ms` is 0 or a fade out is already under way.
     pub fn fade_out(&mut self, ms: u32, then: T, now: Instant) -> Option<T> {
         if ms == 0 || self.out.is_some() {
             return Some(then);
@@ -300,7 +292,7 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         None
     }
 
-    /// The fade out's action once its black is on screen; the black stays.
+    /// The black stays.
     pub fn ended(&mut self, now: Instant) -> Option<T> {
         let (r, then) = self.out.as_mut()?;
         if now.saturating_duration_since(r.started) < r.length() + LAST_FRAME {
@@ -309,19 +301,19 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
         then.take()
     }
 
-    /// How long until `ended` hands the action back.
+    /// Until [`Self::ended`] hands the action back.
     pub fn out_left(&self, now: Instant) -> Option<Duration> {
         let (r, then) = self.out.as_ref()?;
         then.as_ref()?;
         Some((r.started + r.length() + LAST_FRAME).saturating_duration_since(now))
     }
 
-    /// Drop a fade out and its action: the desktop shows again at once.
+    /// Drops the action too: the desktop shows again at once.
     pub fn cancel_out(&mut self) -> bool {
         self.out.take().is_some()
     }
 
-    /// The action of a fade out under way, handed back now; the fade goes on to black.
+    /// The action, handed back now; the fade goes on to black.
     pub fn cut_out(&mut self) -> Option<T> {
         self.out.as_mut()?.1.take()
     }
@@ -329,7 +321,6 @@ impl<K: PartialEq + Clone, T> Fade<K, T> {
 
 pub type Then = Box<dyn FnOnce(&mut State)>;
 
-/// The compositor's fades and the black rectangle drawn for each output.
 pub struct SessionFade {
     fade: Fade<Output, Then>,
     drawn: Vec<(Output, Id, CommitCounter, f32)>,
@@ -343,7 +334,7 @@ impl SessionFade {
         }
     }
 
-    /// The screen fades out or stays black after a fade out, where a password prompt would not show.
+    /// Also while the screen stays black after a fade out: a password prompt would not show.
     pub fn darkens(&self) -> bool {
         self.fade.out.is_some()
     }
@@ -359,13 +350,11 @@ impl SessionFade {
     }
 }
 
-/// Whether `output` is all black under its fade in still; see [`Fade::hides`].
 pub fn hides(state: &State, output: &Output) -> bool {
     state.session_fade.fade.hides(output)
 }
 
-/// The black over `output`'s next screen frame, if any, and whether the frame after it is due
-/// at once (`Next::Frame`).
+/// Returns `Next::Frame` when the frame after this one is due at once.
 pub fn element(state: &mut State, output: &Output) -> (Option<SolidColorRenderElement>, Next) {
     let ready = state.wallpaper_ready(output);
     let now = Instant::now();
@@ -428,7 +417,6 @@ fn log_faded(state: &mut State) {
     }
 }
 
-/// A frame of `output`'s reached the screen (`backend::flipped`).
 pub fn presented(state: &mut State, output: &Output) {
     match state.session_fade.fade.presented(output, Instant::now()) {
         Next::Idle => {}
@@ -440,15 +428,14 @@ pub fn presented(state: &mut State, output: &Output) {
     }
 }
 
-/// A frame of `output`'s was rendered: an `empty` one changed nothing, so the screen already
-/// shows it.
+/// An `empty` frame changed nothing, so the screen already shows it.
 pub fn rendered(state: &mut State, output: &Output, empty: bool) {
     if empty {
         presented(state, output);
     }
 }
 
-/// A modeset on `output` went out: a link retrain, or a frame carrying a new mode or the first.
+/// Went out on `output`: a link retrain, or a frame carrying a new mode or the first.
 pub fn modeset(state: &mut State, output: &Output) {
     let Some(reverted) = state.session_fade.fade.modeset(output, Instant::now()) else {
         return;
@@ -459,12 +446,11 @@ pub fn modeset(state: &mut State, output: &Output) {
             output.name()
         );
     }
-    // A retrain is followed by no frame of its own; the settle starts at the next one shown.
+    // No frame of its own follows a retrain; the settle starts at the next one shown.
     crate::backend::schedule(state, output);
 }
 
-/// Fade every output to black over `[effects] session_fade_out_ms`, then run `then`; at once
-/// with the fade off.
+/// Runs `then` at the end of the fade, or at once with the fade off.
 pub fn out(state: &mut State, then: Then) {
     let (_, ms) = state.config.effects.session_fade_ms();
     let now = Instant::now();
@@ -499,7 +485,7 @@ pub fn out(state: &mut State, then: Then) {
     state.redraw_all();
 }
 
-/// Run the action of the fade out under way now, without waiting for its black.
+/// Runs the fade out's action now, without waiting for its black.
 pub fn cut_out(state: &mut State) {
     if let Some(then) = state.session_fade.fade.cut_out() {
         log::debug!("session fade: out cut short");
@@ -507,14 +493,14 @@ pub fn cut_out(state: &mut State) {
     }
 }
 
-/// Drop the action of the fade out under way without running it; the fade goes on to black.
+/// The fade goes on to black without its action.
 pub fn drop_out_action(state: &mut State) {
     if state.session_fade.fade.cut_out().is_some() {
         log::debug!("session fade: out action dropped");
     }
 }
 
-/// Bring the desktop back after a session end that did not happen.
+/// After a session end that did not happen.
 pub fn restore(state: &mut State) {
     if state.session_fade.fade.cancel_out() {
         log::debug!("session fade: out cancelled");
@@ -530,7 +516,7 @@ mod tests {
         Duration::from_millis(n)
     }
 
-    /// Present `key`'s frames every 16 ms over (`from`, `to`]; the black at `to`.
+    /// Every 16 ms over (`from`, `to`]; returns the black at `to`.
     fn frames<T>(f: &mut Fade<u8, T>, key: u8, from: Instant, to: Instant) -> f32 {
         let mut at = from;
         while at + ms(16) <= to {

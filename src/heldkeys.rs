@@ -1,38 +1,33 @@
-//! Where each held key's press went, so its release goes the same way
-//! (`keyboard`'s route): one owner per xkb keycode.
+//! Where each held key's press went, so its release goes the same way.
 
 use std::collections::HashMap;
 
 use crate::keyroute::GlobalHit;
 
-/// Where a key's press went.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Owner {
-    /// The seat: the focused client or a seat grab. Never stored, so a
-    /// key the client holds has no entry.
+    /// The focused client or a seat grab. Never stored, so a key the client holds has no entry.
     Client,
     /// Reprise's own route: no client heard the press.
     Taken,
-    /// Held while the pointer took the keys from the client (a drag, a
-    /// click that closed the switcher): the release reaches no client.
+    /// Held while the pointer took the keys from the client (a drag, a click that closed the
+    /// switcher).
     Drag,
-    /// The input method, serving Reprise's own field.
+    /// It serves Reprise's own field.
     Ime,
-    /// The input method, before its grab came: the press waits for it (`textinput`).
+    /// The press waits for the input method's grab (`textinput`).
     Parked,
-    /// The global shortcuts the press fired; the release sends each one
-    /// deactivated.
+    /// The shortcuts the press fired; the release deactivates each.
     Global(Vec<GlobalHit>),
 }
 
-/// The held keys that a client does not own, by xkb keycode.
+/// By xkb keycode; a key a client owns has no entry.
 #[derive(Debug, Default)]
 pub struct HeldKeys(HashMap<u32, Owner>);
 
 impl HeldKeys {
-    /// `code`'s press went to `owner`, replacing what an earlier press of
-    /// the same key left. A key holding global shortcuts keeps them until
-    /// its release.
+    /// Replaces what an earlier press of the key left, but one holding global shortcuts keeps them
+    /// until its release.
     pub fn press(&mut self, code: u32, owner: Owner) {
         if let Owner::Global(hits) = owner {
             self.press_global(code, hits);
@@ -51,8 +46,8 @@ impl HeldKeys {
         }
     }
 
-    /// `code`'s press fired `hits`: returns those it does not hold yet, which go active. A
-    /// repeated press (an autorepeating sender) fires each shortcut once.
+    /// Returns the `hits` that go active: a repeated press (an autorepeating sender) fires each
+    /// once.
     pub fn press_global(&mut self, code: u32, hits: Vec<GlobalHit>) -> Vec<GlobalHit> {
         let held = match self.0.get_mut(&code) {
             Some(Owner::Global(held)) => held,
@@ -66,14 +61,12 @@ impl HeldKeys {
         fresh
     }
 
-    /// Where `code`'s press went, as its release forgets it; `None` for
-    /// the client's keys.
+    /// `None` for the client's keys.
     pub fn release(&mut self, code: u32) -> Option<Owner> {
         self.0.remove(&code)
     }
 
-    /// `code`, still down, was taken from the client by the pointer: its
-    /// release reaches no client. The input method and global shortcuts
+    /// The pointer took `code` from the client while down. The input method and global shortcuts
     /// keep theirs.
     pub fn hold_back(&mut self, code: u32) {
         if !matches!(
@@ -84,13 +77,12 @@ impl HeldKeys {
         }
     }
 
-    /// The seat let go of every key: what Reprise's route or the pointer held back is up.
+    /// The seat let go of every key.
     pub fn forget_held_back(&mut self) {
         self.0
             .retain(|_, o| !matches!(o, Owner::Taken | Owner::Drag));
     }
 
-    /// `code` is down and its press went to Reprise's own route.
     pub fn is_taken(&self, code: u32) -> bool {
         self.0.get(&code) == Some(&Owner::Taken)
     }

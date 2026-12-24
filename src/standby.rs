@@ -1,5 +1,5 @@
-//! The standby screen: a virtual output holding the desktop while Remote Desktop is on and no
-//! monitor is in the layout (docs/remote-desktop.md).
+//! The standby screen, which holds the desktop while Remote Desktop is on and no monitor is in the
+//! layout (docs/remote-desktop.md).
 
 use futures_util::{Stream, StreamExt};
 use smithay::{output::Output, reexports::calloop::channel, utils::Transform};
@@ -13,19 +13,18 @@ use crate::{
 #[derive(Default)]
 pub struct Standby {
     rdp_on: bool,
-    /// The last monitor to leave the layout, as it ran.
+    /// As the last monitor to leave ran.
     last: Option<Spec>,
     output: Option<Output>,
 }
 
 impl Standby {
-    /// Whether the remote desktop server owns its name on the session bus.
+    /// The server owns its name on the session bus.
     pub fn rdp_on(&self) -> bool {
         self.rdp_on
     }
 }
 
-/// Whether the standby exists: Remote Desktop is on and no monitor is in the layout.
 pub fn wanted(rdp_on: bool, monitors: usize) -> bool {
     rdp_on && monitors == 0
 }
@@ -53,8 +52,7 @@ const FALLBACK: Spec = Spec {
     position: (0, 0),
 };
 
-/// How the standby runs: as the `last` monitor did, else as `[[outputs]]` sets the primary (or
-/// the first entry), else [`FALLBACK`].
+/// As the `last` monitor ran, else as `[[outputs]]` sets the primary or the first entry.
 pub fn spec(last: Option<Spec>, outputs: &[OutputConfig]) -> Spec {
     if let Some(s) = last {
         return s;
@@ -71,7 +69,6 @@ pub fn spec(last: Option<Spec>, outputs: &[OutputConfig]) -> Spec {
     }
 }
 
-/// What `output` runs, as a spec for the standby.
 fn spec_of(output: &Output) -> Option<Spec> {
     let mode = output.current_mode()?;
     let at = output.current_location();
@@ -84,7 +81,7 @@ fn spec_of(output: &Output) -> Option<Spec> {
     })
 }
 
-/// [`wanted`] for the layout now; never while remote screens hold the desktop.
+/// Never while remote screens hold the desktop.
 fn wanted_now(state: &State) -> bool {
     wanted(state.standby.rdp_on, monitors(state))
         && crate::virtualout::remote_outputs(state).is_empty()
@@ -105,10 +102,8 @@ fn add(state: &mut State) -> Output {
     output
 }
 
-/// Remote Desktop came on or went off: the standby exists while it is on, no monitor is in the
-/// layout and no Remote output holds the desktop.
 pub fn rdp_changed(state: &mut State, on: bool) {
-    // The server owns one name per user; beside another Reprise session it serves that one.
+    // One server per user: beside another Reprise session it serves that one.
     let on = on && !state.env.defers_user_units;
     if state.standby.rdp_on == on {
         return;
@@ -131,8 +126,7 @@ pub fn rdp_changed(state: &mut State, on: bool) {
     }
 }
 
-/// Remote outputs came or went: the standby goes while they hold the desktop and comes back when
-/// the last goes with Remote Desktop on and no monitor. The caller lays out after either.
+/// Remote outputs came or went. The caller lays out after either change.
 pub fn remotes_changed(state: &mut State) -> Change {
     let exists = state.standby.output.is_some();
     let change = change(exists, wanted_now(state));
@@ -151,8 +145,8 @@ pub fn remotes_changed(state: &mut State) -> Change {
     change
 }
 
-/// `output` came into the layout: a monitor takes over the standby's box, keeping its windows in
-/// place, and the standby it replaced is returned for the caller's one layout pass.
+/// A monitor takes over the standby's box and windows. Returns the standby it replaced, for the
+/// caller's one layout pass.
 pub fn monitor_added(state: &mut State, output: &Output) -> Option<Output> {
     if crate::backend::is_virtual(output) {
         return None;
@@ -170,8 +164,8 @@ pub fn monitor_added(state: &mut State, output: &Output) -> Option<Output> {
     Some(standby)
 }
 
-/// `output` left: if it was the last monitor, Remote Desktop is on and no Remote output holds the
-/// desktop, the standby takes its mode, scale and place, the windows staying; the caller lays out.
+/// After the last monitor the standby takes its mode, scale and place, and the windows stay. The
+/// caller lays out.
 pub fn monitor_removed(state: &mut State, output: &Output) {
     if crate::backend::is_virtual(output) {
         return;
@@ -187,8 +181,7 @@ pub fn monitor_removed(state: &mut State, output: &Output) {
     }
 }
 
-/// Follow whether Remote Desktop is on: the server owns its name on the session bus from its
-/// start until it exits.
+/// Remote Desktop is on while its server owns its name on the session bus.
 pub fn setup(state: &mut State) {
     let (tx, rx) = channel::channel::<bool>();
     if let Err(e) = state.handle.insert_source(rx, |event, _, state| {
@@ -226,8 +219,8 @@ async fn follow(tx: channel::Sender<bool>) {
     }
 }
 
-/// Report whether the name is `owned`, at the start and after each of `changes`, until `report`
-/// fails. When `changes` ends, an on is followed by a last off, and the result is true.
+/// Reports at the start and after each of `changes`, until `report` fails. When `changes` ends, an
+/// on is followed by a last off; true then.
 async fn report_owner<F: Future<Output = bool>>(
     mut changes: impl Stream + Unpin,
     mut owned: impl FnMut() -> F,

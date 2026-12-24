@@ -1,21 +1,14 @@
 //! Linear storage for the textures of `wl_shm` surfaces.
 //!
-//! On Intel (iris) a GL-allocated texture is tiled and compressed, so every row copy goes
-//! through a fresh staging buffer and a GPU blit. Once a surface commits a second buffer of
-//! the same size into the same texture, that texture is re-backed with a linear dma-buf
-//! (an EGLImage from a GBM buffer) and the renderer's row copies land straight in it. A
-//! resizing window gets a new texture on every commit and is left alone until it settles.
-//! On Intel's own driver a buffer's rows are padded clear of a 1 KiB pitch (`padded_width`).
-//!
-//! Only `Argb8888` and `Xrgb8888` buffers are re-backed: both are stored as `Argb8888`,
-//! and an opaque buffer's alpha is ignored when drawn. A buffer `zerocopy` copies on the GPU is
-//! left alone.
+//! On Intel (iris) a GL-allocated texture is tiled and compressed, so every row copy goes through a
+//! staging buffer and a GPU blit. Once a surface commits a second buffer into the same texture,
+//! that texture is re-backed with a linear dma-buf and row copies land straight in it. A resizing
+//! window gets a new texture on every commit and is left alone until it settles. `Xrgb8888` is
+//! stored as `Argb8888` too: an opaque buffer's alpha is ignored when drawn.
 //!
 //! Once a surface's buffer is in its texture the buffer goes back to the client, before the frame
-//! callbacks do, so a client drawing at their pace needs one buffer and not two. A buffer no frame
-//! has uploaded by then (its commit changed nothing, or came as a frame was being shown) is uploaded
-//! for it ([`ShmTextures::upload_shown`]). Frames, captures and previews read the texture. Two readers go to the buffer itself, and what they read stays
-//! with the compositor until the next commit: the cursor plane ([`release_uploaded`]) and
+//! callbacks do, so a client drawing at their pace needs one buffer and not two. Two readers go to
+//! the buffer itself and keep it until the next commit: the cursor plane ([`release_uploaded`]) and
 //! `zerocopy`.
 
 use smithay::backend::allocator::{
@@ -60,13 +53,12 @@ struct Entry {
     seen: Seen,
 }
 
-/// Drop the entries of destroyed surfaces.
 fn prune(seen: &mut HashMap<ObjectId, Entry>) {
     seen.retain(|_, e| e.surface.upgrade().is_ok());
 }
 
 enum Seen {
-    /// The texture, and the commit it was seen at.
+    /// Texture, and the commit it was seen at.
     Plain(u32, CommitCounter),
     Linear(Linear),
     Skip(u32),
@@ -92,8 +84,7 @@ struct Linear {
 
 impl Drop for Linear {
     fn drop(&mut self) {
-        // SAFETY: the image was created on this display and is not used
-        // again.
+        // SAFETY: created on this display and not used again.
         unsafe { egl::DestroyImageKHR(**self.display, self.image) };
     }
 }
@@ -121,9 +112,8 @@ impl ShmTextures {
         }
     }
 
-    /// Turns GPU copies on with `zero`, or off with `None`. Turning them off releases the buffers
-    /// they hold once the GPU is done with them and unpins the wrapped pages; each surface's copy
-    /// stays drawn until its next commit uploads again.
+    /// Turning GPU copies off (None) releases the buffers they hold once the GPU is done with them;
+    /// each surface's copy stays drawn until its next commit uploads again.
     pub fn set_zero(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -131,7 +121,7 @@ impl ShmTextures {
     ) {
         if let Some(mut old) = self.zero.take() {
             old.clear(renderer);
-            // The GPU may still copy from the buffers these surfaces show.
+            // The GPU may still copy from these surfaces' buffers.
             self.committed.clear();
         }
         self.zero = zero;
@@ -141,7 +131,6 @@ impl ShmTextures {
         self.zero.is_some()
     }
 
-    /// `id`'s surface was destroyed.
     pub fn surface_gone(&mut self, renderer: &mut GlesRenderer, id: &ObjectId) {
         self.committed.remove(id);
         self.seen.remove(id);
@@ -159,9 +148,8 @@ impl ShmTextures {
             .or_insert_with(|| surface.downgrade());
     }
 
-    /// Look at the textures of the surfaces that committed and were
-    /// imported since, after a frame's elements are built and before it
-    /// renders. Surfaces not imported yet stay for the next frame.
+    /// Call after a frame's elements are built and before it renders. Surfaces not imported yet
+    /// stay for the next frame.
     pub fn update(&mut self, renderer: &mut GlesRenderer) {
         prune(&mut self.seen);
         if let Some(zero) = &mut self.zero {
@@ -183,10 +171,8 @@ impl ShmTextures {
         }
     }
 
-    /// Before an output's frame callbacks: upload the buffers committed since its last frame that
-    /// the output `shows` (asked with the root of each surface's tree) and give them back. Without
-    /// it the client draws its next frame into a second buffer. What no output shows stays as it
-    /// is, since no frame would upload it.
+    /// Call before an output's frame callbacks: a client that has its buffer back needs no second
+    /// one. What no output `shows` (by the root of its tree) stays, since no frame would upload it.
     pub fn upload_shown(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -204,7 +190,7 @@ impl ShmTextures {
         }
         let ctx = renderer.context_id();
         for surface in ready {
-            // Smithay logs a buffer that fails to import; it waits for the next frame.
+            // One that fails to import waits for the next frame; Smithay logs it.
             let imported = with_states(&surface, |states| import_surface(renderer, states));
             if imported.is_ok() && self.settle(renderer, &ctx, &surface) {
                 self.committed.remove(&surface.id());
@@ -212,7 +198,7 @@ impl ShmTextures {
         }
     }
 
-    /// Looks at `surface`'s texture and gives its buffer back; false while it has no texture.
+    /// Gives `surface`'s buffer back; false while it has no texture.
     fn settle(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -249,8 +235,8 @@ impl ShmTextures {
                 return Look::NotYet;
             };
             let commit = st.current_commit();
-            // A new buffer under no damage makes the renderer specify the
-            // texture anew, which drops the linear storage.
+            // A new buffer without damage makes the renderer specify the texture anew, which drops
+            // the linear storage.
             let refilled = linear_commit.is_some_and(|(tex, at)| {
                 tex == texture.tex_id() && at != commit && st.damage_since(Some(at)).is_empty()
             });
@@ -285,9 +271,9 @@ impl ShmTextures {
                 return Some(());
             }
             Some(Seen::Skip(t)) if *t == tex => return Some(()),
-            // No new buffer: the client may be drawing in the one it got back.
+            // The client may be drawing in the buffer it got back.
             Some(Seen::Plain(t, at)) if *t == tex && *at == commit => return Some(()),
-            // The second commit into one texture, or a refilled one.
+            // The second commit into one texture.
             Some(Seen::Plain(t, _)) if *t == tex => {}
             Some(Seen::Linear(_)) if refilled => {}
             _ => {
@@ -359,8 +345,8 @@ impl ShmTextures {
             let (stride, offset) = (data.stride / 4, data.offset as usize);
             let backed = renderer
                 .with_context(|gl| unsafe {
-                    // SAFETY: the context is current; `ptr` maps the
-                    // buffer's rows for this call (checked above).
+                    // SAFETY: the context is current; `ptr` maps the rows, checked above, for this
+                    // call.
                     gl.GetError();
                     let copied = copy_into(gl, tex, image, w, h);
                     gl.BindTexture(ffi::TEXTURE_2D, tex);
@@ -405,8 +391,7 @@ fn shows_shm(surface: &WlSurface) -> bool {
     .unwrap_or(false)
 }
 
-/// Gives `surface`'s shm buffer back to its client once the renderer of `ctx` holds its pixels. The
-/// cursor plane copies the buffers of a cursor surface's tree again later, so those stay.
+/// The cursor plane copies the buffers of a cursor surface's tree again later, so those stay.
 fn release_uploaded(surface: &WlSurface, ctx: &ContextId<GlesTexture>) {
     if get_role(&root_of(surface)) == Some(CURSOR_IMAGE_ROLE) {
         return;
@@ -421,39 +406,32 @@ fn release_uploaded(surface: &WlSurface, ctx: &ContextId<GlesTexture>) {
     });
 }
 
-/// Whether linear buffers are allocated with padded rows (`padded_width`) on the GL renderer named
-/// `name`: on Intel's own driver only, since virgl misplaces uploads into an image narrower than its
-/// buffer.
+/// Only on Intel's own driver: virgl misplaces uploads into an image narrower than its buffer.
 pub(crate) fn pads_rows(name: &str) -> bool {
     name.starts_with("Mesa Intel")
 }
 
-/// How close (in bytes, either side) an Intel linear texture's row pitch may come to a multiple of
-/// 1 KiB before drawing it takes about twice the GPU time; padded rows land at least this far past one.
+/// In bytes: an Intel linear texture whose row pitch is this close to a multiple of 1 KiB takes
+/// about twice the GPU time to draw.
 const PITCH_GUARD: u32 = 64;
 
-/// Why [`linear_picture`] made no dma-buf.
 pub(crate) enum LinearFailed {
-    /// The first allocation failed.
     Alloc(io::Error),
-    /// The fill or the export failed.
     Fill(String),
     /// This picture alone failed: its export hit the fd limit, or the padded buffer could not be
-    /// narrowed to it, as when the dup of its fd fails.
+    /// narrowed.
     Picture(String),
 }
 
-/// What [`linear_picture`] made.
 pub(crate) struct LinearPicture {
     pub dmabuf: Dmabuf,
-    /// Outlives the EGL import: with it gone iris imports a buffer it cannot map, and every row
-    /// copy into the texture then takes a staging buffer and a GPU blit.
+    /// Must outlive the EGL import: without it iris cannot map the buffer, and every row copy takes
+    /// a staging buffer and a GPU blit.
     _bo: GbmBuffer,
 }
 
-/// A linear dma-buf showing a `w` x `h` picture, which `fill` writes through the buffer object
-/// before export. With `pad_rows` its rows are padded clear of 1 KiB pitches ([`padded`]) and the
-/// dma-buf is narrowed to `w`.
+/// `fill` writes the picture through the buffer object before export. With `pad_rows` the rows are
+/// [`padded`] and the dma-buf is narrowed to `w`.
 pub(crate) fn linear_picture<A: AsFd + 'static>(
     alloc: &mut GbmAllocator<A>,
     (w, h): (u32, u32),
@@ -470,7 +448,7 @@ pub(crate) fn linear_picture<A: AsFd + 'static>(
     .map_err(LinearFailed::Alloc)?;
     fill(&bo).map_err(LinearFailed::Fill)?;
     let dmabuf = bo.export().map_err(|e| {
-        // gbm reports no errno of its own; the failed PRIME export ioctl left it set.
+        // gbm sets no error of its own; errno is the PRIME export ioctl's.
         let os = io::Error::last_os_error();
         match e {
             GbmConvertError::InvalidFD(_) if out_of_fds(&os) => {
@@ -489,14 +467,12 @@ pub(crate) fn linear_picture<A: AsFd + 'static>(
     Ok(LinearPicture { dmabuf, _bo: bo })
 }
 
-/// Whether `e` is the process or system running out of file descriptors.
 fn out_of_fds(e: &io::Error) -> bool {
     matches!(e.raw_os_error(), Some(libc::EMFILE | libc::ENFILE))
 }
 
-/// The buffer `alloc` makes for `w`-pixel rows, and the width it was made with: `w`, or with
-/// `pad_rows` the `padded_width` of the predicted pitch, then of the pitch the driver picked
-/// (`pitch`) when that one falls in the band. A failed retry keeps the first buffer.
+/// The buffer and the width it was made with. The driver may pick another pitch than predicted: one
+/// in the band is padded once more, and a failed retry keeps the first buffer.
 fn padded<B, E>(
     w: u32,
     pad_rows: bool,
@@ -520,9 +496,8 @@ fn padded<B, E>(
     Ok((first, width))
 }
 
-/// Pixels per row to allocate a linear `Argb8888` buffer with, when `w` pixels gave rows `pitch`
-/// bytes long: `w`, or enough for a pitch `PITCH_GUARD` past a multiple of 1 KiB when `pitch`
-/// falls within `PITCH_GUARD` of one.
+/// `w`, or enough pixels per row for a pitch `PITCH_GUARD` past a multiple of 1 KiB when `pitch`
+/// (bytes) falls within `PITCH_GUARD` of one.
 fn padded_width(w: u32, pitch: u32) -> u32 {
     if pitch < 1024 - PITCH_GUARD {
         return w;
@@ -536,7 +511,7 @@ fn padded_width(w: u32, pitch: u32) -> u32 {
     }
 }
 
-/// `dmabuf`'s single plane as a `w` x `h` image, keeping its (possibly wider) row pitch.
+/// Keeps the (possibly wider) row pitch of the single plane.
 fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
     let (Some(fd), Some(offset), Some(stride)) = (
         dmabuf.handles().next(),
@@ -561,8 +536,7 @@ fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
     builder.build()
 }
 
-/// Blit texture `from` into `image` on the GPU, sparing the main thread a full upload; false
-/// when it could not.
+/// Spares the main thread a full upload; false when it could not.
 ///
 /// # Safety
 /// The context is current and `image` was created on its display.
@@ -570,8 +544,8 @@ unsafe fn copy_into(gl: &ffi::Gles2, from: u32, image: EGLImage, w: i32, h: i32)
     if !gl.BlitFramebuffer.is_loaded() {
         return false;
     }
-    // SAFETY: the caller's contract; every name made here is deleted before returning and the
-    // bindings and scissor state it changes are restored.
+    // SAFETY: the caller's contract; the names made here are deleted and the bindings and scissor
+    // state restored before returning.
     unsafe {
         let (mut read, mut draw) = (0, 0);
         gl.GetIntegerv(ffi::READ_FRAMEBUFFER_BINDING, &mut read);
@@ -674,8 +648,8 @@ mod tests {
         );
     }
 
-    /// `padded` over a driver aligning pitches to 256 bytes that makes buffers only of the widths
-    /// in `makes` (all when empty): the pitch of the buffer kept, its width and the widths asked.
+    /// A driver that aligns pitches to 256 bytes and makes only the widths in `makes` (all when
+    /// empty). Returns the pitch and width kept, and the widths asked.
     fn padded_on_256_byte_pitches(w: u32, pad_rows: bool, makes: &[u32]) -> (u32, u32, Vec<u32>) {
         let mut asked = Vec::new();
         let alloc = |width: u32| {
@@ -755,7 +729,7 @@ mod tests {
         assert!(seen.is_empty(), "a destroyed surface's entry goes");
     }
 
-    /// `ShmTextures` for `renderer` on its render node; None where it has none.
+    /// None where `renderer` has no render node.
     fn textures(renderer: &mut GlesRenderer) -> Option<ShmTextures> {
         let device = EGLDevice::device_for_display(renderer.egl_context().display()).ok()?;
         let node = device.try_get_render_node().ok().flatten()?.dev_path()?;

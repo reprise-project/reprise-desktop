@@ -1,40 +1,18 @@
-//! A live picture of one window for the task button panel (`taskpreview`),
-//! Alt+Tab and the 3D switcher (`flipview`).
+//! Live pictures of a window for the task button panel (`taskpreview`), Alt+Tab and the 3D switcher
+//! (`flipview`).
 //!
-//! Each thumb is a texture of its own (`offscreen::Target`) that the
-//! window's `content` subtree is rendered into at thumbnail size, or a
-//! cell of a texture shared by thumbs made together ([`State::thumbs_create`]),
-//! drawn in one render: the
-//! client surface, its veil while hung, and its popups without the frame (but for the frame's
-//! glass under the client's blur region, laid on the colour that glass has
-//! with transparency off), drawn even while the
-//! window is covered, minimized or on another desktop (the subtree's own
-//! and its ancestors' enabled flags are ignored). A scene buffer in the
-//! host's tree shows the texture, which later renders update in place: no
-//! pixels pass through the CPU.
+//! Each thumb is a texture of its own, or a cell of one shared by thumbs made together
+//! ([`State::thumbs_create`]). The window's subtrees are rendered into it at thumbnail size with
+//! their own and their ancestors' enabled flags ignored, so a covered, minimized or peeked window
+//! still shows. A scene buffer in the host's tree, or its [`TextureSlot`] for a whole window, shows
+//! the texture; no pixels pass through the CPU. A whole window's picture leaves out the frame's
+//! glass, its shadow and the peek's sheets.
 //!
-//! A framed well thumb ([`Framing::Framed`]) renders a server-decorated window whole over its
-//! frame rect, into its well: `content` (none while shaded), the client glass and the frame
-//! strips, each subtree's own flags ignored the same way, so a peek fading or hiding them never
-//! reaches the picture. The frame's glass, its shadow and the peek's sheets stay out: the panel
-//! shows through the glass and outside the frame's rounded corners.
+//! Pictures follow the window's commits at `[previews] fps` at most: a commit or a veil marks its
+//! thumbs, and one timer draws every marked one. Each draw sends the window's frame callbacks,
+//! which keeps a minimized client, or one on another desktop, drawing while shown.
 //!
-//! A whole-window thumb ([`State::whole_thumb_create`]) renders the window whole the same way,
-//! at a pixel size the host picks, and hands the texture to the host's [`TextureSlot`] instead
-//! of a scene buffer.
-//!
-//! The pictures follow the window's commits at `[previews] fps` at most
-//! (100 ms by default): a commit or a change of its hung veil (`dim`) marks
-//! the window's thumbs (a new focus or title marks its whole-window ones,
-//! `thumbs_frame`), and one timer
-//! draws every marked thumb a period after the last draw. A render draws
-//! only what changed since the thumb's last (the target's damage
-//! tracker), so a busy window costs its changed pixels and an idle one
-//! nothing. Each draw sends the window's frame callbacks, which keeps a
-//! minimized client, or one on another desktop, drawing while shown.
-//!
-//! Hosts keep a [`ThumbId`] and drop it with [`State::thumb_drop`] before
-//! the tree it lives in goes.
+//! Hosts drop a [`ThumbId`] with [`State::thumb_drop`] before the tree it lives in goes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -69,13 +47,10 @@ use crate::{
     window::{Window, WindowId},
 };
 
-/// Where a whole-window thumb puts its texture for the host to draw: the
-/// same texture, drawn into again by every later render, until a new
-/// size makes a new one.
+/// Every later render draws into the same texture until a new size makes a new one.
 pub type TextureSlot = Rc<RefCell<SlotPicture>>;
 
-/// A slot's texture, and a count of the changes to what it shows: the
-/// host redraws the picture only when the count moves.
+/// The host redraws the picture only when the count moves.
 #[derive(Debug, Default)]
 pub struct SlotPicture {
     pub texture: Option<GlesTexture>,
@@ -88,80 +63,68 @@ impl SlotPicture {
         self.drawn += 1;
     }
 
-    /// The texture was drawn into.
     pub fn touch(&mut self) {
         self.drawn += 1;
     }
 }
 
-/// Names a live picture for as long as its host keeps it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThumbId(u64);
 
-/// Every live picture, and the timer that draws them.
 #[derive(Default)]
 pub struct LivePreviews {
     thumbs: Vec<Thumb>,
     sheets: Vec<Sheet>,
     next: u64,
-    /// Fires a period after the last draw while a thumb waits for one.
+    /// Fires a period after the last draw.
     timer: Option<RegistrationToken>,
     /// When the marked thumbs were last drawn.
     drawn: Option<Instant>,
-    /// The widest and tallest a sheet's texture grows, read from the renderer once.
+    /// Read from the renderer once ([`sheet_cap`]).
     sheet_cap: Option<i32>,
 }
 
-/// One live picture: where it shows and the texture behind.
 struct Thumb {
     id: ThumbId,
     window: WindowId,
     show: Show,
-    /// The texture, sized to `mode`; None until the first draw or after
-    /// one failed.
+    /// Sized to `mode`; None until the first draw or after one failed.
     target: Option<Target>,
     /// The picture's size in device pixels and the size it maps.
     mode: (i32, i32, i32, i32),
     /// The window committed since the last draw.
     marked: bool,
-    /// The shared texture the picture is a cell of, and the cell's page
-    /// and top-left there (None until laid out). `target` stays None.
+    /// The shared texture, and the picture's page and top-left in it (None until laid out).
+    /// `target` stays None.
     sheet: Option<u64>,
     cell: Option<(usize, Point<i32, Physical>)>,
 }
 
-/// Textures shared by well thumbs made together: one render per page, one
-/// GPU submit, draws them all.
+/// Shared by well thumbs made together: one render per page, one GPU submit, draws them all.
 struct Sheet {
     id: u64,
     /// Empty until the first draw or after one failed.
     pages: Vec<Target>,
 }
 
-/// Device pixels left clear between two cells of a sheet, so a filtered
-/// draw of one cell never samples its neighbour.
+/// Device pixels left clear, so a filtered draw of one cell never samples its neighbour.
 const SHEET_GAP: i32 = 2;
-/// The widest a sheet page grows before its cells start a new row, and the
-/// tallest before they start a new page, unless the renderer's
-/// `GL_MAX_TEXTURE_SIZE` is smaller.
+/// The widest and tallest a page grows, unless the renderer's `GL_MAX_TEXTURE_SIZE` is smaller.
 const SHEET_MAX: i32 = 4096;
 
-/// What a well thumb shows of its window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Framing {
     Client,
-    /// The window as it shows on screen: its server-side frame round the client while it has one,
-    /// else the client alone.
+    /// With its server-side frame, else the client alone.
     Framed,
 }
 
 impl Framing {
-    /// Whether a picture of `x` shows its frame.
     fn frames(self, x: &Window) -> bool {
         self == Framing::Framed && x.has_frame()
     }
 
-    /// The logical size a picture of `x` shows: its frame's or its client's.
+    /// Logical: the frame's or the client's.
     pub fn size(self, x: &Window) -> (i32, i32) {
         match self.frames(x) {
             true => (x.geom.total.0, x.geom.total.1),
@@ -170,38 +133,35 @@ impl Framing {
     }
 }
 
-/// What a thumb pictures and where the picture goes.
 enum Show {
-    /// The client, or the window per `framing`, fitted to `well` (logical, relative to the
-    /// buffer's parent) at `scale` device pixels per logical pixel, in `buffer`.
+    /// Fitted to `well` (logical, relative to the buffer's parent) at `scale` device pixels per
+    /// logical pixel.
     Well {
         buffer: BufferId,
         well: Rect,
         scale: i32,
         framing: Framing,
     },
-    /// The whole window, `px` device pixels large, into `slot`, with
-    /// mipmaps (the 3D switcher draws it smaller).
+    /// `px` in device pixels, with mipmaps (the 3D switcher draws it smaller).
     Whole { px: (i32, i32), slot: TextureSlot },
 }
 
-/// What a draw needs of the thumb's window: the subtrees rendered and the rect they cover, in
-/// layout coordinates (the client's, or the frame's for the whole window).
+/// What a draw needs of the thumb's window. `rect` is what the roots cover, in layout coordinates.
 struct Shot {
-    /// Front to back, each rendered as its own root, so the flags a peek sets on `content` and
-    /// the frame to fade them out never reach a picture.
+    /// Front to back, each its own root, so the flags a peek sets on `content` and the frame never
+    /// reach a picture.
     roots: Vec<NodeId>,
     rect: Rect,
-    /// The roots are the whole window's: its content, the client glass and the frame strips, but
-    /// not the frame's glass, shadow or peek sheets.
+    /// The roots are the content, the client glass and the frame strips, not the frame's glass,
+    /// shadow or peek sheets.
     whole: bool,
-    /// A client's frame glass ([`crate::window::ClientGlass`]), drawn under it over its backing.
+    /// [`crate::window::ClientGlass`], drawn under the client over its backing.
     glass: Vec<(BufferId, SolidColorBuffer)>,
     surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
 }
 
 impl Shot {
-    /// `x`'s client, or with `whole` the whole window; None while `x` is not in the scene.
+    /// None while `x` is not in the scene.
     fn of(scene: &crate::compositor::DeskScene, x: &Window, whole: bool) -> Option<Shot> {
         let surface = x.wl_surface().clone();
         if whole {
@@ -238,15 +198,12 @@ impl Shot {
 }
 
 impl LivePreviews {
-    /// Whether a live picture of `w` exists.
     pub fn shows(&self, w: WindowId) -> bool {
         self.thumbs.iter().any(|t| t.window == w)
     }
 }
 
 impl State {
-    /// Whether `w` has something to show: a mapped surface with a buffer
-    /// and a size.
     pub fn has_picture(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|x| {
             x.mapped
@@ -257,9 +214,8 @@ impl State {
         })
     }
 
-    /// Show `w` live in `well` (logical, relative to `parent`), at `scale`
-    /// device pixels per logical pixel, and draw its first picture now.
-    /// None when the window has nothing to show.
+    /// Draws the first picture now. `well` is logical, relative to `parent`; `scale` is device
+    /// pixels per logical pixel. None when the window has nothing to show.
     pub fn thumb_create(
         &mut self,
         w: WindowId,
@@ -283,8 +239,7 @@ impl State {
         Some(id)
     }
 
-    /// [`State::thumb_create`] for each (window, well) of `wants`, all
-    /// under `parent` at `scale`, drawn together into one shared texture.
+    /// [`State::thumb_create`] for each of `wants`, drawn together into one shared texture.
     pub fn thumbs_create(
         &mut self,
         parent: TreeId,
@@ -312,8 +267,8 @@ impl State {
                     scale: scale.max(1),
                     framing,
                 };
-                // A window's elements appear once per render: a second
-                // picture of it gets its own texture.
+                // A window's elements appear once per render: a second picture gets its own
+                // texture.
                 let shared = (!seen.contains(&w)).then_some(sheet);
                 seen.push(w);
                 Some(self.thumb_push(w, show, shared))
@@ -325,9 +280,9 @@ impl State {
         ids
     }
 
-    /// Live pictures for `cells`, a window and its well each, under `parent` at `scale` per
-    /// `framing`: a picture of `old` already showing that window there is kept, the rest are made
-    /// together ([`State::thumbs_create`]), and what no cell kept is dropped after.
+    /// Live pictures for `cells` per `framing`: a picture of `old` already showing that window
+    /// there is kept, the rest are made together ([`State::thumbs_create`]), and what no cell kept
+    /// is dropped after.
     pub fn place_thumbs(
         &mut self,
         old: Vec<Option<ThumbId>>,
@@ -343,8 +298,8 @@ impl State {
         thumbs
     }
 
-    /// [`State::place_thumbs`] that returns what no cell kept instead of dropping it, for a host
-    /// placing several sets whose windows may move between them.
+    /// [`State::place_thumbs`] that returns what no cell kept, for a host placing several sets
+    /// whose windows may move between them.
     pub fn place_thumbs_keeping(
         &mut self,
         old: Vec<Option<ThumbId>>,
@@ -382,8 +337,7 @@ impl State {
         (thumbs, old.into_iter().flatten().collect())
     }
 
-    /// Show the whole of `w` live, `px` device pixels large, in `slot`,
-    /// and draw its first picture now. None when the window has nothing to
+    /// Draws the first picture now, `px` in device pixels. None when the window has nothing to
     /// show.
     pub fn whole_thumb_create(
         &mut self,
@@ -419,7 +373,6 @@ impl State {
         id
     }
 
-    /// Drop the sheets no thumb is a cell of.
     fn sheet_forget_unused(&mut self) {
         let p = &mut self.live_previews;
         let thumbs = &p.thumbs;
@@ -465,7 +418,6 @@ impl State {
         })
     }
 
-    /// The shared texture picture `id` is a cell of.
     #[cfg(test)]
     pub(crate) fn thumb_sheet(&self, id: ThumbId) -> Option<u64> {
         (self.live_previews.thumbs.iter())
@@ -473,7 +425,7 @@ impl State {
             .sheet
     }
 
-    /// The scene buffer well picture `id` shows in.
+    /// Of a well picture.
     pub(crate) fn thumb_buffer(&self, id: ThumbId) -> Option<BufferId> {
         let t = self.live_previews.thumbs.iter().find(|t| t.id == id)?;
         match t.show {
@@ -482,7 +434,6 @@ impl State {
         }
     }
 
-    /// Whether picture `id` waits to draw what its window committed.
     #[cfg(test)]
     pub(crate) fn thumb_marked(&self, id: ThumbId) -> bool {
         (self.live_previews.thumbs.iter()).any(|t| t.id == id && t.marked)
@@ -494,26 +445,23 @@ impl State {
         thumbs.iter().filter(|t| t.window == w).count()
     }
 
-    /// The shortest time between two draws of a live picture: one frame
-    /// of `[previews] fps`.
+    /// One frame of `[previews] fps`.
     pub fn preview_period(&self) -> Duration {
         let fps = self.config.previews.fps.clamp(1, PREVIEW_FPS_MAX);
         Duration::from_millis(1000 / u64::from(fps))
     }
 
-    /// `w` committed or its veil changed (`dim`): its pictures draw again within `[previews] fps`.
+    /// Also when its veil changed (`dim`).
     pub fn thumbs_commit(&mut self, w: WindowId) {
         self.thumbs_mark(w, false);
     }
 
-    /// `w`'s frame changed (focus, title): its pictures that show the frame draw
-    /// again within `[previews] fps`.
+    /// For a change of focus or title: only pictures that show the frame draw again.
     pub fn thumbs_frame(&mut self, w: WindowId) {
         self.thumbs_mark(w, true);
     }
 
-    /// Mark `w`'s thumbs, only those showing its frame with `frame`, and
-    /// arm the timer that draws them.
+    /// With `frame` only those showing the window's frame.
     fn thumbs_mark(&mut self, w: WindowId, frame: bool) {
         let p = &mut self.live_previews;
         let mut any = false;
@@ -549,9 +497,7 @@ impl State {
         }
     }
 
-    /// Draw the thumbs `only`, or every marked thumb for None, and every
-    /// other cell of their sheets: fit the picture's current size, render
-    /// what changed and send the window's frame callbacks.
+    /// None draws every marked thumb. Every other cell of a drawn thumb's sheet draws too.
     fn draw_thumbs(&mut self, only: Option<&[ThumbId]>) {
         let picked = |t: &Thumb| only.map_or(t.marked, |ids| ids.contains(&t.id));
         let thumbs = &self.live_previews.thumbs;
@@ -596,9 +542,8 @@ impl State {
         let cap = *live_previews
             .sheet_cap
             .get_or_insert_with(|| sheet_cap(renderer));
-        // No glass in a whole-window picture: it would blur the
-        // transparency it is drawn over. The next screen frame begins its
-        // own pass.
+        // Glass in a whole-window picture would blur the transparency it is drawn over. The next
+        // screen frame begins its own pass.
         let whole = jobs.iter().any(|(_, shot)| shot.whole);
         if whole && let Some(o) = &output {
             let settings = reprisekit::glass::Settings {
@@ -636,8 +581,7 @@ impl State {
             if t.sheet.is_none() {
                 drew |= draw(renderer, scene, t, &shot);
             }
-            // Wanted or not, the picture is the client's frame: a hidden
-            // window's surface gets no other.
+            // Whether or not the client asked: a hidden window's surface gets no other frame.
             if let Some(o) = &output {
                 smithay::desktop::utils::send_frames_surface_tree(
                     &shot.surface,
@@ -659,8 +603,8 @@ impl State {
         }
     }
 
-    /// The outputs showing the thumbs at `indices`: those their wells overlap. None when one is a
-    /// whole-window picture, which its host draws wherever it shows it.
+    /// Those the wells at `indices` overlap. None when one is a whole-window picture, which its
+    /// host draws wherever it shows it.
     fn thumb_outputs(&self, indices: impl Iterator<Item = usize>) -> Option<Vec<Output>> {
         let mut out: Vec<Output> = Vec::new();
         for i in indices {
@@ -677,15 +621,13 @@ impl State {
     }
 }
 
-/// How long after `now` a live picture last drawn at `drawn` (None for
-/// never) may draw again, `period` apart: zero when it may draw now.
+/// How long after `now` a picture last drawn at `drawn` (None for never) may draw again.
 pub fn preview_wait(drawn: Option<Instant>, now: Instant, period: Duration) -> Duration {
     drawn.map_or(Duration::ZERO, |d| {
         period.saturating_sub(now.saturating_duration_since(d))
     })
 }
 
-/// Render `shot` into `t`'s texture and show it in `t`'s buffer or slot.
 /// True when what shows changed.
 fn draw(
     renderer: &mut GlesRenderer,
@@ -761,8 +703,8 @@ fn draw(
     }
 }
 
-/// What `view` shows of `shot`, front to back: its roots, then a client's frame glass over that
-/// glass's backing, so the band reads as the frame does with no backdrop behind it.
+/// Front to back: the roots, then a client's frame glass over its backing, so the band reads as the
+/// frame does with no backdrop behind it.
 fn shot_elements(
     renderer: &mut GlesRenderer,
     scene: &crate::compositor::DeskScene,
@@ -790,15 +732,14 @@ fn shot_elements(
     out
 }
 
-/// A thumb's picture for the window's current size.
 #[derive(Clone, Copy)]
 struct Fit {
     /// Device pixels.
     size: (i32, i32),
-    /// Where a well's picture sits in its well, logical.
+    /// Relative to the well, logical.
     pic: Option<Rect>,
     mode: (i32, i32, i32, i32),
-    /// The window drawn straight at the picture's size.
+    /// From the window to the picture.
     scale: f64,
 }
 
@@ -825,9 +766,8 @@ fn fit_shot(t: &Thumb, shot: &Shot) -> Option<Fit> {
     })
 }
 
-/// Render the `cells` (thumb index, shot) of `sheet` into its pages, one
-/// pass each, and show each cell in its thumb's buffer. A new size of any
-/// cell lays the sheet out again. True when what shows changed.
+/// `cells` is (thumb index, shot). A new size of any cell lays the sheet out again. True when what
+/// shows changed.
 fn draw_sheet(
     renderer: &mut GlesRenderer,
     scene: &mut crate::compositor::DeskScene,
@@ -890,8 +830,7 @@ fn draw_sheet(
     changed
 }
 
-/// Render the cells (thumb index, shot, fit, top-left) of one sheet page into
-/// `target` and show each in its thumb's buffer. True when what shows changed.
+/// `cells` is (thumb index, shot, fit, top-left). True when what shows changed.
 fn draw_page(
     renderer: &mut GlesRenderer,
     scene: &mut crate::compositor::DeskScene,
@@ -946,7 +885,6 @@ fn draw_page(
     changed
 }
 
-/// The largest sheet page side: `SHEET_MAX`, or the renderer's texture limit when smaller.
 fn sheet_cap(renderer: &mut GlesRenderer) -> i32 {
     crate::offscreen::max_texture_side(renderer).map_or(SHEET_MAX, |max| max.min(SHEET_MAX))
 }
@@ -954,9 +892,8 @@ fn sheet_cap(renderer: &mut GlesRenderer) -> i32 {
 /// A cell's page and top-left on it.
 type Cell = (usize, (i32, i32));
 
-/// The page and top-left of a cell for each picture of `sizes` (device
-/// pixels), in rows left to right on pages no wider or taller than `cap`, and
-/// each page's size. An empty size takes no room.
+/// In rows left to right on pages no wider or taller than `cap`, in device pixels, with each page's
+/// size. An empty size takes no room.
 fn pack(sizes: &[(i32, i32)], cap: i32) -> (Vec<Cell>, Vec<(i32, i32)>) {
     let mut pages = vec![(1, 1)];
     let (mut x, mut y, mut row) = (0, 0, 0);
@@ -985,8 +922,7 @@ fn pack(sizes: &[(i32, i32)], cap: i32) -> (Vec<Cell>, Vec<(i32, i32)>) {
     (at, pages)
 }
 
-/// An element drawn at its own `scale` and moved by `offset`, at whatever
-/// scale the target asks: cells of one sheet each draw at their own.
+/// Drawn at its own `scale` whatever the target asks: cells of one sheet each have their own.
 struct Placed<E> {
     inner: E,
     scale: Scale<f64>,
@@ -1062,9 +998,8 @@ impl<R: Renderer, E: RenderElement<R>> RenderElement<R> for Placed<E> {
     }
 }
 
-/// The scale that draws a `client` (w, h) onto a `size` picture with no
-/// empty row or column: `fit` floors the picture's shorter side, so the
-/// larger of the two ratios fills both and crops under a pixel.
+/// `fit` floors the picture's shorter side, so the larger of the two ratios fills both without an
+/// empty row or column and crops under a pixel.
 fn cover_scale(size: (i32, i32), client: (i32, i32)) -> f64 {
     let sx = f64::from(size.0) / f64::from(client.0);
     let sy = f64::from(size.1) / f64::from(client.1);
@@ -1078,8 +1013,7 @@ mod tests {
 
     #[test]
     fn the_picture_fills_both_sides_of_its_box() {
-        // A 696x496 terminal in a well whose inside is 106 rows high: the
-        // box is 148x106, and 496 rows at 148/696 would cover only 105.47.
+        // The box is 148x106, and 496 rows at 148/696 would cover only 105.47.
         let well = Rect::new(0, 0, 200, 110);
         let pic = fit(696, 496, well, 1);
         assert_eq!((pic.width, pic.height), (148, 106));
@@ -1144,8 +1078,7 @@ mod tests {
         else {
             return;
         };
-        // Red, green / blue, white, B G R A bytes; drawn 3x3 logical at
-        // scale 3, so the 6x6 picture crops it.
+        // B G R A bytes, drawn 3x3 logical at scale 3, so the 6x6 picture crops it.
         let bytes = [
             0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255,
         ];
@@ -1202,9 +1135,8 @@ mod tests {
         );
     }
 
-    /// The frame's glass under a 300x200 window's 30-row blur band, as a picture of the
-    /// client shows it at scale 1, the client's own pixels left out; with `peeked`, while a
-    /// desktop peek shows the window as a sheet.
+    /// The glass under the 30-row blur band of a 300x200 window, without the client's own pixels;
+    /// with `peeked`, while a desktop peek shows the window as a sheet.
     fn band_picture(
         r: &mut GlesRenderer,
         transparency: bool,
@@ -1233,8 +1165,7 @@ mod tests {
         target.read(r).unwrap()
     }
 
-    /// A 300x200 window with a 30-row blur band under Glass, sheeted by a desktop peek when
-    /// `peeked`.
+    /// 300x200 with a 30-row blur band under Glass; `peeked`: sheeted by a desktop peek.
     fn band_window(
         transparency: bool,
         peeked: bool,
@@ -1315,8 +1246,7 @@ mod tests {
         }
     }
 
-    /// The whole-window picture of `band_window`'s server-decorated window at scale 1, taken
-    /// `peek` into a desktop peek, or with no peek for None.
+    /// Of `band_window` with a server-side frame, at scale 1, `peek` into a desktop peek.
     fn whole_picture(r: &mut GlesRenderer, peek: Option<Duration>) -> crate::raster::Canvas {
         let (mut h, _c, t) = band_window(true, false);
         let s = &mut h.state;
@@ -1438,8 +1368,8 @@ mod tests {
         Hung,
     }
 
-    /// A 200x100 window drawn `CLIENT` under Classic with animations off while another program's
-    /// window has the focus: shaded by `dim_inactive` when `Dimmed`, hung when `Hung`.
+    /// 200x100, drawn `CLIENT` under Classic with animations off, another program's window focused:
+    /// shaded by `dim_inactive` when `Dimmed`, hung when `Hung`.
     fn client_window(
         case: Case,
     ) -> (
@@ -1479,10 +1409,8 @@ mod tests {
         s.ping_runs_out(w);
     }
 
-    /// The pixel at the client's centre in `w`'s picture at `scale`: a well's client
-    /// (`Framing::Client`: task previews, the mini view, snap assist, the overview), the whole
-    /// window (`Framing::Framed` and whole thumbs: Alt+Tab, the 3D switcher) or the still the
-    /// open and close animations take.
+    /// `path` is a well's client (`Framing::Client`), the whole window (`Framing::Framed` and whole
+    /// thumbs) or the still the open and close animations take.
     fn picture_centre(r: &mut GlesRenderer, s: &State, w: WindowId, path: &str, scale: f64) -> u32 {
         let x = s.win(w).unwrap();
         let (roots, rect) = match path {

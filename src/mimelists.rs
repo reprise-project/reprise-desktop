@@ -1,8 +1,7 @@
-//! The mime-apps lists and type tree a file's programs are looked up in. They lie under home,
-//! which may be a network mount that stopped answering, so they are read on a worker: the loop
-//! waits [`WAIT`] for a read and past it goes on with the last one, starting no other until it
-//! answers. The next lookup takes a read that answered late. A read that meets a broken mount
-//! ([`Defaults::try_read`]) leaves the last one standing too.
+//! The mime-apps lists and type tree a file's programs are looked up in. They lie under home, which
+//! may be a network mount that stopped answering, so a worker reads them: the loop waits [`WAIT`],
+//! then goes on with the last read and starts no other until that one answers. A read that meets a
+//! broken mount ([`Defaults::try_read`]) leaves the last one standing too.
 
 use std::sync::Arc;
 use std::sync::mpsc::TryRecvError;
@@ -14,8 +13,7 @@ use reprisexdg::worker::{Answer, Worker};
 
 use crate::compositor::State;
 
-/// The loop's wait for a read, as long as a program's file dialog waits for a listing. Tests wait
-/// as long as it takes.
+/// As long as a program's file dialog waits for a listing. Tests wait as long as it takes.
 const WAIT: Duration = if cfg!(test) {
     Duration::from_secs(60)
 } else {
@@ -47,17 +45,16 @@ impl Default for MimeLists {
 }
 
 impl MimeLists {
-    /// The lists as read now, or past the wait the last read; empty before any.
+    /// Past the wait the last read; empty before any.
     pub fn get(&mut self) -> Arc<Defaults> {
         self.get_from(Defaults::try_read)
     }
 
-    /// Whether a read of the lists has landed; until one has, [`MimeLists::get`] gives empty ones.
+    /// Until a read has landed, [`MimeLists::get`] gives empty lists.
     pub fn landed(&self) -> bool {
         self.landed
     }
 
-    /// [`MimeLists::get`] with `read` reading the lists.
     fn get_from(&mut self, read: fn() -> Option<Defaults>) -> Arc<Defaults> {
         if self.late.is_none() {
             #[cfg(not(test))]
@@ -78,8 +75,8 @@ impl MimeLists {
         self.last.clone()
     }
 
-    /// Takes the late read's answer once it came. A read that ended without one (its thread did
-    /// not start, or it panicked) is dropped, so the next lookup reads again.
+    /// A read that ended without an answer (its thread did not start, or it panicked) is dropped,
+    /// so the next lookup reads again.
     fn take_late(&mut self) {
         let Some(late) = &self.late else {
             return;
@@ -94,7 +91,7 @@ impl MimeLists {
         self.late = None;
     }
 
-    /// Takes a read's answer; a read that met a broken mount leaves the last one standing.
+    /// A read that met a broken mount leaves the last one standing.
     fn keep(&mut self, read: Option<Defaults>) {
         match read {
             Some(d) => (self.last, self.landed) = (Arc::new(d), true),
@@ -106,7 +103,6 @@ impl MimeLists {
 }
 
 impl State {
-    /// The default program for files of type `mime`, looked up in [`MimeLists::get`].
     pub(crate) fn default_program(&mut self, mime: &str) -> Option<AppEntry> {
         let lists = self.mime_lists.get();
         let i = lists.default_app(mime, &self.app_index)?;
@@ -121,8 +117,6 @@ mod tests {
     use super::*;
     use crate::harness::{HANG, in_child};
 
-    /// A read on a broken mount keeps the last read; one that panics, at once or past the wait,
-    /// is dropped, and the next lookup reads again.
     #[test]
     fn a_read_that_ends_without_an_answer_leaves_the_next_lookup_to_read() {
         fn answers() -> Option<Defaults> {
@@ -171,8 +165,7 @@ mod tests {
         );
     }
 
-    /// A late read whose answer has not come is kept, even while its worker is not stuck: the
-    /// worker counts a job done before it sends the answer.
+    /// Even while its worker is not stuck: the worker counts a job done before it sends the answer.
     #[test]
     fn a_late_read_is_kept_until_its_answer_comes() {
         let mut lists = MimeLists::default();
@@ -198,8 +191,7 @@ mod tests {
     }
 
     /// `mimeapps.list` turns into a FIFO, which blocks its reader as a file on a stopped network
-    /// mount does: a desktop icon's Open With rows come at once from the last read, and the lists
-    /// are read again once the file answers.
+    /// mount does.
     #[test]
     fn a_desktop_icons_open_with_waits_on_no_mime_apps_list() {
         if !in_child("mimelists::tests::a_desktop_icons_open_with_waits_on_no_mime_apps_list") {

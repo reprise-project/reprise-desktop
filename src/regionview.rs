@@ -1,13 +1,9 @@
-//! Shift+PrtSc's region select on the scene: `reprisekit`'s `regionselect`
-//! over every output, on top of the overlay layer. Its dim and border are
-//! solid scene rects, its size and mode tips a buffer each. While it is open
-//! it takes the pointer (`repoint`, `handle_button`, the wheel) and every key
-//! press (`keyroute`), and the pointer shows a crosshair. Tab steps through
-//! the windows shown when it opened, topmost first, and S through the
-//! screens. On release the overlay goes first, so the still `screenshot`
-//! renders is clean; in Record mode the pick starts a recording
-//! (`screenrecord`) instead. Opened for the Screenshot portal's Area target,
-//! the pick goes to its `reprise_area_pick_v1`.
+//! Shift+PrtSc's region select on the scene: `reprisekit`'s `regionselect` over every output, on
+//! top of the overlay layer. While it is open it takes the pointer (`repoint`, `handle_button`, the
+//! wheel) and every key press (`keyroute`). Tab steps through the windows shown when it opened,
+//! topmost first, and S through the screens. On release the overlay goes first, so the still
+//! `screenshot` renders is clean; in Record mode the pick starts a recording (`screenrecord`)
+//! instead. For the Screenshot portal's Area target, the pick goes to its `reprise_area_pick_v1`.
 
 use reprisekit::controls::form::CONSENT_ARM;
 use reprisekit::controls::regionselect::{self, BORDER, DIM, Event, RegionSelect};
@@ -39,7 +35,7 @@ pub struct RegionView {
     border: [RectId; 4],
     readout: BufferId,
     mode: BufferId,
-    /// The windows `model` lists, in its order.
+    /// As `model` lists them.
     windows: Vec<WindowId>,
     /// The portal's object that hears the pick, for an app's screenshot.
     asker: Option<RepriseAreaPickV1>,
@@ -54,7 +50,7 @@ impl RegionView {
             .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
     }
 
-    /// The app id of the app that asked for it, where the portal gave one.
+    /// As the portal gave it.
     pub(crate) fn asker_app(&self) -> Option<&str> {
         PickData::asker_of(self.asker.as_ref()?)
     }
@@ -71,15 +67,15 @@ impl RegionView {
     }
 }
 
-/// `argb` (premultiplied) as the scene's float colour.
+/// From premultiplied `argb`.
 fn rgba(argb: u32) -> [f32; 4] {
     let c = |shift: u32| ((argb >> shift) & 0xff) as f32 / 255.0;
     [c(16), c(8), c(0), c(24)]
 }
 
 impl State {
-    /// The bind: open the overlay, in Record mode for `record`. No-op while locked or already
-    /// open; Shift+PrtSc while a screenshot waits for its delay cancels that one instead.
+    /// No-op while locked or already open; Shift+PrtSc while a screenshot waits for its delay
+    /// cancels that one instead.
     pub fn open_region(&mut self, record: bool) {
         if self.panels.region.is_some() || self.desktop_locked() {
             return;
@@ -105,7 +101,7 @@ impl State {
         }
     }
 
-    /// The windows on screen and their frames, topmost first, less those the windows above hide.
+    /// Topmost first, less those the windows above hide.
     fn shown_frames(&self) -> Vec<(WindowId, Rect)> {
         let l = &self.layers;
         let area = crate::console::desk_box(self);
@@ -135,7 +131,7 @@ impl State {
         shown
     }
 
-    /// [`Self::open_region`] for a screenshot a program asked for over the bus.
+    /// For a screenshot asked for over the bus.
     pub fn open_region_for_program(&mut self) {
         let was_open = self.panels.region.is_some();
         self.open_region(false);
@@ -193,7 +189,7 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Close the overlay; a portal asking hears cancelled.
+    /// A portal asking hears cancelled.
     pub fn close_region(&mut self) {
         if let Some(a) = self.take_region().and_then(|v| v.asker) {
             a.cancelled();
@@ -242,8 +238,7 @@ impl State {
         self.apply_region(e);
     }
 
-    /// A key press while open, `mods` the `MOD_*` mask held: `RegionSelect::key`. An app's
-    /// overlay takes no pick until it is armed.
+    /// `mods` is the `MOD_*` mask held. An app's overlay takes no pick until it is armed.
     pub fn region_key(&mut self, sym: u32, mods: u32) {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
         let area = crate::console::desk_box(self);
@@ -304,8 +299,7 @@ impl State {
         self.repoint(self.pointer_location(), InputTime::now());
     }
 
-    /// The area a recording of `take` covers: the recorder takes a screen or an area of one, so a
-    /// window's is the place it has now.
+    /// The recorder takes a screen or an area of one, so a window's is the place it has now.
     fn recorded_area(&self, take: Take) -> Option<Rect> {
         match take {
             Take::Area(r) => Some(r),
@@ -395,8 +389,7 @@ impl State {
     }
 }
 
-/// The overlay as a reader sees it: a window over the screen of its tips naming the mode, its tips
-/// as labels.
+/// A window over the screen of the overlay's tips, naming the mode, with the tips as labels.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let v = state.panels.region.as_ref()?;

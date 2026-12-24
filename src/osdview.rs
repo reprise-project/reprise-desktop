@@ -1,11 +1,9 @@
-//! The on-screen panel of the media keys, the lock keys, the keyboard layout and the screen reader switch: one `reprisekit::controls::osd` box at
-//! the bottom centre of the desktop icons' output, showing a report or one
-//! line per display, replaced on every key and gone 1.5 s after the last. It fades in and out as
-//! a popup (`popupfade`); a key while it shows redraws it at the opacity it had reached. Its
-//! `layers.overlay` tree is tagged `SceneOwner::Osd`: the glass tree, then the buffer, which takes
-//! the pointer on the panel only (the shadow passes it through). A click removes the panel.
-//! Stays hidden while locked; the key still acted. Only a layout's name is told to a screen reader
-//! ([`access`]), which speaks the lock keys itself.
+//! The on-screen panel of the media keys, the lock keys, the keyboard layout and the screen reader
+//! switch: one `reprisekit::controls::osd` box at the bottom centre of the desktop icons' output,
+//! replaced on every key and gone [`HOLD`] after the last. A key while it fades redraws it at the
+//! opacity it had reached. The pointer hits the panel only (the shadow passes it through); a click
+//! removes it. It stays hidden while locked, though the key still acted. Only a layout's name is
+//! told to a screen reader ([`access`]), which speaks the lock keys itself.
 
 use std::time::Duration;
 
@@ -35,21 +33,20 @@ const GAP: i32 = 24;
 pub struct OsdView {
     panel: Option<Panel>,
     timer: Option<RegistrationToken>,
-    /// What the panel shows, None for no panel.
+    /// None for no panel.
     pub showing: Option<Shown>,
 }
 
-/// What the panel shows, kept to draw it again in place.
+/// Kept to draw the panel again in place.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shown {
     Report(Report),
     LockKey(LockKey, bool),
-    /// One line per display for the value, drawn again in place as it changes.
+    /// One line per display for the value.
     Lines(Value),
 }
 
 impl OsdView {
-    /// The keyboard layout's name, while the panel shows one.
     pub fn layout(&self) -> Option<&str> {
         match &self.showing {
             Some(Shown::Report(Report::Layout(name))) => Some(name),
@@ -258,7 +255,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     Some(tree)
 }
 
-/// Where a panel of `size` goes in `usable`: centred `GAP` above its bottom edge, top-left kept inside.
+/// Centred `GAP` above the bottom edge of `usable`, top-left kept inside.
 fn panel_origin(usable: Rect, size: (i32, i32)) -> (i32, i32) {
     let x = usable.x + (usable.width - size.0) / 2;
     let y = usable.bottom() - size.1 - GAP;
@@ -266,31 +263,30 @@ fn panel_origin(usable: Rect, size: (i32, i32)) -> (i32, i32) {
 }
 
 impl State {
-    /// Show (or replace) the panel for `r` and restart the hide timer.
     pub fn show_osd(&mut self, r: &Report) {
         self.show_panel(Shown::Report(r.clone()));
     }
 
-    /// Show (or replace) the panel of the lock key a key event turned, as `[osd]` asks.
+    /// As `[osd]` asks.
     pub fn show_lock_osd(&mut self, before: &ModifiersState, after: &ModifiersState) {
         if let Some((key, on)) = lock_change(before, after, self.config.osd) {
             self.show_panel(Shown::LockKey(key, on));
         }
     }
 
-    /// Show (or replace) one line per display for `value` and restart the hide timer.
+    /// One line per display.
     pub fn show_display_osd(&mut self, value: Value) {
         self.show_panel(Shown::Lines(value));
     }
 
-    /// Redraw the display lines in place, keeping the hide timer, while they show.
+    /// In place, keeping the hide timer.
     pub fn update_display_osd(&mut self) {
         if let Some(lines @ Shown::Lines(_)) = self.osd.showing.clone() {
             self.draw_panel(&lines, false);
         }
     }
 
-    /// Draw the shown panel again in place, keeping the hide timer.
+    /// In place, keeping the hide timer.
     pub fn redraw_osd(&mut self) {
         if let Some(shown) = self.osd.showing.clone() {
             self.draw_panel(&shown, false);
@@ -307,7 +303,7 @@ impl State {
         }
     }
 
-    /// Take the panel down while it shows a layout, whose switch was taken back.
+    /// The layout switch was taken back.
     pub fn hide_layout_osd(&mut self) {
         if self.osd.layout().is_some() {
             self.hide_osd();
@@ -347,15 +343,13 @@ impl State {
         self.show_canvas(canvas, size, restart_timer)
     }
 
-    /// The theme at the OSD output's scale, and the output's target.
     fn osd_theme(&self) -> Option<(reprisekit::theme::Theme, crate::raster::Target)> {
         let out = self.first_output()?;
         let target = self.target_at(Some(&out));
         Some((self.config.theme.scaled(target.scale()), target))
     }
 
-    /// Put `canvas` (a panel of `size` at scale 1) on the primary output in place of the last; false
-    /// under that output's side's lock, where the panel stays hidden.
+    /// `size` is at scale 1. False under the output's side's lock, where the panel stays hidden.
     fn show_canvas(&mut self, canvas: Canvas, size: (i32, i32), restart_timer: bool) -> bool {
         let Some(out) = self.first_output().filter(|o| !self.locked_on(o)) else {
             self.hide_osd();

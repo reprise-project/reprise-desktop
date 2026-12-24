@@ -42,11 +42,10 @@ pub(super) fn key_of(k: &DialogKey) -> Option<Key> {
     special.or_else(|| k.edit.clone().filter(|_| !tab).map(Key::Char))
 }
 
-/// The most characters See more results hands Explorer, well under an argument's size limit.
+/// Well under an argument's size limit.
 const SEE_MORE_CHARS: usize = 1024;
 
-/// See more results: Explorer searching Home for `query`, its control characters dropped (a NUL
-/// fails the exec) and cut to [`SEE_MORE_CHARS`].
+/// Control characters are dropped, as a NUL fails the exec.
 pub(super) fn see_more_argv(query: &str) -> [String; 4] {
     let text = query
         .chars()
@@ -114,8 +113,7 @@ impl State {
         }
     }
 
-    /// Text dropped on the search field becomes the query (`dialogdrop`); `true` when it went
-    /// in.
+    /// `true` when the query took the text.
     pub fn start_panel_dropped(&mut self, text: &str) -> bool {
         let mut took = false;
         self.start_panel_event(|m| {
@@ -154,7 +152,7 @@ impl State {
         self.start_panel_event(|m| m.pointer(spot));
     }
 
-    /// A reader moved the keyboard to `spot` (`StartPanel::focus_on`).
+    /// From a screen reader.
     pub fn start_panel_focus(&mut self, spot: Spot) {
         self.start_panel_event(|m| m.focus_on(spot));
     }
@@ -226,7 +224,6 @@ impl State {
         layout::hit(&layout::layout(&v.model), x, y)
     }
 
-    /// The program row whose jump-list arrow is under `(x, y)`, global coordinates.
     fn start_panel_arrow(&self, x: f64, y: f64) -> Option<usize> {
         let v = self.start_panel.as_ref()?;
         let (x, y) = v.local(x, y);
@@ -396,7 +393,6 @@ impl State {
         )
     }
 
-    /// The panel on the screen.
     pub(super) fn start_panel_rect(&self) -> Option<Rect> {
         let v = self.start_panel.as_ref()?;
         let r = layout::layout(&v.model).panel;

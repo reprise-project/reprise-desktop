@@ -1,8 +1,6 @@
-//! The session's link to reprise-login over `REPRISE_LOGIN_SOCKET`: Hello with the interface,
-//! the outputs it runs, Switch User; the daemon tells it the login screen's High Contrast switch.
-//! While the daemon is away it calls every 2 s, until `MAX_REFUSALS` in a row.
-//! Without the link, Switch User asks the display manager's seat at `XDG_SEAT_PATH` for its
-//! login screen, when the seat answers `CanSwitch` true.
+//! The session's link to reprise-login over `REPRISE_LOGIN_SOCKET`. While the daemon is away it
+//! calls every 2 s, until `MAX_REFUSALS` in a row. Without the link, Switch User asks the display
+//! manager's seat at `XDG_SEAT_PATH` for its login screen, when the seat answers `CanSwitch` true.
 
 use std::ffi::OsString;
 use std::io::{self, Read};
@@ -22,10 +20,9 @@ use crate::compositor::State;
 use crate::console::Side;
 use crate::lockview::Origin;
 
-/// The uid the daemon runs as.
 const ROOT: u32 = 0;
 const RETRY: Duration = Duration::from_secs(2);
-/// Links in a row the daemon refuses, as not one of its sessions, before the link stops calling.
+/// Refused in a row, as not one of the daemon's sessions, before the link stops calling.
 const MAX_REFUSALS: u32 = 5;
 
 pub struct LoginLink {
@@ -36,18 +33,18 @@ pub struct LoginLink {
     stream: Option<UnixStream>,
     watch: Option<RegistrationToken>,
     retry: Option<RegistrationToken>,
-    /// A refused server was logged at warn since the last link; later refusals log at debug.
+    /// Logged at warn since the last link; later refusals log at debug.
     refusal_warned: bool,
-    /// The daemon sent `Refused` on the current stream.
+    /// On the current stream.
     refused: bool,
-    /// Streams in a row the daemon refused.
+    /// Streams in a row.
     refusals: u32,
-    /// The worker started the session in the background (`repriselogin::BACKGROUND_ENV`).
+    /// By `repriselogin::BACKGROUND_ENV`.
     background: bool,
-    /// The outputs last sent on the current stream.
+    /// Last sent on the current stream.
     shown: Option<Vec<ShownOutput>>,
-    /// The login screen's High Contrast switch as the daemon last told it, kept while it is away;
-    /// `None` while it was never switched.
+    /// The login screen's switch as the daemon last told it, kept while it is away; `None` while
+    /// never switched.
     high_contrast: Option<bool>,
 }
 
@@ -68,7 +65,7 @@ impl LoginLink {
         }
     }
 
-    /// Counts the stream that just closed; whether to call again.
+    /// After a stream closed: whether to call again.
     fn closed(&mut self) -> bool {
         if std::mem::take(&mut self.refused) {
             self.refusals += 1;
@@ -78,7 +75,7 @@ impl LoginLink {
         self.refusals < MAX_REFUSALS
     }
 
-    /// A link over `stream`, with no uid check.
+    /// With no uid check.
     #[cfg(test)]
     pub fn from_stream(stream: UnixStream) -> LoginLink {
         LoginLink {
@@ -89,7 +86,6 @@ impl LoginLink {
     }
 }
 
-/// Link to the daemon when the session runs under reprise-login.
 pub fn setup(state: &mut State) {
     if let Some(path) = std::env::var_os(repriselogin::SOCKET_ENV) {
         setup_at(state, PathBuf::from(path));
@@ -117,14 +113,12 @@ pub fn connected(state: &State) -> bool {
     (state.login_link.as_ref()).is_some_and(|l| l.stream.is_some())
 }
 
-/// The login screen's High Contrast switch as the daemon last told it; `None` while it was never
-/// switched or no daemon told it.
+/// `None` while it was never switched or no daemon told it.
 pub fn login_high_contrast(state: &State) -> Option<bool> {
     state.login_link.as_ref().and_then(|l| l.high_contrast)
 }
 
-/// The display manager's seat Switch User asks for its login screen: `seat` (`XDG_SEAT_PATH`)
-/// unless `socket` (`REPRISE_LOGIN_SOCKET`) links the session to reprise-login.
+/// `XDG_SEAT_PATH`, unless `REPRISE_LOGIN_SOCKET` links the session to reprise-login.
 fn seat_path(socket: Option<OsString>, seat: Option<OsString>) -> Option<String> {
     if socket.is_some() {
         return None;
@@ -132,7 +126,6 @@ fn seat_path(socket: Option<OsString>, seat: Option<OsString>) -> Option<String>
     seat?.into_string().ok().filter(|p| !p.is_empty())
 }
 
-/// The display manager's seat for Switch User, from the session's environment.
 pub fn greeter_seat_path() -> Option<String> {
     seat_path(
         std::env::var_os(repriselogin::SOCKET_ENV),
@@ -140,31 +133,30 @@ pub fn greeter_seat_path() -> Option<String> {
     )
 }
 
-/// Whether a login screen can take the seat for Switch User: reprise-login's, or the display
-/// manager's.
+/// By reprise-login's login screen, or the display manager's.
 pub fn can_switch(state: &State) -> bool {
     connected(state) || state.power.greeter_switch
 }
 
-/// Whether `side`'s lock offers Switch User: only the computer's own, never a remote viewer's.
+/// Only on the computer's own lock, never a remote viewer's.
 pub fn offered(state: &State, side: Side) -> bool {
     side == Side::Console && can_switch(state)
 }
 
-/// Whether the desktop offers Switch User (Log Off, Start's options, the security page): not
-/// where Disconnect takes its place, so a remote never pulls the seat to the login screen.
+/// Whether the desktop offers Switch User: not where Disconnect takes its place, so a remote never
+/// pulls the seat to the login screen.
 pub fn desk_offers(state: &State) -> bool {
     can_switch(state) && !crate::console::disconnect_offered(state)
 }
 
-/// Whether a logind Unlock is refused: off the seat it comes from the daemon resuming the
-/// session, and without a link no daemon is resuming it.
+/// A logind Unlock off the seat comes from the daemon resuming the session; without a link no
+/// daemon is resuming it.
 pub fn refuses_unlock(state: &State) -> bool {
     state.login_link.is_some() && !connected(state) && state.lock.seat_away
 }
 
-/// A session reprise-login started on a VT nobody shows comes up locked: Ctrl+Alt+Fn at the
-/// computer must not show its desktop. `active` is the seat's state at start.
+/// A session started on a VT nobody shows comes up locked: Ctrl+Alt+Fn at the computer must not
+/// show its desktop. `active` is the seat's state at start.
 pub fn born(state: &mut State, active: bool) {
     let Some(link) = state.login_link.as_ref() else {
         return;
@@ -178,9 +170,8 @@ pub fn born(state: &mut State, active: bool) {
     crate::lockview::lock(state);
 }
 
-/// Lock the console with its screen hidden, then ask the daemon, or the display manager's seat,
-/// for the login screen. No-op with neither, and from the desktop where Disconnect takes its
-/// place: only the computer's own lock switches then.
+/// Locks the console with its screen hidden first. Where Disconnect takes its place, only the
+/// computer's own lock switches.
 pub fn switch_user(state: &mut State, origin: Origin) {
     let allowed = match origin {
         Origin::Console => can_switch(state),
@@ -200,8 +191,8 @@ pub fn switch_user(state: &mut State, origin: Origin) {
     }
 }
 
-/// logind reports the session `closing`: under reprise-login, its worker is gone and nothing
-/// will end the session's scope, so the compositor ends itself.
+/// On logind's `closing` under reprise-login: the worker is gone and nothing will end the session's
+/// scope, so the compositor ends itself.
 pub fn session_closing(state: &mut State) {
     if state.login_link.is_none() || crate::crash::is_ending() {
         return;
@@ -210,7 +201,7 @@ pub fn session_closing(state: &mut State) {
     crate::sessionend::quit(state);
 }
 
-/// The daemon's socket at `path`, refused unless the server runs as `server_uid`.
+/// Refused unless the server runs as `server_uid`.
 fn open(path: &Path, server_uid: u32) -> io::Result<UnixStream> {
     let stream = UnixStream::connect(path)?;
     let uid = sockopt::socket_peercred(&stream)?.uid.as_raw();
@@ -221,7 +212,7 @@ fn open(path: &Path, server_uid: u32) -> io::Result<UnixStream> {
     Ok(stream)
 }
 
-/// Call the daemon, or try again in `RETRY`.
+/// Tries again in `RETRY`.
 fn call(state: &mut State) {
     let Some(link) = state.login_link.as_mut() else {
         return;
@@ -268,7 +259,6 @@ fn retry(state: &mut State) {
     }
 }
 
-/// Watch the new stream for the daemon going, say hello, and offer Switch User.
 fn on_linked(state: &mut State) {
     let Some(link) = state.login_link.as_mut() else {
         return;
@@ -337,7 +327,7 @@ fn on_linked(state: &mut State) {
     }
 }
 
-/// `[appearance] interface` changed: the daemon's login screen follows the session's.
+/// The daemon's login screen follows the session's `[appearance] interface`.
 pub fn interface_changed(state: &mut State) {
     if connected(state) {
         let interface = crate::greeter::wire_interface(state.config.interface);
@@ -345,7 +335,7 @@ pub fn interface_changed(state: &mut State) {
     }
 }
 
-/// The layout changed: tell the daemon what each connector runs now, for its login screen.
+/// Tells the daemon what each connector runs now, for its login screen.
 pub fn outputs_changed(state: &mut State) {
     if !connected(state) {
         return;
@@ -366,7 +356,7 @@ pub fn outputs_changed(state: &mut State) {
     }
 }
 
-/// The connectors driven now, each with its mode, its scale rounded to quarters and its monitor.
+/// With the mode, the scale rounded to quarters and the monitor.
 fn shown_outputs(state: &State) -> Vec<ShownOutput> {
     let heads = crate::backend::heads(state);
     let outputs: Vec<_> = heads.iter().map(|h| &h.output).collect();
@@ -395,8 +385,8 @@ fn shown_outputs(state: &State) -> Vec<ShownOutput> {
         .collect()
 }
 
-/// Notes a `Refused` and the login screen's High Contrast switch among `bytes`, reading the
-/// lock's login picture again when the switch changes; a reply it does not know is skipped.
+/// Reads the lock's login picture again when the High Contrast switch changes; skips a reply it
+/// does not know.
 fn heard(state: &mut State, frames: &mut FrameReader, bytes: &[u8]) {
     if frames.push(bytes).is_err() {
         return;
@@ -419,11 +409,11 @@ fn heard(state: &mut State, frames: &mut FrameReader, bytes: &[u8]) {
 
 #[cfg(test)]
 thread_local! {
-    /// Whether the console was locked as each request went out.
+    /// As each request went out.
     static SENT_LOCKED: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Send `msg`; a failure drops the link. Whether it went.
+/// Whether it went; a failure drops the link.
 fn send(state: &mut State, msg: &SessionRequest) -> bool {
     #[cfg(test)]
     SENT_LOCKED.with_borrow_mut(|v| v.push(state.console_locked()));
@@ -441,8 +431,7 @@ fn send(state: &mut State, msg: &SessionRequest) -> bool {
     }
 }
 
-/// Reads what the daemon sent before the stream broke, so a `Refused` the watch has not read
-/// yet still counts.
+/// Reads what came before the stream broke: a `Refused` the watch has not read yet still counts.
 fn drain(state: &mut State) {
     let Some(stream) = state.login_link.as_mut().and_then(|l| l.stream.as_mut()) else {
         return;
@@ -454,8 +443,8 @@ fn drain(state: &mut State) {
     heard(state, &mut FrameReader::new(), &bytes);
 }
 
-/// The daemon went or dropped the session: forget the stream, take Switch User away, lock the
-/// console off the seat, ask logind whether the session is closing and call again.
+/// Takes Switch User away, locks the console off the seat, asks logind whether the session is
+/// closing and calls again.
 fn lost(state: &mut State) {
     let Some(link) = state.login_link.as_mut() else {
         return;
@@ -515,8 +504,8 @@ mod tests {
         read_msg(theirs).expect("a request")
     }
 
-    /// The daemon's end of the link closes. A child another test forks holds a copy of every fd
-    /// until it execs, so a drop alone can leave the socket open past the next loop turn.
+    /// A child another test forks holds a copy of every fd until it execs, so a drop alone can
+    /// leave the socket open past the next loop turn.
     fn hang_up(theirs: UnixStream) {
         theirs.shutdown(std::net::Shutdown::Both).unwrap();
     }
@@ -525,7 +514,7 @@ mod tests {
         SessionRequest::Hello { interface }
     }
 
-    /// A harness with one output and a link over a socket pair, its Hello read.
+    /// Over a socket pair, the Hello read.
     fn linked() -> (Harness, UnixStream) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -539,7 +528,7 @@ mod tests {
         offers_on(h, |s| s.run_action(&Action::LogOff, 0))
     }
 
-    /// Whether the Log Off panel `open` opens offers Switch User.
+    /// On the Log Off panel `open` opens.
     fn offers_on(h: &mut Harness, open: fn(&mut State)) -> bool {
         open(&mut h.state);
         let d = &h
@@ -893,7 +882,7 @@ mod tests {
         assert!(offers(&mut h));
     }
 
-    /// A harness with one output, no link, and a display manager seat that can switch.
+    /// With one output, no link and a seat that can switch.
     fn under_a_display_manager() -> Harness {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);

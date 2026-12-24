@@ -43,8 +43,7 @@ fn work_area(area: Rect, scale: f64) -> [u32; 4] {
 }
 
 impl State {
-    /// Writes each mapped X11 window's frame extents, the primary output's work area and which
-    /// output is primary where they differ from what X was last told; whether any did.
+    /// Writes what differs from what X was last told; whether anything did.
     pub fn refresh_x11_frames(&mut self) -> bool {
         if self.xwayland.helper.is_none() {
             return false;

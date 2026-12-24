@@ -1,20 +1,11 @@
-//! The magnifier and the colour filter: an output's picture zoomed 1x to 8x in half steps,
-//! drawn through `[accessibility] color_filter`.
+//! The magnifier and the colour filter: an output's picture zoomed 1x to 8x in half steps, drawn
+//! through `[accessibility] color_filter`.
 //!
-//! The pointer stays in layout space, so hit testing, focus and drags do not know about the
-//! zoom. Relative motion on a zoomed output is divided by the level, and the cursor is drawn at
-//! normal size at the pointer's layout point (`Zoom::on_screen`).
-//!
-//! The view push-pans with the pointer; under `magnifier_follow = "pointer+focus"` it also pans
-//! smoothly to the caret or focus (`State::magnifier_focus`), and the pointer wins whenever it
-//! moves (`track`). While zoomed that way Reprise's programs report their focused control over
-//! `reprise_focus_v1` (`focusproto`).
-//!
-//! A zoomed or filtered output renders its scene, without the pointer, into an output-sized
-//! texture (`offscreen::Target`) with its own damage tracker, then shows the view's part of it
-//! stretched across the output through the filter (`reprisefx::ColorElement`), with the
-//! unfiltered pointer over it. The capture protocols and Print Screen build their own elements
-//! and stay unzoomed and unfiltered. At 1x with no filter no texture exists.
+//! The pointer stays in layout space, so hit testing, focus and drags do not know about the zoom. A
+//! zoomed or filtered output renders its scene, without the pointer, into an `offscreen::Target`
+//! with its own damage tracker, then shows the view's part of it through the filter, with the
+//! unfiltered pointer over it. The capture protocols and Print Screen build their own elements and
+//! stay unzoomed and unfiltered. At 1x with no filter no texture exists.
 
 use std::time::{Duration, Instant};
 
@@ -40,29 +31,29 @@ pub enum ZoomStep {
     In,
     Out,
     Reset,
-    /// Off when zoomed, else [`TOGGLE_HALVES`].
+    /// Off when zoomed.
     Toggle,
 }
 
-/// Levels in half steps: 2 is 1x, 16 is 8x.
+/// In half steps: 2 is 1x, 16 is 8x.
 const MIN_HALVES: u32 = 2;
 const MAX_HALVES: u32 = 16;
-/// The level [`ZoomStep::Toggle`] turns the zoom on at: 2x.
+/// 2x.
 const TOGGLE_HALVES: u32 = 4;
 
-/// Frames of the zoomed texture's damage kept; an older buffer is drawn whole.
+/// In frames; an older buffer is drawn whole.
 const DAMAGE_KEPT: usize = 8;
 
 const PAN: Duration = Duration::from_millis(180);
 
-/// After the zoom turns on, how long a newly appearing caret or focus (the text input entered
-/// for it) counts as where things are, not as a move to follow.
+/// After the zoom turns on: a caret or focus that appears this soon counts as where things are, not
+/// as a move to follow.
 const SETTLE: Duration = Duration::from_millis(500);
 
 pub type Area = (f64, f64, f64, f64);
 
-/// One output's zoom: the level and the view's top-left in output-local logical pixels. The
-/// view is the output's size divided by the level.
+/// The view's top-left, in output-local logical pixels. The view is the output's size divided by
+/// the level.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Zoom {
     halves: u32,
@@ -103,7 +94,7 @@ impl Zoom {
         (self.x + s.0 / self.level(), self.y + s.1 / self.level())
     }
 
-    /// The zoom after `step`, the pointer's point `p` staying where the screen shows it.
+    /// The pointer's point `p` stays where the screen shows it.
     pub fn step(&self, step: ZoomStep, p: (f64, f64), size: (f64, f64)) -> Zoom {
         let halves = match step {
             ZoomStep::In => (self.halves + 1).min(MAX_HALVES),
@@ -123,8 +114,8 @@ impl Zoom {
         .clamped(size)
     }
 
-    /// Push panning: the view moves just far enough to hold `p`. Its last screen pixel is the
-    /// far edge, so the cursor pushing right or down still shows.
+    /// Push panning: just far enough to hold `p`. The view's last screen pixel is the far edge, so
+    /// the cursor pushing right or down still shows.
     pub fn follow(&self, p: (f64, f64), size: (f64, f64)) -> Zoom {
         let (w, h) = self.view_size(size);
         let (w, h) = (w - 1.0 / self.level(), h - 1.0 / self.level());
@@ -145,9 +136,8 @@ impl Zoom {
         .clamped(size)
     }
 
-    /// The view moved just far enough to hold `r` an eighth of the view in from the edges.
-    /// Along an axis where `r` is longer than that room, a view within `r` stays, else it lines
-    /// up with `r`'s start.
+    /// Just far enough to hold `r` an eighth of the view in from the edges. Along an axis where `r`
+    /// is longer than that room, a view within `r` stays, else it lines up with `r`'s start.
     pub fn hold(&self, r: Area, size: (f64, f64)) -> Zoom {
         let (w, h) = self.view_size(size);
         let axis = |v: f64, len: f64, a: f64, alen: f64| {
@@ -183,7 +173,7 @@ impl Zoom {
         }
     }
 
-    /// The view as a source rectangle in a texture of the output at `scale`.
+    /// In a texture of the output at `scale`.
     fn source(&self, size: (f64, f64), scale: f64) -> Rectangle<f64, Logical> {
         let (w, h) = self.view_size(size);
         Rectangle::new(
@@ -201,7 +191,7 @@ struct Pan {
 }
 
 impl Pan {
-    /// Where a pan that `takes` this long is at `now`, and whether it is done.
+    /// The point at `now`, and whether the pan is done.
     fn at(&self, now: Instant, takes: Duration) -> ((f64, f64), bool) {
         let gone = now.saturating_duration_since(self.started);
         if gone >= takes {
@@ -237,9 +227,9 @@ impl Track {
     }
 }
 
-/// One frame's view at `now`: a moved `pointer` (None off the output) pushes the view and stops
-/// any pan; otherwise a moved `focus` starts a pan of `pan`, read each frame so zero lands one
-/// under way. A focus counts once it moves, or when it shows up after the zoom settled (`SETTLE`).
+/// A moved `pointer` (None off the output) pushes the view and stops any pan, else a moved `focus`
+/// starts one. `pan` is read each frame, so zero lands one under way. A focus that shows up counts
+/// only after `SETTLE`.
 fn track(
     zoom: Zoom,
     t: &mut Track,
@@ -281,14 +271,12 @@ fn track(
     zoom
 }
 
-/// Every output's zoom and frame texture, and the filter program.
 #[derive(Default)]
 pub struct Magnifier {
     outputs: Vec<OutputZoom>,
-    /// The colour map program (also greys a Welcome panel's stills), compiled on first use;
-    /// Some(None) if it failed.
+    /// Also greys a Welcome panel's stills. Compiled on first use; Some(None) if it failed.
     color: Option<Option<reprisefx::ColorFx>>,
-    /// The filter `color-filter` turns back on.
+    /// What `color-filter` turns back on.
     last_filter: Option<Filter>,
     /// `[effects] reduce_motion`: the view jumps instead of panning.
     pub still: bool,
@@ -304,13 +292,13 @@ struct OutputZoom {
 
 struct Frame {
     target: Target,
-    /// The screen element, kept across frames for its damage; a new filter takes a new one.
+    /// Kept across frames for its damage; a new filter takes a new one.
     id: Id,
     size: Size<i32, Physical>,
     scale: f64,
     clear: Color32F,
     damage: DamageBag<i32, Buffer>,
-    /// The view the screen showed last; another one is drawn whole.
+    /// What the screen showed last; another view is drawn whole.
     shown: Option<Zoom>,
     filter: Option<Matrix>,
 }
@@ -367,8 +355,7 @@ pub fn filter_matrix(a: &crate::config::AccessibilityConfig) -> Option<Matrix> {
 }
 
 impl State {
-    /// Start's Magnifier entry: every zoomed screen goes back to 1x, else the screen under the
-    /// pointer zooms to 2x.
+    /// Start's Magnifier entry: with any screen zoomed, every one goes back to 1x.
     pub fn toggle_magnifier(&mut self) {
         if !self.magnifier.any_zoomed() {
             return self.zoom(ZoomStep::Toggle);
@@ -446,8 +433,7 @@ impl State {
         crate::focusproto::sync(self, zoomed);
     }
 
-    /// Turn the colour filter off, or back on to the last one (Grayscale when none); live and
-    /// in config.toml.
+    /// Back on to the last one (Grayscale when none); live and in config.toml.
     pub fn toggle_color_filter(&mut self) {
         let a = &mut self.config.accessibility;
         let next = if a.color_filter == Filter::None {
@@ -470,8 +456,7 @@ impl State {
         self.redraw_all();
     }
 
-    /// A relative motion of `delta` as layout motion: divided by the level of a zoomed output
-    /// under the pointer.
+    /// Divided by the level of a zoomed output under the pointer.
     pub fn zoom_motion(&self, delta: Point<f64, Logical>) -> Point<f64, Logical> {
         let pointer = self.pointer_location();
         match self.zoomed_at(pointer) {
@@ -480,8 +465,7 @@ impl State {
         }
     }
 
-    /// An absolute device's point `pos` as a screen point: on a zoomed output, the layout point
-    /// the zoom shows there.
+    /// On a zoomed output, the layout point the zoom shows at `pos`.
     pub fn zoom_absolute(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
         match self.zoomed_at(pos) {
             Some((geo, zoom)) => {
@@ -500,10 +484,9 @@ impl State {
         })
     }
 
-    /// What a zoomed `output`'s view holds when the keyboard moves it, output-local: the
-    /// focused control of Reprise's own surface, else the client's text caret, else the focused
-    /// control the client reported (`focusproto`), else the focused window. None unless
-    /// following focus, or when it is on another output.
+    /// Output-local: the focused control of Reprise's own surface, else the client's text caret,
+    /// else the focused control the client reported (`focusproto`), else the focused window. None
+    /// unless following focus, or when it is on another output.
     pub fn magnifier_focus(&self, output: &Output) -> Option<Area> {
         if !self.config.accessibility.magnifier_follow.focus() || !self.magnifier.zooms(output) {
             return None;
@@ -530,10 +513,8 @@ impl State {
     }
 }
 
-/// `output`'s elements for its next frame: `render::output_elements` at 1x with no `filter`;
-/// otherwise the pointer over the view's part of the unzoomed picture drawn through `filter`
-/// (`clear` where nothing covers it). A zoomed view first follows the pointer and `focus`
-/// (`track`).
+/// At 1x with no `filter` just `render::output_elements`; otherwise the pointer over the view's
+/// part of the unzoomed picture (`clear` where nothing covers it).
 pub fn output_elements(
     magnifier: &mut Magnifier,
     renderer: &mut GlesRenderer,
@@ -655,7 +636,7 @@ pub fn output_elements(
             .add([Rectangle::from_size((px.w, px.h).into())]);
     }
     if frame.filter != filter {
-        // Another map: a new element, drawn whole.
+        // A new element is drawn whole.
         frame.filter = filter;
         frame.id = Id::new();
     }
@@ -692,8 +673,8 @@ pub fn output_elements(
     out
 }
 
-/// The texture's `source` part stretched across an output `size` logical pixels large, opaque,
-/// with the texture's `damage`.
+/// The texture's `source` part stretched across `size` logical pixels, opaque, with the texture's
+/// `damage`.
 fn screen_element(
     renderer: &GlesRenderer,
     texture: &GlesTexture,
@@ -944,7 +925,6 @@ mod tests {
         let caret = |x| Some((x, 300.0, 2.0, 16.0));
         z = track(z, &mut t, ptr, caret(600.0), SIZE, t0, PAN);
         assert_eq!((z.x, z.y), (400.0, 200.0), "the pointer was first seen");
-        // The caret moves out of view to the right: a pan starts.
         let t1 = t0 + SETTLE;
         z = track(z, &mut t, ptr, caret(950.0), SIZE, t1, PAN);
         assert!(t.pan.is_some());
@@ -954,10 +934,8 @@ mod tests {
         z = track(z, &mut t, ptr, caret(950.0), SIZE, t1 + PAN, PAN);
         assert_eq!(z.x, 532.0, "the caret 60 in from the right edge");
         assert!(t.pan.is_none());
-        // The caret stays: the still pointer does not pull the view back.
         z = track(z, &mut t, ptr, caret(950.0), SIZE, t1 + PAN * 2, PAN);
         assert_eq!(z.x, 532.0);
-        // The caret moves away again, and the pointer moves at once.
         z = track(
             z,
             &mut t,
@@ -989,11 +967,10 @@ mod tests {
         let t1 = t0 + SETTLE;
         z = track(z, &mut t, ptr, caret(950.0), SIZE, t1, PAN);
         let first = t.pan.unwrap();
-        // A Backspace lands a quarter into the pan; its caret fits the
-        // view the pan ends at.
+        // A quarter into the pan, a caret that fits the view the pan ends at.
         z = track(z, &mut t, ptr, caret(940.0), SIZE, t1 + PAN / 4, PAN);
         assert_eq!(t.pan, Some(first), "the same pan");
-        // One past it extends the pan from where the view is.
+        // One past it.
         track(z, &mut t, ptr, caret(1100.0), SIZE, t1 + PAN / 2, PAN);
         let next = t.pan.unwrap();
         assert_eq!(next.to.0, 682.0);
@@ -1059,9 +1036,8 @@ mod tests {
         picture
             .render(&mut r, &[solid((0, 0), red), solid((4, 0), blue)])
             .unwrap();
-        // At 2x the screen shows half the picture's width: from x 0 the
-        // red half fills it, from x 4 the blue one. The one column next to
-        // the far edge of the view blends with the other half.
+        // At 2x the screen shows half the picture's width. The one column next to the far edge of
+        // the view blends with the other half.
         let mut damage = DamageBag::new(DAMAGE_KEPT);
         damage.add([Rectangle::from_size((8, 4).into())]);
         let mut screen_at = |x: f64| {
@@ -1088,8 +1064,6 @@ mod tests {
         }
     }
 
-    /// Each filter's shader gives what its matrix gives on the CPU, within
-    /// a level of rounding, over a picture of pure and mixed colours.
     #[test]
     fn the_filtered_screen_is_the_picture_through_the_matrix() {
         let Some(mut r) = renderer() else {

@@ -518,7 +518,7 @@ fn closed_glass_leaves_the_placed_list_with_blur_frames_off() {
     assert_eq!(ctx.nodes.borrow().len(), 0);
 }
 
-/// A wallpaper-like node that counts the walks asking for its elements.
+/// Counts the walks asking for its elements.
 struct Counted(Rc<Cell<u32>>);
 
 impl CustomNode<GlesRenderer> for Counted {
@@ -565,7 +565,7 @@ fn the_outputs_backdrop_walks_the_scene_once_for_pieces_apart() {
     assert_eq!(walks.get(), 1);
 }
 
-/// A solid element that captures the frame beneath it, as glass without a source does.
+/// Captures the frame beneath it, as glass without a source does.
 struct Capturing(smithay::backend::renderer::element::solid::SolidColorRenderElement);
 
 impl Element for Capturing {
@@ -609,7 +609,6 @@ impl RenderElement<GlesRenderer> for Capturing {
     }
 }
 
-/// A 20x20 node in the backdrop drawing one [`Capturing`] element.
 struct CaptureNode(Id);
 
 impl CustomNode<GlesRenderer> for CaptureNode {
@@ -691,8 +690,7 @@ fn test_output_of(w: i32, h: i32) -> Output {
     o
 }
 
-/// A window at `at` whose left-out chrome holds a `size` sheet of glass, over a black rect of
-/// `under` when given (glass on screen covers it).
+/// `under`: the size of a black rect beneath the glass.
 fn glass_window(
     scene: &mut DeskScene,
     ctx: &Rc<GlassCtx>,
@@ -713,7 +711,7 @@ fn glass_window(
     (window, glass)
 }
 
-/// The red channel of `points` on a 320x200 output after one frame of `scene`.
+/// Of `points`, on a 320x200 output after one frame.
 fn red_at(
     renderer: &mut GlesRenderer,
     ctx: &GlassCtx,
@@ -790,8 +788,8 @@ fn glass_over_other_glass_shows_that_glass_and_not_what_it_covers() {
     }
 }
 
-/// How many pieces of glass draw from a backdrop of their own with a 320x30 bar at the bottom
-/// of a 320x200 output and, above the bar, a window whose frame ends at the bar's top edge.
+/// How many pieces of glass draw from a backdrop of their own beside a 320x30 bar at the bottom of
+/// a 320x200 output, with a window whose frame ends at the bar's top edge.
 fn own_beside_a_bar(maximized: bool) -> usize {
     let ctx = GlassCtx::new();
     let mut scene = DeskScene::new();
@@ -1131,7 +1129,7 @@ fn a_change_away_from_glass_is_blurred_once_glass_reads_it() {
     );
 }
 
-/// The red channel of the output backdrop's texel at output pixel `at`.
+/// At output pixel `at`.
 fn backdrop_red(renderer: &mut GlesRenderer, ctx: &GlassCtx, at: (i32, i32)) -> u32 {
     use smithay::backend::renderer::{ExportMem, Texture};
     let mut t = ctx.backdrops.borrow()["test"].texture.clone();
@@ -1227,8 +1225,8 @@ fn the_outputs_backdrop_draws_only_what_its_glass_reads() {
     );
 }
 
-/// Paints the output backdrop's texel at output pixel `at` black, as no draw of a white scene
-/// would: it stays black until an update draws that texel again.
+/// Paints the texel at output pixel `at` black, which no draw of a white scene would: it stays
+/// black until an update draws it again.
 fn mark_backdrop(renderer: &mut GlesRenderer, ctx: &GlassCtx, at: (i32, i32)) {
     use smithay::backend::renderer::{Renderer, Texture};
     let mut t = ctx.backdrops.borrow()["test"].texture.clone();
@@ -1639,19 +1637,17 @@ fn a_private_backdrop_outlives_its_use_for_a_while_without_being_drawn_from() {
     );
 }
 
-/// What `glass_over_glass_draws_each_frame_as_a_fresh_start_would` lays out: a lower window with a
-/// caption and a sheet of glass, an upper window with glass, over a desktop with a stripe.
 #[derive(Clone, Copy)]
 struct Layout {
     stripe: [f32; 4],
-    /// Over the bare clear colour right of the desktop.
+    /// Over the bare clear colour.
     patch: (i32, i32),
     lower: (i32, i32),
     upper: (i32, i32),
     upper_size: (i32, i32),
     lower_on_top: bool,
     material: Material,
-    /// Seconds the live run's clock has gone on past its start.
+    /// Seconds on the live run's clock.
     idle: u64,
 }
 
@@ -1964,8 +1960,8 @@ fn what_lies_in_the_overlay_layer_does_not_blur_into_glass_beneath_it() {
     );
 }
 
-/// The red channel just left of a black|white edge under a sheet of glass in a tree at
-/// `opacity`, over another window's glass when `over_glass`, and how much glass the frame drew.
+/// The red channel just left of a black|white edge under glass at `opacity`, and how much glass the
+/// frame drew.
 fn faded_edge(material: Material, opacity: f32, over_glass: bool) -> Option<(u32, usize)> {
     let mut renderer = reprisefx::headless::renderer().ok()?;
     let ctx = GlassCtx::new();
@@ -2035,7 +2031,7 @@ fn only_a_coarse_frame_that_holds_nothing_trails() {
     );
 }
 
-/// White under a 120x80 sheet of glass at (20, 20), with a black spot at (40, 40) left hidden.
+/// White under a 120x80 sheet of glass at (20, 20), with a hidden black spot at (40, 40).
 fn spot_under_glass(ctx: &Rc<GlassCtx>) -> (DeskScene, TreeId, TreeId, Backdrop) {
     let mut scene = DeskScene::new();
     let root = scene.root();
@@ -2050,8 +2046,7 @@ fn spot_under_glass(ctx: &Rc<GlassCtx>) -> (DeskScene, TreeId, TreeId, Backdrop)
     (scene, spot, window, glass)
 }
 
-/// What one screen frame did: the red channel of the points asked for, whether it showed the last
-/// pictures (`trails`) and whether the update after it changed them.
+/// `late`: it showed the last pictures (`trails`); `changed`: the update after it changed them.
 struct Screen {
     red: Vec<u32>,
     late: bool,
@@ -2065,8 +2060,6 @@ fn trail_settings() -> Settings {
     }
 }
 
-/// One screen frame of `scene` on `output` as the backend draws it at `quality`, the dragged
-/// window on it.
 fn screen_frame(
     renderer: &mut GlesRenderer,
     ctx: &GlassCtx,
@@ -2078,7 +2071,7 @@ fn screen_frame(
     screen_frame_dragging(renderer, ctx, scene, output, quality, points, true)
 }
 
-/// As `screen_frame`, `dragged` saying whether the dragged window shows on `output`.
+/// As the backend draws it; `dragged`: the dragged window shows on `output`.
 fn screen_frame_dragging(
     renderer: &mut GlesRenderer,
     ctx: &GlassCtx,
@@ -2235,7 +2228,6 @@ fn the_frame_after_a_drag_draws_fresh_glass() {
     assert_eq!(ended.red, fresh.red, "as a first frame of the same scene");
 }
 
-/// The texture and size of each private backdrop on the test output.
 fn private_textures(ctx: &GlassCtx) -> Vec<(u32, Size<i32, Physical>)> {
     let beneath = ctx.beneath.borrow();
     let mut out: Vec<_> = (beneath.values())
@@ -2360,7 +2352,7 @@ fn a_coarse_pass_draws_the_backdrop_a_lead_past_what_its_glass_reads() {
     );
 }
 
-/// A capture's backdrop update of `output` during a drag, as `capture::render_scene_into` makes it.
+/// During a drag, as `capture::render_scene_into` makes it.
 fn capture_update(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene, output: &Output) {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let hold = ctx.capture_hold(output);
@@ -2402,7 +2394,7 @@ fn a_capture_between_trailing_frames_of_a_still_drag_changes_no_picture() {
     );
 }
 
-/// A 320x200 output named `name` with its left edge at `x`.
+/// 320x200, with its left edge at `x`.
 fn test_output_at(name: &str, x: i32) -> Output {
     let o = Output::new(
         name.into(),
@@ -2427,8 +2419,8 @@ fn test_output_at(name: &str, x: i32) -> Output {
     o
 }
 
-/// Outputs A and B side by side over white, a 120x80 sheet of glass at (20, 20) of each, a black
-/// 300x100 box at (0, 100) for a drag to move, and a hidden black spot under B's sheet.
+/// A and B side by side over white, a 120x80 sheet of glass at (20, 20) of each, a black 300x100
+/// box at (0, 100) to drag, and a hidden black spot under B's sheet.
 fn two_outputs(ctx: &Rc<GlassCtx>) -> (DeskScene, [Output; 2], TreeId, TreeId, [Backdrop; 2]) {
     let mut scene = DeskScene::new();
     let outputs = [test_output_at("A", 0), test_output_at("B", 320)];
@@ -2451,7 +2443,6 @@ fn two_outputs(ctx: &Rc<GlassCtx>) -> (DeskScene, [Output; 2], TreeId, TreeId, [
     (scene, outputs, dragged, spot, glass)
 }
 
-/// One screen frame on `output` with `dragged` the tree a drag moves.
 fn drag_frame(
     renderer: &mut GlesRenderer,
     ctx: &GlassCtx,
@@ -2698,7 +2689,7 @@ fn a_layer_surfaces_ring_of_glass_shows_the_backdrop_and_its_hole_shows_the_surf
     assert!(hole < 30, "the hole shows the black surface: {hole}");
 }
 
-/// A screen frame, blur unheld, that only `under` asked for.
+/// With the blur unheld, asked for by `under` alone.
 fn asked_frame(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene, under: Under) {
     let output = test_output_of(320, 200);
     let settings = Settings {
@@ -2735,7 +2726,6 @@ fn a_commit_no_glass_reads_leaves_the_backdrop_and_one_in_a_glass_or_its_margin_
     let windows = scene.tree_create(root);
     let _glass = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
-    // The spot stands in for the pixels a program's commit changed.
     scene.set_enabled(spot, true);
     asked_frame(&mut renderer, &ctx, &scene, drew(250, 150, 60, 40, None));
     assert!(
@@ -2755,10 +2745,10 @@ fn a_commit_no_glass_reads_leaves_the_backdrop_and_one_in_a_glass_or_its_margin_
     );
 }
 
-/// The client of [`holed_window`]'s glass, window-local.
+/// Window-local, in the glass of [`holed_window`].
 const CLIENT: Rect = Rect::new(10, 30, 160, 100);
 
-/// A window at `at` whose left-out chrome holds a 180x140 frame of glass around `client`.
+/// Its left-out chrome holds a 180x140 frame of glass around `client`.
 fn holed_window(
     scene: &mut DeskScene,
     ctx: &Rc<GlassCtx>,
@@ -2922,7 +2912,7 @@ fn a_held_frame_owes_a_windows_own_glass_only_what_it_draws_outside_its_client()
     assert!(ctx.owes(&output), "drawing past its client owes its glass");
 }
 
-/// A screen frame that holds the blur, asked for by `under` alone.
+/// Asked for by `under` alone.
 fn held_frame(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene, under: Under) {
     let output = test_output_of(320, 200);
     let settings = Settings {
@@ -2937,16 +2927,16 @@ fn held_frame(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene, un
 /// How a held frame left the glass window of [`commit_frame_after`].
 #[derive(Clone, Copy)]
 enum Left {
-    /// Another window drew under it: the blur waits (`skipped`).
+    /// Another window drew under it.
     Skipped,
-    /// The window drew under its own glass: it owes that glass a catch-up (`owed`).
+    /// The window drew under its own glass.
     Owed,
-    /// As `Owed`, and the catch-up was asked for (`take_owed`).
+    /// As `Owed`, and `take_owed` ran.
     CatchingUp,
 }
 
-/// Whether a commit-only frame far from every glass, after a held frame `left` a change under a
-/// glass window unblurred, draws the backdrop under that glass again.
+/// Whether a commit far from every glass draws the backdrop again after a held frame `left` a
+/// change unblurred.
 fn commit_frame_after(left: Left) -> Option<bool> {
     let Ok(mut renderer) = reprisefx::headless::renderer() else {
         reprisekit::pins::skipped("no renderer");
@@ -3054,14 +3044,14 @@ fn a_drag_that_stops_leaves_no_glass_waiting_for_a_blur() {
     );
 }
 
-/// The bytes of the private backdrops: each is three textures of its size at the full blur.
+/// Each is three textures of its size at the full blur.
 fn private_bytes(ctx: &GlassCtx) -> i64 {
     (private_textures(ctx).iter())
         .map(|(_, s)| 3 * 4 * i64::from(s.w) * i64::from(s.h))
         .sum()
 }
 
-/// The pixels of one screen frame of `scene` drawn with `hold`, `under` having asked for it.
+/// `asked`: the frame's hold, and what asked for it.
 fn screen_pixels(
     renderer: &mut GlesRenderer,
     ctx: &GlassCtx,
@@ -3109,8 +3099,8 @@ fn screen_elements(
 
 const NOW: (Hold, Under) = (Hold::No, Under::Anywhere);
 
-/// Ten windows of glass that overlap over a striped desktop, a bar of glass over them at the
-/// output's foot, and an opaque window over their middle that hides them all, off at first.
+/// Ten overlapping windows of glass over a striped desktop, a bar of glass at the output's foot,
+/// and an opaque window that hides them all, off at first.
 struct Heap {
     ctx: Rc<GlassCtx>,
     scene: DeskScene,
@@ -3194,8 +3184,7 @@ fn a_window_moved_off_glass_shows_that_glass_as_a_first_frame_does() {
     let r = &mut renderer;
     let mut h = heap(true, (0, 0));
     screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
-    // A step may uncover a strip of every window, of some and of none, in a frame that blurs or
-    // one that holds the last blur.
+    // A step may uncover a strip of every window, of some or of none.
     let commit = Under::Within(Drawn {
         r: Rectangle::new((900, 0).into(), (4, 4).into()),
         window: None,
@@ -3236,7 +3225,7 @@ fn glass_hidden_and_uncovered_between_two_blurs_shows_its_own_backdrop() {
     assert!(back == open);
 }
 
-/// The pixels of a frame that copies the output of `h`.
+/// Of a frame that copies the output.
 fn copied_pixels(renderer: &mut GlesRenderer, h: &Heap) -> Vec<u32> {
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let (ctx, scene, output) = (&h.ctx, &h.scene, &h.output);
@@ -3408,7 +3397,7 @@ fn a_strip_is_the_feeds_bounds_on_a_grid_and_only_where_it_halves_a_large_output
     assert_eq!(of(&[], (1920, 1080), 2), None, "no glass");
 }
 
-/// A striped desktop with a bar of glass at the output's foot and a glass window, hidden at first.
+/// A striped desktop, a bar of glass at the output's foot, and a glass window hidden at first.
 struct Desk {
     ctx: Rc<GlassCtx>,
     scene: DeskScene,
@@ -3461,7 +3450,7 @@ impl Desk {
         Rectangle::from_size(self.output.current_mode().unwrap().size)
     }
 
-    /// The area held after a frame `secs` later than the last.
+    /// In a frame `secs` later than the last.
     fn area_after(&self, renderer: &mut GlesRenderer, secs: u64) -> Rectangle<i32, Physical> {
         let now = self.ctx.clock.get().unwrap() + Duration::from_secs(secs);
         self.ctx.clock.set(Some(now));
@@ -3513,7 +3502,7 @@ fn the_backdrop_holds_the_bars_strip_grows_for_a_window_and_shrinks_later_with_n
     for (size, scale) in [((1920, 1080), 1), ((1440, 810), 2)] {
         for settings in [Settings::default(), onyx] {
             let [mut fitted, mut whole] = [desk(size, scale), desk(size, scale)];
-            // The other desk's backdrop is made whole and never settles.
+            // Made whole, and never settles.
             whole.scene.set_enabled(whole.window, true);
             screen_pixels_in(
                 &mut renderer,

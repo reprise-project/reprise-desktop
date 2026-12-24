@@ -1,13 +1,12 @@
-//! The DRM backend: a libseat session, GPUs via udev (`devices`), one KMS output per
-//! connected connector with hotplug, a GLES renderer and libinput. One GPU (`[display] gpu`,
-//! else the seat's primary) renders and drives monitors; under `[display] all_gpus` the
-//! others are opened too and their connectors scanned and parked. A frame is drawn only when asked for (`schedule`), at
-//! most one per vblank. Which connectors are driven (`Backend::surfaces`) or parked
-//! (`Backend::parked`) is `output`'s call; the backend only enables, disables, changes mode
-//! (`set_mode`) or VRR (`set_vrr`). No leases, no multi-GPU copies. Each driven head owns its
-//! `DrmCompositor`; a modeset is never committed outside an output's own frame. Main renders;
-//! each output's commit thread (`commit`) runs its KMS commits, all but a cursor-only flip,
-//! and drops its compositor.
+//! The DRM backend: a libseat session, GPUs via udev (`devices`), one KMS output per connected
+//! connector with hotplug, a GLES renderer and libinput. One GPU (`[display] gpu`, else the seat's
+//! primary) renders and drives monitors; the connectors of the others (`[display] all_gpus`) are
+//! scanned and parked. No leases, no multi-GPU copies.
+//!
+//! A frame is drawn only when asked for (`schedule`), at most one per vblank. `output` decides
+//! which connectors are driven or parked. Main renders; each output's commit thread (`commit`) runs
+//! its KMS commits, all but a cursor-only flip. A modeset is never committed outside an output's
+//! own frame.
 
 mod commit;
 mod devices;
@@ -116,15 +115,13 @@ pub struct Backend {
     pub session: LibSeatSession,
     libinput: Libinput,
     input_fds: inputfds::Held,
-    /// The turns after a return that release the held device files, then resume libinput
-    /// (`input_back`).
+    /// The steps of a return to the session (`input_back`).
     input_back: Option<RegistrationToken>,
     pub renderer: GlesRenderer,
     pub render_node: DrmNode,
-    /// `render_node`'s device file, or the GPU's primary node when it has none.
+    /// Of `render_node`, or the GPU's primary node when it has none.
     pub render_path: std::path::PathBuf,
     devices: DeviceSet<Device>,
-    /// `count_gpus`, counted again when udev adds or removes one.
     gpus: usize,
     render_formats: Vec<DrmFormat>,
     replies: Sender<(Head, commit::Reply<Out>)>,
@@ -137,48 +134,43 @@ pub struct Backend {
     delay: Option<String>,
     /// Runs the next step of the deferred work (`on_quiet`).
     step: Option<RegistrationToken>,
-    /// The config before a reload whose output changes wait for quiet.
+    /// From before a reload whose output changes wait for quiet.
     config_from: Option<Box<crate::config::Config>>,
-    /// Checks for stalled outputs while any has a job or flip out (`watch`).
+    /// Checks for stalled outputs while any has a job or flip out.
     watch: Option<RegistrationToken>,
     surfaces: HashMap<Head, Surface>,
     parked: HashMap<Head, Parked>,
-    /// The other GPUs an inactive start left closed, opened after the first activation's scan.
+    /// Left closed by an inactive start, opened after the first activation's scan.
     late_secondaries: Vec<DrmNode>,
     pub dmabuf: Option<(DmabufState, DmabufGlobal)>,
-    /// The dma-buf global's feedback: the render device's formats.
+    /// Of the dma-buf global: the render device's formats.
     default_feedback: DmabufFeedback,
     pub shm_textures: crate::shmtex::ShmTextures,
     pub uploads: crate::dmaupload::Uploads,
     driver_cache: drivercache::DriverCache,
-    /// The warm-up last scheduled (`shaders`); None before the first frame.
+    /// None before the first frame.
     pub warm: Option<crate::shaders::Warm>,
 }
 
-/// One open GPU: its KMS device, buffers, connector scan and the thread that resets it.
 struct Device {
     drm: DrmDevice,
     allocator: Allocator,
     exporter: Exporter,
     gbm: GbmDevice<DrmDeviceFd>,
     scanner: DrmScanner,
-    /// The DRM device's event source, removed once the device is gone (`drm_error`).
     events: Option<RegistrationToken>,
-    /// The device is gone: nothing renders on it.
     dead: bool,
-    /// The session came back: reset the device once no commit is out (`reset_device`).
+    /// Resets the device once no commit is out.
     back: reset::Return,
-    /// Set while the device runs on the state it opened with, without a reset since.
+    /// Set until the first reset: the device runs on the state it opened with.
     inherited: Option<inherit::Inherited>,
-    /// The `commit-device` thread, which runs the reset's commit.
     reset: DeviceThread,
-    /// A secondary's fd as the session opened it, closed through the session when the device
-    /// goes; the device works on a dup. None on the primary, whose fd lasts the session.
+    /// A secondary's fd, closed through the session when the device goes; the device works on a
+    /// dup. None on the primary, whose fd lasts the session.
     seat_fd: Option<std::os::fd::OwnedFd>,
-    /// A hotplug uevent asked for a connector scan, run once quiet; one that came while the
-    /// session was away runs on its return.
+    /// A hotplug asked for a connector scan, run once quiet and the session is here.
     rescan: bool,
-    /// The scan under way: its connectors are probed one per loop turn (`on_quiet`).
+    /// The scan under way, one connector per loop turn (`on_quiet`).
     probe: Option<Probe>,
 }
 
@@ -193,19 +185,18 @@ struct Surface {
     track: commit::Track<Flip>,
     /// The frame on the commit thread.
     flight: Option<InFlight>,
-    /// The flipped frame's feedback, presented at its vblank.
     presenting: Option<OutputPresentationFeedback>,
-    /// The thread's commit timings since the last frame-rate log line.
+    /// Since the last frame-rate log line.
     commit_times: Vec<commit::Times>,
-    /// Main's cursor flip timings (`flip_here`) since the last frame-rate log line.
+    /// Main's cursor flips (`flip_here`) since the last frame-rate log line.
     main_commit_times: Vec<commit::Times>,
     needs_redraw: bool,
     pointer_only: bool,
     catch_up: bool,
     pointer_shown: bool,
     scene_seen: u64,
-    /// The next frame shows captures the scene: a scene frame was lost on its way to the screen
-    /// (render error, failed send or flip), or a capture waits (`schedule_capture`).
+    /// The next frame shows captures the scene: a scene frame was lost on its way to the screen, or
+    /// a capture waits (`schedule_capture`).
     captures_owed: bool,
     scene_changed: bool,
     backdrop_changed: crate::glass::Under,
@@ -218,45 +209,41 @@ struct Surface {
     /// already wait in the loop's batch); a timer finding another time here does nothing.
     callback_timer: Option<std::time::Instant>,
     render_timer: Option<RegistrationToken>,
-    /// Asks for a later frame, when it fires and what it asks: a water step's or a timed
-    /// commit's (`schedule_step`, `schedule_shows_at`).
+    /// Asks for a later frame: a water step's (`schedule_step`) or a timed commit's
+    /// (`schedule_shows_at`).
     frame_timer: Option<(RegistrationToken, std::time::Instant, Ask)>,
     last_flip: Option<std::time::Instant>,
     pace: crate::framepace::Pace,
     frames: u32,
     held: u32,
-    /// Frames since the last frame-rate log line that only moved the cursor plane.
+    /// Since the last frame-rate log line.
     cursor_frames: u32,
     counted_from: Option<std::time::Instant>,
     stats: crate::debugview::FrameStats,
     damage_seen: Option<CommitCounter>,
     hw: Hw,
-    /// A mode `set_mode` refused while the display was busy, tried again by `Step::Mode`
-    /// (`retry_mode`).
+    /// Refused while the display was busy, tried again by `Step::Mode`.
     pending_mode: Option<steps::PendingMode<smithay::reexports::drm::control::Mode>>,
-    /// The feedbacks sent to a surface on one of its planes (`feedback::current`).
     plane_feedback: Option<feedback::PlaneFeedback>,
     /// The swapchain runs on implicit modifiers (`new_compositor`'s fallback).
     implicit_modifiers: bool,
 }
 
-/// A frame sent to the commit thread, finished on its `Done`.
+/// Finished on its `Done`.
 struct InFlight {
     started: std::time::Instant,
     held: Option<Duration>,
     feedback: Option<OutputPresentationFeedback>,
-    /// Only the cursor plane moved (`pointer_frame`).
+    /// Only the cursor plane moved.
     pointer: bool,
     /// What the frame's captures may find new.
     drew: crate::capture::Drew,
-    /// The prompt change count the scene frame was composed at (`wake::changes`); None for a
-    /// cursor-only frame.
+    /// `wake::changes` when the scene frame was composed; None for a cursor-only frame.
     prompts: Option<u64>,
 }
 
-/// Main's lock of an output's compositor. The thread holds it only while it runs a job, and main
-/// locks only while none is out or for its own cursor flip (`flip_here`), so this never waits;
-/// debug builds assert it.
+/// Never waits: the thread holds the lock only while it runs a job, and main locks only while none
+/// is out or for its own cursor flip (`flip_here`).
 fn lock(c: &Mutex<Scanout>) -> MutexGuard<'_, Scanout> {
     match c.try_lock() {
         Ok(g) => g,
@@ -268,7 +255,6 @@ fn lock(c: &Mutex<Scanout>) -> MutexGuard<'_, Scanout> {
     }
 }
 
-/// What a job brings beyond its kind.
 enum Work {
     None,
     Gamma {
@@ -287,7 +273,7 @@ struct Out {
     gamma: Option<(Lut, Option<u64>)>,
 }
 
-/// The commit thread's side of an output: its compositor and the device.
+/// The commit thread's side of an output.
 struct Kms {
     compositor: Arc<Mutex<Scanout>>,
     fd: DrmDeviceFd,
@@ -346,7 +332,7 @@ impl commit::Frames for Compositor {
     }
 }
 
-/// The thread that turns the whole device off after a session return, and main's view of it.
+/// Turns the whole device off after a session return.
 struct DeviceThread {
     thread: commit::Thread<()>,
     track: commit::Track<Flip>,
@@ -371,19 +357,17 @@ fn screen_of(output: &Output) -> Option<Screen> {
     output.user_data().get::<OutputScreen>().map(|s| s.0)
 }
 
-/// Mark `output` as a virtual screen: the backend leaves it to `virtualout`.
+/// The backend leaves `output` to `virtualout`.
 pub(crate) fn mark_virtual(output: &Output) {
     output
         .user_data()
         .insert_if_missing(|| OutputScreen(Screen::Virtual));
 }
 
-/// Whether `output` is a virtual screen.
 pub fn is_virtual(output: &Output) -> bool {
     screen_of(output) == Some(Screen::Virtual)
 }
 
-/// The outputs of the monitors parked out of the layout.
 pub fn parked_outputs(state: &State) -> Vec<Output> {
     state.backend.as_ref().map_or_else(Vec::new, |b| {
         b.parked.values().map(|p| p.output.clone()).collect()
@@ -417,7 +401,7 @@ pub fn enable_queued(state: &State, output: &Output) -> bool {
     }
 }
 
-/// Whether the session has the seat. Without a DRM backend: as `pause` and `activate` last left it.
+/// Without a DRM backend: as `pause` and `activate` last left it.
 pub fn session_active(state: &State) -> bool {
     match state.backend.as_ref() {
         Some(b) => b.session.is_active(),
@@ -429,11 +413,10 @@ pub fn session_active(state: &State) -> bool {
 /// session holds no DRM master and logind has revoked its input devices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StartPlan {
-    /// Reset the KMS state as the device opens, unless it can start on it (`inherit`).
+    /// As the device opens, unless it can start on its state (`inherit`).
     pub reset: bool,
-    /// Scan connectors and open the other GPUs now, else at the first activation's rescan.
+    /// Else at the first activation's rescan, which opens the other GPUs too.
     pub scan_now: bool,
-    /// Suspend libinput until the activation resumes it.
     pub suspend_input: bool,
 }
 
@@ -445,9 +428,8 @@ pub(crate) fn start_plan(active: bool) -> StartPlan {
     }
 }
 
-/// Turns shm GPU copies on or off after `[display] shm_gpu_copy` changed. Off, the device is
-/// closed and the wrapped pages unpinned; each surface's copy stays drawn until its next commit
-/// uploads again.
+/// Off closes the device and unpins the wrapped pages; each surface's copy stays drawn until its
+/// next commit uploads again.
 pub fn shm_gpu_copy_changed(state: &mut State) {
     let on = state.config.shm_gpu_copy;
     let handle = state.handle.clone();
@@ -725,7 +707,6 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The `commit-device` thread for `drm`, answering as `node`.
 fn reset_thread(
     drm: &DrmDevice,
     node: DrmNode,
@@ -741,8 +722,8 @@ fn reset_thread(
     })
 }
 
-/// Hand `node`'s vblanks to its heads. Read errors that keep coming end the session on the
-/// primary (`drm_error`) and drop a secondary (`device_removed`).
+/// Read errors that keep coming end the session on the primary (`drm_error`) and drop a secondary
+/// (`device_removed`).
 fn watch_device(
     state: &mut State,
     node: DrmNode,
@@ -772,9 +753,8 @@ fn watch_device(
     Ok(token)
 }
 
-/// Open `node` beside the primary (`[display] all_gpus`). Its connectors are scanned and
-/// parked: only the primary draws, so none of its monitors lights. A device that fails to open
-/// is left alone.
+/// Opens `node` beside the primary (`[display] all_gpus`). Only the primary draws, so its
+/// connectors are scanned and parked.
 fn device_added(state: &mut State, node: DrmNode) {
     if state
         .backend
@@ -796,7 +776,7 @@ fn device_added(state: &mut State, node: DrmNode) {
     scan_connectors(state, node, &HashMap::new());
 }
 
-/// `node` opened through the session; a device that fails to come up is closed again.
+/// A device that fails to come up is closed again.
 fn open_secondary(state: &mut State, node: DrmNode) -> Result<Device, Box<dyn std::error::Error>> {
     let b = state.backend.as_mut().ok_or("no backend")?;
     let path = node.dev_path().ok_or("no device file")?;
@@ -862,7 +842,6 @@ fn secondary_device(
     })
 }
 
-/// A secondary `node` is gone: its outputs leave and its reset thread ends.
 fn device_removed(state: &mut State, node: DrmNode) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -888,8 +867,7 @@ fn device_removed(state: &mut State, node: DrmNode) {
     state.connectors_changed(changes);
 }
 
-/// The primary node of the device at `path`, which may name a card, its render node or a
-/// `/dev/dri/by-path` link.
+/// `path` may name a card, its render node or a `/dev/dri/by-path` link.
 fn card_node(path: &std::path::Path) -> Option<DrmNode> {
     let node = DrmNode::from_path(path)
         .inspect_err(|e| log::warn!("[display] gpu = {:?}: {e}", path.display()))
@@ -897,11 +875,11 @@ fn card_node(path: &std::path::Path) -> Option<DrmNode> {
     node.node_with_type(NodeType::Primary)?.ok()
 }
 
-/// Read errors in a row on the DRM fd after which the device counts as gone: its fd stays
-/// readable, so the source would otherwise fail on every loop turn.
+/// Read errors in a row after which the device counts as gone: its fd stays readable, so the source
+/// would otherwise fail on every loop turn.
 const DRM_ERRORS_GONE: u32 = 10;
 
-/// Count a read error on a device's event source: true on the `DRM_ERRORS_GONE`th in a row.
+/// True on the `DRM_ERRORS_GONE`th in a row.
 fn count_error(errors: &std::cell::Cell<u32>, e: &smithay::backend::drm::DrmError) -> bool {
     let n = errors.get() + 1;
     errors.set(n);
@@ -911,8 +889,7 @@ fn count_error(errors: &std::cell::Cell<u32>, e: &smithay::backend::drm::DrmErro
     n == DRM_ERRORS_GONE
 }
 
-/// A read error on the primary's event source `token`. Once `DRM_ERRORS_GONE` come in a row
-/// the source goes, the backend stops rendering and the session ends as on SIGTERM.
+/// Once `DRM_ERRORS_GONE` come in a row, rendering stops and the session ends as on SIGTERM.
 fn drm_error(
     state: &mut State,
     errors: &std::cell::Cell<u32>,
@@ -936,8 +913,7 @@ fn drm_error(
     crate::sessionend::quit(state);
 }
 
-/// How long exit waits for the outputs' threads to drop their compositors (a blocking clear
-/// each); a thread still in the kernel after it is left running.
+/// How long exit waits for the outputs' threads to drop their compositors, a blocking clear each.
 const EXIT_WAIT: Duration = Duration::from_millis(500);
 
 impl Drop for Backend {
@@ -962,16 +938,15 @@ impl Drop for Backend {
     }
 }
 
-/// The GPU a client's buffer is for: the one it `named`, else `gpu`, which `imported` it, as planes
-/// take only buffers of that GPU. X11 programs and linux-dmabuf before version 6 name none. With
-/// more than one GPU a linear buffer may come from another and fail on a plane after a good test
-/// commit, so it stays without.
+/// The GPU a client's buffer is for: the one it `named`, else `gpu` when that `imported` it. X11
+/// programs and linux-dmabuf before version 6 name none. With several GPUs a linear buffer may come
+/// from another and fail on a plane after a good test commit, so it stays without.
 fn name_gpu<N>(named: Option<N>, gpu: N, imported: bool, linear: bool, gpus: usize) -> Option<N> {
     let ours = imported && (gpus <= 1 || !linear);
     named.or(ours.then_some(gpu))
 }
 
-/// The GPUs of the machine that can draw, on any seat, with screens or without.
+/// Those that can draw, on any seat, with screens or without.
 fn count_gpus() -> usize {
     std::fs::read_dir("/sys/class/drm").map_or(0, |dir| {
         dir.flatten()
@@ -995,8 +970,7 @@ impl Backend {
         }
     }
 
-    /// Whether a lit output is `shaders::busy`: a frame asked for or on its way to the screen, a
-    /// timed one due within `quiet` of `now`, or one flipped within `quiet` before it.
+    /// Whether a lit output is `shaders::busy`.
     pub fn drawing(&self, now: std::time::Instant, quiet: std::time::Duration) -> bool {
         self.session.is_active()
             && self.surfaces.values().any(|s| {
@@ -1010,18 +984,17 @@ impl Backend {
 #[derive(Default)]
 struct Hw {
     off: bool,
-    /// The CRTC's gamma table, looked up when the output was enabled.
     gamma: Option<Gamma>,
-    /// What the CRTC's gamma holds; None while unknown.
+    /// None while unknown.
     lut: Option<Lut>,
-    /// The ramp waiting for the CRTC to take it (`gamma_step`).
+    /// Waits for the CRTC to take it (`gamma_step`).
     wanted_lut: Option<Lut>,
-    /// Enabled, powered on or activated, and no frame queued since: the next commit is a modeset
+    /// No frame was queued since the output or the session came on: the next commit is a modeset
     /// unless the CRTC was taken over lit (`inherit`).
     unlit: bool,
-    /// Enabled, and no frame of it has reached the screen since (`session::first_frame`).
+    /// No frame has reached the screen since the enable (`session::first_frame`).
     unseen: bool,
-    /// A uevent found the connector's link-status BAD: retrain once the CRTC is ready.
+    /// The connector's link-status read BAD: retrain once the CRTC is ready.
     retrain: bool,
     /// Retrains since the link last read GOOD or the output came on.
     link_tries: u8,
@@ -1045,8 +1018,7 @@ impl CrtcNow {
         }
     }
 
-    /// Free for a blocking commit: the session is ours, the output is on, its first frame since power-on
-    /// is queued, and no flip is in flight.
+    /// Free for a blocking commit.
     fn ready(self) -> bool {
         self.active && !self.off && !self.unlit && !self.flipping
     }
@@ -1063,7 +1035,6 @@ fn is_master(dev: &impl std::os::fd::AsFd) -> bool {
     r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EACCES)
 }
 
-/// The driven output on `head`, while the backend runs.
 fn surface_mut(state: &mut State, head: Head) -> Option<&mut Surface> {
     state.backend.as_mut()?.surfaces.get_mut(&head)
 }

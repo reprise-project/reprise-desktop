@@ -1,4 +1,6 @@
-//! The snap bar on the scene: while a title bar is dragged, the output under the pointer shows `reprisekit::controls::snapbar`'s row of snap layouts at its usable area's top, on the menu layer. A release over a free tile snaps the window as the flyout's pick does (`snappickerview::pick`); any other release, Escape or a lost grab slides the bar out.
+//! The snap bar: while a title bar is dragged, the output under the pointer shows a row of snap
+//! layouts at its usable area's top. A release over a free tile snaps the window as
+//! `snappickerview::pick` does.
 
 use std::time::Instant;
 
@@ -39,19 +41,20 @@ struct Bar {
     hot: Option<Zone>,
     live: bool,
     drawn: Option<Option<Zone>>,
-    /// Where the bar was last placed, so a settled bar is not placed again every frame.
+    /// So a settled bar is not placed again every frame.
     placed: Option<Rect>,
-    /// Whether any of it lies inside the usable area, for the shown and hidden log lines.
+    /// For the shown and hidden log lines.
     visible: bool,
     tree: TreeId,
     glass_tree: TreeId,
     glass: Backdrop,
     buffer: BufferId,
-    /// The window's live picture under the pointer, its tree and its height.
+    /// The window's live picture under the pointer, and its height.
     thumb: Option<(TreeId, ThumbId, i32)>,
 }
 
-/// A settled motion of a move of `w` with the pointer at (`x`, `y`): the bar of the output under it follows; returns the lit zone's rect where a pick lands, which the caller outlines instead of any drop.
+/// Runs on each settled motion of a move of `w`. Returns the lit zone's rect where a pick lands,
+/// which the caller outlines instead of any drop.
 pub fn motion(state: &mut State, w: WindowId, x: f64, y: f64) -> Option<Rect> {
     let snapping = &state.config.window_snapping;
     let off = if !snapping.enabled {
@@ -124,7 +127,7 @@ pub fn motion(state: &mut State, w: WindowId, x: f64, y: f64) -> Option<Rect> {
     zone
 }
 
-/// The layout point in the middle of the shown bar's first free zone.
+/// Layout coordinates; the middle of the first free zone.
 #[cfg(test)]
 pub fn zone_middle(state: &State) -> Option<(f64, f64)> {
     let b = state.snap_bar.shown.as_ref()?;
@@ -135,20 +138,19 @@ pub fn zone_middle(state: &State) -> Option<(f64, f64)> {
     Some((f64::from(x), f64::from(y)))
 }
 
-/// Whether the shown bar holds the dragged window's live picture.
 #[cfg(test)]
 pub fn thumb_shown(state: &State) -> bool {
     (state.snap_bar.shown.as_ref()).is_some_and(|b| b.thumb.is_some())
 }
 
-/// Where the bar over `out` keeps a release from dropping (`SnapBar::no_drop`), for `snap::target_at`.
+/// Where a release does not drop, for `snap::target_at`.
 pub fn bar_rect(state: &State, out: &Output) -> Option<Rect> {
     let b = state.snap_bar.shown.as_ref().filter(|b| b.output == *out)?;
     let r = b.model.no_drop(Instant::now());
     (!r.is_empty()).then_some(r)
 }
 
-/// Whether layout point (`x`, `y`) is on the bar shown over `out`: there the bar wins over a caption under it.
+/// There the bar wins over a caption under it.
 pub fn holds(state: &State, out: &Output, x: f64, y: f64) -> bool {
     (state.snap_bar.shown.as_ref())
         .filter(|b| b.output == *out)
@@ -164,7 +166,7 @@ pub fn take_pick(state: &mut State) -> Option<(Output, PickCell, usize)> {
     pick
 }
 
-/// The bar shown slides out where it is while the drag goes on elsewhere (`leaving`); on an output gone it goes at once.
+/// The drag goes on elsewhere, so the shown bar slides out where it is.
 fn leave(state: &mut State, now: Instant) {
     set_thumb(state, false);
     let Some(mut b) = state.snap_bar.shown.take() else {
@@ -182,7 +184,7 @@ fn leave(state: &mut State, now: Instant) {
     state.snap_bar.leaving.push(b);
 }
 
-/// The drag ended or was cancelled: the window shows again and the bar slides out; bars on a gone output go at once.
+/// The drag ended or was cancelled: the window shows again and the bar slides out.
 pub fn end(state: &mut State) {
     let outputs = state.scene.outputs().to_vec();
     let (kept, gone): (Vec<Bar>, Vec<Bar>) = std::mem::take(&mut state.snap_bar.leaving)
@@ -209,7 +211,8 @@ pub fn end(state: &mut State) {
     crate::backend::schedule(state, &out);
 }
 
-/// `output` is about to render: a finished bar (released, cancelled, or taken by a maximize, snap or lock) slides out; one that just settled lights the tile under the pointer; place it, ask for the next frame while it slides, take it down once out.
+/// Runs before `output` renders. A bar whose move is over (released, cancelled, or taken by a
+/// maximize, snap or lock) slides out here.
 pub fn frame(state: &mut State, output: &Output) {
     frame_leaving(state, output);
     let Some(b) = state
@@ -233,7 +236,7 @@ pub fn frame(state: &mut State, output: &Output) {
         destroy(state);
         return;
     }
-    // The slide down just settled under a still pointer: the tiles take it now, as a motion there would.
+    // The slide just settled under a still pointer: light the tile under it, as a motion would.
     if moving && !b.live && b.model.live(now) {
         let w = b.window;
         state.track_snap(w);
@@ -346,7 +349,7 @@ fn place(state: &mut State) {
     }
 }
 
-/// Put `b` where its slide is: its tree at the part inside the usable area, the buffer showing that part of the row (redrawn only when the lit tile changed), the glass under it. Nothing to do when neither moved nor the lit tile changed.
+/// Places `b` where its slide is; the buffer shows only the part inside the usable area.
 fn place_bar(state: &mut State, b: &mut Bar) {
     let now = Instant::now();
     let r = b.model.rect(now);
@@ -406,7 +409,7 @@ fn place_bar(state: &mut State, b: &mut Bar) {
     b.glass.set(scene, &state.glass, b.glass_tree, pane);
 }
 
-/// Over a zone the dragged window hides behind its live picture; off it the window shows again, unless it left the screen meanwhile.
+/// The dragged window hides behind its live picture while over a zone.
 fn set_thumb(state: &mut State, on: bool) {
     state.redraw_changed(|state| swap_thumb(state, on));
 }
@@ -427,7 +430,7 @@ fn swap_thumb(state: &mut State, on: bool) {
             let tree = state.scene.tree_create(state.layers.overlay);
             glass::leave_out(&mut state.scene, tree);
             let well = Rect::new(0, 0, THUMB_W, THUMB_W * ch / cw);
-            // A window with nothing to show yet stays as it is.
+            // Nothing to show yet.
             let Some(id) = state.thumb_create(w, tree, well, scale, Framing::Client) else {
                 state.scene.destroy(tree);
                 return;
@@ -451,7 +454,6 @@ fn swap_thumb(state: &mut State, on: bool) {
     }
 }
 
-/// Asks for frames where the thumbnail left and where it lies now.
 fn move_thumb(state: &mut State, x: i32, y: i32) {
     let Some(b) = state.snap_bar.shown.as_ref() else {
         return;
@@ -464,7 +466,6 @@ fn move_thumb(state: &mut State, x: i32, y: i32) {
     crate::backend::schedule_on(state, &outputs, crate::backend::Ask::Scene);
 }
 
-/// `r` as `WxH+X+Y` for the log.
 fn area(r: Rect) -> String {
     format!("{}x{}+{}+{}", r.width, r.height, r.x, r.y)
 }

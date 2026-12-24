@@ -1,10 +1,9 @@
-//! Automatic time zone (`[time_zone] automatic`): a thread asks geoclue where the machine is and
-//! sets the zone of the nearest town (`tzcity`) through timedated.
+//! Automatic time zone (`[time_zone] automatic`): a thread, alive while the switch is on, asks
+//! geoclue where the machine is and sets the zone of the nearest town (`tzcity`) through timedated.
 //!
-//! A look runs when the switch turns on, session start included. A resume, or NetworkManager
-//! coming up or taking a new primary connection, asks for one no sooner than an hour after the
-//! last look, or five minutes after one that found no place; time asleep counts. A look started
-//! before the switch last turned sets nothing. The thread runs only while the switch is on.
+//! It looks when the switch turns on, session start included. A resume or a new network connection
+//! asks for a look no sooner than an hour after the last one, or five minutes after one that found
+//! no place; time asleep counts.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -20,9 +19,7 @@ use crate::compositor::State;
 use crate::ondemand::OnDemand;
 
 const HOUR: u64 = 3600;
-/// How long a look that found no place holds off the next trigger.
 const RETRY: u64 = 300;
-/// How long geoclue gets to find the machine.
 const FIX_WITHIN: Duration = Duration::from_secs(60);
 
 const GEOCLUE: &str = "org.freedesktop.GeoClue2";
@@ -32,7 +29,7 @@ const CLIENT: &str = "org.freedesktop.GeoClue2.Client";
 const LOCATION: &str = "org.freedesktop.GeoClue2.Location";
 /// geoclue's `GCLUE_ACCURACY_LEVEL_CITY`.
 const CITY: u32 = 4;
-/// The desktop id the location pin names while a look runs: Date and Time's.
+/// What the location pin names while a look runs: Date and Time.
 const DESKTOP_ID: &str = "reprise-datetime";
 
 const TIMEDATE: &str = "org.freedesktop.timedate1";
@@ -51,7 +48,6 @@ pub struct AutoZone {
 
 #[derive(Debug, PartialEq)]
 enum Wake {
-    /// The switch turned off.
     Off,
     Resumed,
     Network,
@@ -59,7 +55,7 @@ enum Wake {
 }
 
 impl AutoZone {
-    /// Start the thread while `on`, reporting a zone it set on `handle`'s loop.
+    /// The thread reports a zone it set on `handle`'s loop.
     pub fn start(handle: &LoopHandle<'static, State>, on: bool) -> AutoZone {
         let (tx, rx) = channel::<String>();
         let inserted = handle.insert_source(rx, |event, _, state| {
@@ -78,8 +74,6 @@ impl AutoZone {
     }
 }
 
-/// Whether the config turns the automatic zone on: `[time_zone] automatic` with
-/// `[privacy] location` allowing it.
 pub fn wanted(config: &crate::config::Config) -> bool {
     config.auto_time_zone && config.location
 }
@@ -92,16 +86,15 @@ pub fn resumed(state: &mut State) {
     state.auto_zone.looks.send(Wake::Resumed);
 }
 
-/// When the next look is due, in seconds since boot.
+/// Times are seconds since boot.
 #[derive(Debug, PartialEq)]
 struct Pace {
-    /// A trigger before this waits for it: an hour after a look, `RETRY` after a missed one.
+    /// A trigger before this waits for it.
     rest_until: Option<u64>,
     due: Option<u64>,
 }
 
 impl Pace {
-    /// The switch turned on at `now`: a look at once.
     fn new(now: u64) -> Pace {
         Pace {
             rest_until: None,
@@ -116,7 +109,7 @@ impl Pace {
         }
     }
 
-    /// True when a look is due at `now`; [`Pace::done`] follows it.
+    /// [`Pace::done`] follows a true.
     fn take(&mut self, now: u64) -> bool {
         if self.due.is_none_or(|d| d > now) {
             return false;
@@ -130,7 +123,7 @@ impl Pace {
     }
 }
 
-/// Seconds since boot, suspend included, so a night asleep counts toward the hour.
+/// Suspend included, so a night asleep counts toward the hour.
 fn boot_secs() -> u64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -235,16 +228,15 @@ fn connected(iface: &str, primary: &str) -> bool {
     iface == NM && primary != "/"
 }
 
-/// Why a look set no zone.
 #[derive(Debug)]
 enum Miss {
-    /// No place or no timedated: the next trigger may look again after `RETRY`.
+    /// No place or no timedated.
     Retry(String),
-    /// polkit or tzdata said no: it stays no for the hour.
+    /// polkit or tzdata said no, so no early retry.
     Refused(String),
 }
 
-/// Find the machine and set the nearest zone while `still_on`; Some(zone) when it changed.
+/// Some(zone) when it changed.
 async fn look(
     conn: &zbus::Connection,
     still_on: impl Fn() -> bool,
@@ -297,7 +289,7 @@ fn needs_password(e: &zbus::Error) -> bool {
     })
 }
 
-/// A fresh geoclue client at city accuracy: started, read once, deleted.
+/// Asks through a fresh geoclue client, deleted after one reading.
 async fn locate(conn: &zbus::Connection) -> zbus::Result<(f64, f64)> {
     let reply = conn
         .call_method(

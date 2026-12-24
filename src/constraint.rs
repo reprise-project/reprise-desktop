@@ -1,7 +1,6 @@
-//! pointer-constraints-v1 and relative-pointer-v1: a client locks the pointer or confines it to a
-//! region, and reads raw motion. A constraint holds only while the pointer is over its surface and
-//! region, the window has the keyboard, and nothing of the compositor's wants the pointer; losing
-//! any releases it on the next motion.
+//! pointer-constraints-v1 and relative-pointer-v1. A constraint holds only while the pointer is
+//! over its surface and region, the window has the keyboard, and nothing of the compositor's wants
+//! the pointer; losing any releases it on the next motion.
 
 use smithay::{
     backend::{input::InputTime, renderer::utils::with_renderer_surface_state},
@@ -24,14 +23,14 @@ enum Held {
     Confined(Option<Vec<(RectangleKind, Rectangle<i32, Logical>)>>),
 }
 
-/// Where an absolute device (a VM's tablet, a touchpad in absolute mode) last put the pointer, so
-/// its relative motion is its own move rather than its distance from a locked pointer.
+/// Where an absolute device (a VM's tablet) last put the pointer, so its relative motion is its own
+/// move rather than its distance from a locked pointer.
 #[derive(Default)]
 pub struct AbsoluteTrail(Option<(String, Point<f64, Logical>)>);
 
 impl AbsoluteTrail {
-    /// How far `device` moved to `pos` since its last point; nothing for its first point or the
-    /// first after another device's.
+    /// `device`'s move since its last point; nothing for its first or the first after another
+    /// device's.
     pub fn step(&mut self, device: String, pos: Point<f64, Logical>) -> Point<f64, Logical> {
         let moved = match &self.0 {
             Some((last_device, last)) if *last_device == device => pos - *last,
@@ -75,7 +74,7 @@ impl State {
         }
     }
 
-    /// Whether the window hearing the keys has the pointer locked or confined, as a game in play does.
+    /// The window hearing the keys has the pointer locked or confined, as a game in play does.
     pub fn keys_go_to_a_constrained_pointer(&self) -> bool {
         let (Some(surface), Some(pointer)) = (&self.pointers.constrained, self.seat.get_pointer())
         else {
@@ -109,8 +108,8 @@ impl State {
             Held::Free => Some(pos + delta),
             Held::Locked => None,
             Held::Confined(rects) => {
-                // Read outside the constraint's closure: it holds the surface's state lock, which
-                // `surface_size` takes too.
+                // Read outside the constraint's closure, which holds the surface's state lock
+                // `surface_size` takes.
                 let size = surface_size(surface);
                 let rects = within_surface(rects, size);
                 let Some(origin) = self.focus_origin(surface) else {
@@ -139,7 +138,7 @@ impl State {
             .map(|(_, o)| *o)
     }
 
-    /// The surface whose constraint should hold, and its origin.
+    /// With the surface's origin.
     fn wanted_constraint(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
         // Menus, the switcher, the launcher and panels take the keys an idle before the window's
         // keyboard is withheld; a dialog with the keyboard leaves no client one.
@@ -224,7 +223,7 @@ impl State {
         }
     }
 
-    /// Where lock `hint` on `surface` puts the pointer, also after the pointer has left it.
+    /// `hint` in layout space, also after the pointer has left `surface`.
     fn hint_at(&self, surface: &WlSurface, hint: Point<f64, Logical>) -> Point<f64, Logical> {
         let origin = self.focus_origin(surface).unwrap_or_else(|| {
             let (w, at) = self.pointers.constrained_origin;
@@ -288,7 +287,7 @@ fn surface_size(surface: &WlSurface) -> Size<i32, Logical> {
         .unwrap_or_default()
 }
 
-/// A confine region with its Add rects clipped to the surface; no region confines to the surface.
+/// The Add rects clipped to the surface; no region confines to the whole surface.
 fn within_surface(
     rects: Option<Vec<(RectangleKind, Rectangle<i32, Logical>)>>,
     size: Size<i32, Logical>,

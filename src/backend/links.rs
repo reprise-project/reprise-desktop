@@ -14,7 +14,7 @@ pub(super) const LINK_GOOD: u64 = 0;
 
 const LINK_BAD: u64 = 1;
 
-/// Retrains in a row that may leave the link BAD before they stop until it reads GOOD or the output comes on.
+/// Failed retrains in a row before they stop until the link reads GOOD or the output comes on.
 pub(super) const LINK_TRIES: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,9 +48,7 @@ fn link_status(
     })
 }
 
-/// The mode a BAD link trains with: None while `current` is still among `modes`, else the
-/// configured mode `want` if offered, the current size at its nearest refresh, or the
-/// preferred mode.
+/// The mode a BAD link trains with: None while `current` is still among `modes`.
 pub(super) fn link_mode(
     modes: &[ModeInfo],
     current: &ModeInfo,
@@ -72,8 +70,8 @@ pub(super) fn link_mode(
         .or_else(|| crate::output::pick_mode(modes, None))
 }
 
-/// The link-status of each driven output, read before a scan: an unplug in the scan sends a
-/// commit out, and a read after it would wait on it.
+/// Read before a scan: an unplug in the scan sends a commit out, and a read after it would wait on
+/// it.
 pub(super) fn link_statuses(state: &State) -> HashMap<Head, u64> {
     let Some(b) = state.backend.as_ref() else {
         return HashMap::new();
@@ -87,9 +85,8 @@ pub(super) fn link_statuses(state: &State) -> HashMap<Head, u64> {
         .collect()
 }
 
-/// On a hotplug uevent the kernel expects every connector whose link-status went BAD to get a modeset with
-/// link-status GOOD, which trains the link again (drm-kms "link-status"): with the same mode, or a new
-/// one when the scan no longer lists it (`link_mode`), which is set first.
+/// On a hotplug uevent the kernel expects every connector whose link-status went BAD to get a
+/// modeset with link-status GOOD, which trains the link again (drm-kms "link-status").
 pub(super) fn check_links(state: &mut State, statuses: &HashMap<Head, u64>) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -159,7 +156,7 @@ pub(super) fn check_links(state: &mut State, statuses: &HashMap<Head, u64>) {
     }
 }
 
-/// Set a BAD link-status GOOD once the CRTC is ready: a blocking modeset with the current mode.
+/// A blocking modeset with the current mode.
 pub(super) fn retrain_link(state: &mut State, head: Head) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -172,7 +169,7 @@ pub(super) fn retrain_link(state: &mut State, head: Head) {
     let Some(s) = b.surfaces.get_mut(&head) else {
         return;
     };
-    // Reading link-status takes every modeset lock: it waits for quiet (`on_quiet`).
+    // Reading link-status takes every modeset lock.
     if !s.hw.retrain || !quiet || !CrtcNow::of(active, s).ready() {
         return;
     }

@@ -1,17 +1,14 @@
-//! Per-surface dma-buf feedback. Each output keeps a scanout feedback per plane kind: a tranche
-//! of the formats its primary plane, or its overlay planes, scan, marked for its display device,
-//! ahead of the render device's tranche. After a frame, a surface the display put on a plane, or
-//! tried to and could not for its format or the test commit, gets the feedback of the plane kind
-//! that can take it; every other surface gets the default one. Smithay sends a surface its
-//! feedback only when the selection differs from the last one sent, so a surface is sent again
-//! only when it moves between the kinds, and not even then where both offer the same formats.
+//! Per-surface dma-buf feedback. Each output keeps a scanout feedback per plane kind: a tranche of
+//! the formats its primary plane, or its overlay planes, scan, ahead of the render device's. After
+//! a frame a surface that went on a plane, or could not for its format or the test commit, gets the
+//! feedback of the plane kind that can take it; every other surface gets the default one. Smithay
+//! sends it only when it differs from the last one sent.
 //!
-//! Smithay offers the primary plane only the bottom-most element, when it covers the output and
-//! is opaque or the clear colour is black. A surface covering the output, or the one the primary
-//! scans already, stands in for that and gets the primary's formats; any other the overlays'.
-//! The overlays' feedback exists only with `[display] overlay_planes`: without it no window is
-//! offered to an overlay. An output whose swapchain fell back to implicit modifiers offers no
-//! tranche: the planes' explicit modifiers left it without a working primary plane.
+//! Smithay offers the primary plane only the bottom-most element, when it covers the output and is
+//! opaque or the clear colour is black. A surface covering the output, or the one the primary scans
+//! already, stands in for that; any other gets the overlays' formats. That feedback exists only
+//! with `[display] overlay_planes`. An output whose swapchain fell back to implicit modifiers
+//! offers no tranche: the planes' explicit modifiers left it without a working primary plane.
 
 use smithay::{
     backend::{
@@ -28,16 +25,14 @@ use smithay::{
     wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder},
 };
 
-/// An output's scanout feedbacks and the `[display] overlay_planes` they were built for. They
-/// live in the output's `Surface`, so they go with the output; its planes belong to the CRTC,
-/// which a mode change keeps.
+/// An output's scanout feedbacks and the `[display] overlay_planes` they were built for. A mode
+/// change keeps them: the planes belong to the CRTC.
 pub(super) struct PlaneFeedback {
     overlay_planes: bool,
     feedback: Scanout,
 }
 
-/// A scanout feedback per plane kind; None where there is nothing to offer or the build failed,
-/// and the surface gets the default. Value-equal kinds share one feedback.
+/// A scanout feedback per plane kind; with None the surface gets the default.
 #[derive(Default)]
 pub(super) struct Scanout {
     primary: Option<DmabufFeedback>,
@@ -53,7 +48,7 @@ impl Scanout {
         Scanout { primary, overlay }
     }
 
-    /// The feedback for a surface the primary plane can take, or for one only an overlay can.
+    /// `primary`: the primary plane can take the surface, not only an overlay.
     pub(super) fn pick(&self, primary: bool) -> Option<&DmabufFeedback> {
         match primary {
             true => self.primary.as_ref(),
@@ -62,9 +57,9 @@ impl Scanout {
     }
 }
 
-/// The scanout feedbacks in `slot`, built again by `build` when there are none or they were
-/// built for the other `overlay_planes`. A failed build is tried again only on the next switch.
-/// A rebuilt feedback equal to the old one keeps the old one, which Smithay compares by pointer.
+/// The scanout feedbacks in `slot`, built again when `overlay_planes` changed. A failed build is
+/// tried again only then too. A rebuilt feedback equal to the old one keeps the old one, which
+/// Smithay compares by pointer.
 pub(super) fn current(
     slot: &mut Option<PlaneFeedback>,
     overlay_planes: bool,
@@ -92,8 +87,8 @@ pub(super) fn current(
     &slot.as_ref().expect("filled above").feedback
 }
 
-/// The ids of the `elements` treated as the primary plane's: the one it scans, `scanned`, and
-/// any covering `output` (physical, output-local), the common case of Smithay's primary rule.
+/// The elements treated as the primary plane's: the one it scans, `scanned`, and any covering
+/// `output` (physical, output-local).
 pub(super) fn on_primary<E: Element>(
     elements: &[E],
     scanned: Option<&Id>,
@@ -106,10 +101,8 @@ pub(super) fn on_primary<E: Element>(
     scanned.into_iter().chain(covering).cloned().collect()
 }
 
-/// The formats the primary plane's and the overlays' scanout tranches offer: each kind's
-/// that the renderer also imports (the fallback when a test commit fails) and
-/// `reprisescene::plane_format` lets onto a plane; the overlays' only with `overlay_planes`,
-/// and none with `implicit` modifiers.
+/// The formats each plane kind's scanout tranche offers: those the renderer also imports, the
+/// fallback when a test commit fails, and `reprisescene::plane_format` lets onto a plane.
 pub(super) fn plane_formats<'a>(
     primary: &FormatSet,
     overlays: impl IntoIterator<Item = &'a FormatSet>,
@@ -128,14 +121,13 @@ pub(super) fn plane_formats<'a>(
     )
 }
 
-/// The formats clients may render in, in the order they are told them.
+/// In the order clients are told them.
 pub(super) fn render_formats(renderer: &GlesRenderer) -> FormatSet {
     eight_bit_first(&renderer.dmabuf_formats())
 }
 
-/// `formats` with the 8-bit RGB ones ahead of the rest, else in their order. Mesa's Vulkan lists a
-/// surface's formats in this order and simple programs take the first: the drivers begin with
-/// 16-bit float, twice the memory.
+/// The 8-bit RGB formats first. Mesa's Vulkan lists a surface's formats in this order and simple
+/// programs take the first: the drivers begin with 16-bit float, twice the memory.
 pub(super) fn eight_bit_first(formats: &FormatSet) -> FormatSet {
     let eight_bit = |f: &Format| {
         matches!(
@@ -147,8 +139,7 @@ pub(super) fn eight_bit_first(formats: &FormatSet) -> FormatSet {
     first.into_iter().chain(rest).collect()
 }
 
-/// The scanout feedbacks for the `primary` and `overlay` formats on the display device `kms`,
-/// each ahead of `render` on the render device `main`.
+/// `kms` is the display device, `main` the render device.
 pub(super) fn scanout(
     main: libc::dev_t,
     render: &FormatSet,
@@ -161,8 +152,7 @@ pub(super) fn scanout(
     ))
 }
 
-/// A feedback whose first tranche is `scanout` on the display device `kms`, followed by the
-/// default feedback's tranche of `render` on the render device `main`; None for no `scanout`.
+/// The tranche of `scanout` on `kms` ahead of the default feedback's; None for no `scanout`.
 pub(super) fn scanout_feedback(
     main: libc::dev_t,
     render: &FormatSet,
@@ -178,8 +168,7 @@ pub(super) fn scanout_feedback(
         .map(Some)
 }
 
-/// The scanout feedbacks for `surface`'s planes, rendered on `main`; none, and logged, when the
-/// display device or a format table cannot be had.
+/// None, logged, when the display device or a format table cannot be had.
 pub(super) fn for_surface(
     renderer: &GlesRenderer,
     main: DrmNode,

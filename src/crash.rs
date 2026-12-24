@@ -1,10 +1,9 @@
 //! A panic on the compositor thread, outside `guarded` work, starts a new session in place: the
 //! hook re-execs this binary with its environment and `--after-crash <crashes>`, adding `--locked`
-//! when the session was locked so the restart locks before its first frame. There is no restart
-//! when the session was ending, a signal ending the session is pending, or the crash comes within
-//! `LOOP_WINDOW` of a restart; a signal such as SIGSEGV never reaches the hook. Wayland programs do
-//! not survive it and session restore starts them again; autostart skips a program whose app
-//! scope still runs, and the `--startup` command is not run again.
+//! when the session was locked, so the restart locks before its first frame. It does not restart an
+//! ending session, or one that crashes within `LOOP_WINDOW` of a restart. A signal such as SIGSEGV
+//! never reaches the hook. Wayland programs do not survive the restart; session restore starts them
+//! again, and autostart skips a program whose app scope still runs.
 
 use crate::compositor::State;
 use reprisekit::tr;
@@ -15,7 +14,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// A crash this soon after a restart ends the session instead of restarting again.
+/// A crash this soon after a restart ends the session.
 pub const LOOP_WINDOW: Duration = Duration::from_secs(60);
 
 const FLAG: &str = "--after-crash";
@@ -26,12 +25,11 @@ const STARTUP: &str = "--startup";
 pub enum AfterPanic {
     /// Re-exec, the crashes of this login so far, this one included.
     Restart(u32),
-    /// Let the panic end the process: the crash count, this one included.
+    /// Lets the panic end the process; the same count.
     Exit(u32),
 }
 
-/// What a panic `uptime` after this start does, `prior` being the `--after-crash` count it got
-/// and `ending` whether the session was ending (`ending`).
+/// `uptime` is this start's, `prior` the `--after-crash` count it got.
 pub fn after_panic(prior: Option<u32>, uptime: Duration, ending: bool) -> AfterPanic {
     let crashes = prior.unwrap_or(0).saturating_add(1);
     if ending || (prior.is_some() && uptime < LOOP_WINDOW) {
@@ -41,9 +39,8 @@ pub fn after_panic(prior: Option<u32>, uptime: Duration, ending: bool) -> AfterP
     }
 }
 
-/// `argv` without an earlier `--after-crash` and its count, `--startup` and its command (whatever
-/// it started outlives the crash) or `--locked`, then `--locked` when `locked` and
-/// `--after-crash <crashes>`.
+/// `argv` with fresh `--locked` and `--after-crash` flags, and without `--startup`: whatever it
+/// started outlives the crash.
 pub fn restart_argv(
     argv: impl IntoIterator<Item = OsString>,
     crashes: u32,
@@ -72,21 +69,16 @@ pub fn restart_argv(
     out
 }
 
-/// The notice a restarted session shows.
 pub fn notice_text() -> String {
     tr!("pow-crash-notice")
 }
 
-/// Whether this start engages the lock before its first frame: only a restart whose crashed
-/// session was locked.
 pub fn starts_locked(after_crash: bool, was_locked: bool) -> bool {
     after_crash && was_locked
 }
 
-/// A start's steps once the backend is up: the lock when `starts_locked`, else a stale
-/// `screen_locked` cleared; after a crash, the notice after the first frame. `locked`: the
-/// restart was passed `--locked`; `active`: the seat's state at start, for `loginlink::born`.
-/// Runs after `spawn::stop_stale_scopes`, which would stop a locker the lock starts.
+/// Runs once the backend is up, and after `spawn::stop_stale_scopes`, which would stop a locker the
+/// lock starts. `locked`: the restart was passed `--locked`; `active`: the seat's state at start.
 pub fn on_start(state: &mut State, after_crash: bool, locked: bool, active: bool) {
     // A state file still unread may say the crashed session was locked.
     let unread = state.state_read().is_none();
@@ -109,20 +101,19 @@ pub fn on_start(state: &mut State, after_crash: bool, locked: bool, active: bool
     }
 }
 
-// Per thread: the hook restarts only for a panic on the compositor's thread, the one that locks.
+// Per thread: the hook restarts only for a panic on the compositor's own.
 thread_local! {
     static GUARDED: Cell<u32> = const { Cell::new(0) };
     static LOCK_WANTED: Cell<bool> = const { Cell::new(false) };
     static ENDING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The session is ending (the loop stopped, or a signal asked it to): a panic from here on ends
-/// the process instead of restarting it.
+/// A panic from here on ends the process instead of restarting it.
 pub fn ending() {
     ENDING.set(true);
 }
 
-/// A refused Turn Off or Restart: the session goes on, and a panic restarts it again.
+/// Turn Off or Restart was refused, so the session goes on.
 pub fn not_ending() {
     ENDING.set(false);
 }
@@ -131,8 +122,8 @@ pub fn is_ending() -> bool {
     ENDING.get()
 }
 
-/// Whether a restart from here on starts locked: set as a lock begins, before anything that can
-/// panic, and cleared as an unlock ends.
+/// Whether a restart starts locked: set as a lock begins, before anything that can panic, and
+/// cleared as an unlock ends.
 pub fn set_locked(locked: bool) {
     LOCK_WANTED.set(locked);
 }
@@ -141,7 +132,7 @@ pub fn locked() -> bool {
     LOCK_WANTED.get()
 }
 
-/// `catch_unwind` for loop work whose panic the session survives: the hook leaves it alone.
+/// For loop work whose panic the session survives: the hook leaves it alone.
 pub fn guarded<R>(f: impl FnOnce() -> R) -> std::thread::Result<R> {
     GUARDED.with(|g| g.set(g.get() + 1));
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
@@ -149,8 +140,8 @@ pub fn guarded<R>(f: impl FnOnce() -> R) -> std::thread::Result<R> {
     r
 }
 
-/// Restart on a panic on this thread, the compositor's, after the hook set before (the log's)
-/// ran. `prior` is this start's `--after-crash` count.
+/// Restarts on a panic on this thread, after the hook set before (the log's) ran. `prior` is this
+/// start's `--after-crash` count.
 pub fn install(prior: Option<u32>) {
     let started = Instant::now();
     let compositor = std::thread::current().id();
@@ -205,9 +196,8 @@ fn take_end_signal() -> Option<libc::c_int> {
 
 const SELF_EXE: &str = "/proc/self/exe";
 
-/// The file a restart execs: the running binary's own path, so the process keeps its name for
-/// pgrep and killall, or `/proc/self/exe` once that path no longer holds the running image (a
-/// package update replaced it), which still reaches the running image.
+/// The running binary's own path, so the process keeps its name for pgrep and killall, or
+/// `/proc/self/exe` once a package update replaced the file there.
 fn exec_path(link: std::io::Result<PathBuf>, runs_from: impl Fn(&Path) -> bool) -> PathBuf {
     link.ok()
         .filter(|p| runs_from(p))
@@ -221,12 +211,10 @@ fn is_running_image(p: &Path) -> bool {
     }
 }
 
-/// Exec the running binary (see [`exec_path`]) with `argv` and this environment. Returns only
-/// when the exec failed.
+/// Execs with `argv` and this environment. Returns only when the exec failed.
 fn restart(argv: Vec<OsString>) {
     crate::state::flush_within(Duration::from_secs(1));
-    // Every descriptor but stdio closes at the exec, whoever opened it: the seat's devices, the
-    // listening socket and its lock, the bus connections.
+    // Every descriptor but stdio closes at the exec, whoever opened it.
     // SAFETY: close_range only sets a flag on this process's own descriptors.
     unsafe {
         libc::close_range(

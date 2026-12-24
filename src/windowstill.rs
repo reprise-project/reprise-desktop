@@ -1,5 +1,5 @@
-//! A still of one window alone over transparency for the open and close animations; the frame's glass is left out
-//! (`windowanim` lays a live backdrop under it).
+//! One window's picture alone over transparency, for the open and close animations; its glass is
+//! left out, as `windowanim` lays a live backdrop under it.
 
 use reprisescene::{TreeId, View};
 use smithay::backend::renderer::gles::GlesTexture;
@@ -10,8 +10,7 @@ use crate::offscreen::Target;
 use crate::raster::Rect;
 use crate::window::WindowId;
 
-/// A picture of one window alone, covering `rect` (layout coordinates,
-/// the frame plus room for its shadow; see [`cut_to_outputs`]).
+/// Covers `rect` in layout coordinates: the frame and its shadow, through [`cut_to_outputs`].
 pub struct Still {
     pub texture: GlesTexture,
     pub rect: Rect,
@@ -27,9 +26,8 @@ pub fn still_rect(f: Rect) -> Rect {
     )
 }
 
-/// `rect` whole when it is no larger than the `outputs` (layout boxes) it touches, each with room
-/// for a shadow, else cut to them: a client may claim a frame far larger than any screen. Empty
-/// when it touches none.
+/// `rect` cut to the `outputs` it touches, each with room for a shadow, once it is larger than they
+/// are: a client may claim a frame far larger than any screen. Empty when it touches none.
 pub fn cut_to_outputs(rect: Rect, outputs: &[Rect]) -> Rect {
     let Some(room) = (outputs.iter())
         .filter(|o| o.intersects(rect))
@@ -46,9 +44,8 @@ pub fn cut_to_outputs(rect: Rect, outputs: &[Rect]) -> Rect {
 }
 
 impl State {
-    /// Where a still of `w` goes: its tree, the layout rect pictured (the
-    /// frame and its shadow, through [`cut_to_outputs`]) and the
-    /// sharpest scale of those screens. None when that rect is empty.
+    /// Where a still of `w` goes: its tree, the layout rect pictured and its screens' sharpest
+    /// scale. None when that rect is empty.
     pub fn still_place(&self, w: WindowId) -> Option<(TreeId, Rect, f64)> {
         let (tree, f) = self.win(w).map(|x| (x.tree, x.frame_rect()))?;
         if f.is_empty() {
@@ -70,20 +67,16 @@ impl State {
         Some((tree, rect, scale))
     }
 
-    /// Render `w` (shadow, frame, client, subsurfaces, popups) alone, shown
-    /// or hidden, over [`State::still_place`]; at an unmap the client's last
-    /// buffers are still there, so a closing window is pictured as it was.
-    /// None when the window is off the screens or the render fails.
+    /// Shown or hidden: at an unmap the client's last buffers are still there, so a closing window
+    /// is pictured as it was. None when it is off the screens or the render fails.
     pub fn window_still(&mut self, w: WindowId) -> Option<Still> {
         let (tree, rect, scale) = self.still_place(w)?;
         let texture = self.tree_still(tree, rect, scale, false)?;
         Some(Still { texture, rect })
     }
 
-    /// Render `tree` alone over `rect` (layout coordinates) at `scale`,
-    /// shown or hidden, into a texture cleared to transparent, or with
-    /// `desktop` to the desktop's background colour; the glass is left out.
-    /// None when the render fails.
+    /// `tree` alone over `rect` (layout coordinates), shown or hidden, without its glass, over
+    /// transparency or with `desktop` the desktop's background colour. None when the render fails.
     pub fn tree_still(
         &mut self,
         tree: TreeId,
@@ -96,9 +89,8 @@ impl State {
         Some(target.into_texture())
     }
 
-    /// A texture for [`State::tree_render`] over `rect` (layout
-    /// coordinates) at `scale`, cleared to transparent, or with `desktop`
-    /// to the desktop's background colour. None when it cannot be made.
+    /// Over `rect` (layout coordinates), cleared to transparent, or with `desktop` to the desktop's
+    /// background colour. None when it cannot be made.
     pub fn tree_target(&mut self, rect: Rect, scale: f64, desktop: bool) -> Option<Target> {
         let clear = desktop.then(|| crate::render::clear_color(&self.config.theme.colors));
         let size = crate::offscreen::physical_size((rect.width, rect.height).into(), scale);
@@ -115,11 +107,9 @@ impl State {
         }
     }
 
-    /// Render `tree` alone over `rect` (layout coordinates) at `scale`,
-    /// shown or hidden, into `target`, made by [`State::tree_target`] for
-    /// the same `rect` and `scale`; the glass is left out. Only what changed
-    /// since the target's last render is drawn: whether anything was. None
-    /// when the render fails.
+    /// Renders `tree` alone, shown or hidden and without its glass, into `target`, made by
+    /// [`State::tree_target`] for the same `rect` and `scale`. Draws only what changed since the
+    /// last render and says whether anything did; None when it fails.
     pub fn tree_render(
         &mut self,
         tree: TreeId,
@@ -142,8 +132,7 @@ impl State {
         (crate::gpufence::ready(renderer))
             .map_err(|e| log::warn!("window still: {e}"))
             .ok()?;
-        // No glass in the picture: it would blur the transparency it is
-        // drawn over.
+        // No glass: it would blur the transparency it is drawn over.
         if let Some(o) = &output {
             let settings = reprisekit::glass::Settings {
                 transparency: false,

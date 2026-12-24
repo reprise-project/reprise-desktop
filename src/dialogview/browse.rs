@@ -72,7 +72,6 @@ fn run_child(
     }
 }
 
-/// Ends the child of `b`, whose dialog left.
 fn end_child(b: &Browsing) {
     let Some(pid) = b.pid else {
         return;
@@ -275,7 +274,6 @@ mod tests {
         assert!(run.start.is_empty(), "Run's opens where the last one left");
     }
 
-    /// Run with a Browse... child of `pid` mapped over it.
     fn run_under_child(
         h: &mut Harness,
         pid: i32,
@@ -321,7 +319,6 @@ mod tests {
         assert_eq!(h.state.focused, Some(t.id), "the press went to the child");
     }
 
-    /// A Run box over `line` with a Browse child that is starting.
     fn run_with_a_child_starting(line: &str) -> (Harness, u64) {
         let mut h = Harness::new();
         crate::fsjobs::setup(&mut h.state);
@@ -337,7 +334,6 @@ mod tests {
         (h, run)
     }
 
-    /// A click through the pointer on button `i` of Run, the only dialog.
     fn click_button(h: &mut Harness, i: usize) {
         let v = &h.state.dialogs.views[0];
         let form = &v.dialog.form().expect("Run's form").form;

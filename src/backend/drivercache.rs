@@ -1,11 +1,10 @@
 //! Has Mesa's Intel driver give back the buffers it keeps for reuse.
 //!
-//! iris holds on to the buffer of a deleted texture. It looks through the held ones only when a
-//! buffer is freed: one that lay unused for two seconds is first marked for the kernel to take,
-//! and two seconds later closed. The last frames of a resize free hundreds of MiB and a desktop at
-//! rest frees nothing after them, so [`WAIT`] after a frame a buffer is made and freed for it, and
-//! again [`STEP`] later. A window that comes back finds its buffers held until then, and its first
-//! frames are late without them.
+//! iris holds on to the buffers of deleted textures and looks through them only when a buffer is
+//! freed: one unused for two seconds is marked, and two seconds later closed. A resize frees
+//! hundreds of MiB and a desktop at rest frees nothing after it, so [`WAIT`] after a frame a buffer
+//! is made and freed for it, and again [`STEP`] later. Until then a window that comes back finds
+//! its buffers.
 
 use std::time::{Duration, Instant};
 
@@ -29,7 +28,6 @@ pub(super) struct DriverCache {
     kept: bool,
     frame: Instant,
     armed: bool,
-    /// The first of the two looks is done.
     marked: bool,
 }
 
@@ -43,14 +41,14 @@ impl DriverCache {
         }
     }
 
-    /// Notes a frame at `now`; whether the timer needs arming.
+    /// Whether the timer needs arming.
     fn drew(&mut self, now: Instant) -> bool {
         self.frame = now;
         self.kept && !std::mem::replace(&mut self.armed, true)
     }
 
-    /// A look at `now` is done; when the next has to follow, if any. Both came too early for what a
-    /// frame just before them freed.
+    /// When the next look has to follow, if any. Both looks came too early for what a frame just
+    /// before them freed.
     fn next(&mut self, now: Instant) -> Option<Duration> {
         self.marked = !self.marked;
         if self.marked {
@@ -61,7 +59,6 @@ impl DriverCache {
     }
 }
 
-/// A frame was rendered: the driver looks through its buffers twice, [`WAIT`] from now at most.
 pub(super) fn drew(state: &mut State) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -109,8 +106,7 @@ fn free_one(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
 mod tests {
     use super::*;
 
-    /// When the driver looks through its buffers for frames at `frames`, in ms, and nothing after
-    /// them.
+    /// When the driver looks through its buffers, for frames at `frames`, both in ms.
     fn looks(renderer: &str, frames: &[u64]) -> Vec<u64> {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);

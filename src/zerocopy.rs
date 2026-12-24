@@ -2,24 +2,21 @@
 //!
 //! A buffer whose pool is a memfd sealed against shrinking is wrapped as a dma-buf with
 //! `/dev/udmabuf` and imported as a texture once. Each commit draws its damage from that texture
-//! into a texture of the surface's own, so the CPU copies nothing. Each surface keeps the wrapped
-//! textures of its last few buffers, so a client cycling through two or three imports each once.
+//! into the surface's own, so the CPU copies nothing. A surface keeps the wrapped textures of its
+//! last few buffers, so a client cycling through two or three imports each once.
 //!
 //! Frames draw the surface's own texture, never the wrapped one: on iris, sampling client pages
-//! while rendering into a scanout buffer takes about two and a half times as long as sampling
-//! them into a texture, and a window is drawn far more often than its client commits.
+//! while rendering into a scanout buffer takes about two and a half times as long as sampling them
+//! into a texture, and a window is drawn far more often than its client commits.
 //!
 //! The GPU reads a buffer until the copies from it finish, so a replaced buffer is released only
-//! once a GPU fence taken at the replacing commit signals. A buffer attached again before that
-//! fence signals stays held until it is replaced once more.
+//! once a GPU fence taken at the replacing commit signals. One attached again before that stays
+//! held until it is replaced once more.
 //!
-//! Every other buffer is uploaded by the CPU (`shmtex`): a pool that is not a sealed memfd or
-//! lives in huge pages, a format other than Argb8888 or Xrgb8888, a layout outside the pool or
-//! its file, a last page running past the file's end, the client's or the total pinned-memory
-//! budget spent, a failed wrap or import. Each reason is logged once, and a buffer refused for
-//! any reason but the budget is not tried again. Only Intel's integrated GPUs take this path, on
-//! a kernel with the udmabuf fixes (`reprisefs::gpucopy`): they read system memory as fast as
-//! their own, where a discrete GPU would read it over the bus.
+//! The CPU uploads every other buffer (`shmtex`). Each [`Refusal`] is logged once, and a buffer
+//! refused for any reason but the budget is not tried again. Only Intel's integrated GPUs take this
+//! path, on a kernel with the udmabuf fixes (`reprisefs::gpucopy`): they read system memory as fast
+//! as their own, where a discrete GPU would read it over the bus.
 
 use crate::compositor::State;
 use smithay::backend::allocator::{
@@ -57,7 +54,7 @@ const BUDGET: u64 = 1 << 30;
 /// Bytes of memory one client's wrapped buffers may pin.
 const CLIENT_BUDGET: u64 = 256 << 20;
 
-/// Why a buffer is copied instead.
+/// Why the CPU uploads a buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Refusal {
     /// Not a `wl_shm` buffer, or its client is gone.
@@ -91,9 +88,8 @@ pub struct Span {
     pub fourcc: Fourcc,
 }
 
-/// Where `data`'s pixels sit for udmabuf, or why they can't be wrapped. `seals` is the pool
-/// file's `F_GET_SEALS` (`None` when it has none: not a memfd), `file` its size and `pool` the
-/// size the client gave the pool.
+/// `seals` is the pool file's `F_GET_SEALS` (`None` when it has none: not a memfd), `file` its size
+/// and `pool` the size the client gave the pool.
 pub fn plan(
     seals: Option<i32>,
     file: u64,
@@ -168,10 +164,9 @@ impl<T: Clone, C> Cache<T, C> {
         }
     }
 
-    /// After `surface` committed with `current` as its buffer, `filled` when the renderer
-    /// already has a texture for it. Held buffers the commit replaced go to `release`. Returns
-    /// the texture to show `current` through: a kept one, or one `import` makes. Without one,
-    /// the surface's copy goes.
+    /// `filled` when the renderer already has a texture for `current`. Held buffers the commit
+    /// replaced go to `release`. Returns the texture to show `current` through, a kept one or one
+    /// `import` makes; without one the surface's copy goes.
     pub fn commit(
         &mut self,
         surface: &WlSurface,
@@ -304,7 +299,6 @@ impl Pending {
         slot
     }
 
-    /// Takes back every parked attach of `buffer`.
     fn reclaim(&mut self, buffer: &WlBuffer) -> Vec<Buffer> {
         let slots = self.waiting.remove(&buffer.id()).unwrap_or_default();
         slots.iter().filter_map(|s| s.borrow_mut().take()).collect()
@@ -332,7 +326,6 @@ impl<K: Hash + Eq> Pins<K> {
         }
     }
 
-    /// Whether `client` may pin `len` more bytes.
     fn fits(&self, client: &K, len: u64) -> bool {
         let own = self.by.get(client).copied().unwrap_or(0);
         self.total + len <= BUDGET && own + len <= CLIENT_BUDGET
@@ -371,7 +364,6 @@ impl Drop for Imported {
     }
 }
 
-/// Wraps client buffers as textures on one renderer.
 struct Wrapper {
     device: OwnedFd,
     page: u64,
@@ -495,7 +487,6 @@ struct Copied {
     commit: CommitCounter,
 }
 
-/// GPU copies for one renderer's `wl_shm` surfaces.
 pub struct ZeroCopy {
     wrapper: Wrapper,
     cache: Cache<Rc<Imported>, Copied>,
@@ -558,8 +549,8 @@ impl ZeroCopy {
         })
     }
 
-    /// After `surface` committed: copy each new buffer in its tree from a kept or new wrapped
-    /// texture into the surface's own, and release replaced ones once the GPU is done with them.
+    /// Copies each new buffer in `surface`'s tree from its wrapped texture into the surface's own,
+    /// and releases replaced ones once the GPU is done with them.
     pub fn committed(&mut self, renderer: &mut GlesRenderer, surface: &WlSurface) {
         let mut tree = Vec::new();
         with_surface_tree_downward(
@@ -620,7 +611,6 @@ impl ZeroCopy {
         }
     }
 
-    /// Whether `surface`'s current buffer is copied on the GPU.
     pub fn shows(&self, surface: &ObjectId) -> bool {
         self.cache.shows(surface)
     }

@@ -1,38 +1,21 @@
-//! The window overview on the scene: `reprisekit::overview` on every
-//! output, a grid of live window pictures over the dimmed screen.
+//! The window overview on the scene: `reprisekit::overview` on every output, a grid of live window
+//! pictures over the dimmed screen.
 //!
-//! Its tree in `layers.menu` is tagged `SceneOwner::Overview`: a dim rect
-//! per output, then a cells' tree per output (the look's chrome in one
-//! buffer, a `livepreview` picture per window above it). A window with
-//! nothing to show gets its icon. While open it owns the pointer and the
-//! keyboard; typed text closes it and goes on to the launcher's search.
+//! The tree in `layers.menu` is tagged `SceneOwner::Overview`: a dim rect per output, then a cells'
+//! tree per output (the look's chrome in one buffer, a `livepreview` picture per window above it).
+//! While open the overview owns the pointer and the keyboard; typed text closes it and goes on to
+//! the launcher's search.
 //!
-//! With more than one desktop each output also shows the desktops row (`overview::desktops_row`)
-//! in a buffer of its own on the tree, above the dim and outside the grids, so it stays put while
-//! a swipe slides them. Over each desktop's picture, a tree clipped to it holds a `livepreview`
-//! picture of each of its top [`DESK_LIVE`] windows in its place, the whole window framed as on
-//! screen; the rest, and a window with nothing to show yet, stay outlines
-//! (`overview::draw_outline`), each a buffer stacked with the pictures in focus order. Under them
-//! the box shows a still of the desktop's wallpaper on that output (`State::desk_still`), made on
-//! a job when the row first wants it and kept until the picture, its placing or the output
-//! changes; closing the overview drops them, but the wallpaper keeps the last one of the picture
-//! each output shows for the next overview. Until a new still lands the desk shows the one it
-//! showed of the same picture, resampled; a picture that does not decode leaves the colour.
-//! The pictures redraw only when their window commits, at `[previews] fps` at most, and keep a
-//! window on another desktop awake while the overview is open.
+//! The desktops row has a buffer of its own outside the grids, so it stays put while a swipe slides
+//! them. Each desktop shows its top [`DESK_LIVE`] windows live and the rest as outlines, over a
+//! still of its wallpaper (`State::desk_still`) made on a job. Until a new still lands the desk
+//! shows the last one of the same picture, resampled; a picture that does not decode leaves the
+//! colour. Live pictures redraw only when their window commits, at `[previews] fps` at most, and
+//! keep a window on another desktop awake while the overview is open.
 //!
-//! A click on a desktop, or Enter on the one the keys moved to, shows it under the open overview;
-//! a window's cell dragged there (its icon following the pointer) moves the window with
-//! `move_seen_to_desktop`. The desktop binds
-//! reach the open overview: `desktop-prev`/`-next` show another desktop, and
-//! `desktop-carry-prev`/`-next` take the selected window along.
-//!
-//! Snap assist is the same model in a zone: after a snap that leaves zones
-//! free (`apply_layout`, `key_into_zone`), the first free zone shows a panel 13 px in from
-//! its edges with a card per other window of the desktop. Picking one snaps
-//! it there and moves on to the next free zone, the zones after it outlined as a snap drag
-//! outlines its target. It has no dim; under a glass look the panel is a glass sheet
-//! (`glass::Backdrop`).
+//! Snap assist is the same model in a zone: after a snap that leaves zones free (`apply_layout`,
+//! `key_into_zone`), the first free zone shows a card per other window of the desktop, and picking
+//! one snaps it there and moves on to the next.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,42 +45,37 @@ use crate::wallpaper::{Cut, Position};
 use crate::wallpaperview::{DeskSource, DeskStill, covering};
 use crate::window::WindowId;
 
-/// The overview's state on `State`. `taken` holds the buttons whose press
-/// the overview took, so their releases reach no client.
+/// `taken` holds the buttons whose press the overview took, so their releases reach no client.
 #[derive(Default)]
 pub struct Overviews {
     pub view: Option<OverviewView>,
     taken: Vec<u32>,
     pub corner: crate::hotcorner::Corner,
-    /// The pictures `overview_hold_pictures` took out of the overview, until `overview_drop_held`.
+    /// From `overview_hold_pictures`, until `overview_drop_held`.
     held: Vec<ThumbId>,
 }
 
 pub struct OverviewView {
     pub model: Overview,
     pub windows: Vec<WindowId>,
-    /// One grid per output, its area the output's box in layout
-    /// coordinates; `grids[i]` draws `layouts[i]`. Snap assist has exactly
-    /// one, over its zone.
+    /// One grid per output, its area the output's box in layout coordinates. Snap assist has
+    /// exactly one, over its zone.
     layouts: Vec<OverviewLayout>,
     grids: Vec<Grid>,
-    /// Each grid's output box and draw scale when the overview was last laid out over them.
+    /// Each grid's output box and draw scale at the last layout.
     screens: Vec<(Rect, i32)>,
-    /// Each grid's desktops row over its output's box (none under snap assist), and the buffer
-    /// on `tree` it is drawn into.
+    /// Each grid's desktops row (none under snap assist) and its buffer on `tree`.
     rows: Vec<OverviewLayout>,
     row_buffers: Vec<BufferId>,
     /// Each row's live pictures, above its buffer.
     row_pictures: Vec<RowPictures>,
     /// The dragged window's icon at the pointer, on `tree`, and the scale it was drawn at.
     drag_icon: Option<(BufferId, i32)>,
-    /// What `row_buffers` and `row_pictures` were last drawn from; none to draw them again.
+    /// What the rows were last drawn from; None draws them again.
     rows_drawn: Option<RowsDrawn>,
-    /// The wallpaper stills the rows show, one per desktop and output, made when a row first
-    /// wants one and dropped once none does.
+    /// One wallpaper still per desktop and output, made when a row first wants it.
     walls: Vec<Wall>,
-    /// The file decodes `walls` are composed from, one per file and placing however many
-    /// desktops and outputs show it.
+    /// What `walls` are composed from, one per file and placing.
     sources: Vec<Decode>,
     /// Snap assist: the window the picker snapped, and the zones still
     /// empty as (zone, rect), the first being the grid's.
@@ -113,8 +91,7 @@ pub struct OverviewView {
     slide: Option<Slide>,
 }
 
-/// One file decode the rows' wallpaper stills share: dropping it (the overview closes, no still
-/// wants the file any more, or a still wants more than `cut`) stops the decode.
+/// One file decode the rows' stills share; dropping it stops the decode.
 struct Decode {
     source: DeskSource,
     /// What the file is reduced to; a still it does not cover starts a new decode.
@@ -123,7 +100,6 @@ struct Decode {
     picture: Held,
 }
 
-/// A wallpaper still the desktops rows show, and how far it is made.
 struct Wall {
     key: DeskStill,
     still: Still,
@@ -141,7 +117,6 @@ enum Still {
     Failed,
 }
 
-/// How far a [`Still`] is made.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {
     Making,
@@ -158,7 +133,6 @@ impl Still {
         }
     }
 
-    /// What its desks show.
     fn shown(&self) -> Option<&Canvas> {
         match self {
             Still::Making { stand_in, .. } => stand_in.as_ref(),
@@ -168,7 +142,6 @@ impl Still {
     }
 }
 
-/// What a [`Decode`] holds of its picture.
 enum Held {
     Decoding,
     /// Decoded, for stills added later.
@@ -176,7 +149,6 @@ enum Held {
     /// Decoded and held only by the stills composing from it: Center and Tile cut the whole
     /// output box, too large to keep while the overview is open.
     Released,
-    /// The file does not decode.
     Failed,
 }
 
@@ -186,7 +158,7 @@ impl Drop for Decode {
     }
 }
 
-/// The state the desktops rows show: drawing them again from the same draws nothing new.
+/// Drawing the rows again from the same state draws nothing new.
 #[derive(PartialEq)]
 struct RowsDrawn {
     rows: Vec<OverviewLayout>,
@@ -198,16 +170,14 @@ struct RowsDrawn {
     hot: Option<usize>,
     /// (row, desktop) the keys are on.
     focus: Option<(usize, usize)>,
-    /// Per row, per desktop: the wallpaper still it shows, and how far that is made.
+    /// Per row, per desktop.
     walls: Vec<Vec<Option<(DeskStill, Stage)>>>,
 }
 
-/// The most windows of one desktop its cell in the row shows live, the top ones. Each wakes its
-/// window while the overview is open; the rest stay outlines.
+/// Each live window is kept awake while the overview is open; the rest stay outlines.
 const DESK_LIVE: usize = 6;
 
-/// A window in a desktop's picture: its frame in layout coordinates, and whether a live picture
-/// shows it.
+/// A window's frame in layout coordinates, and whether a live picture shows it.
 #[derive(Clone, Copy, PartialEq)]
 struct Mapped {
     window: WindowId,
@@ -215,22 +185,21 @@ struct Mapped {
     live: bool,
 }
 
-/// A desktops row's live pictures: a tree at the row's area, and per desktop a tree clipped to
-/// its picture box.
+/// A tree at the row's area, and per desktop a tree clipped to its picture box.
 struct RowPictures {
     tree: TreeId,
     desks: Vec<DeskPictures>,
 }
 
-/// One desktop's windows on its clipped `tree`, stacked as on screen: per window of its map a
-/// live picture, or None for an outline, which is one of `outlines`.
+/// One desktop's windows, stacked as on screen: each a live picture, or None for an outline from
+/// `outlines`.
 struct DeskPictures {
     tree: TreeId,
     thumbs: Vec<Option<ThumbId>>,
     outlines: Vec<BufferId>,
 }
 
-/// A grid set the overview can show: the fields `OverviewView` swaps with a [`Slide`]'s.
+/// The fields `OverviewView` swaps with a [`Slide`]'s.
 struct Sheet {
     model: Overview,
     windows: Vec<WindowId>,
@@ -243,12 +212,11 @@ struct Sheet {
 struct Slide {
     desktop: usize,
     other: Sheet,
-    /// The open grids are the desktop the swipe leaves; false once it commits.
+    /// False once the swipe commits.
     leaving: bool,
 }
 
-/// Swap the open grids with `s`'s. The keys' place and the hovered desktop in a desktops row
-/// stay, as the rows do.
+/// The keys' place and the hovered desktop in a desktops row stay, as the rows do.
 fn swap_sheet(v: &mut OverviewView, s: &mut Sheet) {
     std::mem::swap(&mut v.model, &mut s.model);
     std::mem::swap(&mut v.model.desk_focus, &mut s.model.desk_focus);
@@ -258,8 +226,7 @@ fn swap_sheet(v: &mut OverviewView, s: &mut Sheet) {
     std::mem::swap(&mut v.grids, &mut s.grids);
 }
 
-/// The window or desktop at layout `(x, y)` of grids and rows at rest; none while the grids
-/// slide, as a cell's resting place is not where it is drawn.
+/// None while the grids slide, as a cell's resting place is not where it is drawn.
 fn resting_hit(
     layouts: &[OverviewLayout],
     rows: &[OverviewLayout],
@@ -287,7 +254,7 @@ fn fade_run(opacity: f32, open: bool, ms: u32) -> ((f64, f64), u32) {
     (span, ((f64::from(ms) * share).round() as u32).max(1))
 }
 
-/// The opacity `elapsed` ms into a run over `span` lasting `ms`; None once it has ended.
+/// None once the run has ended.
 fn fade_at((from, to): (f64, f64), ms: u32, elapsed: f64) -> Option<f32> {
     let t = elapsed / f64::from(ms.max(1));
     (t < 1.0).then(|| (from + (to - from) * crate::windowanim::ease(t)) as f32)
@@ -302,11 +269,11 @@ struct Grid {
     chrome: BufferId,
     /// What `chrome` shows; none to draw it whole.
     drawn: Option<GridDrawn>,
-    /// The live picture per cell; None where the window has nothing to show.
+    /// None where the window has nothing to show.
     thumbs: Vec<Option<ThumbId>>,
 }
 
-/// What a grid's cells are drawn from: a cell that differs is drawn again.
+/// A cell that differs is drawn again.
 #[derive(PartialEq)]
 struct GridDrawn {
     target: Target,
@@ -319,7 +286,7 @@ struct GridDrawn {
 struct CellDrawn {
     title: String,
     icon: Option<Canvas>,
-    /// The live picture's box in the grid's canvas.
+    /// In the grid's canvas.
     picture: Option<Rect>,
     stand_in: Option<Canvas>,
 }
@@ -337,7 +304,7 @@ impl CellDrawn {
 }
 
 impl GridDrawn {
-    /// The cells drawn differently in `old`, which has as many.
+    /// `old` has as many cells.
     fn changed<'a>(&'a self, old: &'a GridDrawn) -> impl Iterator<Item = usize> + 'a {
         let lit = |d: &GridDrawn, i: usize| (d.selected == i, d.hot == Some(i));
         (0..self.cells.len())
@@ -379,8 +346,8 @@ impl State {
         v
     }
 
-    /// The grid of `count` windows over `area` under the desktops `row`; snap assist shapes the
-    /// pictures like the usable area the zone is part of.
+    /// Under the desktops `row`; snap assist shapes the pictures like the usable area the zone is
+    /// part of.
     fn overview_grid(
         &self,
         count: usize,
@@ -402,7 +369,6 @@ impl State {
         OverviewLayout::compute_assist(count, area, (work.width, work.height))
     }
 
-    /// The desktops row over each of `boxes`.
     fn overview_rows(&self, boxes: &[Rect]) -> Vec<OverviewLayout> {
         let grow = self.config.theme.line_growth();
         let n = self.desktops.count;
@@ -412,9 +378,8 @@ impl State {
             .collect()
     }
 
-    /// The windows desktop `n` shows on `screen`, the most recently focused last, the top
-    /// [`DESK_LIVE`] of those with something to show live. Hidden tabs and minimized owners'
-    /// dialogs are left out.
+    /// The windows desktop `n` shows on `screen`, the most recently focused last. Hidden tabs and
+    /// minimized owners' dialogs are left out.
     fn overview_map(&self, n: usize, screen: Rect) -> Vec<Mapped> {
         let mut map: Vec<Mapped> = (self.focus_order.iter())
             .filter_map(|&w| {
@@ -452,8 +417,7 @@ impl State {
             .collect()
     }
 
-    /// `windows` grouped by the output each lies mostly on, in the order of
-    /// `boxes`; and each group's size.
+    /// By the output each window lies mostly on, in the order of `boxes`; and each group's size.
     fn overview_grouped(
         &self,
         windows: &[WindowId],
@@ -535,7 +499,7 @@ impl State {
         }
     }
 
-    /// The zones snap assist offers, or None while it is closed.
+    /// None while snap assist is closed.
     #[cfg(test)]
     pub(crate) fn assist_zones(&self) -> Option<Vec<usize>> {
         let v = self.overview.view.as_ref()?;
@@ -555,9 +519,7 @@ impl State {
         }))
     }
 
-    /// Snap assist after `snapped` filled a zone from the snap layout
-    /// picker: offers the desktop's other snappable windows outside
-    /// `snapped`'s group for the first of `zones`.
+    /// After `snapped` filled a zone from the snap layout picker.
     pub fn open_snap_assist(&mut self, snapped: WindowId, zones: Vec<(usize, Rect)>) {
         if self.overview.view.is_some() || self.desktop_locked() || self.switcher.is_open() {
             return;
@@ -565,9 +527,8 @@ impl State {
         self.snap_assist_at(snapped, zones);
     }
 
-    /// Snap assist for the first of `zones`: a single grid over the zone, on the output under
-    /// its centre, offering the desktop's other snappable windows outside `leader`'s group, as
-    /// many as its panel holds.
+    /// A single grid over the first of `zones`, offering the desktop's other snappable windows
+    /// outside `leader`'s group, as many as its panel holds.
     fn snap_assist_at(&mut self, leader: WindowId, zones: Vec<(usize, Rect)>) {
         let Some(&(_, area)) = zones.first() else {
             return;
@@ -694,7 +655,7 @@ impl State {
         self.repoint(p, InputTime::now());
     }
 
-    /// A grid's nodes on `tree`, its cells at `area`'s top-left; `glass` for snap assist's.
+    /// The cells go at `area`'s top-left; `glass` is snap assist's.
     fn overview_grid_nodes(
         &mut self,
         tree: TreeId,
@@ -719,8 +680,8 @@ impl State {
         }
     }
 
-    /// A horizontal swipe heads for desktop `to`: lay out its grids beside the open
-    /// overview's, hidden until `overview_slide_place` puts them. Not under snap assist.
+    /// The grids of desktop `to` stay hidden until `overview_slide_place` puts them. Not under snap
+    /// assist.
     pub fn overview_slide_target(&mut self, to: usize) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
@@ -772,8 +733,8 @@ impl State {
         });
     }
 
-    /// Move each sliding grid on an output of `shifts` across by that output's shift
-    /// for the desktop the swipe leaves and for the one it heads to, clipped to its output.
+    /// `shifts` hold, per output, the shift of the desktop the swipe leaves and of the one it heads
+    /// to.
     pub fn overview_slide_place(&mut self, shifts: &[(Output, (i32, i32))]) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
@@ -802,7 +763,7 @@ impl State {
         }
     }
 
-    /// The swipe under the overview committed: the incoming grids become the open ones.
+    /// The incoming grids become the open ones.
     pub fn overview_slide_commit(&mut self) {
         let Some(v) = self.overview.view.as_mut() else {
             return;
@@ -816,7 +777,7 @@ impl State {
         self.redraw_overview();
     }
 
-    /// The desktop slide ended: drop the other grids and settle the open ones in place.
+    /// Drops the other grids and settles the open ones in place.
     pub fn overview_slide_end(&mut self) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
@@ -849,7 +810,7 @@ impl State {
         }
     }
 
-    /// Show the open overview at `opacity`, dim and all (the swipe fade).
+    /// Dim and all, for the swipe fade.
     pub fn set_overview_fade(&mut self, opacity: f32) {
         if let Some(v) = self.overview.view.as_ref() {
             self.scene.set_opacity(v.tree, opacity);
@@ -873,7 +834,7 @@ impl State {
         self.redraw_all();
     }
 
-    /// Called from each output's render: the next step of a fade run-on.
+    /// From each output's render.
     pub fn overview_fade_frame(&mut self) {
         let Some(run) = self.overview.view.as_ref().and_then(|v| v.fade) else {
             return;
@@ -897,7 +858,7 @@ impl State {
         }
     }
 
-    /// Close the overview without changing the focus.
+    /// Leaves the focus as it is.
     pub fn close_overview(&mut self) {
         self.overview_slide_drop();
         let Some(v) = self.overview.view.take() else {
@@ -922,8 +883,7 @@ impl State {
         }
     }
 
-    /// Close the overview and bring up window `i`. Under snap assist it
-    /// fills the zone instead and the next empty zone offers the rest.
+    /// Under snap assist window `i` fills the zone and the next empty zone offers the rest.
     pub(crate) fn overview_activate(&mut self, i: usize) {
         let Some(v) = self.overview.view.as_mut() else {
             return;
@@ -943,9 +903,9 @@ impl State {
         self.overview_drop_held();
     }
 
-    /// Take the pictures out of the open overview before closing it for something that brings a
-    /// window up or shows it again; `overview_drop_held` drops them after, so a minimized window is
-    /// never suspended in between.
+    /// Before closing the overview for something that brings a window up or shows it again;
+    /// `overview_drop_held` drops the pictures after, so a minimized window is never suspended in
+    /// between.
     pub fn overview_hold_pictures(&mut self) {
         self.overview_drop_held();
         let o = &mut self.overview;
@@ -963,8 +923,8 @@ impl State {
         }
     }
 
-    /// Bring up `w`, picked in the overview, or under snap assist fill the next zone with it. The
-    /// overview opens on the current window, so picking that one leaves the keyboard where it was.
+    /// The overview opens on the current window, so picking that one leaves the keyboard where it
+    /// was.
     fn overview_bring_up(&mut self, w: WindowId, assist: Option<(WindowId, Vec<(usize, Rect)>)>) {
         if let Some((leader, zones)) = assist {
             if let Some((&(zone, rect), rest)) = zones.split_first() {
@@ -1018,8 +978,7 @@ impl State {
         }
     }
 
-    /// A desktop bind under the open overview: show the desktop `step` leads to, the selected
-    /// window carried along with `carry`. False without an overview or under snap assist.
+    /// `carry` takes the selected window along. False without an overview or under snap assist.
     pub fn overview_step(&mut self, step: crate::desktops::Step, carry: bool) -> bool {
         let Some(v) = self.overview.view.as_ref().filter(|v| v.assist.is_none()) else {
             return false;
@@ -1035,8 +994,7 @@ impl State {
         true
     }
 
-    /// Show the dragged window's icon at the pointer, drawn at the scale of the output under it,
-    /// and drop it once no window is dragged.
+    /// Drawn at the scale of the output under the pointer; dropped once no window is dragged.
     fn overview_drag_icon(&mut self) {
         let p = self.pointer_location();
         let Some(v) = self.overview.view.as_ref() else {
@@ -1077,8 +1035,7 @@ impl State {
         });
     }
 
-    /// Let go of the press on a window's cell without its release, when a touch is cancelled or
-    /// the seat drops its buttons: nothing activates or moves.
+    /// For a touch cancelled or a seat dropping its buttons: nothing activates or moves.
     pub fn overview_cancel_press(&mut self) {
         let Some(v) = self.overview.view.as_mut() else {
             return;
@@ -1091,7 +1048,6 @@ impl State {
         self.apply_overview(e);
     }
 
-    /// Whether a window's cell is being dragged in the open overview.
     pub fn overview_dragging(&self) -> bool {
         (self.overview.view.as_ref()).is_some_and(|v| v.model.dragging().is_some())
     }
@@ -1119,7 +1075,7 @@ impl State {
         }
     }
 
-    /// A reader's focus on cell `i`: it takes the selection, and no window activates.
+    /// For a screen reader's focus: no window activates.
     pub fn overview_select(&mut self, i: usize) {
         if let Some(v) = self.overview.view.as_mut() {
             let e = v.model.select(i);
@@ -1127,8 +1083,7 @@ impl State {
         }
     }
 
-    /// A reader's focus on desktop `n` of the row `overview_access` lists: the keys move there,
-    /// and no desktop shows.
+    /// For a screen reader's focus, on the row `overview_access` lists: no desktop shows.
     pub fn overview_select_desk(&mut self, n: usize) {
         if let Some(v) = self.overview.view.as_mut() {
             let r = access_row(&v.model, &v.rows);
@@ -1142,7 +1097,7 @@ impl State {
         resting_hit(&v.layouts, &v.rows, v.slide.is_some(), lx as i32, ly as i32)
     }
 
-    /// The pointer is on `spot`: it lights the cell and carries a held window's drag on.
+    /// Also carries a held window's drag on.
     pub fn overview_hover(&mut self, spot: Option<Spot>) {
         let p = self.pointer_location();
         if let Some(v) = self.overview.view.as_mut() {
@@ -1168,8 +1123,8 @@ impl State {
         {
             return;
         }
-        // Snap assist's close button closes the hot card's window. A reader's
-        // click reaches any card's button: it has no pointer to make one hot.
+        // A screen reader's click reaches any card's close button: it has no pointer to make one
+        // hot.
         if button == BTN_LEFT
             && let Some(v) = self.overview.view.as_ref()
             && v.assist.is_some()
@@ -1199,8 +1154,7 @@ impl State {
         }
     }
 
-    /// Whether the release of `button` belongs to a press the overview took. The left one
-    /// activates the window pressed on, or drops the dragged one.
+    /// Whether the overview took the press of `button`.
     pub fn overview_release(&mut self, button: u32) -> bool {
         let taken = &mut self.overview.taken;
         let had = taken.contains(&button);
@@ -1221,18 +1175,14 @@ impl State {
         had
     }
 
-    /// The window list may have changed: keep the open overview's order,
-    /// drop gone windows, append new ones to their output's grid. Snap
-    /// assist keeps the windows offered at the pick (`assist_offer`). The grids stay over the
-    /// output boxes they were laid out over; `overview_outputs_changed` moves them.
+    /// The window list may have changed. The grids stay over the output boxes they were laid out
+    /// over; `overview_outputs_changed` moves them.
     pub fn overview_refresh(&mut self) {
         self.overview_lay_out(false);
     }
 
-    /// The outputs were laid out again (a scale, mode or turn changed): the open overview lays
-    /// out over their new boxes and draws at their scales. Snap assist, over a zone of the old
-    /// layout, closes; a swipe under the overview ends, and so does a press on a window, its
-    /// start point being in the old layout.
+    /// Lays out over the outputs' new boxes and scales. Snap assist, over a zone of the old layout,
+    /// closes; a swipe and a press on a window end, their start points being in the old layout.
     pub(crate) fn overview_outputs_changed(&mut self) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
@@ -1260,15 +1210,14 @@ impl State {
         self.repoint(p, InputTime::now());
     }
 
-    /// Each of `outputs`' box in the layout and draw scale.
+    /// Box in the layout and draw scale.
     fn overview_screens<'a>(&self, outputs: impl Iterator<Item = &'a Output>) -> Vec<(Rect, i32)> {
         outputs
             .map(|o| (self.layout_box(Some(o)), self.target_at(Some(o)).scale()))
             .collect()
     }
 
-    /// [`State::overview_refresh`] over `OverviewView::screens`; `fresh` lays out and draws again
-    /// even when the windows and rows stay.
+    /// `fresh` lays out and draws again even when the windows and rows stay.
     fn overview_lay_out(&mut self, fresh: bool) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
@@ -1364,7 +1313,6 @@ impl State {
         }
     }
 
-    /// Draw the open overview again.
     pub(crate) fn redraw_overview(&mut self) {
         if let Some(v) = self.overview.view.as_mut() {
             v.rows_drawn = None;
@@ -1388,16 +1336,14 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// A window was minimized, restored, moved or resized: the open overview's rows follow.
+    /// A window was minimized, restored, moved or resized.
     pub(crate) fn overview_rows_changed(&mut self) {
         if self.overview.view.is_some() {
             self.redraw_changed(|s| s.draw_overview_rows());
         }
     }
 
-    /// Draw each output's desktops row: every desktop by its name over a picture of its windows
-    /// on that output, the current one selected and the one under the pointer lit. Rows drawn from
-    /// the same state are left as they are.
+    /// Rows drawn from the same state are left as they are.
     pub(crate) fn draw_overview_rows(&mut self) {
         let Some(v) = self.overview.view.as_ref() else {
             return;
@@ -1522,8 +1468,7 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Keep the wallpaper stills `wanted` holds, dropping the rest, and start making those not
-    /// kept yet.
+    /// Drops the stills not `wanted` and starts making those not kept yet.
     fn keep_overview_walls(&mut self, wanted: &[Vec<Option<DeskStill>>]) {
         let Some(v) = self.overview.view.as_mut() else {
             return;
@@ -1602,8 +1547,7 @@ impl State {
                 }
                 Some(Held::Kept(_) | Held::Released) | None => {}
             }
-            // Stills composed from the decode replaced here stay shown; those waiting for it
-            // are composed from the new one.
+            // Stills composed from the decode replaced here stay shown.
             let cut = (v.walls.iter())
                 .filter(|w| w.key.source() == source)
                 .filter(|w| matches!(w.still, Still::Making { decode: true, .. }))
@@ -1621,7 +1565,7 @@ impl State {
         }
     }
 
-    /// A job makes the rows' still `key`: it waits for no decode.
+    /// `key` waits for no decode.
     fn overview_wall_composing(&mut self, key: &DeskStill) {
         let Some(v) = self.overview.view.as_mut() else {
             return;
@@ -1632,9 +1576,8 @@ impl State {
         }
     }
 
-    /// A file the rows' wallpaper stills share is decoded: each still waiting for it is composed
-    /// from it, unless the rows want it no more or a later decode replaced this one. When it
-    /// does not decode, they show the desktop colour.
+    /// Composes each still waiting for the file, unless the rows want it no more or a later decode
+    /// replaced this one. When it does not decode, they show the desktop colour.
     fn overview_source_decoded(
         &mut self,
         source: DeskSource,
@@ -1677,8 +1620,8 @@ impl State {
         }
     }
 
-    /// A wallpaper still the rows wanted is made: they show it, unless they want it no more. One of
-    /// a picture its output shows is kept for the next overview.
+    /// Shown unless the rows want it no more. One of a picture its output shows is kept for the
+    /// next overview.
     fn overview_wall_made(&mut self, key: DeskStill, still: Option<Canvas>) {
         let wanted =
             (self.overview.view.as_ref()).is_some_and(|v| v.walls.iter().any(|w| w.key == key));
@@ -1697,9 +1640,7 @@ impl State {
         self.redraw_changed(|s| s.draw_overview_rows());
     }
 
-    /// Keep row `g`'s live pictures on `maps` at `scale`, a desktop tree per picture box of `row`,
-    /// each window a picture or an outline stacked as on screen; returns the pictures no window
-    /// kept, for the caller to drop once every row is placed.
+    /// Returns the pictures no window kept, for the caller to drop once every row is placed.
     fn place_desk_pictures(
         &mut self,
         g: usize,
@@ -1771,8 +1712,7 @@ impl State {
         unused
     }
 
-    /// Draw outline buffer `b` of a window at `well` in its desktop's picture, `active` for the
-    /// desktop's top window, with its `icon`, at `scale`.
+    /// For a window at `well` in its desktop's picture; `active` is the desktop's top window.
     fn draw_desk_outline(
         &mut self,
         b: BufferId,
@@ -1790,8 +1730,7 @@ impl State {
         upload_scaled(&mut self.scene, b, &canvas, scale);
     }
 
-    /// Draw grid `g`, whose first window is `windows[first]`; returns how
-    /// many windows it shows.
+    /// The grid's first window is `windows[first]`; returns how many it shows.
     fn redraw_overview_grid(&mut self, g: usize, first: usize) -> usize {
         let Some(v) = self.overview.view.as_ref() else {
             return 0;
@@ -1931,7 +1870,7 @@ impl State {
         n
     }
 
-    /// Show snap assist's glass under grid `g`'s panel (none without a glass look).
+    /// None without a glass look.
     fn place_assist_glass(&mut self, g: usize) {
         let wanted = crate::glass::wanted(&self.config);
         let Some(v) = self.overview.view.as_mut() else {
@@ -1952,8 +1891,7 @@ impl State {
         backdrop.set(&mut self.scene, &self.glass, *tree, pane);
     }
 
-    /// Keep a live picture in each cell's well of grid `g`: one already
-    /// showing that window at `scale` is kept, the rest made anew or dropped.
+    /// One already showing its window at `scale` is kept, the rest made anew or dropped.
     fn place_overview_thumbs(&mut self, g: usize, windows: &[WindowId], scale: i32) {
         let Some(v) = self.overview.view.as_mut() else {
             return;
@@ -1968,8 +1906,7 @@ impl State {
         }
     }
 
-    /// The open overview's tree: windows by title and a row's desktops, the selected window or the
-    /// desktop the keys are on focused.
+    /// The selected window, or the desktop the keys are on, is focused.
     pub fn overview_access(&self) -> Option<reprisekit::access::Tree> {
         use reprisekit::access::{ROOT, accesskit::Role};
         let v = self.overview.view.as_ref()?;
@@ -2031,7 +1968,7 @@ impl State {
     }
 }
 
-/// The desktops row the overview's tree lists: the one the keys are on, else the first.
+/// The row the keys are on, else the first.
 fn access_row(model: &Overview, rows: &[OverviewLayout]) -> usize {
     model
         .desk_focus
@@ -2039,9 +1976,8 @@ fn access_row(model: &Overview, rows: &[OverviewLayout]) -> usize {
         .min(rows.len().saturating_sub(1))
 }
 
-/// Snap assist's cards once the window list is `now`: the `offered`
-/// windows still open, or None to close it when none is left or `leader`
-/// has left its group, which a pick would join.
+/// The `offered` windows still open, or None to close snap assist when none is left or `leader` has
+/// left its group, which a pick would join.
 fn assist_offer(
     snap: &Snapping,
     leader: WindowId,
@@ -2055,7 +1991,7 @@ fn assist_offer(
     (!left.is_empty()).then_some(left)
 }
 
-/// The empty zones snap assist outlines: every one after the zone its grid fills.
+/// Every one after the zone the grid fills.
 fn waiting_zones(zones: &[(usize, Rect)]) -> Vec<Rect> {
     zones.iter().skip(1).map(|&(_, r)| r).collect()
 }
@@ -2092,7 +2028,6 @@ mod tests {
         assert_eq!(take_asked_outputs(), ["TEST-1"], "and goes dark");
     }
 
-    /// Each grid's chrome.
     fn chromes(h: &crate::harness::Harness) -> Vec<Vec<u32>> {
         let v = h.state.overview.view.as_ref().expect("the overview");
         (v.grids.iter())
@@ -2705,7 +2640,6 @@ mod tests {
         smithay::input::pointer::CursorImageStatus::Named(name.parse().unwrap())
     }
 
-    /// Press the middle of window `w`'s cell on the open overview's first grid.
     fn press_cell(h: &mut crate::harness::Harness, w: WindowId) -> (f64, f64) {
         let v = h.state.overview.view.as_ref().expect("the overview");
         let i = v.windows.iter().position(|&x| x == w).unwrap();
@@ -2942,7 +2876,7 @@ mod tests {
         assert_eq!(tree.get(first).unwrap().toggled(), Some(Toggled::True));
     }
 
-    /// The live pictures of desktop `n` on the open overview's first row, bottom window first.
+    /// Of the first row, bottom window first.
     fn desk_pictures(h: &crate::harness::Harness, n: usize) -> Vec<Option<ThumbId>> {
         let v = h.state.overview.view.as_ref().expect("the overview");
         v.row_pictures[0].desks[n].thumbs.clone()
@@ -3030,7 +2964,7 @@ mod tests {
         }
     }
 
-    /// Three windows in one tab group and one other window, on a 1024x768 output.
+    /// On a 1024x768 output.
     fn three_tabs_and_another() -> (
         crate::harness::Harness,
         crate::harness::TestClient,
@@ -3159,7 +3093,6 @@ mod tests {
         assert_eq!(h.state.scene.children(desk.tree), &want[..]);
     }
 
-    /// Whether a desk of a drawn row showed its still made.
     fn drawn_made(w: &Option<(DeskStill, Stage)>) -> bool {
         matches!(w, Some((_, Stage::Made)))
     }

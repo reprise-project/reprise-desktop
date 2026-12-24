@@ -55,17 +55,15 @@ use std::thread::JoinHandle;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayItem {
     pub id: String,
-    /// What its tray choice is kept under across restarts: a sandboxed
-    /// app's own app id, else its `Id` property, else the program serving
-    /// it, else its bus name.
+    /// Keys its kept tray choice: a sandboxed app's id, else `Id`, else the program, else the bus
+    /// name.
     pub key: String,
     pub service: String,
     pub path: String,
     /// `Title`, else the desktop entry name its `Id` or program names; a sandboxed app's own
     /// desktop entry name, else its app id.
     pub title: String,
-    /// What the taskbar tooltip shows: the `ToolTip` property's title, or
-    /// `Title` when the item has none. Empty means no tip.
+    /// The `ToolTip` title, or `Title` when the item has none. Empty means no tip.
     pub tooltip: String,
     pub icon_name: Option<String>,
     pub icon_theme_path: Option<PathBuf>,
@@ -77,9 +75,8 @@ pub struct TrayItem {
     pub menu_path: Option<String>,
     /// `ItemIsMenu`: a click opens its menu, as it has nothing to activate.
     pub is_menu: bool,
-    /// `Status` is `Passive`: the item asks not to be shown. It waits in
-    /// `Tray::hidden`, shown only in the flyout behind the ^ cell when tray
-    /// overflow is on.
+    /// `Status` is `Passive`: it waits in `Tray::hidden`, shown only in the ^ flyout, with tray
+    /// overflow on.
     pub passive: bool,
     /// The process owning `service`, whose next window a click on the item
     /// lets take focus; `None` when the bus would not say.
@@ -112,7 +109,6 @@ pub struct ItemIcon {
 }
 
 impl TrayItem {
-    /// What the item is spoken as: its tooltip, else its title, else its key.
     pub fn name(&self) -> String {
         [&self.tooltip, &self.title, &self.key]
             .into_iter()
@@ -153,12 +149,10 @@ pub enum TrayEvent {
         id: u32,
         sender: String,
     },
-    /// A notification's sender left the bus (its unique name): its actions
-    /// have nobody to run them.
+    /// The sender with this unique name left the bus: nobody can run its actions.
     NotifySenderGone(String),
     Customize,
-    /// `org.reprise.Tray.CriticalTurnOff`: a critical battery turns the
-    /// computer off without the session-end prompt.
+    /// `org.reprise.Tray.CriticalTurnOff`: turn off without the session-end prompt.
     CriticalTurnOff,
     /// `org.reprise.Tray.Restart`: Restart, with programs asked to close first as from Start.
     Restart,
@@ -176,7 +170,6 @@ pub enum TrayEvent {
     },
     /// `org.reprise.Tray.EmptyRecycleBin`: the low disk space warning's button.
     EmptyRecycleBin,
-    /// `org.reprise.Tray.DumpInput`, answered with the lines it logged.
     DumpInput(async_channel::Sender<String>),
     /// `org.reprise.Tray.ToggleScreenRecording`, `ToggleMagnifier` or `ShowScreenshotPicker` for
     /// logind session `session`, done when it is this compositor's; `reply` says whether it acted.
@@ -189,20 +182,16 @@ pub enum TrayEvent {
     /// Task Manager window of that pid, Run for any other caller.
     ShowRun(Option<i32>),
     Identify(Vec<String>),
-    /// `org.reprise.Tray.SetPrimary`: Settings' "Use as the primary display", answered on
-    /// `reply` once saved.
+    /// `org.reprise.Tray.SetPrimary`, answered on `reply` once saved.
     SetPrimary {
         output: String,
         reply: async_channel::Sender<bool>,
     },
-    /// `org.reprise.Tray.PreviewScreenSaver`: Settings' Preview, with the page's options.
     PreviewScreenSaver(repriseconf::config::ScreensaverConfig),
-    /// `org.reprise.Tray.ForgetWindowFrames`: Settings' Forget Positions.
     ForgetWindowFrames,
     /// `org.reprise.Tray.ReloadRemembered`: Settings imported `windows.toml` and `filedialog.toml`.
     ReloadRemembered,
-    /// Whether any `org.freedesktop.ScreenSaver` cookie is held: the idle
-    /// timer is paused while one is.
+    /// An `org.freedesktop.ScreenSaver` cookie is held, which pauses the idle timer.
     ScreenSaverInhibited(bool),
     /// Whether any caller of `org.reprise.Tray.WatchResponding` is still on the bus.
     WatchResponding(bool),
@@ -225,9 +214,8 @@ pub enum TrayEvent {
     EndTaskCallerLeft(String),
     /// `org.reprise.Tray.TaskWindows`, answered on `reply`.
     WindowsByApp(async_channel::Sender<Vec<reprisebus::tray::AppWindow>>),
-    /// `org.reprise.Tray.ActivationFor` from Explorer's FileManager1 or a single-instance program's
-    /// hand-off: a token on `reply` when the caller, by its process `lineage` and `session`, holds
-    /// the keyboard; else an empty one.
+    /// `org.reprise.Tray.ActivationFor`: a token on `reply` when the caller, by its process
+    /// `lineage` and `session`, holds the keyboard; else an empty one.
     ActivationFor {
         lineage: Vec<i32>,
         session: Option<i32>,
@@ -247,7 +235,6 @@ pub enum TrayEvent {
         call: KeyringCall,
         reply: async_channel::Sender<u64>,
     },
-    /// `org.reprise.Tray.WindowIcon`, answered on `reply`.
     WindowIcon {
         lineages: Vec<Vec<crate::streamwindow::Step>>,
         title: String,
@@ -255,12 +242,10 @@ pub enum TrayEvent {
     },
 }
 
-/// The longest title a peer's notification keeps: past the three lines a balloon
-/// shows, so the drawing's own wrap and "..." decide what shows.
+/// Past the three lines a balloon shows, so the drawing decides what is cut.
 pub const SUMMARY_CHARS: usize = 255;
-/// The longest body a peer's notification keeps, so the wrap stays bounded.
+/// Keeps the wrap bounded.
 pub const BODY_CHARS: usize = 255;
-/// The longest sender name a notification keeps.
 pub const APP_CHARS: usize = 63;
 
 pub fn clip(mut s: String, max: usize) -> String {
@@ -274,31 +259,25 @@ pub fn clip(mut s: String, max: usize) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notification {
     pub id: u32,
-    /// Who sent it: the `desktop-entry` hint's application name, else the
-    /// `app_name` it gave; a sandboxed app's own app id stands in for both.
-    /// May be empty.
+    /// The `desktop-entry` hint's application name, else `app_name`; a sandboxed app's id stands in
+    /// for both. May be empty.
     pub app: String,
-    /// The program as `[notifications] no_balloons` and `no_sounds` name it, and the history
-    /// groups it: the `desktop-entry` hint, else the `app_name`, a sandboxed app's own app id in
-    /// place of both. See [`notify::program_key`].
+    /// What `[notifications] no_balloons` and `no_sounds` name and the history groups by: see
+    /// [`notify::program_key`].
     pub key: String,
     pub summary: String,
     /// Plain text: any markup was reduced by `notify::plain_text`.
     pub body: String,
-    /// The `app_icon` name, else the desktop entry's icon, decoded by the
-    /// D-Bus thread; empty when neither resolves.
+    /// The `app_icon` name, else the desktop entry's icon; empty when neither resolves.
     pub app_icon: Vec<IconSource>,
-    /// The `image-data` hint, else `image-path`, decoded by the D-Bus
-    /// thread; empty when neither resolves.
+    /// The `image-data` hint, else `image-path`; empty when neither resolves.
     pub image: Vec<IconSource>,
     /// That picture with its own shape, for a balloon's picture area: an `image-data` hint, an
     /// `image-path` raster file or the compositor's own picture, never an icon name.
     pub picture: Option<std::sync::Arc<IconSource>>,
-    /// Milliseconds to stay up; -1 asks for the server default, 0 never
-    /// expires on its own.
+    /// Milliseconds to stay up; -1 is the server default, 0 never expires.
     pub expire_timeout: i32,
-    /// (key, label) pairs in the sender's order, `default` among them when
-    /// a click on the body should run something.
+    /// (key, label) pairs in the sender's order; `default` is a click on the body.
     pub actions: Vec<(String, String)>,
     /// Under `action-icons`, each button action's key decoded as an icon at
     /// [`ACTION_ICON_SIZES`], for those that resolve.
@@ -316,7 +295,6 @@ pub struct Notification {
     /// The app `sender` runs as, as [`TrayItem::app_id`] tells it.
     pub app_id: Option<String>,
     pub reply: Option<Box<Reply>>,
-    /// What its balloon plays; None is silent.
     pub sound: Option<repriseaudio::sounds::Sound>,
     /// The tray picture a Reprise program's balloon is about, shown in place of the app icon; see
     /// [`NoticeIcon::at`].
@@ -388,7 +366,6 @@ impl Notification {
         }
     }
 
-    /// What a balloon draws as its one icon: the picture, else the app icon.
     pub fn balloon_icon(&self) -> NoticeIcon<'_> {
         if self.image.is_empty() {
             self.app_icon()
@@ -413,10 +390,9 @@ impl Notification {
 
 #[derive(Debug)]
 pub enum TrayCommand {
-    /// A click on the icon, reported at layout (`x`, `y`): over the
-    /// icon's centre, on the bar's or flyout's edge facing the screen.
-    /// `token` goes to the item through `ProvideXdgActivationToken` first; a click `by_key` also
-    /// tells a Reprise item so through `org.reprise.TrayItem.ProvidePlatformData`.
+    /// `x`, `y` is in layout coordinates, on the bar's or flyout's edge facing the screen. `token`
+    /// goes out through `ProvideXdgActivationToken` first; a click `by_key` also through a Reprise
+    /// item's `org.reprise.TrayItem.ProvidePlatformData`.
     Click {
         id: String,
         x: i32,
@@ -425,8 +401,7 @@ pub enum TrayCommand {
         token: Option<String>,
         by_key: bool,
     },
-    /// A wheel step over the icon. `delta` is in wheel steps in the item's
-    /// own convention, positive away from the user (up, or left).
+    /// `delta` is in wheel steps, positive away from the user (up, or left).
     Scroll {
         id: String,
         delta: i32,
@@ -436,15 +411,13 @@ pub enum TrayCommand {
         id: String,
         parent: i32,
     },
-    /// A menu row picked; `token` goes to the item through
-    /// `ProvideXdgActivationToken` first, as for `Click`.
+    /// `token` goes out as for `Click`.
     MenuEvent {
         id: String,
         item: i32,
         token: String,
     },
-    /// Tell the bus a balloon closed, so `NotificationClosed` fires.
-    /// `reason` is the freedesktop code (1 expired, 2 dismissed, 3 by call).
+    /// Emits `NotificationClosed`; `reason` is its code (1 expired, 2 dismissed, 3 by call).
     NotificationClosed {
         id: u32,
         reason: u32,
@@ -459,12 +432,9 @@ pub enum TrayCommand {
         token: Option<String>,
     },
     Appearance(Box<settings::Appearance>),
-    /// The theme the compositor looks names up in now, read once for both.
     IconTheme(std::sync::Arc<crate::icontheme::IconTheme>),
-    /// The app index now, where a notification's or item's desktop entry is looked up.
     Apps(std::sync::Arc<[reprisefs::apps::AppEntry]>),
-    /// The px item icons are drawn at now ([`icons::icon_sizes`]): every item is read again and its
-    /// icon decoded at them.
+    /// The px item icons are drawn at ([`icons::icon_sizes`]): every icon is decoded again at them.
     IconSizes(Vec<i32>),
     /// The windows not answering pings changed: `NotRespondingChanged` goes out.
     NotResponding(Vec<reprisebus::tray::Hung>),
@@ -513,14 +483,13 @@ impl Orientation {
 
 pub struct Tray {
     pub items: Vec<TrayItem>,
-    /// The items behind the ^ cell: Passive ones left to their status, and
-    /// those set to hide. Empty while overflow is off.
+    /// The items behind the ^ cell: Passive ones and those set to hide. Empty while overflow is
+    /// off.
     pub hidden: Vec<TrayItem>,
     /// The items whose system icon is turned off (`[taskbar] icons_off`): listed in
     /// Customize, drawn nowhere.
     pub off: Vec<TrayItem>,
     pub choices: BTreeMap<String, Remembered>,
-    /// What `items` and `hidden` are sorted by.
     order: Order,
     pub flyout: Option<crate::trayflyout::FlyoutView>,
     pub events: Receiver<TrayEvent>,
@@ -533,13 +502,10 @@ pub struct Tray {
     /// method opens its menu there ([`pointer::no_activate`]).
     activated: Option<Clicked>,
     pub submenus: Submenus,
-    /// Set once the D-Bus thread is known to be gone, so the warning is
-    /// logged once instead of on every command.
+    /// The D-Bus thread is gone and the log said so once.
     pub gone: bool,
-    /// The item a left press holds (`drag`).
     held: Option<drag::Held>,
-    /// Wheel motion over a tray icon short of a whole notch: the cell index, whether the axis
-    /// was horizontal, and the carry.
+    /// Wheel motion short of a whole notch: (cell index, horizontal axis, carry).
     wheel: Option<(usize, bool, reprisekit::pointer::WheelCarry)>,
     /// `item_icon`'s answers by (item id, px, needs attention), dropped when an item's icons
     /// change: a redraw must not rescale every pixmap.
@@ -550,7 +516,6 @@ pub struct Tray {
     locked: Option<bool>,
     /// The session's view as last sent, `None` before the first.
     view: Option<reprisebus::view::View>,
-    /// The last primary click on an icon, waiting to see whether its program shows a window.
     restore: Option<restore::Pending>,
 }
 
@@ -559,8 +524,6 @@ impl Tray {
         &self.items[..self.items.len().min(MAX_ITEMS)]
     }
 
-    /// Queue a command for the D-Bus thread. Once that thread is gone every
-    /// further command is dropped without a word; the first one says so.
     fn send(&mut self, cmd: TrayCommand) {
         if self.gone {
             return;
@@ -571,7 +534,6 @@ impl Tray {
         }
     }
 
-    /// Every item, those on the bar first.
     fn all(&self) -> impl Iterator<Item = &TrayItem> {
         self.items.iter().chain(&self.hidden).chain(&self.off)
     }
@@ -590,7 +552,6 @@ impl Tray {
         }
     }
 
-    /// Which of the shown items call for attention.
     pub(crate) fn calling(&self) -> Vec<bool> {
         (self.shown().iter())
             .map(|i| place::calls(i, behaviour_of(&self.choices, i)))
@@ -616,8 +577,7 @@ fn kept_items(calling: &[bool], folded: usize) -> Vec<usize> {
     kept
 }
 
-/// How many tray items the taskbar draws. A peer can register any number of
-/// items; past this the cells would run into the task buttons.
+/// A peer can register any number; past this the cells would run into the task buttons.
 pub const MAX_ITEMS: usize = 16;
 
 /// How a bar's tray cells run: the open run's hidden items, the leading built-in cells, the items
@@ -673,16 +633,14 @@ impl Row {
         }
     }
 
-    /// The cells that show items.
     fn item_cells(&self) -> std::ops::Range<usize> {
         let start = self.revealed + self.leading;
         start..start + self.items.len()
     }
 }
 
-/// Position in `Tray::hidden` (of `len` items) of revealed cell `i` when
-/// `revealed` are open: the run's last items, nearest the shown icons.
-/// `None` when the run shrank under the draw.
+/// Where revealed cell `i` lies in `Tray::hidden`: the run shows its last items, nearest the shown
+/// icons. `None` when the run shrank under the draw.
 fn hidden_index(len: usize, revealed: usize, i: usize) -> Option<usize> {
     (len + i)
         .checked_sub(revealed)
@@ -711,7 +669,6 @@ pub fn keep_cells<T>(
     });
 }
 
-/// The process owning the StatusNotifier item in bar `bar`'s tray cell `index`.
 pub fn item_pid(state: &State, bar: TreeId, index: usize) -> Option<i32> {
     let tray = state.tray.as_ref()?;
     tray.item_at(&row(state, bar), index)?.pid
@@ -733,7 +690,6 @@ fn row_of(state: &State, layout: &reprisekit::taskbar::TaskbarLayout) -> Row {
     )
 }
 
-/// The items behind the ^ cell or arrow of the bar on `output`, as its flyout lists them.
 pub(crate) fn behind(state: &State, output: &Output) -> Vec<TrayItem> {
     let bar = state.bars.iter().find(|b| b.output == *output);
     let folded = bar.map_or(0, |b| b.layout.tray_folded);
@@ -824,15 +780,13 @@ pub fn setup(state: &mut State) {
     send_apps(state);
 }
 
-/// Hands the tray thread the app index, after each scan lands.
 pub(crate) fn send_apps(state: &mut State) {
     let apps = state.app_index.as_slice().into();
     send(state, TrayCommand::Apps(apps));
 }
 
-/// The tray of a test, with no D-Bus thread: what is sent on the returned channel arrives
-/// once the returned eventfd is written, as the thread's events do. The receiver hears the
-/// commands the thread would.
+/// A tray with no D-Bus thread: events on the sender arrive once the eventfd is written, and the
+/// receiver hears the commands.
 #[cfg(test)]
 pub fn headless(
     state: &mut State,
@@ -849,7 +803,6 @@ pub fn headless(
     (tx, wake, heard)
 }
 
-/// The tray reading `events` whenever `eventfd` is written.
 fn install(
     state: &mut State,
     eventfd: OwnedFd,

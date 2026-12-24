@@ -9,9 +9,8 @@ use crate::lockview::Origin;
 use reprisekit::controls::endsession::Goal;
 use reprisekit::powerpanel::UpdatesBox;
 
-/// A PackageKit that records its calls, answers its status with `status`, Trigger with `answer`
-/// and Cancel with `cancel`, and the computer going down (logind or systemd) while `down`. It
-/// records the prompts' withdrawal too.
+/// Answers its status with `status`, Trigger with `answer` and Cancel with `cancel`, the computer
+/// going down while `down`, and records its calls and the prompts' withdrawal.
 struct Fake {
     status: Option<Status>,
     answer: Answer,
@@ -423,7 +422,6 @@ fn nothing_prepared_leaves_the_panel_and_the_log_off_panel_alone() {
     assert_eq!(panel_updates(&h), None, "Log Off has none");
 }
 
-/// Wait for the power attempt a session end starts, and for its answer.
 fn answered(h: &mut Harness) {
     h.until("the attempt", |s| s.powering.busy());
     h.until("its answer", |s| !s.powering.busy());

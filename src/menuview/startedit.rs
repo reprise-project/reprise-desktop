@@ -1,12 +1,11 @@
-//! The Start menu's own rows edited where they show: Rename and Delete on a row's menu, F2 and
-//! Delete on the lit row, and a row dragged to another place or into a folder, with a mark where
-//! it would land. A rename box saves its name when its menu closes, Escape drops it. Each edit is
-//! written as Settings' Start Menu page writes it (`configwrite::save_start_edit`); after a rename
-//! or a move the config watch's reload opens the menu again on the new rows
-//! ([`State::reopen_start_menu`]) with the renamed or moved row lit, after a Delete the menus stay
-//! closed. The rows Reprise fills (All Programs, Recent Items) are no rows of the file: they offer
-//! neither and do not move. The Settings pages on a Control Panel built from the changes offer
-//! Delete only, which hides the page.
+//! The Start menu's own rows edited where they show: Rename and Delete, and a row dragged to
+//! another place or into a folder. Each edit is written as Settings' Start Menu page writes it
+//! (`configwrite::save_start_edit`); after a rename or a move the config watch's reload opens the
+//! menu again on the new rows ([`State::reopen_start_menu`]).
+//!
+//! The rows Reprise fills (All Programs, Recent Items) are no rows of the file: they offer neither
+//! and do not move. The Settings pages on a Control Panel built from the changes offer Delete only,
+//! which hides the page.
 
 use repriseconf::startmenu::{RowEdit, RowPath};
 use reprisekit::textedit::TextEdit;
@@ -23,22 +22,21 @@ use crate::{
 
 use super::*;
 
-/// How far a finger holding a Start menu row travels before it drags the row; a mouse goes
-/// `desktop::DRAG_PX`.
+/// For a finger; a mouse goes `desktop::DRAG_PX`.
 const TOUCH_DRAG_PX: i32 = 12;
 
-/// A Start menu row held by the left button: where it is, and where a drop now would put it.
+/// Held by the left button.
 pub struct StartDrag {
     depth: usize,
     row: usize,
     from: RowPath,
-    /// The move a drop now makes, and the menu whose rows it was read from.
+    /// With the menu whose rows the move was read from.
     to: Option<(usize, RowEdit)>,
 }
 
-/// A row of the Start menu to light when it opens again: in the folder reached through the
-/// labels `folders`, outermost first, the row at `index` when it is labelled `label`, else the
-/// first row so labelled, else the row at `index` or the last one.
+/// The row to light when the Start menu opens again, in the folder reached through the labels
+/// `folders`, outermost first: the one at `index` when it is labelled `label`, else the first so
+/// labelled, else the one at `index` or the last.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartLit {
     folders: Vec<String>,
@@ -47,7 +45,7 @@ pub struct StartLit {
 }
 
 impl StartLit {
-    /// The row at `at` in the file, lit under the label `label`.
+    /// `at` is the row's place in the file.
     fn at(at: &RowPath, label: String) -> Option<Self> {
         let ((index, _), folders) = at.split_last()?;
         let folders = folders.iter().map(|(_, l)| l.clone()).collect();
@@ -59,8 +57,8 @@ impl StartLit {
     }
 }
 
-/// What [`State::reopen_start_menu`] opens again: the bar whose Start menu is open, the labels
-/// of its folders open over it, outermost first, and its lit row.
+/// What [`State::reopen_start_menu`] opens again: the bar, the labels of the open folders,
+/// outermost first, and the lit row.
 pub struct StartReopen {
     bar: TreeId,
     open: Vec<String>,
@@ -68,8 +66,8 @@ pub struct StartReopen {
 }
 
 impl State {
-    /// The file's place of the folder menu `depth` lists, empty for the Start menu itself, when
-    /// it and every menu under it list the Start menu's own rows.
+    /// In the file, empty for the Start menu itself. None unless the menu and every one under it
+    /// list the Start menu's own rows.
     pub(crate) fn start_folder_path(&self, depth: usize) -> Option<RowPath> {
         let first = self.menus.first()?;
         if first.from != MenuFrom::Bar || !matches!(first.kind, MenuKind::Entries(_)) {
@@ -92,7 +90,7 @@ impl State {
         Some(path)
     }
 
-    /// The file's place of row `row` of menu `depth`, a row of the Start menu's own.
+    /// In the file, for a row of the Start menu's own.
     pub(crate) fn start_row_path(&self, depth: usize, row: usize) -> Option<RowPath> {
         let mut path = self.start_folder_path(depth)?;
         let MenuKind::Entries(entries) = &self.menus.get(depth)?.kind else {
@@ -105,8 +103,7 @@ impl State {
         Some(path)
     }
 
-    /// The Hide that leaves out row `row` of menu `depth` when it is a Settings page on a
-    /// Control Panel built from the changes.
+    /// None unless the row is a Settings page on a Control Panel built from the changes.
     pub(crate) fn start_page_hide(&self, depth: usize, row: usize) -> Option<RowEdit> {
         let m = self.menus.get(depth)?;
         let MenuKind::Programs(apps) = &m.kind else {
@@ -134,13 +131,12 @@ impl State {
         crate::configwrite::save_start_edit(&self.config_path, edit);
     }
 
-    /// The menu `depth` holding a rename box.
+    /// The menu holding the rename box.
     pub(crate) fn start_renaming(&self) -> Option<usize> {
         self.menus.iter().position(|m| m.rename.is_some())
     }
 
-    /// Row `row` of menu `depth` turns into a rename box holding its label as the file has it,
-    /// access key marker and `{user}` included.
+    /// The box holds the label as the file has it, access key marker and `{user}` included.
     pub(crate) fn begin_start_rename(&mut self, depth: usize, row: usize) {
         let Some(label) = self
             .start_row_path(depth, row)
@@ -156,7 +152,7 @@ impl State {
         self.redraw_menu(depth);
     }
 
-    /// A key in the rename box: Enter saves the name, Escape drops it, any other key edits it.
+    /// Enter saves the name, Escape drops it, any other key edits it.
     pub(crate) fn start_rename_key(&mut self, k: &DialogKey) {
         let has = |sym| k.syms.contains(&sym);
         if has(keys::KEY_Return) || has(keys::KEY_KP_Enter) {
@@ -174,7 +170,6 @@ impl State {
         });
     }
 
-    /// `f` on the rename box's edit, then the box redrawn.
     pub(crate) fn start_rename_edit(&mut self, f: impl FnOnce(&mut TextEdit)) {
         let Some(depth) = self.start_renaming() else {
             return;
@@ -186,7 +181,7 @@ impl State {
         self.redraw_menu(depth);
     }
 
-    /// The rename box's byte under `pos`, when `pos` is on the box.
+    /// The byte under `pos`, None off the box.
     fn start_rename_index_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
         let m = &self.menus[self.start_renaming()?];
         let (row, edit) = m.rename.as_ref()?;
@@ -195,8 +190,8 @@ impl State {
         m.layout.rename_index_at(*row, edit, &self.text, px, x)
     }
 
-    /// A left press at `pos` in the rename box puts the caret there, Shift held extending the
-    /// selection; the drag that follows ([`State::start_rename_drag`]) selects.
+    /// Puts the caret at `pos`, Shift extending the selection; the drag that follows
+    /// ([`State::start_rename_drag`]) selects.
     pub(crate) fn start_rename_press(&mut self, pos: Point<f64, Logical>) {
         let Some(i) = self.start_rename_index_at(pos) else {
             return;
@@ -224,7 +219,7 @@ impl State {
         }
     }
 
-    /// The rename box closes and its name, trimmed, is saved unless empty or unchanged.
+    /// The name is trimmed, and saved unless empty or unchanged.
     pub(crate) fn commit_start_rename(&mut self) {
         let Some(depth) = self.start_renaming() else {
             return;
@@ -256,8 +251,8 @@ impl State {
         self.reopen_when_stale();
     }
 
-    /// The box closed on rows that changed under it: the open Start menu opens again on the new
-    /// ones on the next turn, outside the close that may have closed the box.
+    /// Reopens the Start menu when its rows changed under the box. On the next turn, outside the
+    /// close that may have closed the box.
     fn reopen_when_stale(&mut self) {
         if std::mem::take(&mut self.start_rows_stale) {
             self.handle.insert_idle(|state| {
@@ -268,7 +263,7 @@ impl State {
         }
     }
 
-    /// Menus from `kept` up closed under a row drag: a drop target read from them is gone.
+    /// From `kept` up: a drop target read from them is gone.
     pub(crate) fn start_drag_menus_closed(&mut self, kept: usize) {
         if let Some(d) = &mut self.start_drag
             && d.to.as_ref().is_some_and(|(depth, _)| *depth >= kept)
@@ -277,7 +272,6 @@ impl State {
         }
     }
 
-    /// "Confirm Delete" on the row `edit` deletes or hides; the menus close under it.
     pub(crate) fn ask_delete_start_row(&mut self, edit: RowEdit) {
         let shown = match &edit {
             RowEdit::Delete { at } => {
@@ -299,9 +293,7 @@ impl State {
         ));
     }
 
-    /// F2 or Delete on row `row` of menu `depth`: true when it is a row of the Start menu's own
-    /// and the key renamed or asked to delete it, or Delete on a Control Panel page asked to hide
-    /// it.
+    /// For F2 or Delete. True when the key renamed the row, or asked to delete or hide it.
     pub(super) fn start_row_key(&mut self, depth: usize, row: usize, sym: u32) -> bool {
         if sym != keys::KEY_F2 && sym != keys::KEY_Delete {
             return false;
@@ -321,9 +313,8 @@ impl State {
         true
     }
 
-    /// A left press on row `row` of menu `depth`: true when it is a row of the Start menu's own,
-    /// held for a drag. A folder opens on the press as before; any other row is picked on a
-    /// release that stayed put.
+    /// True when the row is the Start menu's own, held for a drag. A folder opens on the press; any
+    /// other row is picked on a release that stayed put.
     pub(crate) fn start_row_press(&mut self, depth: usize, row: usize) -> bool {
         let Some(from) = self.start_row_path(depth, row) else {
             return false;
@@ -346,9 +337,9 @@ impl State {
         true
     }
 
-    /// The held row's pointer moved to `pos`: past `desktop::DRAG_PX` (`TOUCH_DRAG_PX` for a
-    /// finger) the drag starts, the row under the pointer lights (opening a folder as a hover
-    /// does, scrolling on a long menu's arrows) and the mark shows where a drop would put the row.
+    /// Past `desktop::DRAG_PX` (`TOUCH_DRAG_PX` for a finger) the drag starts: the row under the
+    /// pointer lights, a folder opens as on a hover, a long menu scrolls, and the mark shows where
+    /// a drop would put the row.
     pub(crate) fn start_row_drag_motion(&mut self, pos: Point<f64, Logical>) {
         let Interaction::StartRowDrag { x0, y0, started } = self.interaction else {
             return;
@@ -381,9 +372,9 @@ impl State {
         }
     }
 
-    /// The menu under `pos`, where the row at `from` would go with the pointer there, and the
-    /// menu and slot its mark shows at: on a folder row's middle half into that folder's end (the
-    /// row lights instead), else above or below the row the pointer is on.
+    /// The menu under `pos`, where the row at `from` would go, and the menu and slot of its mark:
+    /// on a folder row's middle half into that folder's end (no mark, the row lights), else above
+    /// or below the row.
     #[allow(clippy::type_complexity)]
     fn start_drop_at(
         &self,
@@ -417,7 +408,7 @@ impl State {
                 into.push((row, label.clone()));
                 (len, None)
             }
-            // The (Empty) row of an empty folder.
+            // An empty folder's (Empty) row.
             _ if row >= entries.len() => (0, Some((depth, 0))),
             (RowDrop::Before(slot) | RowDrop::Into(slot), _) => (slot, Some((depth, slot))),
         };
@@ -429,7 +420,7 @@ impl State {
         Some((depth, RowEdit::Move { from, into, slot }, mark))
     }
 
-    /// Shows the drop mark at slot `.1` of menu `.0`, and in no other menu.
+    /// At slot `.1` of menu `.0`, and in no other menu.
     fn set_drop_mark(&mut self, mark: Option<(usize, usize)>) {
         for depth in 0..self.menus.len() {
             let want = mark.filter(|(d, _)| *d == depth).map(|(_, slot)| slot);
@@ -440,8 +431,7 @@ impl State {
         }
     }
 
-    /// The held row was let go: a drag that `started` moves it where its mark showed, one that
-    /// never did picks it.
+    /// A drag that `started` moves the row where its mark showed; one that never did picks it.
     pub(crate) fn start_row_drop(&mut self, started: bool) {
         let Some(drag) = self.start_drag.take() else {
             return;
@@ -463,7 +453,7 @@ impl State {
         self.set_drop_mark(None);
     }
 
-    /// The row a `Move` leaves lit: the moved row where it lands.
+    /// After a `Move`: the moved row where it lands.
     fn moved_lit(edit: &RowEdit) -> Option<StartLit> {
         let RowEdit::Move { from, into, slot } = edit else {
             return None;
@@ -482,8 +472,7 @@ impl State {
         })
     }
 
-    /// The open Start menu as [`State::reopen_start_menu`] opens it again, lit on the top menu's
-    /// lit row.
+    /// For [`State::reopen_start_menu`], lit on the top menu's lit row.
     pub(crate) fn open_start_folders(&self) -> Option<StartReopen> {
         let (depth, path) = (0..self.menus.len())
             .rev()
@@ -498,12 +487,10 @@ impl State {
         Some(StartReopen { bar, open, lit })
     }
 
-    /// The Start menu on bar `bar` opened again on the rows the config holds now, each folder of
-    /// `open` opened again while one of that label is still there. The menus stand where they
-    /// stood: the old ones do not fade out, the new ones do not unroll.
-    /// While a rename box is open the menu waits for it to close, so typing stays in the box.
-    /// A rename or move just saved lights its row, else the lit row stays lit, by its label or,
-    /// when that is gone, by its place.
+    /// On the rows the config holds now, each folder of `open` again while one of that label is
+    /// still there. The menus stand where they stood, without a fade or an unroll. While a rename
+    /// box is open the menu waits for it to close, so typing stays in the box. A rename or move
+    /// just saved lights its row, else the lit row stays lit.
     pub(crate) fn reopen_start_menu(&mut self, again: StartReopen) {
         if self.start_renaming().is_some() {
             self.start_rows_stale = true;
@@ -533,7 +520,7 @@ impl State {
         }
     }
 
-    /// The row of Start menu `depth` labelled `want`, a folder when `folder`.
+    /// `want` is the row's label.
     fn start_row_labelled(&self, depth: usize, want: &str, folder: bool) -> Option<usize> {
         let MenuKind::Entries(entries) = &self.menus.get(depth)?.kind else {
             return None;
@@ -546,7 +533,7 @@ impl State {
         })
     }
 
-    /// Row `row` of Start menu `depth` when it is labelled `want`.
+    /// None unless the row is labelled `want`.
     fn start_row_at(&self, depth: usize, row: usize, want: &str) -> Option<usize> {
         let MenuKind::Entries(entries) = &self.menus.get(depth)?.kind else {
             return None;
@@ -557,8 +544,8 @@ impl State {
         }
     }
 
-    /// Lights `lit` in the reopened Start menu, or the folder row holding it when that folder
-    /// did not open again. The menus over it close unless they are its own folder.
+    /// Or the folder row holding `lit`, when that folder did not open again. The menus over it
+    /// close unless they are its own folder.
     fn light_start_row(&mut self, lit: &StartLit) {
         let open = (0..=lit.folders.len()).rev().find(|&d| {
             self.start_folder_path(d)
@@ -608,7 +595,7 @@ mod tests {
         }
     }
 
-    /// A Classic Start menu open on the default rows, its config file in scratch folder `name`.
+    /// On the default rows, its config file in scratch folder `name`.
     fn start(name: &str) -> Harness {
         let mut h = Harness::with_config(crate::config::Config::parse(CLASSIC).unwrap());
         h.output("TEST-1", 1024, 768);
@@ -630,7 +617,7 @@ mod tests {
             .unwrap_or_else(|| panic!("a {want} row"))
     }
 
-    /// The menu the file holds once it holds `want`.
+    /// What the file holds once it holds `want`.
     fn saved_with(h: &mut Harness, want: &str) -> Vec<Entry> {
         let path = h.state.config_path.clone();
         let has = |p: &std::path::Path| std::fs::read_to_string(p).is_ok_and(|t| t.contains(want));
@@ -643,7 +630,7 @@ mod tests {
         entries.iter().map(|e| e.label().unwrap_or("-")).collect()
     }
 
-    /// The pointer at row `row` of menu `depth`, `along` of the way down it.
+    /// The pointer goes `along` of the way down the row.
     fn to_row(h: &mut Harness, depth: usize, row: usize, along: f64) {
         let m = &h.state.menus[depth];
         let r = m.layout.rows[row];
@@ -984,7 +971,7 @@ mod tests {
         assert!(!labels(&menu).contains(&"&Run..."), "{:?}", labels(&menu));
     }
 
-    /// The config watch's reload of what the file holds now.
+    /// As the config watch does.
     fn reload_file(h: &mut Harness) {
         let text = std::fs::read_to_string(&h.state.config_path).unwrap();
         crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());

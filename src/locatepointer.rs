@@ -1,6 +1,6 @@
 //! `[accessibility] locate_pointer`: a tap of Ctrl alone rings the pointer (`reprisekit::locate`).
-//! The rings sit in `layers.overlay`, let the pointer through, and follow it while they grow;
-//! under `[effects] reduce_motion` they hold still for the same time.
+//! The rings let the pointer through and follow it while they grow; under `[effects] reduce_motion`
+//! they hold still for the same time.
 
 use std::time::{Duration, Instant};
 
@@ -15,18 +15,18 @@ const LENGTH: Duration = Duration::from_millis(900);
 /// Where the still rings stop: both showing, the first further out.
 const STILL_AT: f64 = 0.5;
 
-/// Watches the keys for a lone Ctrl tap: Ctrl going down with no other key down, and up again
-/// with no key pressed nor button, wheel, touch, pen or gesture used in between.
+/// A lone tap: Ctrl goes down with no other key down, and up again with no key pressed nor button,
+/// wheel, touch, pen or gesture used in between.
 #[derive(Debug, Default)]
 pub struct CtrlTap {
     down: Vec<u32>,
     armed: Option<u32>,
-    /// The pointer buttons down, counted before any grab or overlay takes the press or release.
+    /// Counted before any grab or overlay takes the press or release.
     buttons: Vec<u32>,
 }
 
 impl CtrlTap {
-    /// Key `code` (Ctrl when `ctrl`) went down or up; true when it ends a lone tap.
+    /// `ctrl`: the key is one. True when it ends a lone tap.
     pub fn key(&mut self, code: u32, ctrl: bool, pressed: bool) -> bool {
         if pressed {
             let alone = self.down.iter().all(|&c| c == code);
@@ -40,12 +40,11 @@ impl CtrlTap {
         self.armed.take_if(|&mut c| c == code).is_some()
     }
 
-    /// A button, the wheel, a finger, a pen or a gesture was used: the Ctrl held goes with it.
+    /// For a button, the wheel, a finger, a pen or a gesture.
     pub fn spoil(&mut self) {
         self.armed = None;
     }
 
-    /// Pointer `button` went down or up.
     pub fn button(&mut self, button: u32, pressed: bool) {
         self.spoil();
         self.buttons.retain(|&b| b != button);
@@ -54,18 +53,17 @@ impl CtrlTap {
         }
     }
 
-    /// The seat let go of every button (a session pause, the lock).
+    /// On a session pause and the lock.
     pub fn buttons_released(&mut self) {
         self.buttons.clear();
     }
 }
 
-/// The rings while they show.
 #[derive(Default)]
 pub struct Rings {
     node: Option<BufferId>,
     since: Option<Instant>,
-    /// What the buffer holds: the animation's step and the scale it was painted at.
+    /// The animation's step and the scale the buffer was painted at.
     drawn: Option<(u32, i32)>,
 }
 
@@ -77,7 +75,7 @@ impl Rings {
 }
 
 impl State {
-    /// A key the typing aids let through (`syms` its keysyms): ring the pointer on a lone Ctrl tap.
+    /// For a key the typing aids let through, `syms` its keysyms.
     pub fn locate_key(&mut self, code: u32, syms: &[u32], pressed: bool) {
         let ctrl = syms
             .iter()
@@ -118,7 +116,7 @@ fn stop(state: &mut State) {
     state.locate_rings = Rings::default();
 }
 
-/// Before a frame: step the rings round where the pointer is now, or take them away at the end.
+/// Before a frame: the rings follow the pointer, or go away at the end.
 pub fn frame(state: &mut State) {
     frame_at(state, Instant::now());
 }

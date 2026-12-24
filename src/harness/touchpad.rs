@@ -35,7 +35,7 @@ impl Device for Pad {
     }
 }
 
-/// A swipe's begin (`fingers`), update (`dx`, `dy`) or end, at `ms`.
+/// Begin (`fingers`), update (`dx`, `dy`) or end, at `ms`.
 pub struct Swipe {
     ms: u32,
     fingers: u32,
@@ -116,12 +116,12 @@ impl InputBackend for Touchpad {
 }
 
 impl Harness {
-    /// A `fingers` swipe through each `(dx, dy)` step, 10 ms apart, then lifted.
+    /// Steps 10 ms apart, then lifted.
     pub fn swipe(&mut self, fingers: u32, steps: &[(f64, f64)]) {
         self.swipe_with(fingers, steps, |_| {});
     }
 
-    /// [`Harness::swipe`] running `held` after the last step, before the fingers lift.
+    /// `held` runs after the last step, before the fingers lift.
     pub fn swipe_with(
         &mut self,
         fingers: u32,
@@ -131,7 +131,7 @@ impl Harness {
         self.swipe_around(fingers, steps, held, &[]);
     }
 
-    /// [`Harness::swipe_with`] moving on through `after` once `held` has run.
+    /// Moves on through `after` once `held` has run.
     pub fn swipe_around(
         &mut self,
         fingers: u32,

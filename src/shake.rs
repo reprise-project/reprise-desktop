@@ -1,16 +1,14 @@
-//! Shaking a window by its caption: the detector a caption drag feeds and
-//! what a shake minimizes or puts back. Sizes are logical pixels.
+//! Shaking a window by its caption. Sizes are logical pixels.
 
 use std::time::{Duration, Instant};
 
-/// How far the pointer must travel each way before a turn counts.
+/// Travel each way before a turn counts.
 pub const STROKE_PX: f64 = 40.0;
-/// Turns that make a shake.
 pub const TURNS: usize = 3;
-/// The span the turns must fall within.
+/// The span the turns must fall in.
 pub const WITHIN: Duration = Duration::from_millis(750);
 
-/// Counts quick turns along each axis of a drag; either axis can shake.
+/// Counts quick turns along each axis; either can shake.
 #[derive(Debug, Default)]
 pub struct Detector {
     x: Axis,
@@ -19,8 +17,7 @@ pub struct Detector {
 }
 
 impl Detector {
-    /// The pointer is at `pos` at `at`: true when this move completes a
-    /// shake. A drag shakes once; the turns after it count for nothing.
+    /// True when this move completes a shake; a drag shakes once.
     pub fn feed(&mut self, pos: (f64, f64), at: Instant) -> bool {
         if self.shook.is_some() {
             return false;
@@ -35,15 +32,14 @@ impl Detector {
         shook
     }
 
-    /// The pointer jumped with no hand moving it (the layout moved it): strokes start again from
-    /// its next position, and a shake already made stays made.
+    /// The layout moved the pointer, not a hand: strokes start again, and a shake already made
+    /// stays made.
     pub fn restart_strokes(&mut self) {
         self.x = Axis::default();
         self.y = Axis::default();
     }
 
-    /// Whether the drag looks like a shake at `at`: two turns, or a shake,
-    /// within `WITHIN`. Snapping and tab drops wait while it does.
+    /// Two turns within `WITHIN`, or a shake: snapping and tab drops wait meanwhile.
     pub fn shaking(&self, at: Instant) -> bool {
         let recent = |t: &Instant| at.saturating_duration_since(*t) <= WITHIN;
         self.shook.as_ref().is_some_and(recent)
@@ -55,9 +51,9 @@ impl Detector {
 
 #[derive(Debug, Default)]
 struct Axis {
-    /// The farthest point of the stroke under way; None before the first move.
+    /// The farthest point of the stroke under way.
     extreme: Option<f64>,
-    /// The stroke's direction, 0 until it is `STROKE_PX` long.
+    /// 0 until the stroke is `STROKE_PX` long.
     dir: f64,
     turns: Vec<Instant>,
 }
@@ -86,7 +82,7 @@ impl Axis {
     }
 }
 
-/// What the last minimizing shake of `window` minimized, bottom to top.
+/// What a shake of `window` minimized, bottom to top.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Memo<T> {
     pub window: T,
@@ -95,16 +91,15 @@ pub struct Memo<T> {
 
 #[derive(Debug, PartialEq)]
 pub enum Toggle<T> {
-    /// Minimize these, bottom to top.
+    /// Bottom to top.
     Minimize(Vec<T>),
-    /// Put these back, bottom to top.
+    /// Bottom to top.
     Restore(Vec<T>),
     Nothing,
 }
 
-/// What a shake of `shaken` does: put back what its last shake minimized
-/// while any of that is still minimized, else minimize `others` (the
-/// visible windows it may minimize, bottom to top).
+/// Puts back what the last shake of `shaken` minimized while any of that still is, else minimizes
+/// `others` (the visible windows it may, bottom to top).
 pub fn toggle<T: Copy + PartialEq>(
     memo: Option<&Memo<T>>,
     shaken: T,
@@ -130,7 +125,7 @@ pub fn toggle<T: Copy + PartialEq>(
 mod tests {
     use super::*;
 
-    /// Feeds x positions `step_ms` apart; true once any of them shakes.
+    /// True once a position, `step_ms` apart, shakes.
     fn shakes(xs: &[f64], step_ms: u64) -> bool {
         let t0 = Instant::now();
         let mut d = Detector::default();

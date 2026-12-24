@@ -1,11 +1,7 @@
-//! The sharing indicator's menu: a row per app the screen is shared with or that controls this
-//! computer, which stops its capture sessions (ending its portal session and stream), its
-//! wlr-screencopy recordings and its input, and one that disconnects the remote desktop server's
-//! clients. One whose capture or control just ended keeps its row while the dot lingers, and Stop
-//! then keeps the portal from letting an app go on. The menu closes when a sharer it lists is gone
-//! for good, but not as one joins, or starts and ends captures, which could keep it from being
-//! clicked. While only repeated screenshots light the dot, it holds the tooltip's line and nothing
-//! to pick, and closes with the dot.
+//! The sharing indicator's menu: a Stop row per app the screen is shared with or that controls this
+//! computer, and one that disconnects the remote desktop clients. One whose capture just ended
+//! keeps its row while the dot lingers, and Stop then keeps the portal from letting it go on. While
+//! only repeated screenshots light the dot, the menu holds the tooltip's line and nothing to pick.
 
 use reprisekit::text::escape_mnemonic;
 use reprisekit::tr;
@@ -17,8 +13,8 @@ use crate::menuview::{MenuFrom, MenuKind};
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle};
 
-/// The rows for `shares`, apps named by `name` from their app id in name order, Remote Desktop
-/// last; the shares in row order. `unnamed` names the programs without an app id, where known.
+/// In name order, Remote Desktop last; returns the shares in row order. `unnamed` names the
+/// programs without an app id, where known.
 fn menu(
     shares: Vec<Share>,
     name: impl Fn(&str) -> String,
@@ -61,8 +57,7 @@ fn menu(
     (named.into_iter().map(|(_, s)| s).collect(), items)
 }
 
-/// Opens the menu over the sharing cell at `cell`; nothing while nothing is shared or repeats
-/// screenshots.
+/// Opens nothing while nothing is shared or repeats screenshots.
 pub fn open(state: &mut State, output: &Output, cell: Rect) {
     if state.layout_box(Some(output)).width <= 0 {
         return;
@@ -99,8 +94,8 @@ pub fn open(state: &mut State, output: &Output, cell: Rect) {
     state.redraw_menu(0);
 }
 
-/// Stops sharing with `sharer` and its control of this computer; nothing once its sessions ended
-/// and its row's linger ran out.
+/// Stops sharing with `sharer` and its control of this computer; nothing once its row's linger ran
+/// out.
 pub fn pick(state: &mut State, sharer: Sharer) {
     match sharer {
         Sharer::App(ref id) => {
@@ -125,8 +120,8 @@ pub fn pick(state: &mut State, sharer: Sharer) {
                 return;
             }
             log::info!("remote desktop disconnected from the tray");
-            // Where Start offers Disconnect, it locks the console as that does; at the seat the
-            // person there picked it, and the session stays open.
+            // Where Start offers Disconnect, lock the console as that does; at the seat the session
+            // stays open.
             if crate::console::disconnect_offered(state) {
                 crate::console::disconnect(state);
             } else {
@@ -137,8 +132,7 @@ pub fn pick(state: &mut State, sharer: Sharer) {
     }
 }
 
-/// Cuts app `id`'s input, on the next idle turn: the pick may be a key press of its own, which the
-/// cut lets go of.
+/// On the next idle turn: the pick may be a key press of the app's own, which the cut lets go of.
 fn cut_control(state: &State, id: String) {
     state.handle.insert_idle(move |state| {
         state.eis_disconnect_app(&id);
@@ -149,8 +143,8 @@ fn cut_control(state: &State, id: String) {
     });
 }
 
-/// What is shared or who controls this computer changed: an open menu closes when a sharer it lists
-/// has gone, or when it lists none, over screenshots, and one came.
+/// Closes the menu when a listed sharer has gone, or when it listed none and one came. It stays as
+/// others join, or it could not be clicked.
 pub fn captures_changed(state: &mut State) {
     let Some(MenuKind::Sharing(shown)) = state.menus.first().map(|m| &m.kind) else {
         return;
@@ -162,7 +156,7 @@ pub fn captures_changed(state: &mut State) {
     }
 }
 
-/// The repeated screenshots stopped lighting the dot: an open menu showing them closes.
+/// Closes a menu that shows only the repeated screenshots.
 pub fn stills_ended(state: &mut State) {
     if let Some(MenuKind::Sharing(shown)) = state.menus.first().map(|m| &m.kind)
         && shown.is_empty()
@@ -194,7 +188,7 @@ mod tests {
         }
     }
 
-    /// A share of a client the portal did not name.
+    /// The portal did not name its client.
     fn direct(screen: bool, window: bool) -> Share {
         Share {
             direct: true,
@@ -209,7 +203,7 @@ mod tests {
         }
     }
 
-    /// A capture session of the screen that asked for two frames, which makes it a share.
+    /// Asks for two frames, which makes it a share.
     fn sharing(h: &mut Harness, c: &mut CaptureClient) -> ExtSession {
         let mut s = c.ext_session(h);
         c.ext_frame(h, &mut s);
@@ -534,7 +528,7 @@ mod tests {
         h.until("firefox's row goes with its Stop", |s| s.menus.is_empty());
     }
 
-    /// A cast that takes one frame, as the portal's for an app, and ends.
+    /// As the portal's for an app: takes one frame and ends.
     fn one_frame_cast(h: &mut Harness, app_id: &str) {
         let mut c = h.connect_app_capture(SIZE, app_id);
         let mut s = c.ext_session(h);
@@ -585,7 +579,7 @@ mod tests {
         h.until("its row goes", |s| crate::privacy::shares(s).is_empty());
     }
 
-    /// Clients that capture with no portal, one connection after another, each a share that ends.
+    /// One connection after another captures with no portal, each a share that ends.
     #[test]
     fn a_program_that_joins_and_leaves_over_and_over_leaves_the_menu_open_for_its_stop() {
         let mut h = Harness::new();
@@ -848,7 +842,7 @@ mod tests {
         assert_eq!(open_shares(&h), None);
     }
 
-    /// Two screenshots from one program, which light the dot.
+    /// Two from one program, which light the dot.
     fn screenshots(h: &mut Harness) {
         for _ in 0..2 {
             h.connect_capture(SIZE).wlr_shot(h);

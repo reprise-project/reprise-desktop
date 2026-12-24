@@ -1,7 +1,7 @@
 //! Reprise's desktops as X11 programs see them: the root window's `_NET_NUMBER_OF_DESKTOPS`,
 //! `_NET_CURRENT_DESKTOP` and `_NET_DESKTOP_NAMES`, and each managed window's `_NET_WM_DESKTOP`,
-//! written where they changed at the end of a loop turn that set `Toplevels::dirty`. A program's request to move a window
-//! or show a desktop takes the window menu's and the pager's paths.
+//! written at the end of a loop turn that set `Toplevels::dirty`. A program's request takes the
+//! window menu's and the pager's paths.
 
 use smithay::xwayland::{X11Surface, xwm::SpaceAssignment};
 
@@ -59,8 +59,7 @@ impl State {
         assignment(self.desktop_of(w))
     }
 
-    /// Writes the root window's desktops where they changed since last told, and each mapped X11
-    /// window's desktop where it differs from the one X has; whether it wrote any.
+    /// Writes the desktops that changed since last told; whether it wrote any.
     pub fn refresh_x11_desktops(&mut self) -> bool {
         let Some(wm) = self.xwayland.wm.as_mut() else {
             return false;
@@ -101,8 +100,7 @@ impl State {
         }
     }
 
-    /// An X11 program asks to put `x` on desktop `asked`: on every desktop, or on one of them as the
-    /// window menu moves it. A desktop past the last is refused.
+    /// On every desktop, or moved as the window menu moves it. A desktop past the last is refused.
     pub(super) fn x11_desktop_request(&mut self, x: &X11Surface, asked: SpaceAssignment) {
         let Some(w) = self.mapped_x11(x) else {
             return;

@@ -1,7 +1,6 @@
-//! Holding Super alone for `[shortcut_overlay] delay_ms` shows the binds in force and the
-//! programs' global shortcuts as a `keysheet`, centred on the output under the pointer, in
-//! `layers.overlay`, never under the lock. Another key or a button takes it down and goes on to
-//! act; releasing Super takes it down without opening Start, which only a tap opens.
+//! Holding Super alone for `[shortcut_overlay] delay_ms` shows the `keysheet` in `layers.overlay`,
+//! never under the lock. Another key or a button takes it down and still acts; releasing Super
+//! takes it down without opening Start, which only a tap opens.
 
 use std::time::Duration;
 
@@ -24,7 +23,6 @@ use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 
-/// Where a bare Super press stands: waiting out the delay, or the sheet up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hold {
     #[default]
@@ -34,13 +32,13 @@ pub enum Hold {
 }
 
 impl Hold {
-    /// A bare Super press: wait for the delay when the sheet is wanted. True when it waits.
+    /// True when it waits.
     pub fn pressed(&mut self, wanted: bool) -> bool {
         *self = if wanted { Hold::Waiting } else { Hold::Idle };
         wanted
     }
 
-    /// The delay ran out with Super still held alone. True when the sheet goes up.
+    /// True when the sheet goes up.
     pub fn elapsed(&mut self) -> bool {
         let show = *self == Hold::Waiting;
         if show {
@@ -49,13 +47,12 @@ impl Hold {
         show
     }
 
-    /// Another key or a button went down. True when the sheet was up.
+    /// True when the sheet was up.
     pub fn cancelled(&mut self) -> bool {
         std::mem::take(self) == Hold::Shown
     }
 
-    /// Super came up alone. True when it was a tap, which opens Start; false
-    /// when it ends a hold that showed the sheet.
+    /// True for a tap, which opens Start; false when it ends a hold that showed the sheet.
     pub fn released(&mut self) -> bool {
         std::mem::take(self) != Hold::Shown
     }
@@ -70,17 +67,16 @@ pub struct KeySheetView {
 
 struct Panel {
     tree: TreeId,
-    /// Where it shows; a redraw keeps it there.
+    /// A redraw keeps it there.
     output: Output,
     glass_tree: TreeId,
     backdrop: Backdrop,
-    /// What it shows and where, for the reader.
+    /// For a screen reader.
     sheet: KeySheet,
     layout: keysheet::Layout,
     rect: Rect,
 }
 
-/// The sheet as a reader sees it while it shows: its groups and their rows.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let p = state.key_sheet.panel.as_ref()?;
@@ -115,18 +111,15 @@ fn describe(a: &Action) -> (&'static str, String) {
     }
 }
 
-/// The group and row text of action id `name`; an id `ACTION_NAMES` lacks shows as itself under
-/// System.
+/// An id `ACTION_NAMES` lacks shows as itself under System.
 fn named(name: &str) -> (&'static str, String) {
     keybind::describe(name).unwrap_or((SYSTEM, name.to_string()))
 }
 
-/// A chord as the sheet lists it ([`hotkey::chord_text`]).
 pub fn chord_text(mods: u32, sym: u32) -> String {
     hotkey::chord_text(held(mods), sym)
 }
 
-/// [`chord_text`] for a bind, a mouse bind's trigger in words.
 pub fn bind_text(b: &crate::config::Keybind) -> String {
     match b.trigger {
         crate::config::Trigger::Key(sym) => chord_text(b.mods, sym),
@@ -134,8 +127,7 @@ pub fn bind_text(b: &crate::config::Keybind) -> String {
     }
 }
 
-/// The chord in English ([`hotkey::chord_spelling`]), for a menu row's accelerator: the menu
-/// shows it in the user's language.
+/// In English, for a menu row's accelerator: the menu shows it in the user's language.
 pub fn chord_spelling(mods: u32, sym: u32) -> String {
     hotkey::chord_spelling(held(mods), sym)
 }
@@ -149,9 +141,8 @@ fn held(mods: u32) -> hotkey::Mods {
     }
 }
 
-/// The sheet for `binds` and the programs' `globals` (each with its program's name): every bound
-/// action once, its chords joined, under its group, groups in [`GROUPS`] order; the Super tap
-/// heads Launch and search.
+/// Every bound action once, its chords joined, groups in [`GROUPS`] order. `globals` come with
+/// their program's name.
 pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeySheet {
     let mut rows: Vec<(&'static str, String, Vec<String>)> = vec![(
         LAUNCH,
@@ -208,7 +199,7 @@ pub fn sheet(binds: &[Keybind], globals: &[(&GlobalShortcut, String)]) -> KeyShe
     KeySheet { groups }
 }
 
-/// Where a sheet of `size` goes in `usable`: centred, top-left kept inside.
+/// Centred, the top-left kept inside.
 fn sheet_origin(usable: Rect, size: (i32, i32)) -> (i32, i32) {
     let x = usable.x + (usable.width - size.0) / 2;
     let y = usable.y + (usable.height - size.1) / 2;
@@ -216,7 +207,6 @@ fn sheet_origin(usable: Rect, size: (i32, i32)) -> (i32, i32) {
 }
 
 impl State {
-    /// A bare Super press: start waiting out the delay, if the sheet is on and the screen unlocked.
     pub fn super_hold_pressed(&mut self) {
         self.stop_key_sheet_timer();
         let cfg = &self.config.shortcut_overlay;
@@ -243,7 +233,6 @@ impl State {
         }
     }
 
-    /// Super is no longer held alone: another key or a button went down.
     pub fn super_hold_cancelled(&mut self) {
         self.stop_key_sheet_timer();
         if self.key_sheet.hold.cancelled() {
@@ -251,7 +240,7 @@ impl State {
         }
     }
 
-    /// Super came up alone; true when it was a tap, which toggles Start.
+    /// True when it was a tap, which toggles Start.
     pub fn super_hold_released(&mut self) -> bool {
         self.stop_key_sheet_timer();
         let tap = self.key_sheet.hold.released();
@@ -348,7 +337,6 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Draw the shown sheet again on its output, as the look or fonts changed.
     pub(crate) fn redraw_key_sheet(&mut self) {
         let Some(out) = self.key_sheet.panel.as_ref().map(|p| p.output.clone()) else {
             return;
@@ -359,7 +347,6 @@ impl State {
         }
     }
 
-    /// Take the sheet down and stop waiting for it, as the lock does.
     pub fn hide_key_sheet(&mut self) {
         self.stop_key_sheet_timer();
         self.key_sheet.hold = Hold::Idle;

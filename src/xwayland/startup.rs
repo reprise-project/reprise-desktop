@@ -14,8 +14,7 @@ pub struct Messages {
 }
 
 impl Messages {
-    /// Piece `data` of the message from `window`, its first when `begins`: the startup id once a
-    /// `remove:` message is whole.
+    /// `begins` marks a message's first piece. The startup id, once a `remove:` message is whole.
     pub fn take(&mut self, begins: bool, window: u32, data: &[u8; 20]) -> Option<String> {
         if begins {
             self.open.retain(|(w, _)| *w != window);
@@ -36,8 +35,7 @@ impl Messages {
     }
 }
 
-/// The id a `remove:` message names. Double quotes group a value and a backslash takes the next
-/// character as it is.
+/// Double quotes group a value and a backslash takes the next character as it is.
 fn removed(message: &str) -> Option<String> {
     let value = message
         .strip_prefix("remove:")?

@@ -28,8 +28,8 @@ use zbus::object_server::SignalEmitter;
 pub(super) struct Senders(pub(super) HashMap<u32, (String, String, Option<i32>)>);
 
 impl Senders {
-    /// The connection that sent `id` when `sender`, another process under the same app name,
-    /// asks to replace it: the replace waits on whether that connection is still on the bus.
+    /// Set when `sender` is another process under the same app name: the replace waits on whether
+    /// the first connection is still on the bus.
     pub(super) fn other_sender(
         &self,
         id: u32,
@@ -42,9 +42,8 @@ impl Senders {
         other.then(|| s.clone())
     }
 
-    /// The id for a notification from `sender`: `replaces` when it may replace it (`left` says
-    /// the [`Senders::other_sender`] has left the bus, and `sender` takes its place), else the
-    /// next of `fresh()` that is neither 0, the compositor's own nor open.
+    /// `replaces` when `sender` may replace it, else the next of `fresh()` that is neither 0, the
+    /// compositor's own nor open. `left`: the [`Senders::other_sender`] has left the bus.
     pub(super) fn claim(
         &mut self,
         sender: &str,
@@ -80,9 +79,8 @@ impl Senders {
     }
 }
 
-/// The programs that sent notifications this session as (key, name), in the order they first
-/// came; Settings lists them beside `[notifications] no_balloons` and `no_sounds`. Then the keys
-/// whose `desktop-entry` hint came before the first app index, for [`Programs::named`].
+/// Programs that sent notifications this session as (key, name), in the order they first came, for
+/// Settings; then the keys whose `desktop-entry` hint came before the first app index.
 #[derive(Default)]
 pub(super) struct Programs(pub(super) Vec<(String, String)>, HashSet<String>);
 
@@ -108,7 +106,7 @@ impl Programs {
         }
     }
 
-    /// The owed keys `apps` names, as (key, name), each renamed here; none is owed after.
+    /// The owed keys `apps` names, each renamed here; none is owed after.
     pub(super) fn named(&mut self, apps: &[AppEntry]) -> Vec<(String, String)> {
         let mut named = Vec::new();
         for key in std::mem::take(&mut self.1) {
@@ -123,7 +121,7 @@ impl Programs {
     }
 }
 
-/// Whether `name` has an owner on the bus; true when the bus cannot say.
+/// True when the bus cannot say.
 async fn on_bus(conn: &Connection, name: &str) -> bool {
     let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
         return true;
@@ -316,7 +314,7 @@ impl Notifications {
     ) -> zbus::Result<()>;
 }
 
-/// Each of `actions`' [`notify::icon_keys`] that resolves as a theme icon, decoded.
+/// Those whose [`notify::icon_keys`] resolve as theme icons.
 pub(super) fn action_icons(
     icons: &Icons,
     actions: &[(String, String)],
@@ -329,9 +327,8 @@ pub(super) fn action_icons(
         .collect()
 }
 
-/// The app name, app icon and `desktop-entry` a notification from `identity` goes under: a
-/// sandboxed app's own app id, nothing for an unknown sender, a host's own (docs/security.md).
-/// Only a host names a picture or sound file, which would be read with the user's rights.
+/// A sandboxed app goes under its own app id, an unknown sender under nothing (docs/security.md).
+/// Only a host names a picture or sound file, which is read with the user's rights.
 pub(super) fn as_sent_by(
     identity: &AppIdentity,
     hints: &mut notify::Hints<'_>,
@@ -355,12 +352,11 @@ pub(super) fn as_sent_by(
     }
 }
 
-/// The app `identity` runs as: a sandboxed app's id, else the Reprise app scope's desktop id.
+/// A sandboxed app's id, else the Reprise app scope's desktop id.
 pub(super) fn app_id_of(identity: &AppIdentity, apps: &[AppEntry]) -> Option<String> {
     app_id_with(identity, |hint| desktop_entry(apps, hint))
 }
 
-/// [`app_id_of`], reading desktop entries with `entry`.
 pub(super) fn app_id_with(
     identity: &AppIdentity,
     entry: impl Fn(&str) -> Option<AppEntry>,
@@ -375,19 +371,16 @@ pub(super) fn app_id_with(
     }
 }
 
-/// The entry `hint` names in the app index, which holds `NoDisplay` entries too: they still name
-/// their program, as Reprise's own tray services' entries do.
+/// `NoDisplay` entries count too: they still name their program.
 pub(super) fn desktop_entry(apps: &[AppEntry], hint: &str) -> Option<AppEntry> {
     let app = reprisefs::apps::AppId::new(hint)?;
     (app.desktop_ids().iter()).find_map(|id| apps.iter().find(|e| e.id == *id).cloned())
 }
 
-/// How long a notification's files get to be read and decoded; past it the notification shows
-/// without them.
+/// Past it the notification shows without its files.
 const PICTURE_WITHIN: Duration = Duration::from_secs(2);
 
-/// [`notify::picture_file_sources`] on `decoders` as `sender`'s, so the bus thread waits until
-/// `until` at most, counting the wait for a thread.
+/// On `decoders` as `sender`'s, so the bus thread waits until `until` at most.
 pub(super) async fn picture_file(
     decoders: &Decoders,
     sender: &str,
@@ -403,10 +396,9 @@ pub(super) async fn picture_file(
     futures_lite::future::or(decoded, late).await
 }
 
-/// `(app_icon, image)`: the app icon, else the desktop entry's icon; the `image-data` hint, else
-/// `image-path`, its `whole` only for a picture. Each is the first that resolves. An `image-path` naming a theme icon is an icon,
-/// so with no app icon it is the app icon and there is no picture. A theme name is looked up
-/// here; a file is read on `decoders` as `sender`'s, all of them within [`PICTURE_WITHIN`].
+/// `(app_icon, image)`, each the first that resolves: the app icon, else the desktop entry's; the
+/// `image-data` hint, else `image-path`. An `image-path` naming a theme icon is an icon, so without
+/// an app icon it is the app icon and there is no picture.
 pub(super) async fn notification_icons(
     icons: &Icons,
     decoders: &Decoders,

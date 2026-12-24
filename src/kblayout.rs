@@ -1,9 +1,6 @@
-//! The `[keyboard] layout` list at run time: which layout is active and the switch between them
-//! (`Action::NextLayout`, the tray indicator's menu).
-//!
-//! The active layout is the xkb group of the seat's one keyboard. A switch sets the group on its xkb
-//! state, which the focused client hears with the modifiers. A switch xkb makes on its own (a `grp:`
-//! option) shows up in that state after the key, and `follow_layout` picks it up.
+//! The `[keyboard] layout` list at run time. The active layout is the xkb group of the seat's one
+//! keyboard. A switch xkb makes on its own (a `grp:` option) shows there after the key, and
+//! `follow_layout` picks it up.
 
 use reprisefs::xkb::Described;
 use reprisekit::tr;
@@ -115,8 +112,7 @@ impl State {
         keyboard.with_xkb_state(self, |ctx| ctx.xkb().lock().unwrap().active_layout().0)
     }
 
-    /// The keyboard's state changed: follow a layout switch, whoever made it. The focused window
-    /// keeps it under `layout_per_window`, unless an input method's keymap is in force.
+    /// Runs after every change of the keyboard's state, whoever made it.
     pub fn follow_layout(&mut self) {
         let group = self.active_layout();
         if self.config.keyboard.layout_per_window
@@ -137,8 +133,7 @@ impl State {
         }
     }
 
-    /// The login screen's layout badge: the active layout's short name, None while nothing
-    /// switches (the taskbar cell's rule).
+    /// None while nothing switches, as for the taskbar's cell.
     pub fn layout_badge(&self) -> Option<String> {
         let layouts = &self.key_input.layouts;
         (layouts.switchable())
@@ -151,7 +146,6 @@ impl State {
         self.xkb_mask().map_or(0, |(mask, _)| mask.layout_locked)
     }
 
-    /// The active layout's name in the keymap in force.
     pub fn keymap_layout(&mut self) -> Option<String> {
         let keyboard = self.seat.get_keyboard()?;
         Some(keyboard.with_xkb_state(self, |ctx| {
@@ -160,8 +154,7 @@ impl State {
         }))
     }
 
-    /// Show the active layout's name on screen, as `[osd]` asks, after a switch the person made.
-    /// The login screen has its own badge.
+    /// After a switch the person made. The login screen has its own badge.
     pub fn show_layout_osd(&mut self) {
         if !self.config.osd.layout || self.greeter.login.is_some() || self.ime.vk.foreign() {
             return;
@@ -177,8 +170,8 @@ impl State {
         }
     }
 
-    /// [`State::apply_keyboard`] for a config file that changed from `old`: the layout in use stays
-    /// while the list is the same, and one that takes another's place shows its name.
+    /// The layout in use stays while the list is the same; one that takes another's place shows its
+    /// name.
     pub fn keyboard_reconfigured(&mut self, old: &crate::config::KeyboardConfig) {
         let old = self.key_input.system.fill(old);
         self.key_input.system.follow(&self.config.keyboard);
@@ -201,7 +194,6 @@ impl State {
         self.keymap_layout() != was
     }
 
-    /// Switch to layout `idx` as the person asked, and show its name.
     pub fn pick_layout(&mut self, idx: u32) {
         let was = self.active_layout();
         self.set_layout(idx);
@@ -210,7 +202,6 @@ impl State {
         }
     }
 
-    /// Lock layout `idx`; the focused client and an input method's grab hear it in their modifiers.
     pub fn set_layout(&mut self, idx: u32) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
@@ -222,8 +213,8 @@ impl State {
         self.follow_layout();
     }
 
-    /// Under `layout_per_window`, `w` taking the keyboard brings back its layout; a window that
-    /// never had one starts on its owner's, or on the first.
+    /// Under `layout_per_window`; a window that never had one starts on its owner's, or on the
+    /// first.
     pub fn restore_layout(&mut self, w: WindowId) {
         if !self.config.keyboard.layout_per_window || !self.key_input.layouts.switchable() {
             return;
@@ -249,9 +240,7 @@ impl State {
         self.pick_layout((layouts.current + 1) % n);
     }
 
-    /// The indicator's menu: every layout by its description, the active one bulleted, then
-    /// Settings... for the Keyboard page. It opens from the cell at `cell` (layout coordinates) on
-    /// `output`, on the screen side of the bar.
+    /// `cell` is the indicator's, in layout coordinates.
     pub fn open_layout_menu(&mut self, output: &Output, cell: Rect) {
         let layouts = &self.key_input.layouts;
         if !layouts.switchable() || self.layout_box(Some(output)).width <= 0 {
@@ -330,7 +319,7 @@ mod tests {
         assert!(!h.state.key_input.layouts.switchable());
     }
 
-    /// Two windows under `[keyboard] layout = "us,hu"`, the second focused, the first on hu.
+    /// The second is focused, the first on hu.
     fn two_windows(
         per_window: bool,
     ) -> (
@@ -406,7 +395,6 @@ mod tests {
         assert_eq!(h.state.key_input.layouts.current, 0);
     }
 
-    /// A desktop on `[keyboard]` `keys` with nothing on screen.
     fn desk(keys: &str) -> crate::harness::Harness {
         let config = crate::config::Config::parse(&format!("[keyboard]\n{keys}\n")).unwrap();
         let mut h = crate::harness::Harness::with_config(config);

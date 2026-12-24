@@ -1,4 +1,5 @@
-//! Pointer barriers and captured state behind the InputCapture portal. While a capture is active the physical pointer and keyboard go to its receiver EIS client; `release` hands them back. A crossing under the lock starts none.
+//! The InputCapture portal's barriers and its active capture. While one is active the physical
+//! pointer and keyboard go to its receiver EIS client.
 
 use std::time::{Duration, Instant};
 
@@ -29,7 +30,9 @@ impl Barrier {
     }
 }
 
-/// Where the move `from` to `to` first meets `b`, as the point to clamp the cursor on, or None. A vertical barrier at x is the left edge of column x: a rightward move stops on column x - 1, a leftward one on x. Horizontal is the same with rows.
+/// The point to clamp the cursor on when the move crosses `b`. A vertical barrier at x is the left
+/// edge of column x: a rightward move stops on column x - 1, a leftward one on x. Horizontal is the
+/// same with rows.
 pub fn crossing(from: (f64, f64), to: (f64, f64), b: &Barrier) -> Option<(f64, f64)> {
     if !b.is_valid() {
         return None;
@@ -76,13 +79,14 @@ pub struct Capture {
     pub enabled: bool,
     pub receiver: Option<EisId>,
     resource: RepriseInputCaptureV1,
-    /// Keys (evdev codes) and buttons forwarded as pressed and not yet released, so ending the capture does not leave the receiver holding them down.
+    /// Evdev codes sent pressed and not yet released; ending the capture releases them.
     forwarded_keys: Vec<u32>,
     forwarded_buttons: Vec<u32>,
     stall: Stall,
 }
 
-/// How long a receiver may leave its socket full while input is forwarded before the capture ends; reis queues unwritten data without bound.
+/// A receiver that leaves its socket full this long loses the capture: reis queues unwritten data
+/// without bound.
 const STALL_LIMIT: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
@@ -109,7 +113,7 @@ pub struct CaptureState {
     pub active: Option<Active>,
     next_activation: u32,
     next_id: u64,
-    /// Buttons held on this desktop: an activation releases them here before the receiver gets the pointer.
+    /// Held on this desktop: an activation releases them before the receiver gets the pointer.
     local_buttons: Vec<u32>,
 }
 
@@ -174,7 +178,7 @@ pub fn add_barrier(barriers: &mut Vec<Barrier>, b: Barrier) -> Added {
     Added::Ok
 }
 
-/// Whether a release request applies to the active capture: same capture, and the current activation id or None ("whatever is active").
+/// An `activation_id` of None means "whatever is active".
 fn release_applies(
     active: Option<(CaptureId, u32)>,
     cap: CaptureId,
@@ -264,7 +268,8 @@ impl State {
         }
     }
 
-    /// A physical relative motion by `delta`, before it moves the pointer. True when it went to the receiver or just activated a capture.
+    /// Runs before the motion moves the pointer. True when it went to the receiver or just
+    /// activated a capture.
     pub fn capture_motion(&mut self, delta: Point<f64, Logical>) -> bool {
         if let Some(a) = self.inputproto.capture.active.as_ref() {
             if let Some(d) = self.capture_devices(a.capture)
@@ -276,7 +281,7 @@ impl State {
             self.capture_frame();
             return true;
         }
-        // The lock owns the pointer: a crossing under it must not start a capture, or the lock screen would never see a click again.
+        // A capture started under the lock would keep every click from the lock screen.
         if self.console_holds_input() {
             return false;
         }
@@ -286,7 +291,8 @@ impl State {
         let hit = st
             .captures
             .iter()
-            // A receiver with no pointer device cannot be handed the motion; activating for it would hide the cursor with no way back.
+            // Activating for a receiver with no pointer device would hide the cursor with no way
+            // back.
             .filter(|c| {
                 c.enabled
                     && self
@@ -304,7 +310,7 @@ impl State {
         true
     }
 
-    /// A physical absolute motion to `pos` while captured: the hidden pointer goes there quietly. False when nothing is captured.
+    /// The hidden pointer goes to `pos` without telling a client. False when nothing is captured.
     pub fn capture_absolute(&mut self, pos: Point<f64, Logical>) -> bool {
         if !self.inputproto.captured() {
             return false;
@@ -319,7 +325,8 @@ impl State {
         // A drag would take the button releases below as its drop.
         self.cancel_drag();
         self.vk_release_held();
-        // Nothing local keeps a press: the focused client hears every held key come up, and the buttons are released here. This runs before `active` is set; otherwise the releases would go to the receiver and the clients would keep the buttons down.
+        // Before `active` is set: after it the releases would go to the receiver, and the clients
+        // would keep the keys and buttons down.
         let time = InputTime::now();
         if let Some(kb) = self.seat.get_keyboard() {
             for k in kb.pressed_keys() {
@@ -354,7 +361,8 @@ impl State {
         log::info!("input capture {id} activated on barrier {barrier_id}");
     }
 
-    /// End the active capture if it is `cap`. An `activation_id` other than the current one is ignored; None forces it. With `pos` the pointer goes there first.
+    /// No effect unless `cap` is active and `activation_id` is its current one or None. With `pos`
+    /// the pointer goes there first.
     pub fn capture_release(
         &mut self,
         cap: CaptureId,
@@ -366,7 +374,7 @@ impl State {
         let Some((_, id)) = active.filter(|_| release_applies(active, cap, activation_id)) else {
             return;
         };
-        // Everything forwarded as pressed goes back up first: a key left down on the receiver stays down after this capture ends.
+        // A key left down on the receiver would stay down after the capture ends.
         let (keys, buttons) = match self.inputproto.capture.get_mut(cap) {
             Some(c) => (
                 std::mem::take(&mut c.forwarded_keys),
@@ -418,7 +426,7 @@ impl State {
         else {
             return;
         };
-        // The new devices never saw the presses; the old tally would make the next release send unmatched releases.
+        // The new devices never saw the presses, so they must not get the releases.
         if let Some(c) = self.inputproto.capture.get_mut(cap) {
             c.forwarded_keys.clear();
             c.forwarded_buttons.clear();
@@ -454,7 +462,8 @@ impl State {
         }
     }
 
-    /// A pointer button, before it acts: true when it went to the receiver. Buttons this desktop keeps are counted so an activation can release them.
+    /// True when it went to the receiver. Buttons this desktop keeps are counted so an activation
+    /// can release them.
     pub fn capture_button(&mut self, button: u32, state: ButtonState) -> bool {
         let pressed = state == ButtonState::Pressed;
         if !self.inputproto.gated() {

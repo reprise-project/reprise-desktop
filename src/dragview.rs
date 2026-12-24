@@ -1,16 +1,10 @@
-//! Drag-and-drop of desktop icons and Start menu programs: a see-through copy of the dragged icons rides
-//! under the pointer and the release drops them on a folder icon, a desktop cell, the Recycle Bin or Quick
-//! Launch. The left button does the natural move, copy or shortcut (or what the held modifiers pick); the
-//! right button asks with Copy Here / Move Here / Create Shortcuts Here. A zip icon takes copies of files
-//! only, with either button.
+//! Drag-and-drop of desktop icons and Start menu programs. The left button does the natural move,
+//! copy or shortcut (or what the held modifiers pick); the right button asks with a menu.
 //!
-//! Past the drag threshold the drag becomes the seat's (`dndsource`) so it can drop into another program;
-//! drops on the desktop's own targets still end in [`State::perform_all`] or the drop menu. A system icon's
-//! drag stays on the desktop and ends in [`State::drag_finish`].
-//!
-//! Files and folders go to Explorer (`filejobs`), which asks about a taken name, shows the progress and says
-//! why a drop failed. The launchers a drop makes of what is no file (a Start menu program's copy, a shortcut to
-//! a system icon) are written here.
+//! Past the threshold the drag becomes the seat's (`dndsource`) so it can drop into another
+//! program; drops on the desktop's own targets still end in [`State::perform_all`]. A system
+//! icon's drag stays on the desktop and ends in [`State::drag_finish`]. Files and folders go to
+//! Explorer (`filejobs`); the launchers a drop makes of what is no file are written here.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -87,7 +81,7 @@ impl DragSource {
     }
 }
 
-/// What a drop on the Recycle Bin deletes: a dragged icon its selection, as Delete would; another program's files their paths.
+/// A dragged icon's whole selection, as Delete takes it; another program's files by their paths.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum BinDrop {
     Icons(desktop::IconId),
@@ -236,7 +230,6 @@ fn takes_cell(show_files: bool, sources: &[DragSource]) -> bool {
     show_files || (!sources.is_empty() && sources.iter().all(DragSource::is_system))
 }
 
-/// A put's files as [`in_folder`] reads them off the event loop.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Found {
     /// The files that sit directly in the target folder, through links alike.
@@ -316,10 +309,9 @@ pub(crate) fn shortcut_text(
     }
 }
 
-/// Copy a Start menu program's file into `dir`, or make a shortcut to `source` there, named past
-/// `existing` and numbered past a name `dir` holds. A program's file is copied whatever `op` says,
-/// since it belongs to the system. `tell` is what a program's name is tagged with where it is
-/// listed ([`reprisefs::apps::shown_tell`]): its copy and shortcut take the tag.
+/// Copies a Start menu program's file into `dir` whatever `op` says, since it belongs to the
+/// system, or makes a shortcut to `source`. Named past `existing` and numbered past a name `dir`
+/// holds. `tell` is the tag a program's name is listed with ([`reprisefs::apps::shown_tell`]).
 fn put_in(
     source: &DragSource,
     tell: Option<&str>,
@@ -344,9 +336,8 @@ fn put_in(
 }
 
 impl State {
-    /// A program row dragged out of a menu that stayed Reprise's own ([`State::hand_over`] did not
-    /// pass it to the seat), or a Start menu row dragged within the menus: it takes the keys a
-    /// seat drag would, and Escape cancels it.
+    /// A program row dragged out of a menu that [`State::hand_over`] did not pass to the seat, or a
+    /// Start menu row dragged within the menus: it takes the keys a seat drag would.
     pub fn own_menu_drag(&self) -> bool {
         matches!(
             self.interaction,
@@ -360,9 +351,9 @@ impl State {
         self.arm_drag(sources, button, None);
     }
 
-    /// A press on row `row` of the menu at `depth` with `button`: a program row or a Start menu
-    /// row of the user's file arms a drag and is picked on release if the pointer stays put; any
-    /// other row acts now, left button only. A press off a rename box saves it first.
+    /// A program row or a Start menu row of the user's file arms a drag and is picked on release if
+    /// the pointer stays put; any other row acts now, left button only. A press off a rename box
+    /// saves it first.
     pub fn menu_row_press(&mut self, depth: usize, row: Option<usize>, button: u32) {
         if let Some(d) = self.start_renaming() {
             if d == depth && row.is_some() && self.menus[d].rename.as_ref().map(|r| r.0) == row {
@@ -428,7 +419,7 @@ impl State {
         }
     }
 
-    /// A left press on a Glass Start menu program row (`spot`): arm a drag of `entry` (file `file`); release runs it if the pointer stayed put.
+    /// Arms a drag of `entry`; the release runs it if the pointer stayed put.
     pub fn start_panel_row_press(
         &mut self,
         spot: reprisekit::startpanel::Spot,
@@ -554,7 +545,8 @@ impl State {
         }
     }
 
-    /// Take drag `d`'s image off the screen. A placed icon drag splashes where its image last lay, if on the desktop, and returns the water its icons.
+    /// A placed icon drag splashes where its image last lay, if on the desktop, and returns the
+    /// water its icons.
     pub fn clear_drag_image(&mut self, d: &mut DragState) {
         if let Some(image) = d.image.take() {
             self.destroy_redrawn(image);
@@ -565,9 +557,9 @@ impl State {
         }
     }
 
-    /// Draw the drag image at half strength, grabbed where the button went down, and show it under
-    /// the pointer at `pos`: the selected desktop cells as they lie, or a menu program's cell by
-    /// its middle. A set bigger than `desktop_drag_window` is cut to it and fades toward its edges.
+    /// At half strength, grabbed where the button went down: the selected cells as they lie, or a
+    /// menu program's cell by its middle. A set bigger than `desktop_drag_window` is cut to it and
+    /// fades toward its edges.
     fn start_drag_image(&mut self, pos: Point<f64, Logical>) {
         let Some(grab) = self.drags.armed.as_ref().map(|d| d.grab) else {
             return;
@@ -597,9 +589,8 @@ impl State {
         }
     }
 
-    /// Show drag image `image` at `at`, asking for frames on `was` (where an image it replaces
-    /// showed), the outputs it leaves and those it reaches. A picture over glass changes nothing
-    /// the glass blurs.
+    /// `was` is where an image it replaces showed: frames are asked there, on the outputs it leaves
+    /// and those it reaches. A picture over glass changes nothing the glass blurs.
     fn show_drag_image(&mut self, image: BufferId, at: (i32, i32), mut was: Vec<Output>) {
         if self.scene.enabled(image) && self.scene.position(image) == Some(at.into()) {
             crate::backend::schedule_on(self, &was, crate::backend::Ask::Content);
@@ -616,7 +607,6 @@ impl State {
         crate::backend::schedule_on(self, &was, crate::backend::Ask::Content);
     }
 
-    /// Draw the image grabbed at `pos` at `scale` into a fresh buffer.
     fn draw_drag_image(&mut self, pos: Point<f64, Logical>, scale: i32) {
         let waits = self.icons.waits();
         self.draw_drag_image_at(pos, scale);
@@ -727,7 +717,7 @@ impl State {
         }
     }
 
-    /// End the desktop's own drag and take its state, the image gone: whether it had started, and what it carried. None when none was armed.
+    /// Whether it had started, and what it carried; None when none was armed.
     fn take_drag(&mut self) -> Option<(bool, DragState)> {
         let started = matches!(self.interaction, Interaction::Drag { started: true, .. });
         self.interaction = Interaction::Idle;
@@ -737,7 +727,7 @@ impl State {
         Some((started, d))
     }
 
-    /// Something took the pointer away from the desktop's drag (`cancel_interaction`, the lock): it ends, dropping nothing.
+    /// Something took the pointer away from the desktop's drag: it ends, dropping nothing.
     pub fn drag_view_cancel(&mut self) {
         if self.take_drag().is_some() {
             self.settle_click(true);
@@ -810,7 +800,7 @@ impl State {
         }
     }
 
-    /// Draw the folder icon, zip icon, launcher or Recycle Bin a drag is over as selected; None or another target clears it.
+    /// Draws the icon a drag is over as selected; None, or a target that is no icon, clears it.
     pub fn drop_hilite(&mut self, target: Option<&DropTarget>) {
         let Some(view) = self.desktop.as_mut() else {
             return;
@@ -835,12 +825,10 @@ impl State {
         }
     }
 
-    /// What sits under layout point `pos` for a drop of `sources`: the Quick Launch band, the task row
-    /// for launchers and programs while it holds the pins (see [`pins_on_row`]), a folder icon, a
-    /// zip icon or a launcher icon whose command takes files (not a dragged one), or a desktop cell
-    /// (see [`takes_cell`]); None otherwise, a read-only zip, a launcher that takes no files or is
-    /// not allowed to launch yet, and a zip or launcher under a drag of anything but files among
-    /// them. Another program's drag passes no sources.
+    /// None for a zip or launcher under a drag of anything but files, a zip under a folder that
+    /// holds it, a read-only zip, and a launcher that takes no files or may not launch yet. A
+    /// dragged icon is no target; the cell under it is ([`takes_cell`]). Another program's drag
+    /// passes no sources.
     pub fn drop_target_at(
         &self,
         sources: &[DragSource],
@@ -944,9 +932,8 @@ impl State {
         }
     }
 
-    /// Do the drop of `sources` (the grabbed one first): a drag's, or a Paste's, Send To's or Create
-    /// Shortcut's, its file work in Explorer ([`Self::put_into`]). On a desktop cell the grabbed icon
-    /// lands there and the others keep their grid offsets, falling to the next free cell if taken.
+    /// The grabbed source comes first. On a desktop cell its icon lands there and the others keep
+    /// their grid offsets, falling to the next free cell if taken.
     pub fn perform_all(&mut self, sources: &[DragSource], target: &DropTarget, op: DropOp) {
         if self.desktop_locked() {
             log::info!("desktop: a drop under the lock is refused");
@@ -1145,10 +1132,9 @@ impl State {
         }
     }
 
-    /// Carry out `puts` into `dir`: files and folders go to Explorer, and launchers of what is no
-    /// file ([`Self::write_launchers`]) are written here, all named past `existing`, the desktop's
-    /// names. A put onto the desktop selects its icons once the desktop shows them, and one with a
-    /// cell lands there; `found` holds what the sources are on disk.
+    /// Files and folders go to Explorer, launchers of what is no file are written here
+    /// ([`Self::write_launchers`]), all named past `existing`, the desktop's names. `found` holds
+    /// what the sources are on disk.
     fn put_into(
         &mut self,
         dir: PathBuf,
@@ -1183,10 +1169,9 @@ impl State {
         }
     }
 
-    /// Write the launchers of `puts` into `dir` off the loop: a Start menu program's file copied
-    /// and allowed to launch, a shortcut to one, or a shortcut to a system icon, which is never
-    /// copied. A program goes by the name the menus show it as. One with a cell lands there; the
-    /// first failure stops the rest and says why.
+    /// Off the loop: a Start menu program's file copied and allowed to launch, a shortcut to one,
+    /// or a shortcut to a system icon, which is never copied. The first failure stops the rest and
+    /// says why.
     pub(crate) fn write_launchers(
         &mut self,
         dir: PathBuf,
@@ -1237,10 +1222,9 @@ impl State {
         });
     }
 
-    /// Make a file for each web link and picture of `links` another program dropped on `target`:
-    /// on a desktop cell the first lands there and the rest in the free cells after it; on a folder
-    /// icon they go by name. Other targets take none. A link is named after its page
-    /// ([`reprisefs::dropdata::link_name`]), and each is numbered past a taken name.
+    /// On a desktop cell the first lands there and the rest in the free cells after it; on a folder
+    /// icon they go by name. A link is named after its page ([`reprisefs::dropdata::link_name`]),
+    /// and numbered past a taken name.
     pub fn put_links(&mut self, links: Vec<reprisefs::dropdata::Dropped>, target: &DropTarget) {
         if links.is_empty() {
             return;
@@ -1369,9 +1353,8 @@ impl State {
     }
 }
 
-/// Whether `source` becomes a pin on the task row: a Start menu program, a launcher or a program
-/// file. A desktop icon goes by its entry in `entries` as the scan read it; a launcher whose
-/// program is untrusted counts, and gets Allow Launching's question (`quicklaunch::add`).
+/// A Start menu program, a launcher or a program file becomes a pin. A launcher whose program is
+/// untrusted counts, and gets Allow Launching's question (`quicklaunch::add`).
 fn pins_on_row(source: &DragSource, entries: &[desktop::DesktopEntry]) -> bool {
     let launcher = |p: &Path| p.extension().is_some_and(|e| e == "desktop");
     match source {
@@ -1470,8 +1453,6 @@ mod tests {
         assert_eq!(quick_drop(&layout, hit, x, y), Some(layout.quick.len()));
     }
 
-    /// A program dragged from the Start menu before its icon decodes shows a stand-in, and the
-    /// image draws again with the icon once it lands.
     #[test]
     fn a_drag_image_draws_again_when_its_cold_icon_lands() {
         let root = crate::icon::svg_theme(&["test-app"], &[]);

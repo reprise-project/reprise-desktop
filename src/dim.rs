@@ -1,8 +1,6 @@
-//! The shade over a window's client area. `[windows] dim_inactive` lays a black one over every
-//! window outside the focused window's family (its parent chain and their dialogs); a hung
-//! window takes its look's veil instead (`look::hung_veil`). The black shade is screen only;
-//! the veil also shows in every picture of the window (`livepreview`, `windowstill`, a window
-//! screenshot), fading with the screen's.
+//! The shade over a window's client area: black over every window outside the focused window's
+//! family with `[windows] dim_inactive`, its look's veil over a hung one (`look::hung_veil`). The
+//! black shade is screen only; the veil also shows in every picture of the window.
 
 use std::time::{Duration, Instant};
 
@@ -113,9 +111,8 @@ fn target(state: &State, w: WindowId, bright: Option<WindowId>) -> (Tint, f32) {
     (BLACK, f32::from(level) / 100.0)
 }
 
-/// Before a frame and on a focus change: every shade heads for its target, and the windows whose
-/// shade changed redraw, again each frame while one fades, with their pictures while the shade
-/// is the veil. Fades with `[effects] window_animation`, else snaps.
+/// Runs before a frame and on a focus change. A fading shade redraws each frame, with the window's
+/// pictures while it is the veil. Fades with `[effects] window_animation`, else snaps.
 pub fn frame(state: &mut State) {
     let now = Instant::now();
     let fade = if state.config.effects.window_animation {

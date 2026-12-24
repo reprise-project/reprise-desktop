@@ -35,7 +35,7 @@ impl Device for Screen {
     }
 }
 
-/// Finger `slot` at (`x`, `y`), each 0..1 across the screen.
+/// `x` and `y` are 0..1 across the screen.
 pub struct Finger {
     slot: u32,
     x: f64,
@@ -119,19 +119,18 @@ impl InputBackend for Touchscreen {
 }
 
 impl Harness {
-    /// Plug in a touchscreen spanning the layout; the seat offers wl_touch from now on.
+    /// Spanning the layout; the seat offers wl_touch from now on.
     pub fn add_touchscreen(&mut self) {
         self.state.touch_added(&Screen);
     }
 
-    /// One finger down and up at layout point (`x`, `y`), each with its frame.
+    /// At a layout point.
     pub fn tap(&mut self, x: f64, y: f64) {
         self.finger_down(0, x, y);
         self.finger_up(0);
     }
 
-    /// Finger `slot` down at layout point (`x`, `y`) with its frame; it stays down until
-    /// [`Harness::finger_up`].
+    /// At a layout point; down until [`Harness::finger_up`].
     pub fn finger_down(&mut self, slot: u32, x: f64, y: f64) {
         let area = self.state.absolute_area().to_f64();
         let finger = || Finger {
@@ -145,7 +144,7 @@ impl Harness {
         self.dispatch();
     }
 
-    /// Finger `slot`, down, moves to layout point (`x`, `y`), with its frame.
+    /// To a layout point.
     pub fn finger_to(&mut self, slot: u32, x: f64, y: f64) {
         let area = self.state.absolute_area().to_f64();
         let finger = || Finger {
@@ -159,7 +158,7 @@ impl Harness {
         self.dispatch();
     }
 
-    /// Finger `slot` cancelled, as libinput cancels a palm, with its frame.
+    /// As libinput cancels a palm.
     pub fn finger_cancel(&mut self, slot: u32) {
         let finger = || Finger {
             slot,
@@ -172,7 +171,6 @@ impl Harness {
         self.dispatch();
     }
 
-    /// Finger `slot` up, with its frame.
     pub fn finger_up(&mut self, slot: u32) {
         let finger = || Finger {
             slot,
@@ -187,8 +185,7 @@ impl Harness {
 }
 
 impl TestClient {
-    /// Bind wl_touch, once the seat offers it ([`Harness::add_touchscreen`]); each down's serial
-    /// lands in `touch_down_serial`.
+    /// Once the seat offers it ([`Harness::add_touchscreen`]).
     pub fn bind_touch(&mut self) {
         let qh = self.qh();
         let touch = self.seat().get_touch(&qh, ());

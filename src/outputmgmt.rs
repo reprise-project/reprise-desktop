@@ -1,14 +1,11 @@
-//! wlr-output-management-v1: publish the outputs and apply or test
-//! client-requested configurations (wlr-randr, kanshi, the Settings Display page).
+//! wlr-output-management-v1: publishes the outputs and applies or tests what clients ask for
+//! (wlr-randr, kanshi, the Settings Display page).
 //!
-//! Follows niri's `src/protocols/output_management.rs` (GPL-3.0-or-later). Unlike
-//! niri's, a configuration is checked against the outputs (`resolve`) before
-//! anything is applied, so a test answers what an apply would do and a refused
-//! configuration changes nothing; an apply runs head by head through
-//! `State::apply_head`, once modes settle (`backend::modes_settle`), or fails
-//! when it needs a device while the session is off its seat. While a trial
-//! (`outputtrial`) is held no layout is saved; a configuration a trial covers is
-//! applied only while that trial is held.
+//! Follows niri's `src/protocols/output_management.rs` (GPL-3.0-or-later), but checks a
+//! configuration against the outputs (`resolve`) before anything is applied: a test answers what an
+//! apply would do, and a refused configuration changes nothing. An apply runs head by head through
+//! `State::apply_head`, once modes settle (`backend::modes_settle`), or fails when it needs a
+//! device while the session is off its seat.
 
 use std::collections::HashMap;
 
@@ -53,11 +50,10 @@ pub struct HeadState {
     pub transform: Transform,
     pub scale: f64,
     pub adaptive_sync: bool,
-    /// Not published: whether turning adaptive sync on can take.
+    /// Not published.
     pub vrr_capable: bool,
 }
 
-/// Which mode a configuration head asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ModeAsk {
     Keep,
@@ -142,7 +138,7 @@ impl OutputMgmt {
         &self.heads
     }
 
-    /// Whether `conf` is a configuration not yet applied or tested.
+    /// Not yet applied or tested.
     pub fn unused(&self, conf: &ZwlrOutputConfigurationV1) -> bool {
         (self.clients.values()).any(|d| d.confs.get(conf).is_some_and(|c| !matches!(c, Conf::Used)))
     }
@@ -152,8 +148,8 @@ impl OutputMgmt {
         !self.held.is_empty() || self.trial.waits()
     }
 
-    /// Tell every client what changed from the heads it was last told of to `new`;
-    /// configurations still being built are cancelled. Nothing if nothing changed.
+    /// Tells every client what changed from `self.heads` to `new`; configurations still being built
+    /// are cancelled.
     fn notify(&mut self, new: Vec<HeadState>) {
         if new == self.heads {
             return;
@@ -198,7 +194,7 @@ impl OutputMgmt {
     }
 }
 
-/// Tell output management clients about the outputs; runs on every layout change.
+/// Runs on every layout change.
 pub fn publish(state: &mut State) {
     let heads = crate::backend::heads(state)
         .into_iter()
@@ -229,9 +225,7 @@ pub fn publish(state: &mut State) {
 
 pub use repriseconf::config::MAX_POSITION;
 
-/// Whether a configuration is one this compositor will try: at least one head
-/// stays enabled and every enabled head's position is within `MAX_POSITION`.
-/// Refused before any head is applied.
+/// At least one head stays enabled, and every enabled one lies within `MAX_POSITION`.
 fn acceptable(heads: &[(bool, i32, i32)]) -> bool {
     let mut enabled = heads.iter().filter(|(on, _, _)| *on).peekable();
     enabled.peek().is_some()
@@ -240,11 +234,9 @@ fn acceptable(heads: &[(bool, i32, i32)]) -> bool {
         })
 }
 
-/// Check a configuration against the current heads and turn it into what
-/// `State::apply_head` runs, enabled heads first so the layout is never empty.
-/// None when it is not `acceptable`, names a gone head, asks for a mode the head
-/// lacks, or adaptive sync on a head that cannot. Scale is rounded to a quarter
-/// step in 1..=4 when applied.
+/// What `State::apply_head` runs, enabled heads first so the layout is never empty. None when the
+/// configuration is not `acceptable`, names a gone head, asks for a mode the head lacks, or
+/// adaptive sync on a head that cannot. Scale is rounded to a quarter step in 1..=4 when applied.
 pub fn resolve(
     heads: &[HeadState],
     asks: &[(String, HeadAsk)],
@@ -307,8 +299,7 @@ pub fn custom_mode(modes: &[ModeInfo], w: i32, h: i32, mhz: i32) -> Option<usize
         .map(|(i, _)| i)
 }
 
-/// [`apply_unsaved`], and one that went through is saved as the connected set's layout (which
-/// a trial holds back).
+/// One that went through is saved as the connected set's layout (which a trial holds back).
 pub(crate) fn apply(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool {
     state.save_side_by_side();
     let ok = apply_unsaved(state, reqs);
@@ -318,8 +309,7 @@ pub(crate) fn apply(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool
     ok
 }
 
-/// Run a resolved configuration head by head, stopping at the first failure
-/// (earlier heads stay applied), then lay out once.
+/// Stops at the first failure (earlier heads stay applied), then lays out once.
 pub fn apply_unsaved(state: &mut State, reqs: Vec<(String, HeadRequest)>) -> bool {
     let mut ok = true;
     let on: Vec<String> = (crate::backend::heads(state).iter())
@@ -357,9 +347,9 @@ pub struct Pending {
     conf: ZwlrOutputConfigurationV1,
     /// The heads' serial it was resolved against.
     serial: u32,
-    /// `Trials::put_backs` when it was resolved.
+    /// `Trials::put_backs` then.
     put_backs: u32,
-    /// The trial covering it: applied only while that trial is held.
+    /// Applied only while this trial is held.
     trial: Option<crate::outputtrial::proto::reprise_output_trial_v1::RepriseOutputTrialV1>,
 }
 
@@ -387,10 +377,8 @@ enum Verdict {
     Apply,
 }
 
-/// What a waiting apply resolved against heads serial `asked` does now: cancelled once the heads
-/// moved on. While the session is `away` (its return may never come), failed when it needs the
-/// `device` and applied when it does not. Else held while a commit or a frame keeps modes from
-/// settling, and applied.
+/// `current` and `asked` are heads serials. A session `away` may never come back, so what needs the
+/// `device` fails instead of waiting.
 fn verdict(current: u32, asked: u32, away: bool, device: bool, settle: bool) -> Verdict {
     match () {
         _ if current != asked => Verdict::Cancel,
@@ -401,8 +389,8 @@ fn verdict(current: u32, asked: u32, away: bool, device: bool, settle: bool) -> 
     }
 }
 
-/// Whether applying `reqs` to `heads` commits to a device: a head turned on or off, another
-/// mode, or adaptive sync switched. Scale, transform and position alone stay on main.
+/// A head turned on or off, another mode, or adaptive sync switched. Scale, transform and position
+/// alone stay on main.
 fn needs_device(heads: &[HeadState], reqs: &[(String, HeadRequest)]) -> bool {
     reqs.iter().any(|(name, r)| {
         let Some(h) = heads.iter().find(|h| h.name == *name) else {
@@ -413,8 +401,6 @@ fn needs_device(heads: &[HeadState], reqs: &[(String, HeadRequest)]) -> bool {
     })
 }
 
-/// Apply a waiting configuration and answer it, or hold it until modes settle; cancelled when
-/// the heads changed meanwhile, failed when it needs a device while the session is off its seat.
 pub fn answer(state: &mut State, p: Pending) {
     let t = &state.outputs_mgmt.trial;
     if p.trial.as_ref().is_some_and(|trial| !t.holds(trial)) {
@@ -447,8 +433,7 @@ pub fn answer(state: &mut State, p: Pending) {
     }
 }
 
-/// Answer the applies held for modes to settle (`backend::on_quiet`, or the session's pause),
-/// behind a scale warm under way if there is one; a trial's put back waiting goes first.
+/// From `backend::on_quiet` or the session's pause. A trial's put back goes first.
 pub fn release_held(state: &mut State) {
     crate::outputtrial::put_back_waiting(state);
     for p in std::mem::take(&mut state.outputs_mgmt.held) {
@@ -478,8 +463,7 @@ pub struct ManagerData;
 pub struct HeadData(String);
 pub struct ModeData;
 pub struct ConfData(u32);
-/// The configuration and head name a configuration head belongs to; None
-/// for one made on a configuration that cannot take it.
+/// None for a head made on a configuration that cannot take it.
 pub struct ConfHeadData(Option<(ZwlrOutputConfigurationV1, String)>);
 
 impl GlobalDispatch2<ZwlrOutputManagerV1, State> for ManagerGlobal {
@@ -760,7 +744,7 @@ impl Dispatch2<ZwlrOutputHeadV1, State> for HeadData {
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        // Release is a destructor: `destroyed` forgets the head.
+        // `destroyed` forgets the head.
     }
 
     fn destroyed(&self, state: &mut State, client: ClientId, head: &ZwlrOutputHeadV1) {
@@ -794,8 +778,7 @@ fn finish_head(data: &mut ClientData, name: &str) {
     }
 }
 
-/// What changed on a head between `old` and `new`, same modes. A head
-/// that turns on gets its whole state again.
+/// `old` and `new` have the same modes. A head that turns on gets its whole state again.
 fn send_changes(data: &ClientData, old: &HeadState, new: &HeadState) {
     let Some((head, modes)) = data.heads.get(&new.name) else {
         return;
@@ -831,7 +814,6 @@ fn send_changes(data: &ClientData, old: &HeadState, new: &HeadState) {
     }
 }
 
-/// Announce `h` with its modes and state to the client of `data`.
 fn send_new_head(dh: &DisplayHandle, client: &Client, data: &mut ClientData, h: &HeadState) {
     let version = data.manager.version();
     let Ok(head) =
@@ -1039,8 +1021,7 @@ mod tests {
         let r = resolve(&heads, &[ask(&heads[0])]).unwrap();
         assert_eq!(r[0].1.mode, Some(1));
         assert_eq!(r[0].1.position, Some((100, 0)));
-        // A disabled head coming back takes its configured mode and asks no
-        // position.
+        // A disabled head coming back takes its configured mode and asks no position.
         let heads = [head("A", true), head("B", false)];
         let r = resolve(&heads, &[ask(&heads[1])]).unwrap();
         assert_eq!((r[0].1.mode, r[0].1.position), (None, None));

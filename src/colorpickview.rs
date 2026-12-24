@@ -1,9 +1,6 @@
-//! The colour picker on the scene: `reprisekit`'s `colorpick` loupe over
-//! the desktop's screens (in lock mode the remote client's alone), sampling
-//! stills taken as it opens, before the loupe exists.
-//! While open it takes the pointer and every key press (`keyroute`'s region
-//! route), and the pointer shows a crosshair. The bind copies a pick as
-//! `#rrggbb` and shows it in a notice; a portal's PickColor hears it on its
+//! The colour picker: `reprisekit`'s `colorpick` loupe over the desktop's screens, sampling stills
+//! taken before the loupe exists. While open it takes the pointer and every key press. The bind
+//! copies a pick as `#rrggbb` and shows a notice; a portal's PickColor hears it on its
 //! `reprise_color_pick_v1`.
 
 use reprisekit::controls::colorpick::{self, ColorPick, Event, Still};
@@ -25,7 +22,6 @@ use crate::theme::Color;
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 
-/// Who opened the picker, and so hears the pick.
 pub enum Asker {
     Bind,
     Portal(RepriseColorPickV1),
@@ -44,7 +40,7 @@ pub struct ColorPickView {
     tree: TreeId,
     loupe: BufferId,
     asker: Asker,
-    /// The buttons pressed since it opened: only their releases act.
+    /// Since it opened: only their releases act.
     pressed: Vec<u32>,
     /// When a portal's picker opened: the app picks the moment, so a press or key picks only
     /// [`CONSENT_ARM`] later.
@@ -57,7 +53,7 @@ impl ColorPickView {
             .is_none_or(|t| now.saturating_duration_since(t) >= CONSENT_ARM)
     }
 
-    /// The app id of the app that asked for it, where the portal gave one.
+    /// The app id, where the portal gave one.
     pub(crate) fn asker_app(&self) -> Option<&str> {
         match &self.asker {
             Asker::Portal(r) => PickData::asker_of(r),
@@ -71,32 +67,29 @@ impl ColorPickView {
     }
 }
 
-/// The picker's point over the stills.
 struct Pick {
-    /// The point, relative to `area`'s origin.
+    /// Relative to `area`'s origin.
     model: ColorPick,
     /// The layout box of the desktop's screens.
     area: Rect,
-    /// Each of those screens' still, with its place in the layout.
+    /// Each screen's, with its place in the layout.
     stills: Vec<(Rect, Still)>,
 }
 
-/// The still holding layout point `p`.
 fn still_at(stills: &[(Rect, Still)], p: (i32, i32)) -> Option<&(Rect, Still)> {
     stills.iter().find(|(r, _)| r.contains(p.0, p.1))
 }
 
-/// The pixel under layout point `p` as opaque ARGB.
+/// Opaque ARGB.
 fn sample(stills: &[(Rect, Still)], p: (i32, i32)) -> Option<u32> {
     still_at(stills, p).map(|(r, s)| s.sample((p.0 - r.x, p.1 - r.y)))
 }
 
-/// A pick as the clipboard takes it.
 fn copied(argb: u32) -> String {
     colorpick::hex(argb).to_lowercase()
 }
 
-/// The notice's picture of the pick: a square of it in a grey frame, so white shows.
+/// The notice's picture of the pick, in a grey frame, so white shows.
 fn swatch(argb: u32) -> Canvas {
     const SIZE: i32 = 32;
     let [_, r, g, b] = argb.to_be_bytes();
@@ -116,7 +109,7 @@ impl Pick {
         self.model.motion((p.0 - self.area.x, p.1 - self.area.y))
     }
 
-    /// A key: an arrow that would leave every output leaves the point where it is.
+    /// An arrow that would leave every output leaves the point where it is.
     fn key(&mut self, sym: u32) -> Event {
         let before = self.model;
         let e = self.model.key(sym, (self.area.width, self.area.height));
@@ -135,8 +128,7 @@ impl Pick {
     }
 }
 
-/// The loupe as a reader sees it: a colour well on the output under the point, valued by the
-/// pixel there.
+/// A colour well on the output under the point, valued by the pixel there.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     pick_access(&state.panels.colorpick.as_ref()?.pick)
 }
@@ -153,13 +145,11 @@ fn pick_access(pick: &Pick) -> Option<reprisekit::access::Tree> {
 }
 
 impl State {
-    /// The bind, or a portal's PickColor: open the picker. One already open,
-    /// the region overlay or the desktop's lock turn the asker away.
+    /// An open picker, the region overlay or the desktop's lock turn the asker away.
     pub fn open_color_pick(&mut self, asker: Asker) {
         self.open_color_pick_over(asker, State::own_stills);
     }
 
-    /// `take` takes the stills of the outputs it is given.
     fn open_color_pick_over(
         &mut self,
         asker: Asker,
@@ -193,8 +183,8 @@ impl State {
     }
 
     fn show_color_pick(&mut self, stills: Vec<(Rect, Still)>, asker: Asker) {
-        // The picker takes the pointer, so held buttons are let go here: what they held ends and
-        // the client hears each release. Before `panels.colorpick` is set, which would take them.
+        // The picker takes the pointer, so the client hears each held button's release here, before
+        // `panels.colorpick` is set, which would take them.
         self.release_all_buttons(InputTime::now());
         let tree = self.scene.tree_create(self.layers.overlay);
         crate::glass::leave_out(&mut self.scene, tree);
@@ -221,7 +211,6 @@ impl State {
         self.redraw_color_pick();
     }
 
-    /// Close the picker as Escape would.
     pub fn cancel_color_pick(&mut self) {
         self.apply_color_pick(Event::Cancel);
     }
@@ -236,7 +225,7 @@ impl State {
         Some(v)
     }
 
-    /// The portal's object went before its answer: the picker closes unheard.
+    /// The portal's object went: the picker closes unheard.
     pub fn color_pick_gone(&mut self, r: &RepriseColorPickV1) {
         let asked = self.panels.colorpick.as_ref().map(|v| &v.asker);
         if matches!(asked, Some(Asker::Portal(a)) if a.id() == r.id()) {
@@ -251,8 +240,7 @@ impl State {
         }
     }
 
-    /// A button went down or came up: the release of one pressed since it opened (and was armed)
-    /// acts, the left picking the point under it and the right cancelling.
+    /// Only the release of a button pressed since the picker opened, and was armed, acts.
     pub fn color_pick_button(&mut self, button: u32, pressed: bool) {
         let p = self.pointer_location();
         let Some(v) = self.panels.colorpick.as_mut() else {
@@ -372,7 +360,7 @@ mod tests {
         }
     }
 
-    /// Two outputs side by side, the right one higher up, under a picker at `p`.
+    /// Two outputs side by side, the right one higher up.
     fn view(p: (i32, i32)) -> Pick {
         let stills = vec![
             (Rect::new(0, 100, 100, 50), flat((100, 50), 0xff11_2233)),
@@ -654,7 +642,7 @@ mod tests {
         assert_eq!(lock_input(&h), "secret", "the lock heard nothing");
     }
 
-    /// Open the picker over stills of one colour, telling which outputs they were taken of.
+    /// Over stills of one colour; the outputs they were taken of.
     fn open_over_flat(h: &mut crate::harness::Harness) -> Vec<String> {
         let mut taken = Vec::new();
         h.state.open_color_pick_over(Asker::Bind, |s, outputs| {

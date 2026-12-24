@@ -14,7 +14,7 @@ const POWER: u32 = 116;
 const BTN_LEFT: u32 = 0x110;
 const KP6: u32 = 77;
 
-/// A window on REMOTE-1 with the keyboard, its client's key log cleared.
+/// On REMOTE-1 with the keyboard, its client's key log cleared.
 fn remote_window(h: &mut Harness) -> (TestClient, WindowId) {
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, "test.app", 400, 300);

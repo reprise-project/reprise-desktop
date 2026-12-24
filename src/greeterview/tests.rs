@@ -93,7 +93,6 @@ const TAB: u32 = 15;
 const SPACE: u32 = 57;
 const ESC: u32 = 1;
 
-/// reprise-login's end of the greeter link.
 struct Daemon(std::os::unix::net::UnixStream);
 
 impl Daemon {
@@ -116,7 +115,7 @@ fn user(name: &str) -> repriselogin::greeter::UserEntry {
     }
 }
 
-/// A greeter in `interface` with `users`, linked to a fake reprise-login.
+/// Linked to a fake reprise-login.
 fn login_with(
     interface: repriselogin::Interface,
     users: Vec<repriselogin::greeter::UserEntry>,
@@ -137,7 +136,7 @@ fn login_with(
         high_contrast: None,
     };
     let mut config = crate::greeter::config_from(&greeting);
-    // Glass's wallpaper draws on a thread into the cache; the screen is what these tests read.
+    // The wallpaper draws on a thread into the cache, which these tests do not read.
     config.wallpaper.image = None;
     tune(&mut config);
     let mut h = Harness::with_host(config, Host::Greeter);
@@ -235,7 +234,7 @@ fn a_chord_on_the_login_screen_leaves_a_sequence_waiting() {
     }
 }
 
-/// Classic with "anna" and "pw" typed and sent, the password prompt answered.
+/// As "anna" on Classic, the password prompt answered.
 fn logged_in() -> (Harness, Daemon) {
     let (mut h, mut d) = login(repriselogin::Interface::Classic);
     tap(
@@ -521,8 +520,8 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_at_the_locked_tile_it_le
     );
 }
 
-/// Glass's first screen for `users`, `last` having used the console last: reprise-login names
-/// them `last_user` only while they have no session.
+/// `last` used the console last; reprise-login sends them as `last_user` only while they have no
+/// session.
 fn glass_screen(users: Vec<UserEntry>, last: &str, notice: Option<Notice>) -> Logon {
     let running = users.iter().any(|u| u.name == last && u.note.is_some());
     let g = Greeting {
@@ -772,7 +771,7 @@ fn caps_lock_shows_its_notice() {
 
 #[test]
 fn a_held_backspace_repeats() {
-    // The delay outlasts the test, so only the ticks driven here repeat.
+    // Outlasts the test, so only the ticks driven here repeat.
     let (mut h, _d) = login_with(repriselogin::Interface::Classic, Vec::new(), |c| {
         c.keyboard.repeat_delay = 60_000;
     });
@@ -846,7 +845,7 @@ fn the_login_screen_has_no_taskbar_and_the_whole_output_to_itself() {
     }
 }
 
-/// `interface`'s greeter on one `w` x `h` output at `scale`, three users with pictures.
+/// Three users with pictures.
 fn shown_at(interface: repriselogin::Interface, w: i32, h: i32, scale: f64) -> (Harness, Daemon) {
     use reprisekit::art::userpic;
     let users = vec![user("anna"), user("bob"), user("carol")];
@@ -870,7 +869,7 @@ fn shown_at(interface: repriselogin::Interface, w: i32, h: i32, scale: f64) -> (
     (hn, d)
 }
 
-/// The first output as the scene shows it: the cover's backdrop, then the screen over it.
+/// As the scene shows it: the cover's backdrop, then the screen over it.
 fn capture(h: &Harness) -> Canvas {
     let g = h.state.greeter.login.as_ref().unwrap();
     let o = g.view.covers[0].output.clone();
@@ -899,8 +898,7 @@ fn capture(h: &Harness) -> Canvas {
     out
 }
 
-/// The screen of `h`, a greeter from [`shown_at`], on its password field with the change to it
-/// played out.
+/// Once the change to it has played out.
 fn on_password(h: &mut Harness, interface: repriselogin::Interface) {
     match interface {
         repriselogin::Interface::Classic => tap(h, &[KEY_A, KEY_N, KEY_N, KEY_A, ENTER]),
@@ -985,7 +983,7 @@ fn caps_lock_and_a_message_repaint_their_notes_alone_and_leave_the_screen_a_whol
                 crate::logonview::DRAW_PANICS.set(true);
                 change(&mut h);
                 crate::logonview::DRAW_PANICS.set(false);
-                // Glass shows Caps Lock in place of the message, so a message under it changes nothing.
+                // Glass shows Caps Lock in place of the message.
                 let changed = shown(&mut h).pixels != before.pixels;
                 assert_eq!(
                     crate::backend::take_scene_outputs(),
@@ -1001,8 +999,8 @@ fn caps_lock_and_a_message_repaint_their_notes_alone_and_leave_the_screen_a_whol
     }
 }
 
-/// `change` on the screen of `h` with a whole redraw refused: only the screen's output is asked for
-/// a frame, and once what it began has played the screen is a whole redraw's.
+/// Makes `change` with a whole redraw refused: only the screen's output is asked for a frame, and
+/// once what it began has played, the screen is a whole redraw's.
 fn in_part(h: &mut Harness, what: &str, change: impl FnOnce(&mut Harness)) {
     crate::backend::take_asks();
     crate::logonview::DRAW_PANICS.set(true);
@@ -1222,20 +1220,14 @@ fn glass_tiles_picked_and_left_with_keys_typed_through_repaint_in_part() {
     }
 }
 
-/// Prints what a change costs each greeter at 1920x1080 and at 3840x2160 at scale 2, with a
-/// second output beside it: a key typed into the password field, Shift tapped (the input path a
-/// Caps Lock tap takes, drawing nothing), Caps Lock toggled, a message set and cleared, the layout
-/// badge shown and taken away, Caps Lock toggled on the administrator's form, and a failed login
-/// with the screen's changes playing and with them off, each also through a whole redraw (the
-/// frames that play timed apart), a key typed while the failure plays, and on Blue and Glass back
-/// to the list and a tile opened. Per change: the thread's CPU time, the device px it changes, the device px
-/// the scene compared and damaged for the screen shown in part, and the outputs it asks for a
-/// frame; and the time of a whole redraw. Run with `--ignored --nocapture`.
+/// Prints what each kind of change costs per greeter, at 1920x1080 and at 3840x2160 at scale 2,
+/// beside a second output: CPU time, device pixels changed, compared and damaged, outputs asked for
+/// a frame, and the same through a whole redraw. Run with `--ignored --nocapture`.
 #[test]
 #[ignore = "timing tool, run by hand"]
 fn typing_cost() {
     const N: u32 = 40;
-    /// The CPU time this thread has used, which a busy machine inflates less than the wall clock.
+    /// This thread's, which a busy machine inflates less than the wall clock.
     fn cpu() -> std::time::Duration {
         let mut t = libc::timespec {
             tv_sec: 0,
@@ -1248,7 +1240,7 @@ fn typing_cost() {
     fn cost(h: &mut Harness, change: impl FnMut(&mut Harness, u32)) -> String {
         staged(h, |_| {}, change)
     }
-    /// [`cost`] of `change` after `prepare`, which is not timed.
+    /// `prepare` is not timed.
     fn staged(
         h: &mut Harness,
         mut prepare: impl FnMut(&mut Harness),
@@ -1280,7 +1272,7 @@ fn typing_cost() {
             asked as f64 / f64::from(N),
         )
     }
-    /// The frames of what plays, one each 16 ms, timed.
+    /// Times the frames of what plays, one each 16 ms.
     fn play_out(h: &mut Harness) -> std::time::Duration {
         let t = cpu();
         if view(h).play.is_some() {
@@ -1291,8 +1283,7 @@ fn typing_cost() {
         }
         cpu() - t
     }
-    /// A failed login from a check in progress, the busy screen drawn untimed, then shown by
-    /// `show`; the frames of what then plays, one each 16 ms, are timed apart.
+    /// From a check in progress; the frames of what then plays are timed apart.
     fn failed(h: &mut Harness, show: fn(&mut State, &logonview::Host)) -> String {
         let mut played = std::time::Duration::ZERO;
         let out = staged(
@@ -1311,8 +1302,7 @@ fn typing_cost() {
         played += play_out(h);
         format!("{out}; frames after it {:?}", played / N)
     }
-    /// Back to the list (Escape) from a tile, and a tile opened (Enter) from the list, each from a
-    /// screen at rest; the frames of what then plays timed apart.
+    /// Back to the list (Escape), then a tile opened (Enter), each from rest.
     fn flights(h: &mut Harness) -> [String; 2] {
         [ESC, ENTER].map(|key| {
             let mut played = std::time::Duration::ZERO;
@@ -1337,7 +1327,7 @@ fn typing_cost() {
             format!("{out}; frames after it {:?}", played / N)
         })
     }
-    /// A key typed 16 ms into a failure as it plays, the failure begun untimed.
+    /// 16 ms into the failure, which was begun untimed.
     fn typed_while_failing(h: &mut Harness) -> String {
         let out = staged(
             h,
@@ -1423,8 +1413,8 @@ fn typing_cost() {
     }
 }
 
-/// Renders each greeter at rest and after a wrong password, at scales 1 and 2, to
-/// `target/greeter-preview/` and prints a redraw's cost. Run with `--ignored --nocapture`.
+/// Writes each greeter at rest and after a wrong password, at scales 1 and 2, to
+/// `target/greeter-preview/`. Run with `--ignored --nocapture`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_greeter_preview() {
@@ -1571,7 +1561,7 @@ fn a_background_that_does_not_load_gives_back_the_interfaces_own_look() {
     }
 }
 
-/// A Glass greeter on its two users' tiles, at rest; `tune` adjusts the config.
+/// On its two users' tiles, at rest.
 fn glass_tiles(tune: impl FnOnce(&mut crate::config::Config)) -> (Harness, Daemon) {
     let users = vec![user("anna"), user("bob")];
     let (mut h, d) = login_with(repriselogin::Interface::Glass, users, tune);
@@ -1593,8 +1583,7 @@ fn view(h: &mut Harness) -> &mut crate::logonview::LogonView {
         .view
 }
 
-/// The asks made by the frame about to render on the screen's output, what plays on it begun
-/// `ago` ms before when given.
+/// What the next frame asks for; `ago`: when what plays began, in ms.
 fn next_frame(h: &mut Harness, ago: Option<u64>) -> Vec<String> {
     if let (Some(ms), Some(p)) = (ago, view(h).play.as_mut()) {
         p.since = Some(crate::logonview::now() - std::time::Duration::from_millis(ms));
@@ -1606,18 +1595,17 @@ fn next_frame(h: &mut Harness, ago: Option<u64>) -> Vec<String> {
     asks.into_iter().map(|(o, _)| o).collect()
 }
 
-/// Ms the change playing takes.
 fn play_ms(h: &mut Harness) -> u64 {
     u64::from(view(h).play.as_ref().expect("a change plays").t.ms())
 }
 
-/// Let the change playing run to its end.
+/// Lets what plays run to its end.
 fn settle(h: &mut Harness) {
     let ms = play_ms(h);
     next_frame(h, Some(ms + 1));
 }
 
-/// The screen at rest as its model draws it whole.
+/// As its model draws it whole.
 fn at_rest(h: &mut Harness) -> Canvas {
     let o = h.state.scene.outputs()[0].clone();
     let b = h.state.layout_box(Some(&o));
@@ -1789,7 +1777,7 @@ fn a_right_password_says_welcome_while_the_session_starts() {
     assert_eq!(model(&h).said(), Some(logon::text::welcome()));
 }
 
-/// A Glass greeting for anna and bob, anna's tile noted `anna`.
+/// For anna and bob; `anna` is the note on her tile.
 fn glass_greeting(anna: Option<Note>, notice: Option<Notice>) -> Greeting {
     let mut users = vec![user("anna"), user("bob")];
     users[0].note = anna;
@@ -1976,7 +1964,7 @@ fn super_alt_h(h: &mut Harness) {
     }
 }
 
-/// Answer the High Contrast question, which asks `asks`, with Enter (Yes).
+/// Yes, by Enter, to the question titled `asks`.
 fn high_contrast_yes(h: &mut Harness, asks: &str) {
     let top = (h.state.dialogs.views.last()).expect("the High Contrast question");
     assert_eq!(top.dialog.title, "High Contrast");

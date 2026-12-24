@@ -1,7 +1,6 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The first bar's picture as its buffer shows it.
 fn picture(h: &crate::harness::Harness) -> Canvas {
     (h.state.bars[0].picture(&h.state.scene)).expect("the bar's picture")
 }
@@ -96,8 +95,7 @@ fn a_bar_moved_under_a_still_pointer_lights_only_the_cell_under_it() {
     );
 }
 
-/// A Glass bar with one task button and the pointer just moved onto it, under `effects` lines,
-/// and the client that keeps the button's window.
+/// A Glass bar with the pointer just moved onto its one task button.
 fn glass_button_entered(effects: &str) -> (crate::harness::Harness, crate::harness::TestClient) {
     let text = format!("[appearance]\ninterface = \"glass\"\n[effects]\n{effects}");
     let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
@@ -324,8 +322,7 @@ mod under_a_lock {
         (h, c, t)
     }
 
-    /// `t`'s client retitles it to `title`, once a title redraw held back has drawn and the
-    /// wait after it is over.
+    /// Waits first until a held-back title redraw has drawn and the wait after it is over.
     fn retitle(h: &mut Harness, c: &mut TestClient, t: Toplevel, title: &str) {
         h.until("the titles drawn", |s| s.title_draws_at_once(t.id));
         take_asks();
@@ -412,7 +409,7 @@ mod per_bar {
     use crate::backend::{take_asks, take_scene_outputs};
     use crate::harness::{Harness, TestClient, Toplevel};
 
-    /// TEST-1 and TEST-2 side by side, with a window titled "one" on TEST-1.
+    /// Side by side, with a window titled "one" on TEST-1.
     fn two_outputs(config: &str) -> (Harness, TestClient, Toplevel) {
         let config = format!("{config}\n[effects]\nwindow_animation = false\n");
         let mut h = Harness::with_config(crate::config::Config::parse(&config).unwrap());
@@ -652,7 +649,7 @@ mod per_bar {
         );
     }
 
-    /// TEST-1's bar on one display, auto-hidden with the pointer on TEST-2.
+    /// The bar is on TEST-1 alone, the pointer on TEST-2.
     fn one_hidden_bar() -> (Harness, TestClient, Toplevel, smithay::output::Output) {
         let (mut h, c, t) = two_outputs("[taskbar]\nall_displays = false\nauto_hide = true");
         let one = output(&h, "TEST-1");
@@ -866,9 +863,7 @@ fn a_button_added_or_closed_redraws_from_its_left_neighbour_to_the_end_of_the_ro
     }
 }
 
-/// The time of one bar redraw per look and scale: with a button added or closed last on the row,
-/// nothing changed, the pointer moving between task buttons, the clock turning, a tray cell
-/// redrawn, and a bar drawn from scratch. Run with `--ignored --nocapture` under `--profile vm`;
+/// Times one bar redraw per look and scale. Run with `--ignored --nocapture` under `--profile vm`;
 /// `BAR_COST=glass:2` keeps one look and scale, `N` times as many rounds.
 #[test]
 #[ignore = "timing tool, run by hand"]
@@ -1018,8 +1013,7 @@ fn a_prompt_or_sheet_of_a_program_with_no_other_task_button_has_one_for_its_fami
     );
 }
 
-/// The bar's drawn task buttons with their windows and whether each draws active, as the
-/// accessible name reports it too.
+/// Each drawn button's windows and whether it draws active, checked against its accessible name.
 fn drawn_active(h: &mut crate::harness::Harness) -> Vec<(Vec<WindowId>, bool)> {
     h.state.redraw_taskbars();
     let bar = &h.state.bars[0];
@@ -1242,8 +1236,7 @@ fn a_window_behind_the_more_cell_that_wants_attention_lights_the_cell_and_marks_
     assert_eq!(more_said(&h), None);
 }
 
-/// The bar keeps its picture and draws again only what its state changed; a font read under home
-/// that lands changes no state, so the bar is drawn whole.
+/// The font changes no state, which is what a redraw goes by.
 #[test]
 fn a_font_landing_draws_the_whole_bar_again() {
     let mut h = crate::harness::Harness::new();
@@ -1352,12 +1345,10 @@ fn a_task_button_released_off_itself_does_nothing_and_released_on_it_clicks() {
     assert_eq!(h.state.active_task_window(), Some(two));
 }
 
-/// The centre of pager number `n` on the first bar, in screen px.
 fn pager_centre(h: &crate::harness::Harness, n: usize) -> (f64, f64) {
     pager_centre_on(h, 0, n)
 }
 
-/// The centre of pager number `n` on bar `bar`, in screen px.
 fn pager_centre_on(h: &crate::harness::Harness, bar: usize, n: usize) -> (f64, f64) {
     let bar = &h.state.bars[bar];
     let r = bar.layout.pager[n];
@@ -1368,7 +1359,7 @@ fn pager_centre_on(h: &crate::harness::Harness, bar: usize, n: usize) -> (f64, f
     )
 }
 
-/// `interface` with three desktops and windows one and two, their buttons drawn.
+/// Three desktops, windows one and two, their buttons drawn.
 fn pager_desk(
     interface: &str,
     pinned: bool,
@@ -1392,7 +1383,6 @@ fn pager_desk(
     (h, c, one, two)
 }
 
-/// Presses `w`'s button, starts a drag along the bar and holds it over pager number `n`.
 fn hold_over_pager(h: &mut crate::harness::Harness, w: WindowId, n: usize) {
     let r = h.state.task_button_rect(w).expect("its button");
     hold_from(h, (r.x + r.width / 2, r.y + r.height / 2), n);
@@ -1461,7 +1451,7 @@ fn a_task_button_dragged_over_the_pager_and_back_lights_and_unlights_the_number(
     );
 }
 
-/// The windows of `ws` whose buttons the first bar shows, left to right.
+/// Left to right on the first bar.
 fn row_order(h: &crate::harness::Harness, ws: &[WindowId]) -> Vec<WindowId> {
     let mut v: Vec<(i32, WindowId)> = (ws.iter())
         .filter_map(|&w| Some((h.state.task_button_rect(w)?.x, w)))
@@ -1470,8 +1460,7 @@ fn row_order(h: &crate::harness::Harness, ws: &[WindowId]) -> Vec<WindowId> {
     v.into_iter().map(|(_, w)| w).collect()
 }
 
-/// Presses the first bar's task button `i` and walks the pointer onto pager number `n`, over
-/// every button between; whether the row changed on the way, as `row` reads it.
+/// Over every button between; whether the row, as `row` reads it, changed on the way.
 fn walk_to_pager<T: PartialEq>(
     h: &mut crate::harness::Harness,
     i: usize,
@@ -1496,7 +1485,6 @@ fn walk_to_pager<T: PartialEq>(
     crossed
 }
 
-/// The first bar's task button farthest from pager number `n` among `ws`.
 fn farthest_from_pager(h: &crate::harness::Harness, ws: &[WindowId], n: usize) -> WindowId {
     let to = pager_centre(h, n).0;
     *(ws.iter())
@@ -1690,8 +1678,8 @@ fn a_press_that_slips_onto_the_pager_by_less_than_the_drag_distance_drops_nothin
     assert_eq!(h.state.win(two.id).unwrap().desktop, 0);
 }
 
-/// Classic with three desktops and unpinned buttons that combine; Alpha and Beta of one program
-/// share a button, Other has its own. Returns the windows and the centre of the group's button.
+/// Classic with three desktops; Alpha and Beta of one program share a button, Other has its own.
+/// Returns the windows and the centre of the group's button.
 fn labelled_group() -> (
     crate::harness::Harness,
     crate::harness::TestClient,
@@ -1764,7 +1752,7 @@ fn a_sandboxed_x11_program_runs_on_its_pins_button() {
         entry: crate::quicklaunch::parse(text, &id, "foot", false).unwrap(),
         app: Some(app),
     }];
-    // Both are of one class, so they share a button; only the second is Giraffe's.
+    // One class, so they share a button; only the second is Giraffe's.
     let other = h.map_toplevel(&mut c, "love", 300, 200).id;
     let game = h.map_toplevel(&mut c, "love", 300, 200).id;
     h.state.finish_window_anims();
@@ -1961,7 +1949,7 @@ fn starts_fade_draws_only_starts_cell_and_shows_the_whole_bars_mix() {
     use smithay::output::Scale;
     const UNDRAWN: u32 = 0x0102_0304;
     animclock::hold_clock();
-    // The bar shows the mix of its two whole pictures, Start unlit and lit.
+    // Start unlit and lit.
     let whole = |h: &mut crate::harness::Harness, hot: bool| {
         let d = h.state.bars[0].drawn.as_mut().expect("drawn");
         let was = std::mem::replace(&mut d.state.start_hot, hot);

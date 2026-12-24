@@ -1,14 +1,7 @@
-//! The debug overlay (`[debug] overlay`): one `reprisekit::controls::
-//! statspanel` in the top-right corner of each output's usable area,
-//! refreshed twice a second from the counters the backend keeps per
-//! output ([`FrameStats`]) and a count of clients, windows and surfaces.
-//! Its trees in `layers.overlay` are tagged `SceneOwner::Debug`; the
-//! buffer lets the pointer through. A panel is redrawn only when its text
-//! or its output's target changes, and the renders a redraw causes come
-//! off its renders per second, so an idle screen reads 0.
-//!
-//! Captures leave the panels out unless `[debug] overlay_in_captures`
-//! ([`State::without_debug_panels`]).
+//! The debug overlay (`[debug] overlay`): a stats panel in each output's top-right corner,
+//! refreshed twice a second from [`FrameStats`]. It is redrawn only when its text or target
+//! changes, and the renders a redraw causes come off its renders per second, so an idle screen
+//! reads 0.
 
 use std::time::{Duration, Instant};
 
@@ -28,9 +21,7 @@ use crate::raster::{Rect, Target};
 const PERIOD: Duration = Duration::from_millis(500);
 const GAP: i32 = 8;
 
-/// One output's frame counters since the panel last read them: sums and
-/// maxima, so counting allocates nothing. The backend counts only while
-/// the overlay is on.
+/// Sums and maxima, so counting allocates nothing. Counted only while the overlay is on.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FrameStats {
     pub renders: u32,
@@ -52,27 +43,23 @@ pub struct FrameStats {
     pub ioctl_total: Duration,
     pub ioctl_max: Duration,
     last_flip: Option<Duration>,
-    /// A frame was waiting at the last flip: the next flip follows it
-    /// back to back, so the time between them is a frame time, not idle.
+    /// A frame was waiting at the last flip, so the time to the next one is a frame time, not idle.
     chained: bool,
 }
 
 impl FrameStats {
-    /// A frame went to the screen after `cpu` of work.
     pub fn rendered(&mut self, cpu: Duration) {
         self.renders += 1;
         self.cpu_total += cpu;
         self.cpu_max = self.cpu_max.max(cpu);
     }
 
-    /// A drawn frame repainted `rects` rectangles of `area` pixels.
     pub fn damage(&mut self, rects: u32, area: u64) {
         self.damaged += 1;
         self.rects += rects;
         self.area += area;
     }
 
-    /// A commit took `ioctl` in the kernel and `handoff` getting there and back.
     pub fn committed(&mut self, handoff: Duration, ioctl: Duration) {
         self.commits += 1;
         self.handoff_total += handoff;
@@ -81,8 +68,7 @@ impl FrameStats {
         self.ioctl_max = self.ioctl_max.max(ioctl);
     }
 
-    /// A page flip at `at` (monotonic); `waiting` says a frame is already
-    /// due after it.
+    /// A flip at `at` (monotonic); `waiting`: a frame is already due after it.
     pub fn flipped(&mut self, at: Duration, waiting: bool) {
         if let Some(last) = self.last_flip.filter(|_| self.chained) {
             let d = at.saturating_sub(last);
@@ -94,7 +80,6 @@ impl FrameStats {
         self.chained = waiting;
     }
 
-    /// The counts so far, starting the next period from zero.
     pub fn take(&mut self) -> FrameStats {
         let (last_flip, chained) = (self.last_flip, self.chained);
         std::mem::replace(
@@ -118,10 +103,9 @@ pub struct Totals {
     pub rss: Option<u64>,
 }
 
-/// A period's rows: `stats` over `secs`, less the `own` renders the
-/// panel's last redraw caused, on an output of `pixels` physical pixels.
-/// A period whose renders were all the panel's own shows no frame
-/// figures, so redrawing the panel does not keep changing it.
+/// `own` is the renders the panel's last redraw caused, `pixels` the output's physical pixels. A
+/// period of only own renders shows no frame figures, so redrawing the panel does not keep changing
+/// it.
 pub fn rows(stats: &FrameStats, secs: f64, own: u32, pixels: u64, totals: &Totals) -> Vec<Row> {
     let ms = |d: Duration| d.as_secs_f64() * 1000.0;
     let avg_max = |n: u32, total: Duration, max: Duration| {
@@ -195,7 +179,6 @@ fn title(output: &Output) -> String {
     }
 }
 
-/// The resident set size from /proc/self/statm, in bytes.
 fn rss() -> Option<u64> {
     let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
     let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
@@ -204,14 +187,11 @@ fn rss() -> Option<u64> {
     Some(pages * u64::try_from(page).ok()?)
 }
 
-/// Where a panel `w` wide goes in `usable`: `GAP` in from its top-right
-/// corner, its left edge kept inside.
 fn panel_origin(usable: Rect, w: i32) -> (i32, i32) {
     let x = usable.right() - w - GAP;
     (x.max(usable.x), usable.y + GAP)
 }
 
-/// The panels while the overlay is on, and the timer that refreshes them.
 #[derive(Default)]
 pub struct DebugView {
     timer: Option<RegistrationToken>,
@@ -234,9 +214,7 @@ struct Panel {
     own: u32,
 }
 
-/// Start or stop the overlay after a config change, and rebuild the
-/// panels for the theme and scale in force. Runs at startup and on every
-/// reload.
+/// Starts, rebuilds or stops the overlay: at startup and on every reload.
 pub fn config_changed(state: &mut State) {
     clear(state);
     if !state.config.debug.overlay {
@@ -278,8 +256,6 @@ fn remove(state: &mut State, mut p: Panel) {
     state.scene.destroy(p.tree);
 }
 
-/// Read the counters, then show each output's panel where its text
-/// changed: one per output, gone with its output.
 fn tick(state: &mut State) {
     let now = Instant::now();
     // The first read after the overlay came on drops what an earlier
@@ -415,9 +391,9 @@ fn totals(state: &State) -> Totals {
 }
 
 impl State {
-    /// Run `f`, a capture of the screen, with the debug panels hidden
-    /// unless `shown`. Screenshots and screencasts pass `[debug]
-    /// overlay_in_captures`; stills the desktop shows itself pass false.
+    /// Runs `f`, a capture, with the debug panels hidden unless `shown`: `[debug]
+    /// overlay_in_captures` for screenshots and screencasts, false for stills the desktop shows
+    /// itself.
     pub fn without_debug_panels<T>(&mut self, shown: bool, f: impl FnOnce(&mut State) -> T) -> T {
         let trees: Vec<TreeId> = self.debug.panels.iter().map(|p| p.tree).collect();
         if shown || trees.is_empty() {

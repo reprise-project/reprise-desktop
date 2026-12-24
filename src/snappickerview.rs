@@ -1,8 +1,6 @@
-//! The snap layout picker on the scene graph: one `reprisekit::controls::snappicker` panel hanging
-//! under a maximize button on the menu layer, opened by resting the pointer there ([`SHOW_MS`],
-//! `[window_snapping] picker`) or by the `snap-layouts` bind, which also gives it the keyboard. A
-//! pick snaps the window and offers the free zones to other windows (`apply_layout`,
-//! `open_snap_assist`).
+//! The snap layout picker hanging under a maximize button, opened by resting the pointer there
+//! ([`SHOW_MS`]) or by the `snap-layouts` bind, which also gives it the keyboard. A pick snaps the
+//! window and offers the free zones to other windows.
 
 use std::time::Duration;
 
@@ -341,7 +339,7 @@ pub fn open_on(state: &State) -> Option<Output> {
     Some(state.snap_picker.shown.as_ref()?.output.clone())
 }
 
-/// Icon files landed: the open picker takes its windows' icons again.
+/// The open picker takes its windows' icons again.
 pub(crate) fn icons_landed(state: &mut State) {
     let Some(p) = state.snap_picker.shown.take() else {
         return;

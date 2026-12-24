@@ -1,5 +1,3 @@
-//! Drawing the stack and the chip into the scene.
-
 use reprisekit::controls::notifysheet::{
     SheetIcons, SheetLayout, chip_layout, draw_chip, drip_bead, drip_bead_share, notify_look,
     place_stack, sheet_hit,
@@ -32,7 +30,6 @@ use super::stack::chip_count;
 use super::warm::warm_openings;
 use super::{AGE_TICK, Balloon, Bead, Chip, NotifyView, balloon_tree, cap, replying, stock_icon};
 
-/// A sheet's app line time: "now", then minutes, then hours.
 pub(super) fn relative(d: Duration) -> String {
     match d.as_secs() / 60 {
         0 => tr!("notify-age-now"),
@@ -41,7 +38,6 @@ pub(super) fn relative(d: Duration) -> String {
     }
 }
 
-/// Redraws the sheets' app lines every `AGE_TICK` while one is drawn.
 fn arm_age(state: &mut State) {
     if state.notify.age_timer.is_some() {
         return;
@@ -63,9 +59,8 @@ fn disarm_age(state: &mut State) {
     }
 }
 
-/// Lays out, places and draws every balloon and the chip, and arms the clocks and the app line
-/// tick for what is drawn; a stack of sheets at rest then re-checks the still pointer. Inside
-/// [`super::hold`] it only marks the paint owed.
+/// A stack of sheets at rest then re-checks the still pointer. Inside [`super::hold`] it only marks
+/// the paint owed.
 pub(super) fn paint(state: &mut State) {
     if state.notify.held > 0 {
         state.notify.owed_paint = true;
@@ -80,8 +75,7 @@ pub(super) fn paint(state: &mut State) {
     state.note_icon_waits(waits, crate::icon::IconWaiter::Notify);
 }
 
-/// The theme icons a balloon showed a stand-in for landed, or the theme or the fonts changed:
-/// every balloon is drawn again.
+/// Also for a change of theme or fonts.
 pub(crate) fn icons_landed(state: &mut State) {
     for b in &mut state.notify.stack {
         b.painted = None;
@@ -122,8 +116,7 @@ fn paint_stack(state: &mut State) {
     rehover(state);
 }
 
-/// Lays out and places every balloon and the chip. All are drawn, or with `opening_only` just
-/// the sheets whose opening moved since; false with no output.
+/// `opening_only` draws just the sheets whose opening moved. False with no output.
 pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
     let Some(output) = state.first_output() else {
         return false;
@@ -221,8 +214,7 @@ pub(super) fn lay_stack(state: &mut State, opening_only: bool) -> bool {
     true
 }
 
-/// Each balloon takes [`State::target_keeping`] on `output`; one whose target moved draws again,
-/// its opening layers too.
+/// One whose target moved draws again, its opening layers too.
 fn retarget(state: &mut State, output: &Output) {
     let targets: Vec<Target> = (state.notify.stack.iter())
         .map(|b| state.target_keeping(Some(output), b.target))
@@ -241,7 +233,7 @@ pub(super) fn slot_needs_icon(lay: &SheetLayout, has_picture: bool) -> bool {
     !has_picture || lay.picture != Some(lay.icon)
 }
 
-/// The app icon and picture sheet `b` shows on `lay`, device px.
+/// Device px.
 pub(super) fn sheet_icons(
     icons: &mut crate::icontheme::IconCache,
     b: &Balloon,
@@ -259,8 +251,7 @@ pub(super) fn sheet_icons(
     (app, picture)
 }
 
-/// The icon a balloon shows at `px` under interface `i`: its own, else the [`stock_icon`] for its
-/// urgency. One with a picture under its text shows its app icon.
+/// One with a picture under its text shows its app icon.
 pub(super) fn balloon_icon(
     icons: &mut crate::icontheme::IconCache,
     b: &Balloon,
@@ -275,7 +266,7 @@ pub(super) fn balloon_icon(
         .or_else(|| stock_icon(icons, b.item.urgency(), px))
 }
 
-/// `picture` resampled to the area `lay` keeps for it, device px.
+/// Device px.
 fn balloon_picture(lay: &NotifyLayout, picture: Option<&IconSource>) -> Option<Canvas> {
     let (r, p) = lay.picture.zip(picture)?;
     let at = |x: u32, y: u32| p.pixels[(y * p.width + x) as usize];
@@ -469,7 +460,7 @@ fn paint_one(
     }
 }
 
-/// Draws the chip saying `more` wait at `at`, `size` logical.
+/// `at` and `size` are logical.
 fn draw_chip_at(state: &mut State, more: usize, at: (i32, i32), size: (i32, i32), target: Target) {
     let scale = target.scale();
     let c = match state.notify.chip.take() {
@@ -512,15 +503,13 @@ fn drop_chip(state: &mut State) {
     }
 }
 
-/// The outputs a change to the stack draws on: the one it is placed on and those it left.
 pub(super) fn frame_outputs(v: &NotifyView) -> Option<Vec<Output>> {
     let mut outputs = v.left.clone();
     outputs.extend(v.output.clone());
     (!outputs.is_empty()).then_some(outputs)
 }
 
-/// Ask for a frame for a change to the stack on the outputs it draws on; every output before
-/// it was placed.
+/// On every output before the stack was placed.
 pub(super) fn redraw(state: &mut State) {
     match frame_outputs(&state.notify) {
         Some(outputs) => {

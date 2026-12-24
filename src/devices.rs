@@ -1,6 +1,5 @@
-//! The touchscreens and drawing tablets: the state each kind
-//! keeps (`touch`, `tablet`, `tabletpad`) and what a device coming or going
-//! changes. Keyboards and pointers are the keyboard and pointer code's.
+//! Touchscreens and drawing tablets: the state each keeps (`touch`, `tablet`, `tabletpad`) and what
+//! one coming or going changes.
 
 use smithay::{
     backend::input::{Device, DeviceCapability},

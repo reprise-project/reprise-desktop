@@ -1,15 +1,13 @@
 //! The Quick Launch folder (`reprisefs::quicklaunch`): one `.desktop` file per button and the order
-//! file. The config's `[[quicklaunch]]` entries only seed it the first time; after that the folder is
-//! the truth: dropping a shortcut on the bar copies a file into it and reprise-settings edits it while
-//! `crate::quickwatch` looks on. Pure file work; the compositor holds the loaded list.
+//! file. The config's `[[quicklaunch]]` entries only seed it the first time; after that the folder
+//! is the truth. Pure file work; the compositor holds the loaded list.
 
 use crate::config::{Action, QuickLaunchEntry};
 use reprisefs::apps;
 use reprisefs::quicklaunch::{Button, slug, unique_name};
 use std::path::{Path, PathBuf};
 
-/// The icon names a Quick Launch item with icon `icon` tries, in order: its own, then
-/// [`crate::icon::STAND_IN`], the program icon Settings lists an item without one by.
+/// In order: the item's own icon, then the program icon Settings lists an item without one by.
 pub fn icon_names(icon: Option<&str>) -> impl Iterator<Item = &str> {
     icon.into_iter().chain([crate::icon::STAND_IN])
 }
@@ -18,7 +16,7 @@ pub fn icon_names(icon: Option<&str>) -> impl Iterator<Item = &str> {
 pub struct QuickItem {
     pub file: String,
     pub entry: QuickLaunchEntry,
-    /// The application entry the file holds; None for a compositor action. A pinned slot matches windows and opens recent files by it.
+    /// None for a compositor action. A pinned slot matches windows and opens recent files by it.
     pub app: Option<apps::AppEntry>,
 }
 
@@ -66,7 +64,6 @@ pub fn seed(dir: &Path, entries: &[QuickLaunchEntry]) -> Option<Vec<String>> {
     Some(files)
 }
 
-/// A scan of the folder's buttons.
 #[derive(Debug, Default)]
 pub struct Scan {
     pub items: Vec<QuickItem>,
@@ -80,8 +77,7 @@ pub fn scan(dir: &Path, terminal: &str) -> Scan {
     try_scan(dir, terminal).unwrap_or_default()
 }
 
-/// The folder's order file ([`reprisefs::quicklaunch::read_order`]); Err when it is there and does
-/// not read.
+/// [`reprisefs::quicklaunch::read_order`]; Err when the file is there and does not read.
 pub fn try_read_order(dir: &Path) -> std::io::Result<Option<Vec<String>>> {
     use std::io::ErrorKind::{InvalidData, NotFound};
     let text = match std::fs::read_to_string(dir.join(reprisefs::quicklaunch::ORDER)) {
@@ -125,15 +121,13 @@ pub fn try_scan(dir: &Path, terminal: &str) -> std::io::Result<Scan> {
     Ok(Scan { items, unkeyed })
 }
 
-/// The folder read again after it changed: its buttons and its order file.
 #[derive(Debug)]
 pub struct Reread {
     scan: Scan,
     order: Vec<String>,
 }
 
-/// Reads `dir` again; a folder that is gone has no buttons. Err when it does not list or its order
-/// file does not read.
+/// A folder that is gone has no buttons. Err when it does not list or its order file does not read.
 pub fn reread(dir: &Path, terminal: &str) -> std::io::Result<Reread> {
     let order = try_read_order(dir)?.unwrap_or_default();
     let scan = match try_scan(dir, terminal) {
@@ -162,7 +156,7 @@ impl Reread {
     }
 }
 
-/// How far a Quick Launch file is trusted.
+/// Of a Quick Launch file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Trust {
     /// It carries a valid trust marker ([`apps::read_trusted`]), as only a copy of a launcher
@@ -177,8 +171,7 @@ enum Trust {
     Unkeyed,
 }
 
-/// The text of the Quick Launch file at `path`, and how far it is trusted. The trust key lives in
-/// the state folder, so a scan takes it only once read (`apps::warm_key`).
+/// The trust key lives in the state folder, so a scan takes it only once read (`apps::warm_key`).
 fn read(path: &Path) -> Option<(String, Trust)> {
     let keyed = apps::read_trusted_cached(path);
     if let Ok(Some(text)) = keyed {
@@ -269,10 +262,9 @@ fn add_from(dir: &Path, src: &Path, app_dirs: &[PathBuf]) -> Option<String> {
     }
 }
 
-/// The read of the `.desktop` file `src` when it may become a button that runs its `Exec`, and
-/// whether it is a launcher ([`read`]): the user allowed it to run ([`apps::read_trusted`]), or
-/// it sits in one of `app_dirs` (or a folder below one) or in `dir` (Quick Launch's own). None
-/// when it opens through a shortcut instead.
+/// `src`'s text when it may become a button that runs its `Exec`, and whether it is a launcher
+/// ([`read`]): the user allowed it to run ([`apps::read_trusted`]), or it sits in or below one of
+/// `app_dirs`, or in `dir`. None when it opens through a shortcut instead.
 fn as_is_text(
     src: &Path,
     dir: &Path,
@@ -362,7 +354,7 @@ mod tests {
         }
     }
 
-    /// Starting the `Terminal=true` program htop of `text` in `terminal`.
+    /// Starts `text`'s `Terminal=true` program htop.
     fn in_terminal(text: &str, terminal: &str) -> Action {
         let app = apps::parse_desktop(text, &"htop.desktop".parse().unwrap()).unwrap();
         let argv = apps::launch_argv(&app, terminal).unwrap();
@@ -557,9 +549,7 @@ mod tests {
         assert_eq!(scan(&dir, "foot").items.len(), 3);
     }
 
-    /// Pinning copies the app's `.desktop` file from an application folder into Quick Launch's,
-    /// keeping its name and class so the app's windows find it; unpinning deletes the copy and nothing
-    /// else.
+    /// Keeping the file's name and class lets the app's windows find it.
     #[test]
     fn pin_copies_the_desktop_file_and_unpin_removes_it() {
         let src = fixture("pin-src");
@@ -626,9 +616,8 @@ mod tests {
         );
     }
 
-    /// A copy of a menu entry runs as the Programs menu runs it, with none of a launcher's rules:
-    /// in a terminal Reprise has no command form for, and through a link in a folder the user
-    /// owns (a pipx tool in `~/.local/bin`).
+    /// With none of a launcher's rules: in a terminal Reprise has no command form for, and through
+    /// a link in a folder the user owns (a pipx tool in `~/.local/bin`).
     #[test]
     fn a_menu_entry_copy_runs_as_the_menu_runs_it() {
         let apps_dir = fixture("menu-apps");

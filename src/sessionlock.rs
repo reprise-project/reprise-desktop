@@ -1,26 +1,14 @@
-//! ext-session-lock-v1: an external locker (swaylock, hyprlock, gtklock)
-//! draws the lock screen in place of the built-in screen.
+//! ext-session-lock-v1: an external locker draws the lock screen in place of the built-in one.
 //!
-//! The lock stays Reprise's: a locker's lock engages the same `lockview`
-//! lock as the screen, with its covers and refused focus, and the locker's
-//! surfaces go on top of the covers with the keyboard and pointer. A
-//! locker that crashes leaves the session locked, as the protocol asks, and
-//! the screen comes back; so does one that destroys its lock before
-//! `locked`. A lock the compositor ends itself
-//! (`loginctl unlock-session`, a password typed into the screen) sends the
-//! locker `finished`.
+//! The lock stays Reprise's: a locker's lock engages the same `lockview` lock, and its surfaces go
+//! on top of the covers with the keyboard and pointer. A locker that crashes, or destroys its lock
+//! before `locked`, leaves the session locked, as the protocol asks, and the built-in screen comes
+//! back. A second locker is refused while one holds the lock.
+//! A locker may take over a lock that has none and unlock it: any client that can bind the global
+//! can already run `loginctl unlock-session`.
 //!
-//! `locked` goes out once every output showing the layout has presented a
-//! frame with the cover, or after `LOCKED_WAIT_MS`.
-//!
-//! A second locker is refused while one holds the lock. A locker may take
-//! over a lock that has none (the screen's or a crashed locker's) and
-//! unlock it; any client that can bind the global can already run
-//! `loginctl unlock-session`.
-//!
-//! `[power] locker` names a locker for Reprise's own lock to start: the lock
-//! engages at once with a bare cover, and the screen shows only if no locker
-//! has taken over within `LOCKER_WAIT_MS`.
+//! With `[power] locker` the lock engages at once with a bare cover, and the built-in screen shows
+//! only if no locker takes over within `LOCKER_WAIT_MS`.
 
 use std::time::Duration;
 
@@ -49,19 +37,17 @@ use reprisescene::{SurfaceId, TreeId};
 
 use crate::compositor::State;
 
-/// How long a locker waits for `locked` when an output never presents the
-/// cover (a hung display, say). The same bound a sleep waits for it.
+/// For an output that never presents the cover (a hung display); a sleep waits as long for it.
 const LOCKED_WAIT_MS: u64 = 2000;
 
-/// How long the lock waits for the configured locker before the screen shows.
+/// For the configured locker, before the screen shows.
 const LOCKER_WAIT_MS: u64 = 5000;
 
-/// The global and the two timers, kept in `State::lock`.
 pub struct SessionLock {
     pub manager: SessionLockManagerState,
-    /// Sends `locked` when an output is slow to present the cover.
+    /// Sends `locked` though an output did not present the cover.
     locked_timer: Option<RegistrationToken>,
-    /// Shows the screen when the configured locker is slow to lock.
+    /// Shows the screen when the locker is slow to lock.
     locker_timer: Option<RegistrationToken>,
 }
 
@@ -80,29 +66,27 @@ impl SessionLock {
 
 pub struct ClientLock {
     lock: ExtSessionLockV1,
-    /// The confirmation `locked` goes out through; None once it went.
+    /// `locked` goes out through this; None once it went.
     locker: Option<SessionLocker>,
-    /// Holds every lock surface's node, above the covers.
+    /// Holds the lock surfaces' nodes, above the covers.
     tree: TreeId,
     surfaces: Vec<LockSurfaceNode>,
-    /// The outputs yet to present the cover; `None` once `locked` is sent.
+    /// Yet to present the cover; None once `locked` is sent.
     wait: Option<CoverWait<Output>>,
 }
 
-/// One of the locker's surfaces, one per output.
+/// One per output.
 struct LockSurfaceNode {
     surface: LockSurface,
     output: Output,
     node: SurfaceId,
-    /// The size last configured, (0, 0) before the first.
+    /// Last configured, (0, 0) before the first.
     sent: (u32, u32),
     mapped: bool,
 }
 
-/// The outputs that have yet to show the lock cover (for `locked`, and for
-/// a sleep in `power`). A frame queued after the cover went up marks its
-/// output; that frame's vblank, or a frame with nothing new to draw, ends
-/// its wait.
+/// Outputs that have yet to show the lock cover. True: a frame with it is queued, whose vblank ends
+/// the wait, as does a frame with nothing new to draw.
 pub(crate) struct CoverWait<K> {
     waiting: Vec<(K, bool)>,
 }
@@ -114,7 +98,6 @@ impl<K: PartialEq> CoverWait<K> {
         }
     }
 
-    /// Wait for `output` too, unless already waiting for it.
     pub(crate) fn add(&mut self, output: K) {
         if !self.waiting.iter().any(|(o, _)| *o == output) {
             self.waiting.push((output, false));
@@ -129,12 +112,11 @@ impl<K: PartialEq> CoverWait<K> {
         }
     }
 
-    /// `output` presented a frame: the cover is on screen if one with it was queued.
     pub(crate) fn presented(&mut self, output: &K) {
         self.waiting.retain(|(o, q)| !(o == output && *q));
     }
 
-    /// `output` rendered nothing new (or went away): it already shows the cover.
+    /// Rendered nothing new, so it already shows the cover, or went away.
     pub(crate) fn forget(&mut self, output: &K) {
         self.waiting.retain(|(o, _)| o != output);
     }
@@ -148,8 +130,7 @@ impl<K: PartialEq> CoverWait<K> {
     }
 }
 
-/// Start `[power] locker`, if set, for a lock that just engaged, holding
-/// the screen back while it starts. Returns whether it started.
+/// Holds the built-in screen back while the locker starts. False when none did.
 pub fn start_locker(state: &mut State) -> bool {
     let cmd = state.config.power.locker.trim().to_string();
     if cmd.is_empty() || !state.console_locked() {
@@ -216,7 +197,7 @@ fn client(state: &mut State) -> Option<&mut ClientLock> {
     state.lock.console.as_mut()?.client.as_mut()
 }
 
-/// Whether a locker's lock was confirmed with `locked`.
+/// With `locked`.
 #[cfg(test)]
 pub fn confirmed(state: &mut State) -> bool {
     client(state).is_some_and(|c| c.wait.is_none())
@@ -239,8 +220,7 @@ pub fn is_lock_surface(state: &State, surface: &WlSurface) -> bool {
         .is_some_and(|c| c.surfaces.iter().any(|s| s.surface.wl_surface() == surface))
 }
 
-/// The outputs a locker's `locked` waits on: the Console ones in the layout whose frames are not
-/// held back.
+/// What `locked` waits on: the Console outputs in the layout whose frames are not held back.
 pub(crate) fn cover_outputs(state: &State) -> Vec<Output> {
     (state.scene.outputs().iter())
         .filter(|o| crate::console::side_of(o) == crate::console::Side::Console)
@@ -255,12 +235,11 @@ impl SessionLockHandler for State {
     }
 
     fn lock(&mut self, confirmation: SessionLocker) {
-        // A locker whose lock went away without unlocking leaves the
-        // session locked; this lock may take over.
+        // A locker that died leaves the session locked; this lock may take over.
         check_alive(self);
         if holds_input(self) {
             log::warn!("session lock: refused a second locker while one holds the lock");
-            // Dropped unconfirmed: the locker hears `finished`.
+            // Dropping it unconfirmed sends `finished`.
             return;
         }
         crate::lockview::engage(self);
@@ -281,8 +260,7 @@ impl SessionLockHandler for State {
             wait: Some(CoverWait::new(outputs)),
         };
         if let Some(l) = self.lock.console.as_mut() {
-            // Whatever was typed into the screen goes, a check in flight
-            // ends with its child, and the reader is the locker's.
+            // Drops what was typed into the screen; the fingerprint reader is the locker's.
             l.pending = None;
             l.finger = None;
             crate::lockview::reset(l);
@@ -312,8 +290,8 @@ impl SessionLockHandler for State {
     }
 
     fn unlock(&mut self) {
-        // Smithay stays locked by the last locker it confirmed, even once finished, so only a
-        // confirmed lock is the caller's.
+        // Smithay stays locked by the last locker it confirmed, even once finished: only a
+        // confirmed lock is this caller's.
         let Some(c) =
             (self.lock.console.as_mut()).and_then(|l| l.client.take_if(|c| c.locker.is_none()))
         else {
@@ -325,7 +303,7 @@ impl SessionLockHandler for State {
         crate::lockview::unlock(self);
     }
 
-    // Smithay's docs suggest unlocking here; the session stays locked, as for a locker that died.
+    // Smithay's docs suggest unlocking here; the session stays locked instead.
     fn lock_destroyed(&mut self, lock: &ExtSessionLockV1) {
         if client(self).is_some_and(|c| c.lock == *lock) {
             screen_back(self, "the locker gave up its lock before it was locked");
@@ -346,8 +324,7 @@ impl SessionLockHandler for State {
         let wl = surface.wl_surface().clone();
         let node = self.scene.surface_create(tree, wl.clone());
         add_destruction_hook::<State, _>(&wl, |state, _| {
-            // After this dispatch, by when a crashed locker's lock is gone
-            // too and `check_alive` sees it.
+            // After this dispatch a crashed locker's lock is gone too, and `check_alive` sees it.
             state.handle.insert_idle(|state| {
                 forget_dead_surfaces(state);
                 check_alive(state);
@@ -380,8 +357,7 @@ fn send_locked(state: &mut State) {
     log::info!("session lock: locked");
 }
 
-/// `output` rendered: a queued frame (`drawn`) counts toward `locked` once
-/// presented; an `empty` frame shows the cover already.
+/// A `drawn` frame counts toward `locked` once presented; an `empty` one shows the cover already.
 pub fn rendered(state: &mut State, output: &Output, drawn: bool, empty: bool) {
     let Some(wait) = client(state).and_then(|c| c.wait.as_mut()) else {
         return;
@@ -406,7 +382,7 @@ pub fn presented(state: &mut State, output: &Output) {
     }
 }
 
-/// `output`'s commit stalled (`backend::stalled`): `locked` stops waiting for its cover.
+/// `locked` stops waiting for this output.
 pub fn stalled(state: &mut State, output: &Output) {
     let Some(wait) = client(state).and_then(|c| c.wait.as_mut()) else {
         return;
@@ -417,9 +393,8 @@ pub fn stalled(state: &mut State, output: &Output) {
     }
 }
 
-/// Place each lock surface on its output and configure it to the output's
-/// size (sent at once with `send`). An output outside the layout still gets
-/// a size, or the locker waits for it forever, but shows nothing.
+/// Configures each lock surface to its output's size. An output outside the layout gets a size too,
+/// or the locker waits for it forever, but shows nothing.
 fn fit_all(state: &mut State, send: bool) {
     let outputs: Vec<(Output, crate::raster::Rect)> = state
         .scene
@@ -457,8 +432,7 @@ fn fit_all(state: &mut State, send: bool) {
     }
 }
 
-/// Refit every lock surface after a layout change, keep them above the
-/// covers, and stop waiting on outputs that left.
+/// After a layout change.
 pub fn refit(state: &mut State) {
     let outputs: Vec<Output> = state.scene.outputs().to_vec();
     if let Some(wait) = client(state).and_then(|c| c.wait.as_mut()) {
@@ -485,8 +459,7 @@ pub fn raise(state: &mut State) {
     }
 }
 
-/// A commit on any surface: a lock surface's first buffer maps it and
-/// takes the keyboard unless another lock surface has it.
+/// A lock surface's first buffer maps it and takes the keyboard unless another one has it.
 pub fn commit(state: &mut State, surface: &WlSurface) {
     let has_buffer =
         with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
@@ -528,8 +501,7 @@ fn forget_dead_surfaces(state: &mut State) {
     ensure_keyboard(state);
 }
 
-/// A locker whose lock went away without unlocking died: the session stays
-/// locked and the screen comes back.
+/// A locker whose lock went away without unlocking died: the built-in screen comes back.
 pub fn check_alive(state: &mut State) {
     let dead = state
         .lock
@@ -542,15 +514,14 @@ pub fn check_alive(state: &mut State) {
     }
 }
 
-/// Drop the locker's hold and show the lock screen; the session stays locked.
+/// The session stays locked.
 fn screen_back(state: &mut State, why: &str) {
     if let Some(c) = state.lock.console.as_mut().and_then(|l| l.client.take()) {
         release(state, c, false);
     }
     state.enter_keyboard(None);
-    // A button still down is let go here, while no window can hear it: its own release may come
-    // after an unlock, over a window that never saw the press. That ends its click grab, which
-    // puts the pointer back on the surface the locker left behind, so the focus is cleared after.
+    // A held button's own release may come after an unlock, over a window that never saw the press.
+    // This puts the pointer back on the locker's surface, so the focus is cleared after.
     state.release_all_buttons(InputTime::now());
     let p = state.pointer_location();
     state.pointer_motion(None, p, InputTime::now());
@@ -560,8 +531,7 @@ fn screen_back(state: &mut State, why: &str) {
     crate::lockview::redraw(state);
 }
 
-/// Let go of a locker: take its surfaces off the screen. `finish` sends it
-/// `finished`, for a lock the compositor ends.
+/// `finish` sends the locker `finished`, for a lock the compositor ends.
 pub fn release(state: &mut State, mut c: ClientLock, finish: bool) {
     state.scene.destroy(c.tree);
     if finish {
@@ -594,8 +564,7 @@ fn ensure_keyboard(state: &mut State) {
     }
 }
 
-/// Point the seat at the lock surface under the cursor. Returns false when
-/// no locker holds the lock.
+/// False when no locker holds the lock.
 pub fn motion(state: &mut State, pos: Point<f64, Logical>, time: InputTime) -> bool {
     let Some(tree) = client(state).map(|c| c.tree) else {
         return false;
@@ -709,7 +678,6 @@ mod tests {
         focus.and_then(|f| f.surface().cloned())
     }
 
-    /// A button held on the lock surface over a window.
     struct Held {
         h: crate::harness::Harness,
         window: crate::harness::TestClient,
@@ -749,8 +717,8 @@ mod tests {
         }
     }
 
-    /// `go` ends the locker's hold (giving back a locker that lives on) with a button down on its
-    /// surface, and the button comes up.
+    /// `go` ends the locker's hold with a button down on its surface; it returns a locker that
+    /// lives on.
     fn a_held_button_ends_with_the_locker(
         go: impl FnOnce(
             &mut crate::harness::Harness,
@@ -865,7 +833,7 @@ mod tests {
 
     const KEY_A: u32 = 30;
 
-    /// Asserts locker `l` holds the keyboard on `surface` and hears a tapped key.
+    /// A tapped key reaches locker `l` on `surface`.
     fn locker_hears_keys(
         h: &mut crate::harness::Harness,
         l: &mut crate::harness::TestClient,

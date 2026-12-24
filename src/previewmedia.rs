@@ -1,9 +1,8 @@
-//! The MPRIS players `reprisebus::mpris` follows, which window each plays for, and the calls the
-//! task preview's media buttons and the lock's strip (`lockmedia`) make. A window's player is one its own process owns;
-//! else, of the players whose process shows no window, one whose process runs as the window's app
-//! (its Flatpak or snap id, or the Reprise app scope it was started in), else one whose
-//! `DesktopEntry` names that app. Of several, Playing beats Paused beats Stopped, then the one
-//! that played last.
+//! The MPRIS players `reprisebus::mpris` follows, and which window each plays for. A window's
+//! player is one its own process owns; else, of the players whose process shows no window, one
+//! whose process runs as the window's app (its Flatpak or snap id, or the Reprise app scope it was
+//! started in), else one whose `DesktopEntry` names that app. Of several, Playing beats Paused
+//! beats Stopped, then the one that played last.
 
 use std::cmp::Reverse;
 
@@ -18,7 +17,7 @@ use crate::window::WindowId;
 pub struct PreviewPlayers {
     pub players: Players,
     watch: Option<Watch>,
-    /// The presses `send` made, by bus name and method.
+    /// Bus name and method.
     #[cfg(test)]
     pub sent: Vec<(String, &'static str)>,
 }
@@ -62,9 +61,8 @@ fn changed(state: &mut State) {
     }
 }
 
-/// The player for a window whose client is process `pid` and whose app goes by `keys`
-/// (`launcherentry::app_keys`), by the module's rule; `owns_window` tells a process showing a
-/// window.
+/// By the module's rule, for a window of process `pid` whose app goes by `keys`
+/// (`launcherentry::app_keys`); `owns_window` tells a process showing a window.
 pub fn pick<'a>(
     players: &'a Players,
     pid: Option<u32>,
@@ -105,12 +103,11 @@ pub fn players_of(state: &State, windows: &[WindowId]) -> Vec<Option<(String, No
         .collect()
 }
 
-/// Window `w`'s player's state, if it has a player.
 pub fn status_of(state: &State, w: WindowId) -> Option<Status> {
     picked(state, &[w])[0].map(|(_, p)| p.status)
 }
 
-/// Each of `windows`' players by the module's rule.
+/// By the module's rule.
 fn picked<'a>(state: &'a State, windows: &[WindowId]) -> Vec<Option<(&'a str, &'a Player)>> {
     let players = &state.preview_players.players;
     if players.iter().next().is_none() {
@@ -126,8 +123,6 @@ fn picked<'a>(state: &'a State, windows: &[WindowId]) -> Vec<Option<(&'a str, &'
     windows.iter().map(|&w| player(w)).collect()
 }
 
-/// What `p`'s buttons and strip show: its title and artist as it sent them, its state and what
-/// it can do.
 pub fn now_playing(p: &Player) -> NowPlaying {
     NowPlaying {
         title: p.title.clone(),
@@ -140,7 +135,7 @@ pub fn now_playing(p: &Player) -> NowPlaying {
     }
 }
 
-/// Press button `t` of player `bus`, off the event loop.
+/// Off the event loop.
 pub fn send(state: &mut State, bus: &str, t: Transport) {
     let method = match t {
         Transport::Previous => "Previous",
@@ -159,7 +154,7 @@ pub(crate) mod tests {
     use super::*;
     use reprisebus::mpris::About;
 
-    /// A player's properties: `status`, every transport button live but Previous unless `previous`.
+    /// Every transport button is live but Previous unless `previous`.
     pub(crate) fn status(status: &str, previous: bool) -> reprisebus::bounded::Dict {
         let map = std::collections::HashMap::from([
             ("PlaybackStatus", zbus::Variant::from(status)),

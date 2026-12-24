@@ -18,9 +18,9 @@ pub struct Cookie {
 }
 
 impl Cookie {
-    /// Write a fresh cookie for `display` to `dir/xauth_reprise-<display>`, the file 0600 and
-    /// `dir` 0700 when it is created. Snap's x11 interface reads only `xauth_*` and a few
-    /// other names directly in the runtime folder, so `dir` is that folder itself.
+    /// The file is 0600, and `dir` 0700 when it is created. Snap's x11 interface reads only
+    /// `xauth_*` and a few other names directly in the runtime folder, so `dir` is that folder
+    /// itself.
     pub fn write(dir: &Path, display: u32) -> io::Result<Cookie> {
         let mut data = [0u8; 16];
         // SAFETY: `data` is writable for its length.

@@ -1,8 +1,7 @@
 use crate::config::HotCorner;
 use crate::raster::Rect;
 
-/// Logical px, along either axis, the pointer leaves the corner by before it
-/// can fire again.
+/// Logical px the pointer leaves the corner by, on either axis, before it can fire again.
 pub const REARM: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,9 +16,7 @@ impl Default for Corner {
 }
 
 impl Corner {
-    /// The pointer is at `pos` in a layout of `outputs` (their boxes): true
-    /// when this motion reaches `corner` while armed. With no corner set
-    /// it never fires.
+    /// True when this motion reaches `corner` while armed.
     pub fn motion(&mut self, corner: HotCorner, pos: (f64, f64), outputs: &[Rect]) -> bool {
         let Some((cx, cy)) = point(corner, outputs) else {
             return false;
@@ -37,9 +34,8 @@ impl Corner {
     }
 }
 
-/// The layout's outer corner: of the outputs' own corners on that side, the one furthest out
-/// along the diagonal. The pointer stops there on both axes, and a corner between two outputs
-/// never fires.
+/// Of the outputs' own corners on that side, the one furthest out along the diagonal: the pointer
+/// stops there on both axes, and a corner between two outputs never fires.
 fn point(corner: HotCorner, outputs: &[Rect]) -> Option<(f64, f64)> {
     let (right, bottom) = match corner {
         HotCorner::None => return None,

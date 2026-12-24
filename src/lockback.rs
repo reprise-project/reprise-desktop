@@ -1,6 +1,5 @@
-//! The login screen's background on the lock: what login.toml names, unless its colour scheme or
-//! the login screen's High Contrast switch leaves it out, read under reprise-login off the loop and
-//! composed once per covered output size.
+//! The login screen's background on the lock: what login.toml names, read under reprise-login off
+//! the loop and composed once per covered output size.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,17 +12,17 @@ use crate::compositor::State;
 use crate::raster::Canvas;
 use crate::wallpaper::{Cut, Position};
 
-/// The background last read and its pictures, kept across locks so a lock covers with it at once.
+/// Kept across locks, so a lock covers with it at once.
 pub struct LoginBack {
     pub config: PathBuf,
     /// Where login.toml's `background = BACKGROUND_PICTURE` is read from.
     pub picture: PathBuf,
     key: Option<Key>,
     pictures: Vec<Arc<Canvas>>,
-    /// The sizes the last read composed, landed or failed; a cover of another size reads again.
+    /// Landed or failed; a cover of another size reads again.
     asked: Vec<(u32, u32)>,
     reading: bool,
-    /// A read was asked for while one ran; another follows when it lands.
+    /// Asked for while one ran; another follows when it lands.
     again: bool,
 }
 
@@ -42,7 +41,6 @@ impl Default for LoginBack {
 }
 
 impl LoginBack {
-    /// A background is named and at least one of its pictures landed.
     pub fn shows(&self) -> bool {
         !self.pictures.is_empty()
     }
@@ -52,15 +50,15 @@ impl LoginBack {
     }
 }
 
-/// What the pictures were composed from: the picture's path or a built-in's URI, and for a file
-/// its length and change time.
+/// What the pictures were composed from: a path or a built-in's URI, and for a file its length and
+/// change time.
 #[derive(Clone, PartialEq)]
 struct Key {
     path: PathBuf,
     stamp: Option<(u64, SystemTime)>,
 }
 
-/// A size an output shows in device pixels, at its scale.
+/// A size in device pixels, at its scale.
 type Want = ((u32, u32), i32);
 
 fn wanted(state: &State) -> Vec<Want> {
@@ -78,9 +76,8 @@ fn device_size(state: &State, o: &Output) -> (u32, u32) {
     ((b.width * s) as u32, (b.height * s) as u32)
 }
 
-/// Read login.toml again and compose its background for every output; asked while a read runs,
-/// another follows when it lands. Only under reprise-login: another display manager's screen has
-/// no background of ours.
+/// Asked while a read runs, another follows when it lands. Another display manager's screen has no
+/// background of ours.
 pub fn read(state: &mut State) {
     if state.login_link.is_none() {
         return;
@@ -117,10 +114,9 @@ enum Read {
     New(Key, Vec<Arc<Canvas>>),
 }
 
-/// Compose login.toml's background, none when the login screen leaves it out: with its High
-/// Contrast switch on (`switched`), or under a High Contrast scheme while it was never switched.
-/// With `[login] interface` unset this reads `session`, the session's interface, where the login
-/// screen reads the one it last remembered.
+/// None when the login screen leaves it out: with its High Contrast switch on (`switched`), or
+/// under a High Contrast scheme while it was never switched. With `[login] interface` unset this
+/// reads `session`, where the login screen reads the one it last remembered.
 fn compose(
     config: &Path,
     picture: &Path,
@@ -217,8 +213,7 @@ fn land(state: &mut State, got: Read) {
     crate::lockview::refit(state);
 }
 
-/// Fill `wall` on `output` with the background, cleared while its size has none (a read for it
-/// follows).
+/// Clears `wall` while its size has no picture; a read for it follows.
 pub fn paint(state: &mut State, output: &Output, wall: reprisescene::BufferId) {
     state.water_lock_uncover(output, wall);
     let size = device_size(state, output);

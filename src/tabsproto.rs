@@ -1,5 +1,5 @@
-//! `reprise_tabs_v1`: a client asks for one of its toplevels to join the caption tab group of
-//! another of its own. Glue only: the join waits in `Window::tab_leader` for `tab_on_map`.
+//! `reprise_tabs_v1`: a client asks for one of its toplevels to join another's caption tab group.
+//! The join waits in `Window::tab_leader` for `tab_on_map`.
 
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::XdgToplevel;
 use smithay::reexports::wayland_server::{
@@ -42,8 +42,7 @@ pub mod proto {
 
 const VERSION: u32 = 1;
 
-/// The global while `on`, created or removed from `global`: a client that finds none keeps its
-/// tabs to itself, since joins would be ignored.
+/// A client that finds no global keeps its tabs to itself, as joins would be ignored.
 pub fn advertise(dh: &DisplayHandle, on: bool, global: Option<GlobalId>) -> Option<GlobalId> {
     match (on, global) {
         (true, None) => Some(dh.create_global::<State, RepriseTabsV1, _>(VERSION, TabsGlobal)),
@@ -103,8 +102,7 @@ fn owner(t: &XdgToplevel) -> Option<ClientId> {
     t.client().map(|c| c.id())
 }
 
-/// Whether the asking client may put `w` (owned by `w_owner`) into the group of `l` (owned by
-/// `l_owner`): both are its own, and they are two windows.
+/// Both must be the asking client's own, and two windows.
 fn joinable<C: PartialEq, W: PartialEq>(
     asker: C,
     w_owner: Option<C>,

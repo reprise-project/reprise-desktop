@@ -3,9 +3,9 @@ use crate::backend::Ask;
 use crate::harness::{Harness, LEFT, TestClient};
 use crate::menuview::MenuRoot;
 
-/// TEST-1 with TEST-2 on its left, a window on TEST-1 focused, a file on the desktop and two
-/// keyboard layouts (a tray cell). Menu and flyout shadows fall right and down, so none from
-/// TEST-1 reaches TEST-2. The clock timer is off: a minute's redraw changes both bars.
+/// TEST-1 with TEST-2 on its left, a focused window on TEST-1, a file on the desktop and two
+/// keyboard layouts (a tray cell). Menu shadows fall right and down, so none reaches TEST-2. The
+/// clock timer is off: a minute's redraw changes both bars.
 fn on_first_of_two(interface: &str) -> (Harness, TestClient, WindowId) {
     let config = crate::config::Config::parse(&format!(
         "[appearance]\ninterface = \"{interface}\"\n[glass]\nfast_drag = false\n\
@@ -66,10 +66,9 @@ fn outputs(asked: &[(String, Ask)]) -> Vec<&str> {
     on
 }
 
-/// Click `button` on the target `want` finds and let what it starts settle: no output but
-/// TEST-1 is asked for a frame, and TEST-1 is when `redraws`. A click that changes nothing may
-/// still meet a caret blink or a clock tick there. `c` answers its pings first: a client that
-/// never reads is marked not responding, which every bar shows.
+/// Clicks what `want` finds and lets it settle: no output but TEST-1 is asked for a frame, and
+/// TEST-1 is when `redraws`; otherwise a caret blink or a clock tick may still ask. `c` answers its
+/// pings first: a client marked not responding shows on every bar.
 fn click(
     h: &mut Harness,
     c: &mut TestClient,
@@ -139,8 +138,8 @@ fn a_click_on_each_kind_of_target_asks_only_the_output_it_lies_on_in_glass() {
     clicks_ask_only_their_output("glass");
 }
 
-/// Click each kind of target on TEST-1 in turn. Every bar lists every window, so a focus change
-/// rightly redraws TEST-2's bar: focus moves only between the clicks.
+/// Every bar lists every window, so a focus change rightly redraws TEST-2's bar: focus moves only
+/// between the clicks.
 fn clicks_ask_only_their_output(interface: &str) {
     use crate::dialog::DialogHit;
     use reprisekit::startpanel::Spot;
@@ -257,7 +256,7 @@ fn clicks_ask_only_their_output(interface: &str) {
         true,
         row(|_, checked| checked),
     );
-    // Open before the calendar: a dialog that takes the keyboard closes it.
+    // Before the calendar: a dialog that takes the keyboard closes it.
     h.state.open_dialog(crate::dialog::Dialog::run(&[]));
     h.run_for(400);
     click(

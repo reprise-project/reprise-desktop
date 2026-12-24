@@ -40,7 +40,6 @@ impl State {
         }
     }
 
-    /// What field `editor` can do right now, read off its model.
     fn editor_live(&self, editor: Editor) -> Option<Live> {
         use reprisekit::controls::form::FocusedEdit;
         let paste = self.clip_has_text();
@@ -104,16 +103,14 @@ impl State {
         true
     }
 
-    /// Whether the open menu is a field's edit menu.
     pub fn edit_menu_open(&self) -> bool {
         self.menus
             .first()
             .is_some_and(|m| matches!(m.kind, MenuKind::Edit { .. }))
     }
 
-    /// The Menu key or Shift+F10 on a key routed to a field opens its edit menu; `true` when
-    /// it did and the key goes no further. The launcher and the Start menu's search hand the
-    /// key to a lit row's menu first and open this one themselves.
+    /// `true` when it opened and the key goes no further. The launcher and the Start menu's search
+    /// hand the key to a lit row's menu first and open this one themselves.
     pub fn edit_menu_key(&mut self, route: &KeyRoute, syms: &[u32], mods: u32) -> bool {
         let shift = mods & crate::keys::MOD_SHIFT != 0;
         crate::imefield::field_route(route)

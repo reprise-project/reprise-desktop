@@ -16,7 +16,6 @@ use reprisekit::tr;
 use reprisescene::{BufferId, TreeId};
 use smithay::output::Output;
 
-/// `State::displays_view`: the open panel.
 #[derive(Default)]
 pub struct DisplaysViewState {
     view: Option<PanelView>,
@@ -34,7 +33,6 @@ struct PanelView {
     /// The cell it opened from, in layout coordinates.
     cell: Rect,
     output: Output,
-    /// Each row's display.
     connectors: Vec<String>,
     wheel: reprisekit::pointer::WheelCarry,
 }
@@ -47,7 +45,6 @@ pub fn open_on(state: &State) -> Option<Output> {
     state.displays_view.view.as_ref().map(|v| v.output.clone())
 }
 
-/// A left click on the displays cell at `cell` on `output`'s taskbar: open the panel, or close it.
 pub fn toggle(state: &mut State, output: &Output, cell: Rect) {
     if is_open(state) {
         close(state);
@@ -56,7 +53,6 @@ pub fn toggle(state: &mut State, output: &Output, cell: Rect) {
     }
 }
 
-/// Each display's row and connector, in the display list's order.
 fn rows(state: &State) -> (Vec<Row>, Vec<String>) {
     let rows = (state.displays.lines(Value::Brightness).lines)
         .into_iter()
@@ -180,7 +176,6 @@ fn redraw(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// Carry out what the model asked for after an input.
 fn act(state: &mut State, event: Event) {
     let connector = |state: &State, row: usize| {
         let v = state.displays_view.view.as_ref()?;
@@ -212,12 +207,10 @@ fn act(state: &mut State, event: Event) {
     }
 }
 
-/// Layout point (`lx`, `ly`) on the open panel, in its own coordinates.
 fn local(v: &PanelView, lx: f64, ly: f64) -> (i32, i32) {
     (lx.floor() as i32 - v.at.0, ly.floor() as i32 - v.at.1)
 }
 
-/// Where layout point (`lx`, `ly`) lands on the open panel.
 pub fn hit(state: &State, lx: f64, ly: f64) -> Hit {
     let Some(v) = state.displays_view.view.as_ref() else {
         return Hit::Panel;
@@ -226,7 +219,6 @@ pub fn hit(state: &State, lx: f64, ly: f64) -> Hit {
     displaypanel::hit(&layout_of(state, &v.model), x, y)
 }
 
-/// The pointer moved onto `hit` on the panel, or off it (None).
 pub fn hover(state: &mut State, hit: Option<Hit>) {
     let Some(v) = state.displays_view.view.as_mut() else {
         return;
@@ -324,7 +316,6 @@ fn key_of(k: &DialogKey) -> Option<Key> {
     })
 }
 
-/// The panel's tree for a screen reader, the focused control focused.
 pub fn access(state: &State) -> Option<Tree> {
     let v = state.displays_view.view.as_ref()?;
     Some(panel_tree(&v.model, &layout_of(state, &v.model), v.at))
@@ -338,7 +329,6 @@ fn panel_tree(model: &DisplayPanel, lay: &Layout, at: (i32, i32)) -> Tree {
     tree
 }
 
-/// The layout changed: a panel whose output went away goes with it.
 #[cfg(test)]
 mod tests {
     use super::*;

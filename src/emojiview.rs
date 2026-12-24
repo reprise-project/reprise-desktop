@@ -1,7 +1,5 @@
-//! The emoji picker on the scene: one `reprisekit::controls::emojipicker` panel on the menu layer,
-//! at the text caret when the focused client reports one, else at the pointer or centred on the
-//! keys' screen ([`State::open_at_caret`]). A pick is typed through a keymap with one key per code point, then
-//! the seat's own keymap and modifiers come back; the clipboard is left alone.
+//! The emoji picker as a panel on the menu layer. A pick is typed through a keymap with one key per
+//! code point, then the seat's own keymap and modifiers come back; the clipboard is left alone.
 
 use reprisekit::controls::emojipicker::{self, EmojiPicker, Event, Hit, Key, RECENT};
 use reprisekit::emoji::{EmojiFont, Entry};
@@ -19,7 +17,6 @@ use crate::output::upload_scaled;
 use crate::panels::Picker;
 use crate::raster::{Rect, Target};
 
-/// What outlives the panel: the font and catalog once loaded, and the recent picks.
 #[derive(Default)]
 pub struct Emoji {
     font: Option<Option<Rc<EmojiFont>>>,
@@ -52,11 +49,9 @@ impl Emoji {
 
 pub struct EmojiView {
     pub model: EmojiPicker,
-    /// The panel's top-left in layout coordinates.
+    /// Layout coordinates.
     pub origin: (i32, i32),
-    /// What it last drew for, at the scale it opened at.
     pub target: Target,
-    /// The output it opened on; None with no output.
     output: Option<Output>,
     pub(crate) tree: TreeId,
     glass_tree: TreeId,
@@ -68,8 +63,7 @@ pub fn open_on(state: &State) -> Option<Output> {
     state.panels.emojiview.as_ref()?.output.clone()
 }
 
-/// The picker's key for a press the filter caught: Enter, Escape, Tab, the arrows and pages, or an
-/// edit key for the filter; None for a key it does not use.
+/// None for a key the picker does not use.
 fn key_of(k: &DialogKey) -> Option<Key> {
     let special = k.syms.iter().find_map(|&sym| match sym {
         keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
@@ -87,8 +81,7 @@ fn key_of(k: &DialogKey) -> Option<Key> {
     special.or_else(|| k.edit.clone().map(Key::Char))
 }
 
-/// The xkb keymap source whose key `i` (xkb keycode `i + 9`, evdev `i + 1`) types `chars[i]`, each
-/// as its Unicode keysym.
+/// Key `i` (xkb keycode `i + 9`, evdev `i + 1`) types `chars[i]`.
 pub fn keymap_source(chars: &[char]) -> String {
     use std::fmt::Write;
     let mut s = String::from("xkb_keymap {\nxkb_keycodes \"reprise-emoji\" {\n");
@@ -106,8 +99,7 @@ pub fn keymap_source(chars: &[char]) -> String {
     s
 }
 
-/// `text`'s distinct chars in order of first use, and the evdev code of each char of `text` on
-/// `keymap_source` of them.
+/// `text`'s distinct chars, and the evdev code of each char of `text` on their [`keymap_source`].
 pub fn keys_for(text: &str) -> (Vec<char>, Vec<u32>) {
     let mut chars: Vec<char> = Vec::new();
     let codes = text
@@ -124,7 +116,6 @@ pub fn keys_for(text: &str) -> (Vec<char>, Vec<u32>) {
 }
 
 impl State {
-    /// The bind: open, or close if open. Does nothing under the lock.
     pub fn toggle_emoji(&mut self) {
         if self.panels.emojiview.is_some() || self.panels.waits_for(Picker::Emoji) {
             self.close_emoji();
@@ -185,8 +176,6 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// A press the router sent here: Enter, Escape, Tab, the arrows and pages, or an edit key for
-    /// the filter.
     pub fn emoji_key(&mut self, k: &DialogKey) {
         let Some(key) = key_of(k) else {
             return;
@@ -202,7 +191,6 @@ impl State {
         self.apply_emoji(event);
     }
 
-    /// Text from the clipboard into the filter.
     pub fn emoji_paste(&mut self, text: &str) {
         if let Some(v) = self.panels.emojiview.as_mut() {
             v.model.paste(text);
@@ -210,7 +198,6 @@ impl State {
         }
     }
 
-    /// What the layout point (`lx`, `ly`) lands on.
     pub fn emoji_hit(&self, lx: f64, ly: f64) -> Hit {
         self.panels.emojiview.as_ref().map_or(Hit::Panel, |v| {
             emojipicker::hit(
@@ -222,7 +209,6 @@ impl State {
         })
     }
 
-    /// A left click on the panel.
     pub fn emoji_clicked(&mut self, hit: Hit) {
         let Some(v) = self.panels.emojiview.as_mut() else {
             return;
@@ -248,7 +234,7 @@ impl State {
         self.apply_emoji(event);
     }
 
-    /// The pointer at layout (`lx`, `ly`) with the panel's scrollbar held.
+    /// With the scrollbar held; layout coordinates.
     pub fn emoji_drag(&mut self, lx: f64, ly: f64) {
         let cm = self.config.theme.controls();
         let Some(v) = self.panels.emojiview.as_mut() else {
@@ -269,8 +255,7 @@ impl State {
         }
     }
 
-    /// The wheel over the panel: `discrete` in 120ths of a notch, down positive, or a `continuous`
-    /// amount from a source without notches.
+    /// `discrete` in 120ths of a notch, down positive; `continuous` from a source without notches.
     pub fn emoji_wheel(&mut self, discrete: i32, continuous: f64) {
         let notches = self.panels.wheel.notches(discrete, continuous);
         if notches == 0 {
@@ -294,8 +279,7 @@ impl State {
         }
     }
 
-    /// Type `text` to the keyboard's client through a keymap made for it. Nothing is sent when no
-    /// client has the keyboard, or to a keyring prompt whose arm is shut.
+    /// Through a keymap made for `text`; nothing is sent to a keyring prompt whose arm is shut.
     pub(crate) fn type_text(&mut self, text: &str) {
         // Before the keyring check and the keymap: the enter may rearm the keyring prompt.
         self.follow_client_keyboard();
@@ -326,7 +310,6 @@ impl State {
         self.set_xkb_mask(mask);
     }
 
-    /// Redraws the open panel when its output's text target moved under it, as after a turn.
     pub fn retarget_emoji(&mut self) {
         if (self.panels.emojiview.as_ref())
             .is_some_and(|v| self.target_keeping(v.output.as_ref(), v.target) != v.target)
@@ -335,7 +318,7 @@ impl State {
         }
     }
 
-    /// Redraw the panel. The caret blink lands here too.
+    /// The caret blink lands here too.
     pub fn redraw_emoji(&mut self) {
         let was = (self.panels.emojiview.as_ref())
             .map(|v| self.scene.outputs_of(v.tree))
@@ -388,8 +371,6 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// The picker's tree for a screen reader: the filter field, the tabs and the grid, the focused
-    /// tab or else the highlighted emoji focused.
     pub fn emoji_access(&self) -> Option<reprisekit::access::Tree> {
         use reprisekit::access::{ROOT, accesskit::Role};
         let v = self.panels.emojiview.as_ref()?;

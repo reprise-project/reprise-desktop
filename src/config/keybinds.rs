@@ -5,24 +5,23 @@ use repriseconf::keybind::{DESKTOP_CARRY_ITEMS, DESKTOP_ITEMS, TASKBAR_ITEMS};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Spawn(String),
-    /// An argument vector run with no shell (a Quick Launch application entry, `reprisefs::apps::launch_argv`),
-    /// or the entry's refusal, the desktop entry id it came from and its `Path=` folder.
+    /// A Quick Launch application entry (`reprisefs::apps::launch_argv`), run with no shell, or its
+    /// refusal, with the desktop entry id it came from and its `Path=` folder.
     Exec {
         argv: Result<Vec<std::ffi::OsString>, reprisefs::apps::ExecRefused>,
         app: reprisefs::apps::DesktopId,
         dir: Option<std::path::PathBuf>,
     },
-    /// A trusted launcher's entry (a Quick Launch copy of one), run as the plan built from it at
-    /// each launch, off the loop (`State::launch_launcher`).
+    /// A trusted launcher's entry, run as the plan built from it at each launch, off the loop
+    /// (`State::launch_launcher`).
     LaunchFile(Box<reprisefs::apps::AppEntry>),
     Terminal,
-    /// Open Explorer on the home folder.
+    /// On the home folder.
     Explorer,
-    /// Open Reprise Settings.
     Settings,
     Close,
     Cycle,
-    /// The switcher over the focused window's app's windows alone.
+    /// Over the focused window's app's windows alone.
     CycleApp,
     Flip,
     Exit,
@@ -35,21 +34,21 @@ pub enum Action {
     TurnOff,
     WindowMenu,
     ShowDesktop,
-    /// Minimize the other windows on the focused window's output, or bring them back, as a
-    /// shake of its title bar does (`shakeview::key`).
+    /// Minimizes the other windows on the focused window's output, or brings them back, as a shake
+    /// of its title bar does.
     MinimizeOthers,
-    /// Minimize every shown task window, as the first press of Show Desktop does.
+    /// Every shown task window, as the first press of Show Desktop.
     MinimizeAll,
-    /// Bring back the windows the last Minimize all or Show Desktop on this desktop minimized.
+    /// What the last Minimize all or Show Desktop on this desktop minimized.
     RestoreMinimized,
-    /// Look through every window while the bind is held (`peek::key_down`).
+    /// While the bind is held (`peek::key_down`).
     PeekDesktop,
-    /// Task button `n` (from 0) of the row on the pointer's output, as a click on it.
+    /// Clicks task button `n` (from 0) on the pointer's output.
     TaskItem(usize),
     /// Hide or show the focused window's border and caption; it keeps its outer rect.
     ToggleFrame,
     AlwaysOnTop,
-    /// Open or close the focused window's mini view.
+    /// The focused window's.
     MiniView,
     Center,
     Tab(bool),
@@ -57,7 +56,7 @@ pub enum Action {
     CarryToDesktop(crate::desktops::Step),
     AllDesktops,
     DoNotDisturb,
-    /// Open or close the notification history on the newest notification that can be answered.
+    /// The history opens on the newest notification that can be answered.
     Notifications,
     NightLight,
     Snap(crate::snap::Dir),
@@ -98,16 +97,15 @@ pub enum Action {
     Prev,
     Stop,
     Wifi,
-    /// Turn the touchpad on (true) or off (false), or flip it (None).
+    /// None flips it.
     Touchpad(Option<bool>),
     Airplane,
-    /// Turn `[display] auto_rotate` off (locked) or back on.
+    /// `[display] auto_rotate` off (locked) or back on.
     RotationLock,
 }
 
 impl Action {
-    /// The config name of a compositor action (the inverse of `from_parts`);
-    /// None for `Spawn` and `Exec`, which are commands, not names.
+    /// The inverse of `from_parts`; None for `Spawn` and `Exec`, which are commands.
     pub fn name(&self) -> Option<&'static str> {
         match self {
             Action::TaskItem(n) => TASKBAR_ITEMS.get(*n).copied(),
@@ -119,9 +117,8 @@ impl Action {
         }
     }
 
-    /// What a launcher file for this action holds: the command of a
-    /// `Spawn`, else the action's name. None for an `Exec` or a
-    /// `LaunchFile`, which only a launcher file already holds.
+    /// What a launcher file for this action holds; None for an `Exec` or a `LaunchFile`, which only
+    /// a launcher file already holds.
     pub fn launch(&self) -> Option<reprisefs::apps::Launch<'_>> {
         Some(match self {
             Action::Spawn(cmd) => reprisefs::apps::Launch::Exec(cmd),
@@ -130,8 +127,8 @@ impl Action {
         })
     }
 
-    /// The command that starts the program this action opens, `terminal` being the configured
-    /// terminal's: a pinned action's slot takes that program's windows. None for the rest.
+    /// The command whose windows a pinned action's slot takes; None when it opens no program.
+    /// `terminal` is the configured one's.
     pub fn program_command<'a>(&self, terminal: &'a str) -> Option<&'a str> {
         match self {
             Action::Terminal => Some(terminal),
@@ -164,8 +161,8 @@ impl Action {
     }
 }
 
-/// Every action a fixed config name stands for, with the name; the numbered ones take theirs
-/// from `TASKBAR_ITEMS`, `DESKTOP_ITEMS` and `DESKTOP_CARRY_ITEMS`.
+/// The numbered actions take their names from `TASKBAR_ITEMS`, `DESKTOP_ITEMS` and
+/// `DESKTOP_CARRY_ITEMS`.
 pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("terminal", Action::Terminal),
     ("explorer", Action::Explorer),
@@ -274,7 +271,7 @@ pub(crate) const NAMED_ACTIONS: &[(&str, Action)] = &[
     ("rotation-lock", Action::RotationLock),
 ];
 
-/// What a bind fires on: a key by its lower-case keysym, or a mouse trigger.
+/// `Key` holds the lower-case keysym.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trigger {
     Key(u32),
@@ -288,8 +285,7 @@ pub struct Keybind {
     pub action: Action,
 }
 
-/// One `[[global_shortcuts]]` entry bound through the portal (reprise-portal
-/// writes these; Settings edits them). `chord` is None when `keys` is empty,
+/// Reprise-portal writes these entries; Settings edits them. `chord` is None when `keys` is empty,
 /// unparsable or modifier-only; the entry stays and takes no key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GlobalShortcut {
@@ -301,7 +297,6 @@ pub struct GlobalShortcut {
 }
 
 impl Keybind {
-    /// The keysym a key bind fires on; None for a mouse bind.
     pub fn key(&self) -> Option<u32> {
         match self.trigger {
             Trigger::Key(sym) => Some(sym),
@@ -309,7 +304,6 @@ impl Keybind {
         }
     }
 
-    /// Whether this is the key bind `mods` and `sym` press.
     pub fn on_key(&self, mods: u32, sym: u32) -> bool {
         self.mods == mods && self.trigger == Trigger::Key(sym)
     }
@@ -321,8 +315,8 @@ impl Keybind {
     }
 }
 
-/// `[[global_shortcuts]]` as entries. A repeated (app, id) keeps the first and
-/// unbindable keys leave the entry unassigned; both are logged, neither fails the file.
+/// A repeated (app, id) keeps the first and unbindable keys leave the entry unassigned; both are
+/// logged.
 pub(super) fn global_shortcuts(list: Vec<FileGlobalShortcut>) -> Vec<GlobalShortcut> {
     let mut out: Vec<GlobalShortcut> = Vec::new();
     for e in list {
@@ -368,7 +362,7 @@ pub(super) fn global_shortcuts(list: Vec<FileGlobalShortcut>) -> Vec<GlobalShort
     out
 }
 
-/// "Mod+Mod+key" as (`keys::MOD_*` bits, lowercase keysym); a mouse chord is an error.
+/// `keys::MOD_*` bits and the lower-case keysym; a mouse chord is an error.
 pub fn parse_keybind(s: &str) -> Result<(u32, u32), String> {
     match parse_chord(s)? {
         (mods, Trigger::Key(sym)) => Ok((mods, sym)),
@@ -376,8 +370,8 @@ pub fn parse_keybind(s: &str) -> Result<(u32, u32), String> {
     }
 }
 
-/// "Mod+Mod+key" or "Mod+trigger" as (`keys::MOD_*` bits, what fires it). A mouse trigger needs
-/// a modifier and is never the left or right button (`repriseconf::keybind::check`).
+/// `keys::MOD_*` bits and what fires it. A mouse trigger needs a modifier and is never the left or
+/// right button (`repriseconf::keybind::check`).
 pub fn parse_chord(s: &str) -> Result<(u32, Trigger), String> {
     let mut mods = 0u32;
     let parts: Vec<&str> = s.split('+').map(str::trim).collect();

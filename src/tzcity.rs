@@ -89,8 +89,7 @@ fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
     2.0 * h.sqrt().min(1.0).asin()
 }
 
-/// `+4730+01905` or `+404251-0740023`: sign, degrees, minutes and optional seconds, latitude then
-/// longitude.
+/// ISO 6709 `+4730+01905` or `+404251-0740023`: latitude, then longitude; seconds optional.
 fn iso6709(s: &str) -> Option<(f64, f64)> {
     let split = s.get(1..)?.find(['+', '-'])? + 1;
     let (lat, lon) = s.split_at(split);

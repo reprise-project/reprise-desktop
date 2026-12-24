@@ -1,9 +1,8 @@
 //! Programs' progress, unread counts and urgency on their task buttons through
-//! `com.canonical.Unity.LauncherEntry`: a program sends `Update(app_uri, properties)` and the
-//! buttons of the sender process's windows draw `progress` while `progress-visible` holds; a sender
-//! with no window of its own lights its app's buttons. `count` (while `count-visible`) badges every
-//! button of the app, and `urgent` turning on flashes its windows' buttons. `progress-paused` is
-//! Reprise's own key. A sender leaving the bus takes its entries.
+//! `com.canonical.Unity.LauncherEntry`. `progress` shows on the windows of the sender process, or
+//! on its app's buttons when it owns none; `count` badges every button of the app; `urgent` turning
+//! on flashes its windows' buttons. `progress-paused` is Reprise's own key. A sender leaving the
+//! bus takes its entries.
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
@@ -34,7 +33,7 @@ enum Msg {
     Gone(String),
 }
 
-/// The keys of one `Update`; a key left out keeps its last value.
+/// A key left out of an `Update` keeps its last value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Props {
     progress: Option<f64>,
@@ -66,28 +65,26 @@ impl Entry {
     }
 }
 
-/// What one message changed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Applied {
-    /// A button's progress or badge may have changed.
     pub redraw: bool,
     /// The app key whose `urgent` just turned on.
     pub urgent: Option<String>,
 }
 
-/// The entries by sender and app key ([`key`]), so two processes of one program keep their own.
+/// By sender and app key ([`key`]), so two processes of one program keep their own.
 #[derive(Default)]
 pub struct Entries {
     by_sender: HashMap<(String, String), Entry>,
     clock: u64,
 }
 
-/// An app id as entries are keyed: in lower case, as app ids and file names differ in case.
+/// In lower case, as app ids and file names differ in case.
 pub(crate) fn key(app: &AppId) -> String {
     app.as_str().to_ascii_lowercase()
 }
 
-/// The app key of `uri` (`application://<id>.desktop`).
+/// `uri` is `application://<id>.desktop`.
 fn app_key(uri: &str) -> Option<String> {
     let id = DesktopId::named(uri.strip_prefix("application://")?)?;
     Some(key(&id.app_id()))
@@ -121,7 +118,6 @@ impl Entries {
         Entries::default()
     }
 
-    /// Take `msg` in.
     fn apply(&mut self, msg: Msg) -> Applied {
         match msg {
             Msg::Update {
@@ -171,18 +167,16 @@ impl Entries {
         }
     }
 
-    /// True when some entry shows progress.
     pub fn any_shown(&self) -> bool {
         self.by_sender.values().any(|e| e.visible)
     }
 
-    /// True when some entry shows a count.
     pub fn any_badge(&self) -> bool {
         self.by_sender.values().any(|e| e.badge().is_some())
     }
 
-    /// The unread count for the app `keys` ([`app_keys`]) name: what the sender that last sent a
-    /// count key for it says, while visible and above 0.
+    /// For the app `keys` ([`app_keys`]) name: from the sender that last sent a count key for it,
+    /// while visible and above 0.
     pub fn badge(&self, keys: &[String]) -> Option<u32> {
         (self.by_sender.iter())
             .filter(|((_, app), _)| keys.contains(app))
@@ -190,9 +184,8 @@ impl Entries {
             .and_then(|(_, e)| e.badge())
     }
 
-    /// The progress for a window of `app_id` whose client is process `pid`: what that process
-    /// sent, else what a process owning no window (`owns_window` false) sent for the app id itself
-    /// or the desktop file `index` finds for it. Of several, the one shown last wins.
+    /// What process `pid` sent, else what a process owning no window (`owns_window` false) sent for
+    /// the app id or the desktop file `index` finds for it. Of several, the one shown last wins.
     pub fn progress(
         &self,
         pid: Option<u32>,
@@ -219,8 +212,7 @@ impl Entries {
     }
 }
 
-/// The app keys entries for a window or pin of `app_id` (or the desktop file `desktop_id`) may come
-/// under: the id itself, the file's app id and that of the desktop file `index` finds for it.
+/// The id itself, the desktop file's app id and that of the desktop file `index` finds for it.
 pub fn app_keys(app_id: &str, desktop_id: Option<&str>, index: &[AppEntry]) -> Vec<String> {
     let app = AppId::new(app_id);
     let file = desktop_id.and_then(DesktopId::from_file_name);
@@ -243,7 +235,7 @@ fn latest<'a, K>(entries: impl Iterator<Item = (K, &'a Entry)>) -> Option<&'a En
     entries.map(|(_, e)| e).max_by_key(|e| e.since)
 }
 
-/// The sender, app key and keys of an `Update`; None for a body over [`bounded::MAX_BODY`].
+/// None for a body over [`bounded::MAX_BODY`].
 fn update_of(msg: &zbus::Message) -> Option<(String, String, Props)> {
     let sender = msg.header().sender()?.to_string();
     let (uri, props) = bounded::decode::<(String, Dict)>(msg).ok()?;
@@ -272,8 +264,7 @@ enum Seen {
     Gone(String),
 }
 
-/// The thread: follow every `Update` on the session bus, and each sender of one until it leaves. A
-/// bus not there yet is tried again every [`RETRY`].
+/// A bus not there yet is tried again every [`RETRY`].
 async fn watch(tx: Sender<Msg>) {
     loop {
         let send = |msg| tx.send(msg).is_ok();
@@ -351,8 +342,7 @@ async fn follow(conn: &zbus::Connection, send: impl Fn(Msg) -> bool) -> zbus::Re
     }
 }
 
-/// A new `sender`'s pid and the stream of its one [`Seen::Gone`], followed before the pid is
-/// asked: a sender that left before either has no pid.
+/// [`Seen::Gone`] is followed before the pid is asked: a sender that left before either has no pid.
 async fn met(
     dbus: &zbus::fdo::DBusProxy<'_>,
     sender: &str,

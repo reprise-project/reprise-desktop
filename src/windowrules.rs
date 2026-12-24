@@ -61,8 +61,8 @@ impl WindowRule {
         glob(&self.app_id, app_id) && self.title.as_deref().is_none_or(|t| glob(t, title))
     }
 
-    /// The rule Always Open Here writes for `app_id`: frame `at` (the normal frame, relative to
-    /// its screen) on monitor `monitor`, maximized or not, on top and sticky only when set.
+    /// `at` is the normal frame relative to the screen, `monitor`; on top and sticky are set only
+    /// if true.
     pub fn open_here(
         app_id: &str,
         monitor: String,
@@ -129,13 +129,11 @@ impl WindowRule {
     }
 }
 
-/// Whether `rules` hold Always Open Here's rule for `app_id`.
 pub fn has_open_here(rules: &[WindowRule], app_id: &str) -> bool {
     rules.iter().any(|r| r.from_menu && r.app_id == app_id)
 }
 
-/// Drops Always Open Here's rule for `app_id` from `rules` and appends `rule` in its place, so
-/// it applies after every hand-written rule.
+/// Appended, so it applies after every hand-written rule.
 pub fn put_open_here(rules: &mut Vec<WindowRule>, app_id: &str, rule: Option<WindowRule>) {
     rules.retain(|r| !(r.from_menu && r.app_id == app_id));
     rules.extend(rule);
@@ -162,8 +160,7 @@ pub struct Want {
 }
 
 impl Want {
-    /// This placement, which names the frame a window shows, for a window whose client draws
-    /// `shadow` around that frame inside its own.
+    /// For a client that draws `shadow` around the frame this placement names.
     pub fn around_shadow(mut self, shadow: crate::raster::Insets) -> Want {
         let s = shadow;
         let grow = |(w, h): (i32, i32)| (w + s.left + s.right, h + s.top + s.bottom);
@@ -256,10 +253,9 @@ impl Remembered {
         }
     }
 
-    /// Where the app's next window opens at `text_size`: a frame kept at another text size
-    /// scales by the ratio of the two, so a window that grew or shrank with the text does so
-    /// again, but no further than its program's own size ([`Rescaled`]). A maximized one
-    /// restores to the scaled size. A size the program picked itself is left out.
+    /// A frame kept at another text size scales by the ratio of the two, so a window that grew or
+    /// shrank with the text does so again, but no further than its program's own size
+    /// ([`Rescaled`]). A size the program picked itself is left out.
     pub fn want(&self, first: bool, text_size: u32) -> Want {
         let kept = (self.width, self.height);
         // A state file edited by hand may say 0.

@@ -21,18 +21,17 @@ use crate::{
 
 use super::{Hit, Interaction};
 
-/// Minimum spacing of the hover work (`State::repoint`) for a moving
-/// pointer, about 120 runs a second; clients still get every motion.
+/// Minimum spacing of the hover work for a moving pointer; clients still get every motion.
 const HOVER_EVERY: Duration = Duration::from_millis(8);
 
 #[cfg(test)]
 thread_local! {
-    /// The scene hits looked up on this thread.
+    /// Lookups on this thread.
     pub static SCENE_HITS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 impl State {
-    /// The bounding box of every output; a 1x1 box at 0,0 with none.
+    /// A 1x1 box at 0,0 without outputs.
     pub(crate) fn output_area(&self) -> Rectangle<i32, Logical> {
         self.scene
             .outputs()
@@ -42,8 +41,7 @@ impl State {
             .unwrap_or_else(|| Rectangle::from_size((1, 1).into()))
     }
 
-    /// The box an absolute device spans: every output's, in lock mode the Console outputs' for
-    /// the computer's own devices.
+    /// Every output's, or in lock mode the Console outputs' for the computer's own devices.
     pub(crate) fn absolute_area(&self) -> Rectangle<i32, Logical> {
         if !crate::console::physical(self) {
             return self.output_area();
@@ -55,7 +53,7 @@ impl State {
             .unwrap_or_else(|| self.output_area())
     }
 
-    /// Move the seat's pointer to `pos`; in lock mode the computer's own moves the console's.
+    /// In lock mode the computer's own moves the console's pointer.
     pub fn pointer_to(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         if crate::console::physical(self) {
             crate::console::pointer::to(self, pos);
@@ -73,10 +71,8 @@ impl State {
         self.redraw_pointer();
     }
 
-    /// Move the pointer to `pos` for the client under it and leave the hover
-    /// work owed, when it may wait: the pointer is free, keeps its focus and
-    /// `repoint` ran under `HOVER_EVERY` ago. Gives what lies under `pos`;
-    /// None when `repoint` must run now.
+    /// Moves the pointer for the client under it and leaves the hover work owed, at most one
+    /// `HOVER_EVERY` long. None when `repoint` must run now.
     fn motion_only(&mut self, pos: Point<f64, Logical>, time: InputTime) -> Option<Hit> {
         let left = (self.pointers.hovered_at).and_then(|t| HOVER_EVERY.checked_sub(t.elapsed()))?;
         if !self.pointer_free() {
@@ -97,22 +93,19 @@ impl State {
         Some(hit)
     }
 
-    /// Whether the seat's pointer focus is `surface` (None: no client).
-    /// The seat's own, not `pointers.focus`: a tablet tool or a drag moves
-    /// the pointer without `pointer_motion`.
+    /// The seat's own focus, not `pointers.focus`: a tablet tool or a drag moves the pointer
+    /// without `pointer_motion`.
     fn focus_holds(&self, surface: Option<&WlSurface>) -> bool {
         let seat = self.seat.get_pointer().and_then(|p| p.current_focus());
         seat.as_ref().and_then(|f| f.surface()) == surface
     }
 
-    /// Whether the pointer moves nothing but itself: no interaction,
-    /// grab, drag, lock, region overlay or popup that owns the pointer
-    /// (`Popup::owns_pointer`) holds it.
+    /// No interaction, grab, drag, lock, region overlay or popup (`Popup::owns_pointer`) holds it.
     pub(crate) fn pointer_free(&self) -> bool {
         self.shell_leaves_pointer() && self.seat.get_pointer().is_some_and(|p| !p.is_grabbed())
     }
 
-    /// The client surface a held button keeps the pointer on, if any.
+    /// Kept by a held button.
     fn click_grab_surface(&self) -> Option<WlSurface> {
         let pointer = self.seat.get_pointer()?;
         pointer
@@ -122,7 +115,6 @@ impl State {
             .flatten()
     }
 
-    /// `pointer_free` short of the seat's grab.
     pub(crate) fn shell_leaves_pointer(&self) -> bool {
         matches!(self.interaction, Interaction::Idle)
             && !self.desktop_locked()
@@ -150,9 +142,8 @@ impl State {
         }
     }
 
-    /// Run the hover work a motion left owed (`motion_only`) where the
-    /// pointer is now: from its timer, and before a button, wheel, key or
-    /// any other input acts on what is hovered.
+    /// Runs the hover work `motion_only` left owed: from its timer, and before any other input acts
+    /// on what is hovered.
     pub fn settle_pointer(&mut self) {
         if let Some(t) = self.pointers.settle_timer.take() {
             self.handle.remove(t);
@@ -162,8 +153,6 @@ impl State {
         }
     }
 
-    /// What lies under layout point `pos`: a client surface, a window's
-    /// frame, the shell's own trees, or the desktop.
     pub fn scene_hit(&self, pos: Point<f64, Logical>) -> Hit {
         #[cfg(test)]
         SCENE_HITS.set(SCENE_HITS.get() + 1);
@@ -173,7 +162,7 @@ impl State {
         if let Some(SceneOwner::Window(w)) = self.scene.find_data(h.node).map(|(_, o)| *o)
             && self.is_sheet(w)
         {
-            // The peek's target and its menus draw above every sheet, so they take the point first.
+            // The peek's target and its menus draw above every sheet.
             let target =
                 (self.peek.hoisted().iter().rev()).find_map(|&n| self.scene.node_at(n, pos));
             match target {
@@ -197,7 +186,6 @@ impl State {
                 let row = self.menu_row_at(depth, pos.x, pos.y);
                 return Hit::Menu { depth, row };
             }
-            // A layer surface or one of its popups: no window of ours.
             Some(SceneOwner::Layer) => None,
             // Its buffer lets the pointer through; never reached.
             Some(SceneOwner::Debug | SceneOwner::KeySheet) => None,
@@ -302,8 +290,7 @@ impl State {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
-        // Nothing new for the client: the same surface and origin at the
-        // same spot, as `settle_pointer` finds after `motion_only` sent it.
+        // The same surface, origin and spot, as `settle_pointer` finds after `motion_only` sent it.
         if focus == self.pointers.focus
             && pos == pointer.current_location()
             && !pointer.is_grabbed()
@@ -312,9 +299,8 @@ impl State {
             return;
         }
         self.pointers.focus.clone_from(&focus);
-        // Under a grab Reprise's own drawing is a target too: the grab an
-        // X11 program's drag runs in offers it the drag there (`xdnd`).
-        // Every other grab keeps its own focus.
+        // Reprise's own drawing is a target for the grab an X11 program's drag runs in (`xdnd`);
+        // every other grab keeps its own focus.
         let focus = match focus {
             Some((s, o)) => Some((s.into(), o)),
             None if pointer.is_grabbed() => Some((crate::xdnd::PointerFocus::Reprise, pos)),
@@ -332,13 +318,12 @@ impl State {
         pointer.frame(self);
     }
 
-    /// Take the pointer from whatever client has it, where it is.
     pub(crate) fn clear_pointer_focus(&mut self) {
         let pos = self.pointer_location();
         self.pointer_motion(None, pos, InputTime::now());
     }
 
-    /// Show the named cursor (`default`, `move`, an edge's resize arrow).
+    /// By name: `default`, `move`, an edge's resize arrow.
     pub fn set_cursor(&mut self, name: &str) {
         let icon = name.parse().unwrap_or_default();
         let named = CursorImageStatus::Named(icon);
@@ -349,14 +334,12 @@ impl State {
         }
     }
 
-    /// The pointer moved to `pos`: carry on the interaction it is in, or
-    /// hand it to what lies under it.
     pub fn repoint(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         self.repoint_hit(pos, time);
     }
 
-    /// [`State::repoint`], giving what lies under `pos` when it looked; None when an
-    /// interaction or a view holding the pointer took the motion first.
+    /// What lies under `pos`; None when an interaction or a view holding the pointer took the
+    /// motion first.
     fn repoint_hit(&mut self, pos: Point<f64, Logical>, time: InputTime) -> Option<Hit> {
         self.pointers.hovered_at = Some(Instant::now());
         self.pointers.owed = None;
@@ -400,8 +383,7 @@ impl State {
                 if held && (self.fitted(window) || grouped) {
                     return None;
                 }
-                // Moved off its zone for real, not jittered: out of its
-                // group.
+                // Moved off its zone for real, not jittered.
                 if !held {
                     self.wm.snap.leave_group(window);
                 }
@@ -438,8 +420,7 @@ impl State {
             } => {
                 self.pointer_motion(None, pos, time);
                 if keyboard.is_some() && edges == Edges::NONE {
-                    // A keyboard size with no side yet: the first pointer
-                    // move picks the side it heads for.
+                    // A keyboard size with no side yet takes the side the pointer heads for.
                     let e = crate::keyboard::edge_for_motion(pos.x - cx, pos.y - cy)?;
                     self.set_resize_edges(e);
                     self.drag_resize(window, e, start, (cx, cy), (pos.x, pos.y));
@@ -450,8 +431,7 @@ impl State {
             }
             Interaction::PressButton { window, button } => {
                 self.pointer_motion(None, pos, time);
-                // The held button pops up while the pointer is off it,
-                // and no other caption button lights up until the
+                // Off it the held button pops up, and no other caption button lights up until the
                 // release.
                 let hit = self
                     .win(window)
@@ -584,8 +564,7 @@ impl State {
         }
         let hit = self.scene_hit(pos);
         let seen = hit.clone();
-        // Off the taskbar, the dialogs, the desktop's icons, the caption
-        // buttons and the Glass Start menu's spots the tip goes, and none is owed.
+        // Anything else takes the tip down, and none is owed.
         if !matches!(
             hit,
             Hit::Taskbar { .. }
@@ -638,8 +617,7 @@ impl State {
             _ => None,
         };
         crate::miniview::hover(self, mini);
-        // The Alt+Tab panel owns the pointer while it is up: what lies
-        // around it gets neither focus nor hover.
+        // What lies around the Alt+Tab panel gets neither focus nor hover.
         let owned = (self.switcher.is_open() && !matches!(hit, Hit::Switcher { .. }))
             || (self.overview.view.is_some() && !matches!(hit, Hit::Overview { .. }));
         if owned {
@@ -647,8 +625,8 @@ impl State {
             self.set_cursor("default");
             return None;
         }
-        // A button held on a client keeps that client the pointer's focus
-        // (the seat's click grab), so the cursor stays the one it set.
+        // The seat's click grab: a held button keeps its client the pointer's focus, and so its
+        // cursor.
         if let Some(held) = self.click_grab_surface() {
             let focus = match &hit {
                 Hit::Surface {
@@ -668,8 +646,8 @@ impl State {
                 if let Some(w) = window {
                     self.input_reached(w);
                 }
-                // Entering a different surface drops the cursor we set over
-                // a frame; the client sets its own on enter.
+                // A different surface drops the cursor we set over a frame; the client sets its own
+                // on enter.
                 let changed = self
                     .seat
                     .get_pointer()

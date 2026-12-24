@@ -25,8 +25,7 @@ enum Need {
 }
 
 impl Need {
-    /// What `e` waits for. None, start it at login: any other program, and an entry the user wrote
-    /// in a helper's place.
+    /// None starts at login: any other program, and an entry the user wrote in a helper's place.
     fn of(e: &Entry) -> Option<Need> {
         if e.user && !e.stand_in {
             return None;
@@ -39,8 +38,7 @@ impl Need {
         }
     }
 
-    /// Whether it is there now, read from the system at `root`. `power_icon`:
-    /// `[power] always_show_icon`, which wants the icon without a battery too.
+    /// `power_icon`: `[power] always_show_icon`, which wants the icon without a battery too.
     fn met(self, root: &Path, power_icon: bool) -> bool {
         match self {
             Need::Adapter => names(&root.join("sys/class/bluetooth"))
@@ -76,8 +74,7 @@ fn is_adapter(name: &str) -> bool {
     name.starts_with("hci") && !name.contains(':')
 }
 
-/// Whether a power supply with this `type` and `scope` powers the computer. A mouse's or a
-/// headset's battery has the scope `Device`.
+/// The battery of a mouse or headset has the scope `Device`.
 fn is_battery(kind: &str, scope: Option<&str>) -> bool {
     kind.trim() == "Battery" && scope.is_none_or(|s| s.trim() != "Device")
 }
@@ -85,15 +82,13 @@ fn is_battery(kind: &str, scope: Option<&str>) -> bool {
 /// cupsd's own folders: a package's, and the Ubuntu snap's.
 const CUPS: [&str; 2] = ["etc/cups", "var/snap/cups/common/etc/cups"];
 
-/// The most bytes of a `printers.conf` with no printer in it: three comment lines and
-/// `NextPrinterId`, about 130. One printer adds 300 or more. The file is root's to read, its size
-/// is not.
+/// The size of a `printers.conf` with no printer is about 130 bytes; one printer adds 300 or more.
+/// The size stands in because only root may read the file.
 const NO_PRINTERS: u64 = 256;
 
-/// Whether cupsd has a printer: `saved` is the size of `printers.conf`, `ppds` the names in the
-/// `ppd` folder. cupsd saves the first half a minute late and never lists a temporary queue there;
-/// a driver's or a driverless printer's PPD is in the folder at once. With `elsewhere` the printers
-/// are another computer's, which only asking would tell.
+/// `saved` is the size of `printers.conf`, which cupsd writes up to half a minute late and never
+/// with a temporary queue; `ppds` names the `ppd` folder's files, there at once. With `elsewhere`
+/// the printers are another computer's, which only asking would tell.
 fn has_printer(saved: u64, ppds: &[String], elsewhere: bool) -> bool {
     elsewhere || saved > NO_PRINTERS || ppds.iter().any(|n| n.ends_with(".ppd"))
 }
@@ -105,14 +100,13 @@ fn names(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// `run` split into what starts at login and the helpers with nothing to do yet ([`Need::met`]).
+/// What starts at login, and the helpers with nothing to do yet.
 pub(super) fn split(run: Vec<Entry>, root: &Path, power_icon: bool) -> (Vec<Entry>, Vec<Entry>) {
     run.into_iter()
         .partition(|e| Need::of(e).is_none_or(|n| n.met(root, power_icon)))
 }
 
-/// Start each of `waiting` once what it needs is there. The watches come before the first look, so
-/// what appeared since the login read the system is not missed.
+/// The watches come before the first look, so what appeared since the login read is not missed.
 pub(super) fn wait_for(state: &mut State, waiting: Vec<Entry>) {
     if waiting.is_empty() {
         return;
@@ -136,8 +130,7 @@ fn waits(helpers: &Helpers, need: Need) -> bool {
     helpers.waiting.iter().any(|e| Need::of(e) == Some(need))
 }
 
-/// Start the waiting helpers whose need is met. Each leaves the list first, so the next event
-/// starts none twice.
+/// Each leaves the list before it starts, so the next event starts none twice.
 pub(crate) fn check(state: &mut State) {
     let (ready, waiting) = split(
         std::mem::take(&mut state.helpers.waiting),
@@ -151,7 +144,7 @@ pub(crate) fn check(state: &mut State) {
     }
 }
 
-/// Look again after an event for `need`; its source goes once nothing waits for it.
+/// The source goes once nothing waits for `need`.
 fn look(state: &mut State, need: Need) -> PostAction {
     check(state);
     if waits(&state.helpers, need) {
@@ -198,8 +191,8 @@ fn printer_wants(root: &Path) -> Vec<Want> {
         .collect()
 }
 
-/// A watch of `dir` for the names of `only`, or of the nearest folder there is above it for the
-/// next one on the way: CUPS may be installed during the session.
+/// Watches `dir`, or the nearest folder above it for the next one on the way: CUPS may be installed
+/// during the session.
 fn want(dir: &Path, only: &[&str]) -> Want {
     let mut dir = dir;
     let mut only: Vec<OsString> = only.iter().map(Into::into).collect();

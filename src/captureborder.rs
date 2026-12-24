@@ -1,6 +1,5 @@
-//! The red border around each output, window and area being captured (`[privacy]
-//! capture_border`, and `[remote_desktop] capture_border` for the remote desktop server's).
-//! Only the backend's screen frames add it, so no capture shows it.
+//! The red border around each output, window and area being captured (`[privacy] capture_border`,
+//! `[remote_desktop] capture_border`). Only the screen's own frames add it, so no capture shows it.
 
 use std::time::{Duration, Instant};
 
@@ -26,10 +25,9 @@ const COLOUR: [u8; 3] = [0xFF, 0x20, 0x20];
 /// Design pixels; whole physical pixels at the output's scale.
 const WIDTH: i32 = 3;
 
-/// Two wlr-screencopy frames of one area from one client this close
-/// together make it a recording rather than a screenshot.
+/// Two wlr-screencopy frames of one area this close together are a recording, not screenshots.
 const SUSTAIN: Duration = Duration::from_secs(1);
-/// How long a wlr recording, its border and a virtual screen's capture rate outlive its last frame.
+/// How long a wlr recording outlives its last frame.
 #[cfg(not(test))]
 pub const HOLD: Duration = Duration::from_secs(1);
 /// Shorter than the sharing dot's test hold, so tests see the dot outlast it.
@@ -37,15 +35,14 @@ pub const HOLD: Duration = Duration::from_secs(1);
 pub const HOLD: Duration = Duration::from_millis(300);
 const TICK: Duration = Duration::from_millis(250);
 
-/// How long balloons wait after the last share but the remote desktop server's ended: as long as
-/// the sharing dot outlives a capture.
+/// How long balloons wait after the last share ended: as long as the sharing dot outlives a
+/// capture.
 #[cfg(not(test))]
 const SHARE_HOLD: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const SHARE_HOLD: Duration = Duration::from_millis(500);
 
-/// A wlr-screencopy capture: the output, for an area its output-local
-/// logical rect, and the client asking.
+/// The output, for an area its output-local logical rect, and the client asking.
 pub type WlrKey = (Output, Option<Rectangle<i32, Logical>>, Option<ClientId>);
 
 #[derive(Default)]
@@ -63,7 +60,7 @@ enum Share {
     #[default]
     None,
     Live,
-    /// They ended; the timer runs [`SHARE_HOLD`].
+    /// They ended [`SHARE_HOLD`] ago at most.
     Held(RegistrationToken),
 }
 
@@ -77,7 +74,7 @@ struct Track<K> {
 pub enum Captured<O, W> {
     Output(O),
     Window(W),
-    /// An area of an output, output-local logical pixels.
+    /// In output-local logical pixels.
     Region(O, Rectangle<i32, Logical>),
 }
 
@@ -88,16 +85,14 @@ pub struct WindowView {
     pub on_current_desktop: bool,
 }
 
-/// A rect the border goes around, global logical pixels: inside its
-/// edge, or just outside it.
+/// The border goes just inside or just outside the rect's edge. Global logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Edge {
     rect: Rectangle<i32, Logical>,
     outside: bool,
 }
 
-/// A frame of `key` arrived at `now`: a second one within `SUSTAIN`
-/// marks a recording.
+/// A second frame within `SUSTAIN` marks a recording.
 fn arrive<K: PartialEq>(tracks: &mut Vec<Track<K>>, key: K, now: Instant) {
     match tracks.iter_mut().find(|t| t.key == key) {
         Some(t) => {
@@ -112,8 +107,8 @@ fn arrive<K: PartialEq>(tracks: &mut Vec<Track<K>>, key: K, now: Instant) {
     }
 }
 
-/// A waiting `copy_with_damage` frame of `key` was filled at `now`: the recording ran all the
-/// while it waited, so it holds as after a frame of a sustained run.
+/// The recording ran all the while its `copy_with_damage` frame waited, so it holds as after a
+/// frame of a sustained run.
 fn filled<K: PartialEq>(tracks: &mut [Track<K>], key: &K, now: Instant) {
     if let Some(t) = tracks.iter_mut().find(|t| t.key == *key) {
         t.last = now;
@@ -121,13 +116,11 @@ fn filled<K: PartialEq>(tracks: &mut [Track<K>], key: &K, now: Instant) {
     }
 }
 
-/// Drop the tracks that are neither waiting nor fresh.
 fn prune<K: PartialEq>(tracks: &mut Vec<Track<K>>, waiting: &[K], now: Instant) {
     tracks.retain(|t| waiting.contains(&t.key) || now.duration_since(t.last) <= SUSTAIN.max(HOLD));
 }
 
-/// The wlr captures that get a border: sustained ones until `HOLD`
-/// after their last frame, and any with a `copy_with_damage` frame
+/// The wlr captures that get a border: sustained ones, and any with a `copy_with_damage` frame
 /// waiting, which only a recorder asks for.
 fn live_wlr<'a, K: PartialEq>(
     tracks: &'a [Track<K>],
@@ -142,22 +135,19 @@ fn live_wlr<'a, K: PartialEq>(
         .map(|t| &t.key)
 }
 
-/// The wlr captures recorded now ([`live_wlr`]). The border, the sharing dot and a virtual
-/// screen's frame rate all go by these.
+/// The border, the sharing dot and a virtual screen's frame rate all go by these.
 pub fn recorded_wlr(state: &State) -> Vec<WlrKey> {
     let waiting = state.captures.wlr_waiting();
     let live = live_wlr(&state.capture_border.tracks, &waiting, Instant::now());
     live.cloned().collect()
 }
 
-/// The newest frame of a wlr recording still tracked.
 pub fn last_recorded(state: &State) -> Option<Instant> {
     let tracks = &state.capture_border.tracks;
     tracks.iter().filter(|t| t.sustained).map(|t| t.last).max()
 }
 
-/// What `targets` puts a border around, deduplicated: a whole output
-/// inside its edge, a shown window and an area just outside theirs.
+/// Deduplicated. A whole output's border goes inside its edge, a window's and an area's outside.
 fn edges<O, W: Copy>(
     targets: &[Captured<O, W>],
     output_rect: impl Fn(&O) -> Option<Rectangle<i32, Logical>>,
@@ -193,9 +183,8 @@ fn edges<O, W: Copy>(
     out
 }
 
-/// `edge`'s four strips on the output at `output` (logical) and `scale`,
-/// output-local physical pixels: top, bottom, left, right. A border
-/// outside its rect stays inside `bounds`, so a maximized window's shows.
+/// Top, bottom, left, right, in output-local physical pixels. A border outside its rect stays
+/// inside `bounds`, so a maximized window's shows.
 fn strips(
     edge: Edge,
     bounds: Rectangle<i32, Logical>,
@@ -228,8 +217,7 @@ fn strips(
     ])
 }
 
-/// What is being recorded or shared now: the ongoing ext sessions and
-/// wlr captures. A screenshot is neither; the border and the sharing
+/// What is being recorded or shared now; a screenshot is neither. The border and the sharing
 /// indicator go by this, the automatic Do Not Disturb by [`holds_balloons`].
 pub fn ongoing(state: &State) -> Vec<Captured<Output, WindowId>> {
     shared(state, true, None)
@@ -289,7 +277,6 @@ pub fn set_shared(state: &mut State, on: bool) {
     state.capture_border.share = if on { Share::Live } else { Share::None };
 }
 
-/// Follows a start or an end of the captures [`holds_balloons`] goes by.
 fn follow_share(state: &mut State) {
     let live = !shared(state, false, None).is_empty();
     match (&state.capture_border.share, live) {
@@ -320,7 +307,7 @@ fn follow_share(state: &mut State) {
     crate::notifyview::suppress_changed(state);
 }
 
-/// The border's elements on `output`, for the screen only; none on a locked output.
+/// For the screen only; none on a locked output.
 pub fn elements(state: &mut State, output: &Output) -> Vec<SolidColorRenderElement> {
     if state.locked_on(output) {
         return Vec::new();
@@ -365,7 +352,6 @@ pub fn elements(state: &mut State, output: &Output) -> Vec<SolidColorRenderEleme
         .collect()
 }
 
-/// Captures or the setting changed: redraw every output if the border did.
 pub fn refresh(state: &mut State) {
     follow_share(state);
     let now = current_edges(state);
@@ -376,8 +362,7 @@ pub fn refresh(state: &mut State) {
     }
 }
 
-/// A wlr-screencopy frame of `key` arrived (and is filled or waiting); the caller refreshes the
-/// border.
+/// A frame arrived, filled or waiting; the caller refreshes the border.
 pub fn wlr_frame(state: &mut State, key: WlrKey) {
     arrive(&mut state.capture_border.tracks, key, Instant::now());
     if state.capture_border.tick.is_none() {
@@ -391,26 +376,22 @@ pub fn wlr_frame(state: &mut State, key: WlrKey) {
     }
 }
 
-/// A `copy_with_damage` frame of `key` that waited was filled: the border and the dot hold
-/// until the recorder's next copy.
+/// A waiting frame was filled: the border and the dot hold until the recorder's next copy.
 pub fn wlr_filled(state: &mut State, key: &WlrKey) {
     filled(&mut state.capture_border.tracks, key, Instant::now());
 }
 
-/// The wlr captures of client `id` were stopped: they end now, without a hold.
+/// Client `id`'s captures were stopped: they end without a hold.
 pub fn wlr_forget(state: &mut State, id: &ClientId) {
     (state.capture_border.tracks).retain(|t| t.key.2.as_ref() != Some(id));
 }
 
-/// Whether the wlr capture `key` is bordered and shared now: a recording, or a damage frame of it
-/// waits.
 pub fn wlr_live(state: &State, key: &WlrKey) -> bool {
     recorded_wlr(state).contains(key)
 }
 
-/// While wlr captures are tracked: forget the stale ones and drop a
-/// border whose hold ran out or whose recorder went. A recording ends
-/// here, with no request of its own, so the sharing dot hears of it too.
+/// Runs while wlr captures are tracked. A recording ends here, with no request of its own, so the
+/// sharing dot hears of it too.
 fn tick(state: &mut State) -> TimeoutAction {
     let waiting = state.captures.wlr_waiting();
     prune(&mut state.capture_border.tracks, &waiting, Instant::now());

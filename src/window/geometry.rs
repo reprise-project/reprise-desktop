@@ -13,8 +13,7 @@ impl State {
             .map_or(r, |o| rect_below_top_bar(r, &self.bar_placement(&o)))
     }
 
-    /// Put the frame at a saved rect's origin and return the client size that rect holds under the
-    /// current chrome.
+    /// Moves the frame to `r`'s origin; the client size `r` holds under the current chrome.
     pub(super) fn restore_to(&mut self, w: WindowId, r: Rect) -> (i32, i32) {
         let m = self.config.theme.metrics.clone();
         let r = self.caption_clear(r);
@@ -78,8 +77,7 @@ impl State {
         }
         self.sync_popups(w);
         self.redraw_frame(w);
-        // X11 clients track their own absolute position, so every placement
-        // change has to be sent back to them.
+        // X11 clients track their own absolute position.
         self.place_x11(w);
         self.flip_window_changed(w);
         if resized {
@@ -88,8 +86,7 @@ impl State {
         self.overview_rows_changed();
     }
 
-    /// Tell an X11 client where its client rect starts, keeping the size its X window was last
-    /// given (a pending `request_size` must not be undone).
+    /// At the size its X window was last given: a pending `request_size` must not be undone.
     pub(crate) fn place_x11(&mut self, w: WindowId) {
         let Some(win) = self.win(w) else {
             return;
@@ -126,8 +123,8 @@ impl State {
         self.settle_move(w);
     }
 
-    /// Move the tree only; `settle_move` does the rest before the next render. Called per pointer
-    /// motion.
+    /// Moves the tree alone, per pointer motion; `settle_move` does the rest before the next
+    /// render.
     pub fn drag_to(&mut self, w: WindowId, x: i32, y: i32) {
         let Some(win) = self.win_mut(w) else {
             return;
@@ -205,15 +202,14 @@ impl State {
         }
     }
 
-    /// Ask `w` for client size `(cw, ch)`, never less than its minimum or more than its maximum:
-    /// a size Reprise gives it (the user's, a snap's, a rule's), which drops the place a layout
-    /// change kept for it ([`super::Window::way`]) unless it is the size the client has.
+    /// A size Reprise gives `w` (the user's, a snap's, a rule's), clamped to its limits. It drops
+    /// the place a layout change kept ([`super::Window::way`]) unless the client has that size
+    /// already.
     pub fn request_size(&mut self, w: WindowId, cw: i32, ch: i32) {
         self.request_size_within(w, (cw, ch), None);
     }
 
-    /// [`State::request_size`] keeping the window's way: a fit to its state, or its own ask.
-    /// Returns the size sent.
+    /// A fit to its state, or its own ask: keeps the window's way. Returns the size sent.
     pub fn request_size_kept(&mut self, w: WindowId, cw: i32, ch: i32) -> (i32, i32) {
         self.send_size(w, (cw, ch), None)
     }
@@ -293,8 +289,7 @@ pub(crate) fn x11_geometry(x: i32, y: i32, w: i32, h: i32) -> (i16, i16, u16, u1
     (pos(x), pos(y), len(w), len(h))
 }
 
-/// Clamp a client size to 1..=32767 per side so sums cannot overflow `i32`; wp_viewport lets a
-/// client claim any size.
+/// Keeps sums within `i32`: wp_viewport lets a client claim any size.
 pub(super) fn client_extent(w: i32, h: i32) -> (i32, i32) {
     let len = |v: i32| v.clamp(1, i16::MAX as i32);
     (len(w), len(h))

@@ -28,11 +28,9 @@ pub(super) fn press_closes_start_panel(hit: &Hit) -> bool {
 }
 
 impl State {
-    /// A button went down or up: a press focuses what it lands on and may
-    /// start a move, size or caption button press; the last release ends it.
-    /// In lock mode the computer's own goes to the console's lock (`console::pointer`). A press
-    /// that woke the screen reaches nothing, nor does its release (`wake`); one on Reprise's own
-    /// drawing reaches no client.
+    /// The last release ends the gesture a press started. In lock mode the computer's own buttons
+    /// go to the console's lock. A press that woke the screen reaches nothing, nor does its
+    /// release; one on Reprise's own drawing reaches no client.
     pub(crate) fn handle_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
         let pressed = state == ButtonState::Pressed;
         if crate::wake::swallows(self, crate::wake::Press::Button(button), pressed) {
@@ -52,7 +50,7 @@ impl State {
 
     fn apply_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
         self.settle_pointer();
-        // Every press ends the last; one a client hears records itself below.
+        // Every press ends the last.
         if state == ButtonState::Pressed {
             self.last_press.end();
             let under = (self.seat.get_pointer())
@@ -77,8 +75,7 @@ impl State {
             self.commit_buttons.retain(|&b| b != button);
             return;
         }
-        // Under the desktop's lock a press goes to the lock screen (`press`), never to what is
-        // open under it.
+        // Under the lock a press goes to the lock screen, never to what is open under it.
         let locked = self.desktop_locked();
         if !locked && self.consent_refuses_pick(button != BTN_LEFT) {
             if state == ButtonState::Pressed {
@@ -96,7 +93,7 @@ impl State {
             return;
         }
         if !locked && state == ButtonState::Pressed && self.switcher.is_open() {
-            // The Alt+Tab panel owns the pointer: the press is its alone.
+            // The Alt+Tab panel owns the pointer.
             self.buttons_down += 1;
             self.press_at = (pos.x, pos.y);
             self.press_on = None;
@@ -104,8 +101,8 @@ impl State {
             self.switcher_press(button);
             return;
         }
-        // A press on a window closes snap assist and goes on to that window, so a drag on its
-        // title bar, ours or one the program draws, moves it.
+        // A press on a window closes snap assist and goes on to that window, so a drag on its title
+        // bar, ours or the program's, moves it.
         if !locked
             && state == ButtonState::Pressed
             && self.snap_assist_open()
@@ -137,7 +134,6 @@ impl State {
             if !locked && self.buttons_down == 0 && !self.over_x11(pos) {
                 crate::xwayland::menus::dismiss(self);
             }
-            // A press takes the keyboard from the taskbar.
             self.end_bar_keys();
             self.buttons_down += 1;
             self.press_at = (pos.x, pos.y);
@@ -152,16 +148,15 @@ impl State {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
-        // A press on Reprise's own drawing reaches no client, nor does its release: the seat
-        // hears it with no focus, which its click grab keeps until the release. The focus can
-        // still be a window's when a box opened from the keys under a resting pointer, or when
-        // the press closed the box or moved the outputs and so put a window under the pointer.
+        // A press on Reprise's own drawing reaches no client, nor does its release: the seat hears
+        // it with no focus, which its click grab keeps until the release. The focus can still be a
+        // window's when a box opened by key under a resting pointer, or when the press put a window
+        // under it.
         if shell_press && !pointer.is_grabbed() {
             let at = self.pointer_location();
             self.pointer_motion(None, at, time);
         }
-        // A press the seat never saw (the Alt+Tab panel's), or one already let go
-        // (`release_all_buttons`), sends no release to a client either.
+        // A press the seat never saw, or one already let go, sends no release to a client either.
         let theirs = state == ButtonState::Released
             && (self.switcher_release(button) | self.overview_release(button));
         let let_go = state == ButtonState::Released && !self.seat_buttons.contains(&button);
@@ -192,8 +187,7 @@ impl State {
         if state == ButtonState::Pressed {
             self.keys_saw_button();
         }
-        // A keyboard move or size outlives the release of the click that picked it from the
-        // window menu; the next press or Enter commits it.
+        // A keyboard move outlives the release of the click that picked it from the window menu.
         if state == ButtonState::Released
             && self.buttons_down == 0
             && self.interaction != Interaction::Idle
@@ -204,8 +198,7 @@ impl State {
         }
     }
 
-    /// Let go of every held button when the seat loses the device (a session
-    /// pause, the lock), an overlay takes the pointer or a reader clicks: the gesture they hold is
+    /// The seat lost the device, an overlay takes the pointer or a reader clicks: the gesture is
     /// cancelled, not finished, and the client under the pointer hears each release, once.
     pub(crate) fn release_all_buttons(&mut self, time: InputTime) {
         if self.interaction != Interaction::Idle {
@@ -221,7 +214,7 @@ impl State {
         self.mousekeys_buttons_released();
     }
 
-    /// Whether `pos` is on an X11 program's surface, where Xwayland gets the press itself.
+    /// Xwayland gets the press there itself.
     fn over_x11(&self, pos: Point<f64, Logical>) -> bool {
         matches!(
             self.scene_hit(pos),
@@ -243,9 +236,8 @@ impl State {
         if self.drag_running() {
             return;
         }
-        // A second button ends the gesture another button holds before it
-        // acts, so a surface it opens or a gesture it starts never runs
-        // beside a held move, size, drag or press.
+        // A second button ends the gesture another holds before it acts, so what it opens never
+        // runs beside a held move, size or drag.
         if self.interaction.ends_on_press() {
             self.cancel_interaction();
         }
@@ -265,8 +257,7 @@ impl State {
             );
         }
         let at = (pos.x as i32, pos.y as i32);
-        // `closed` lets a click on what opened a menu shut it without
-        // reopening it.
+        // So a click on what opened a menu shuts it without reopening it.
         let closed = self.menu_root();
         crate::tooltip::press(self);
         let flyout_was_on = crate::trayflyout::open_on(self);
@@ -281,13 +272,13 @@ impl State {
                 _ => false,
             },
         };
-        // A press off the balloon takes the keyboard from its reply field,
-        // which stays open; a field's edit menu over it keeps the keyboard there.
+        // The balloon's reply field stays open; a field's edit menu over it keeps the keyboard
+        // there.
         if !matches!(hit, Hit::Notification) && !press_at.edit_menu {
             crate::notifyview::blur(self);
         }
-        // A task button brings its window up on the press or the release, after the press takes
-        // its preview panel down: the panel's pictures go once the taskbar is done with it.
+        // A task button brings its window up after the press takes its preview panel down: the
+        // panel's pictures go once the taskbar is done with it.
         if let Hit::Taskbar {
             bar,
             hit: TaskbarHit::Task(i),
@@ -296,15 +287,14 @@ impl State {
             crate::taskpreview::hold(self);
             crate::taskpreview::pressed(self, bar, i);
         }
-        // A press off a popup closes it and goes on to what it landed on.
+        // The press then goes on to what it landed on.
         for p in Popup::ALL {
             if !p.hit_is(&hit) && !p.keeps_on(&hit, press_at) {
                 p.close(self);
             }
         }
         match hit {
-            // A window under a modal dialog takes no press on its frame
-            // either: the press brings the dialog up.
+            // A window under a modal dialog takes no press on its frame either.
             Hit::Frame { window, .. } if self.modal_target(window) != window => {
                 self.focus_window(window);
             }
@@ -375,7 +365,7 @@ impl State {
                 bar,
                 hit: TaskbarHit::Tray(i),
             } => {
-                // A client popup mapping soon after holds an auto-hidden bar.
+                // A client popup mapping soon after holds the bar.
                 if let Some(o) = self.bar(bar).map(|b| b.output.clone()) {
                     crate::autohideview::tray_pressed(self, &o);
                 }
@@ -385,9 +375,8 @@ impl State {
                 bar,
                 hit: TaskbarHit::Chevron,
             } => {
-                // The tray arrow slides the hidden icons out in place, on
-                // the release; the ^ cell opens them in the flyout on the
-                // press.
+                // The arrow slides the hidden icons out in place on the release; the ^ cell opens
+                // them in the flyout on the press.
                 if !crate::trayreveal::slides(self, bar) {
                     crate::trayflyout::chevron_press(self, bar, button, flyout_was_on);
                 } else if button == BTN_LEFT {
@@ -400,7 +389,7 @@ impl State {
             } if button == BTN_LEFT => {
                 crate::calendarview::clock_press(self, bar, at, time.millis(), calendar_was_open)
             }
-            // An icon takes the press as on the bar; the panel keeps it.
+            // The panel keeps the press.
             Hit::TrayFlyout { cell } => {
                 if let Some(o) = &flyout_was_on {
                     crate::autohideview::tray_pressed(self, o);
@@ -413,8 +402,7 @@ impl State {
                     crate::displaysview::press(self, pos.x, pos.y);
                 }
             }
-            // A left click on a cell activates its window; any other
-            // press on the panel just closes it.
+            // Any other press on the panel just closes it.
             Hit::TaskPreview { cell } if button == BTN_LEFT => {
                 crate::taskpreview::clicked(self, cell)
             }
@@ -436,21 +424,20 @@ impl State {
                     self.interaction = Interaction::NotifyPress;
                 }
             }
-            // The bar leaves the focus where it is: a task button acts
-            // on the focused window.
+            // A task button acts on the focused window, so the bar takes no focus.
             Hit::Taskbar { bar, hit } => {
                 // A bar not all the way out only comes back for it.
                 if !crate::autohideview::line_pressed(self, bar) {
                     let shift = mods & keys::MOD_SHIFT != 0;
                     self.taskbar_press(bar, hit, button, at, shift, closed);
                 }
-                // A held button lets them go when its press ends or is cancelled.
+                // A held button does so when its press ends or is cancelled.
                 if !matches!(self.interaction, Interaction::TaskPress { .. }) {
                     crate::taskpreview::release(self);
                 }
             }
-            // A menu row acts on the press; a program row or a Start menu
-            // row of the file may be dragged and acts on the release.
+            // A program row or a Start menu row of the file may be dragged, so it acts on the
+            // release.
             Hit::Menu { depth, row } => self.menu_row_press(depth, row, button),
             Hit::Dialog {
                 index,
@@ -461,9 +448,8 @@ impl State {
                 BTN_MIDDLE => self.dialog_middle_press(index, dialog_button),
                 _ => {}
             },
-            // The desktop takes the keyboard from the windows. Any button on
-            // an icon may become a drag (middle drops as left does); a right
-            // press that stays put opens the icon's menu on the release.
+            // Any button on an icon may become a drag; a right press that stays put opens the
+            // icon's menu on the release.
             Hit::Desktop { index } => {
                 self.focus_desktop();
                 if button == BTN_RIGHT && self.rename_right_press(pos.x, pos.y) {
@@ -473,8 +459,8 @@ impl State {
                 if button == BTN_MIDDLE && self.rename_middle_press(pos.x, pos.y) {
                     return;
                 }
-                // During a rename a press in its box moves the caret (and
-                // may drag-select); anywhere else commits the name first.
+                // During a rename a press in its box moves the caret; anywhere else commits the
+                // name first.
                 if self.rename_press(pos.x, pos.y, time.millis()) {
                     self.interaction = Interaction::FieldDrag {
                         editor: crate::caret::Editor::Rename,
@@ -513,7 +499,7 @@ impl State {
                     self.drag_arm(sources, button);
                 }
             }
-            // A left press holds a widget for a drag; a right press opens its menu.
+            // Left holds a widget for a drag; right opens its menu.
             Hit::DeskWidget { kind } => {
                 self.focus_desktop();
                 match button {
@@ -522,10 +508,10 @@ impl State {
                     _ => {}
                 }
             }
-            // The panel is not a target: the click takes it away and
-            // stops there rather than falling through to what it covers.
+            // It is not a target: the click takes it away rather than falling through to what it
+            // covers.
             Hit::Osd => self.hide_osd(),
-            // Likewise: a row starts it, the rest keeps it open.
+            // A row starts it, the rest keeps it open.
             Hit::Launcher {
                 hit: reprisekit::controls::launcher::Hit::Field,
             }
@@ -538,7 +524,7 @@ impl State {
                 self.restart_caret();
                 self.open_edit_menu(Some(at));
             }
-            // These fields place no caret under the pointer: the text pastes at the caret.
+            // These fields place no caret under the pointer.
             Hit::Launcher {
                 hit: reprisekit::controls::launcher::Hit::Field,
             } if button == BTN_MIDDLE => {
@@ -577,13 +563,12 @@ impl State {
                     self.emoji_clicked(hit);
                 }
             }
-            // The panel's presses go to `switcher_press`.
+            // Handled by `switcher_press`.
             Hit::Switcher { .. } | Hit::Overview { .. } | Hit::Nothing => {}
         }
     }
 
-    /// A middle press on the search field of the panel `target` names: the primary selection's
-    /// text goes in at its caret.
+    /// The primary selection's text goes in at the search field's caret.
     fn middle_paste(&mut self, target: Option<PasteTarget>) {
         self.restart_caret();
         if let Some(target) = target {
@@ -592,7 +577,6 @@ impl State {
     }
 }
 
-/// What a left press on the desktop starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DesktopLeft {
     Icon,
@@ -601,8 +585,8 @@ pub(super) enum DesktopLeft {
     Clear,
 }
 
-/// A left press on icon `index` (None: empty desktop), `double` when it pairs with the last one
-/// there. Where the fluid takes a stir, empty desktop stirs and a double click clears the fluid.
+/// `index` None is empty desktop. Where the fluid takes a stir, empty desktop stirs and a double
+/// click clears the fluid.
 pub(super) fn desktop_left(stirs: bool, index: Option<usize>, double: bool) -> DesktopLeft {
     match (index, stirs, double) {
         (Some(_), _, _) => DesktopLeft::Icon,
@@ -613,7 +597,7 @@ pub(super) fn desktop_left(stirs: bool, index: Option<usize>, double: bool) -> D
 }
 
 impl State {
-    /// A double click on `w`'s title bar does what `[windows] title_double_click` says.
+    /// As `[windows] title_double_click` says.
     pub(crate) fn title_double_click(&mut self, w: WindowId) {
         use crate::config::TitleDoubleClick;
         let Some(win) = self.win(w) else {
@@ -629,8 +613,7 @@ impl State {
     }
 }
 
-/// Whether a press on frame part `hit` completes a double click on the caption or icon. Only left
-/// presses there pair; another button forgets the last.
+/// On the caption or icon; only left presses there pair, and another button forgets the last.
 pub(super) fn caption_double(
     clicks: &mut DoubleClick<(WindowId, FrameHit)>,
     window: WindowId,
@@ -645,8 +628,7 @@ pub(super) fn caption_double(
     matches!(hit, FrameHit::Title | FrameHit::Icon) && clicks.press((window, hit), click)
 }
 
-/// An interaction on `window` was cancelled: a caption or icon click on it no longer pairs, one on
-/// another window still does.
+/// A cancelled click on `window` no longer pairs; one on another window still does.
 pub(crate) fn caption_cancelled(clicks: &mut DoubleClick<(WindowId, FrameHit)>, window: WindowId) {
     clicks.forget_if(|(w, _)| *w == window);
 }

@@ -98,9 +98,8 @@ impl State {
         }
     }
 
-    /// Hover the bars afresh where the pointer rests: their hot cells are
-    /// the last layout's, and a bar moved or relaid under a still pointer
-    /// would keep one lit until the next motion.
+    /// A bar moved or laid out again under a still pointer would keep its old hot cell lit until
+    /// the next motion.
     pub(crate) fn rehover_bars(&mut self) {
         if self.pointer_free() {
             let p = self.pointer_location();
@@ -312,8 +311,7 @@ impl State {
                     && drop.is_some()
                     && matches!(self.menu_root(), Some(MenuRoot::WindowList(_)))
                 {
-                    // The press moves the group now: the list it opened goes, with the hover
-                    // and tip it lit.
+                    // The press moves the group now, so its list goes.
                     self.close_menu();
                     self.taskbar_hover(None, TaskbarHit::Nothing);
                     crate::tooltip::hide(self);
@@ -331,7 +329,7 @@ impl State {
                         self.spot_moved(tree);
                     }
                 }
-                // Over the pager the row holds still: the drop moves the window, not its button.
+                // The drop moves the window, not its button.
                 if drop.is_some() {
                     return;
                 }
@@ -570,8 +568,7 @@ impl State {
         self.redraw_taskbars();
     }
 
-    /// Moves button `i` of bar `tree` to where it is dragged, `at` (along, across) on the task
-    /// rows; returns its index there.
+    /// `at` is (along, across) on the task rows. Returns the button's new index.
     fn row_drag(&mut self, tree: TreeId, i: usize, at: (i32, i32)) -> usize {
         let Some(bar) = self.bar(tree) else { return i };
         let Some(key) = crate::taskbar::task_key(&bar.slots, i) else {
@@ -595,7 +592,7 @@ impl State {
         }
         self.anchor_units(moved);
         self.redraw_taskbars();
-        // A pin's index is its place in the old order; name it by the new one.
+        // A pin is named by its place in the order.
         let Some(key) = crate::taskbar::pin_renamed(key, &order) else {
             return i;
         };
@@ -605,7 +602,7 @@ impl State {
             .unwrap_or(i)
     }
 
-    /// Puts the Quick Launch items in `order` (old indices in new order).
+    /// `order` holds the old indices in new order.
     fn reorder_pins(&mut self, order: &[usize]) {
         let mut old: Vec<Option<QuickItem>> = std::mem::take(&mut self.quicklaunch)
             .into_iter()
@@ -628,9 +625,8 @@ impl State {
         }
     }
 
-    /// Puts back the places `p` recorded, as a held button `key` on bar `tree` drops: the pins'
-    /// order, with any pinned since after them, and each window's and dialog's place. A window or
-    /// dialog that opened since comes after them. Returns `key` named by the pins' new order.
+    /// Pins, windows and dialogs that came since `p` was taken go after the others. Returns `key`
+    /// named by the pins' new order.
     fn put_row_places(
         &mut self,
         tree: TreeId,
@@ -684,8 +680,8 @@ impl State {
         key
     }
 
-    /// Where `n` launchers dropped into `gap` on bar `tree`'s task row go: the Quick Launch slot,
-    /// and the row's unpinned buttons with the places that keep them on their side of the drop.
+    /// The Quick Launch slot for `n` launchers dropped into `gap`, and the unpinned buttons with
+    /// the places that keep them on their side of the drop.
     pub(crate) fn row_insert(&self, tree: TreeId, gap: usize, n: usize) -> (usize, Vec<Anchored>) {
         let Some(bar) = self.bar(tree) else {
             return (self.quicklaunch.len(), Vec::new());
@@ -694,13 +690,12 @@ impl State {
         (slot, anchored(bar, &anchors))
     }
 
-    /// Give the windows and dialogs of each of `units` its anchor, and fresh seqs in row order so a
-    /// run keeps its order. The callers redraw the bars afterwards.
+    /// The callers redraw the bars afterwards.
     pub(crate) fn anchor_units(&mut self, units: Vec<Anchored>) {
         let live = self.task_windows();
         for (wins, dialog, anchor) in units {
             let seq = crate::taskbar::next_seq();
-            // Each window its own seq, in row order, so a run keeps its order.
+            // In row order, so a run keeps its order.
             for (n, w) in wins.into_iter().filter(|w| live.contains(w)).enumerate() {
                 let seq = if n == 0 {
                     seq
@@ -739,9 +734,8 @@ impl State {
         }
     }
 
-    /// The bar and pager number under the pointer that button `key` of bar `tree`, held, would
-    /// drop its windows on; None off every pager or where something covers it, over the current
-    /// desktop's number or for a button without windows.
+    /// Where releasing held button `key` would drop its windows. None over the current desktop's
+    /// number.
     fn pager_drop(&self, tree: TreeId, key: TaskKey<WindowId>) -> Option<(TreeId, usize)> {
         let b = self.bar(tree)?;
         let i = crate::taskbar::find_task(&b.slots, &key)?;
@@ -757,7 +751,7 @@ impl State {
         }
     }
 
-    /// Lights `drop`'s pager number as a drop target and unlights any other; whether one changed.
+    /// Unlights any other; whether one changed.
     fn light_pager_drop(&mut self, drop: Option<(TreeId, usize)>) -> bool {
         let mut changed = Vec::new();
         for b in &mut self.bars {
@@ -772,14 +766,12 @@ impl State {
         !changed.is_empty()
     }
 
-    /// Unlights the pager number a held task button was over, and returns it.
     fn end_pager_drop(&mut self) -> Option<usize> {
         let n = self.bars.iter().find_map(|b| b.pager_drop);
         self.light_pager_drop(None);
         n
     }
 
-    /// Moves the windows of task button `key` on bar `tree` to desktop `n`.
     fn drop_task_on_desktop(&mut self, tree: TreeId, key: TaskKey<WindowId>, n: usize) {
         let Some(windows) = self.bar(tree).and_then(|b| {
             let i = crate::taskbar::find_task(&b.slots, &key)?;
@@ -823,9 +815,8 @@ impl State {
         }
     }
 
-    /// The folder read again after it changed (`startread::reread_quick`): take the buttons and
-    /// the order file as they are now, keeping a move of our own not yet written. The folder is
-    /// read from here on, so the order's saves open.
+    /// Keeps a move of our own not yet written. The folder counts as read from here on, so the
+    /// order's saves open.
     pub fn quick_reread(&mut self, reread: crate::quicklaunch::Reread) {
         if reread.unkeyed() {
             crate::startread::quick_unkeyed(self);
@@ -835,7 +826,7 @@ impl State {
         if items == self.quicklaunch {
             return;
         }
-        // The held index may name another button now: let go, dropping nothing.
+        // The held index may name another button now.
         if matches!(self.interaction, Interaction::QuickPress { .. }) {
             self.cancel_interaction();
         }
@@ -843,9 +834,8 @@ impl State {
         self.redraw_taskbars();
     }
 
-    /// Write the Quick Launch order to the folder's order file after a
-    /// move of ours, on the state writer's thread since it fsyncs; the
-    /// order file is otherwise left to whoever wrote it last.
+    /// Only after a move of our own, else the file stays as whoever wrote it last left it. On the
+    /// state writer's thread, since it fsyncs.
     pub fn quick_store_order(&mut self) {
         // The order is built from the buttons, which are owed until the folder is read.
         if !std::mem::take(&mut self.bar_shared.quick_moved) || !self.quick_read {
@@ -926,8 +916,8 @@ impl State {
         }
     }
 
-    /// `taskbar-item-N`: task button `i` of the bar on the pointer's output, as a left click,
-    /// except that a group cycles its windows rather than listing them.
+    /// `taskbar-item-N`: as a left click, except that a group cycles its windows rather than
+    /// listing them.
     pub fn task_item_key(&mut self, i: usize) {
         let p = self.pointer_location();
         let Some(output) = self.output_at(p.x, p.y) else {
@@ -947,7 +937,6 @@ impl State {
         }
     }
 
-    /// Bring up the window of group `wins` a click picks (`taskbar::group_click_pick`).
     pub(crate) fn cycle_group(&mut self, wins: &[WindowId]) {
         let live = self.task_windows();
         let wins: Vec<WindowId> = wins.iter().copied().filter(|w| live.contains(w)).collect();
@@ -957,9 +946,8 @@ impl State {
         }
     }
 
-    /// Show `w` from its task button: restored if minimized, rolled down if rolled up, focused.
-    /// Picked with the bar's keys, which took the keyboard from `w` itself, they go on to its
-    /// newest box, as [`State::pick_window`] leads from a box back to `w`.
+    /// When the bar's keys took the keyboard from `w` itself, they go on to its newest box, as
+    /// [`State::pick_window`] leads from a box back to `w`.
     pub(crate) fn bring_up(&mut self, w: WindowId) {
         self.set_shaded(w, false);
         let on = self.newest_box(w).filter(|_| self.bar_returns_to(w));
@@ -989,11 +977,10 @@ impl State {
         }
     }
 
-    /// Starts the program of `pin`, a copy of the entry `app`, by `start`; one that is gone gets
-    /// [`Dialog::ask_remove_pin`](crate::dialog::Dialog::ask_remove_pin), and a Start menu entry of
-    /// one uninstalled under Wine is asked about together with those left beside it
-    /// ([`reprisefs::wine::leftovers`]). Off the loop, as it stats the program; with no thread to be
-    /// had it starts unchecked.
+    /// A program that is gone gets
+    /// [`Dialog::ask_remove_pin`](crate::dialog::Dialog::ask_remove_pin); one uninstalled under
+    /// Wine is asked about with the entries left beside it ([`reprisefs::wine::leftovers`]).
+    /// Checked off the loop; with no thread to be had it starts unchecked.
     pub(crate) fn start_pin(
         &mut self,
         app: reprisefs::apps::AppEntry,

@@ -1,8 +1,7 @@
-//! Dark mode on a schedule (`[appearance] mode = "night"` or `"hours"`), in every interface. The
-//! config keeps the schedule; the look in force is the config rebuilt with `mode` set to "dark" or
-//! "light", put in through `configwatch::reload` as an edit of the file would be, so the
-//! compositor's look, the programs' look, the generated toolkit themes and the portal's
-//! color-scheme change alike.
+//! Dark mode on a schedule (`[appearance] mode = "night"` or `"hours"`). The config keeps the
+//! schedule; the look in force is the config rebuilt with `mode` "dark" or "light" and put in
+//! through `configwatch::reload`, so toolkit themes and the portal's color-scheme follow as on an
+//! edit.
 
 use smithay::reexports::calloop::{
     RegistrationToken,
@@ -80,9 +79,8 @@ pub fn apply(dm: &mut DarkMode, cfg: Config, table: &toml::Table) -> Config {
     }
 }
 
-/// While the config has a schedule, re-read it at its next edge, and at least each minute so a
-/// clock change or a resume is caught. Runs once the backend drives its outputs, and on each
-/// reload: a reload that changes the schedule cancels the tick armed for the old one.
+/// Re-reads the schedule at its next edge, and at least each minute so a clock change or a resume
+/// is caught. Runs once the backend drives its outputs, and on each reload.
 pub fn config_changed(state: &mut State) {
     let keys = (state.config.mode, state.config.night_light.clone());
     if let Some((token, armed)) = &state.dark_mode.timer {
@@ -139,7 +137,6 @@ fn tick(state: &mut State) -> Option<std::time::Duration> {
 mod tests {
     use super::*;
 
-    /// Local time is UTC.
     struct Utc;
 
     impl LocalClock for Utc {

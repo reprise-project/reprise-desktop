@@ -1,5 +1,4 @@
-//! The files pinned to programs' jump lists, by desktop file id, persisted in `state.toml`. A
-//! jump list shows its pinned files above Recent, in the order they were pinned.
+//! The files pinned to programs' jump lists, by desktop file id, in the order they were pinned.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,7 +25,6 @@ impl JumpPins {
             .collect()
     }
 
-    /// Program `id`'s pinned files.
     pub fn of(&self, id: &str) -> &[PathBuf] {
         self.0.get(id).map_or(&[], Vec::as_slice)
     }
@@ -35,7 +33,7 @@ impl JumpPins {
         self.of(id).iter().any(|p| p == path)
     }
 
-    /// Pins `path` to the end of program `id`'s list; false when it was there or is not UTF-8.
+    /// False when it was there or is not UTF-8.
     pub fn pin(&mut self, id: &str, path: &Path) -> bool {
         if path.to_str().is_none() || self.is_pinned(id, path) {
             return false;
@@ -44,7 +42,6 @@ impl JumpPins {
         true
     }
 
-    /// False when `path` was not pinned to program `id`'s list.
     pub fn unpin(&mut self, id: &str, path: &Path) -> bool {
         let Some(files) = self.0.get_mut(id) else {
             return false;
@@ -59,15 +56,13 @@ impl JumpPins {
     }
 }
 
-/// A program's jump list files: its `pinned` ones, then the first `limit` of `recent` (newest
-/// first) that are not pinned.
+/// `pinned`, then the first `limit` of `recent` (newest first) that are not pinned.
 pub fn jump_files(pinned: &[PathBuf], recent: Vec<PathBuf>, limit: usize) -> Vec<PathBuf> {
     let unpinned = recent.into_iter().filter(|p| !pinned.contains(p));
     pinned.iter().cloned().chain(unpinned.take(limit)).collect()
 }
 
-/// Program `e`'s jump list files ([`jump_files`]) from `pins` and the last recent read, its
-/// recent ones only with `recent_on`, and how many of them lead as pinned.
+/// The files of [`jump_files`], and how many of them lead as pinned.
 pub fn files_for(
     pins: &JumpPins,
     recent: &crate::recentdocs::RecentDocs,

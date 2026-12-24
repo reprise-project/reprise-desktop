@@ -1,19 +1,16 @@
-//! Client commits that show nothing new.
+//! Client commits that show nothing new: some clients commit the same pixels again under fresh
+//! damage (a terminal redrawing its caret cell twice a second), which would cost a frame and a page
+//! flip and wake the GPU of an idle desktop.
 //!
-//! Some clients commit the same pixels again under fresh damage (a terminal redrawing its caret cell
-//! twice a second with nothing changed). Each such commit would cost a screen frame and a page flip and
-//! wake the GPU of an idle desktop.
+//! For every `wl_shm` buffer, each small damage rect is compared with what it held at its last
+//! commit (`Kept`). A commit that holds the same pixels and changed nothing else about how its
+//! window shows (`Commit::shows_nothing_new`) asks for no frame: its frame callbacks are answered
+//! on the screen's pace (`backend::answer_frames`), and the surface keeps the damage, so the next
+//! frame rendered for another reason uploads it.
 //!
-//! For every `wl_shm` buffer a surface commits, each small damage rect's pixels are compared with what
-//! that rect held at its last commit (`Kept`). A commit whose every damage rect holds the pixels it
-//! already had, and that changed nothing else about how its window shows (`Commit::shows_nothing_new`),
-//! asks for no frame: the screen already shows those pixels. Its frame callbacks are answered on the
-//! screen's pace (`backend::answer_frames`). The surface keeps the damage, so the next frame rendered
-//! for another reason uploads it.
-//!
-//! `Kept` remembers a rect's pixels only while nothing else has touched it: a commit whose damage meets
-//! a kept rect in any other shape forgets it, and a buffer of another size or format, surface-coordinate
-//! damage or a non-shm buffer forgets all of them.
+//! `Kept` remembers a rect only while nothing else has touched it: a commit whose damage meets it
+//! in any other shape forgets it, and a buffer of another size or format, surface-coordinate damage
+//! or a non-shm buffer forgets all of them.
 
 use crate::compositor::State;
 use crate::raster::Rect;
@@ -35,7 +32,7 @@ const MAX_AREA: i32 = 4096;
 const MAX_KEPT: usize = 8;
 const MAX_CHECKED: usize = 16;
 
-/// A buffer's pixel layout: size and format. Kept pixels are only compared within one layout.
+/// Kept pixels are only compared within one layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub width: i32,
@@ -43,7 +40,7 @@ pub struct Layout {
     pub format: u32,
 }
 
-/// The pixels a surface last committed under the rects it damaged, as far as they are known.
+/// The pixels last committed under the rects a surface damaged.
 #[derive(Default)]
 pub struct Kept {
     layout: Option<Layout>,
@@ -77,8 +74,7 @@ impl Plan {
 }
 
 impl Kept {
-    /// The plan for a buffer of `layout` committed under `damage`, with `pixels` reading a rect of
-    /// it (None for a rect outside the buffer, which forgets every kept rect).
+    /// `pixels` reads a rect of the buffer, None for one outside it, which forgets every kept rect.
     pub fn plan(
         &self,
         layout: Layout,
@@ -162,8 +158,7 @@ fn bytes_per_pixel(format: wl_shm::Format) -> Option<usize> {
     .then_some(4)
 }
 
-/// The bytes of `r` in a buffer of `stride` bytes per row and `bpp` bytes per pixel, row after
-/// row; None when a row of `r` lies outside `bytes`.
+/// `stride` is bytes per row, `bpp` bytes per pixel. None when a row of `r` lies outside `bytes`.
 fn read(bytes: &[u8], stride: usize, bpp: usize, r: Rect) -> Option<Vec<u8>> {
     let (x, w) = (r.x.max(0) as usize * bpp, r.width.max(0) as usize * bpp);
     let mut out = Vec::with_capacity(w * r.height.max(0) as usize);
@@ -174,7 +169,7 @@ fn read(bytes: &[u8], stride: usize, bpp: usize, r: Rect) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `damage` clipped to a `width` x `height` buffer, empty rects dropped.
+/// Empty rects are dropped.
 fn clip(damage: &[Rect], width: i32, height: i32) -> Vec<Rect> {
     let bounds = Rect::new(0, 0, width, height);
     damage
@@ -206,7 +201,7 @@ impl Commit {
         self.pixels != Pixels::Changed && self.in_place()
     }
 
-    /// At most its pixels changed: the surface tree and its window kept their place and size.
+    /// At most the surface's pixels changed.
     pub fn in_place(&self) -> bool {
         self.view_kept && self.tree_kept && self.window_kept
     }
@@ -219,7 +214,7 @@ pub struct View {
     opaque: Option<Vec<Rectangle<i32, Logical>>>,
 }
 
-/// Where a window is and how big, as its commit leaves it: a commit that maps, unmaps, moves or resizes changes this.
+/// A commit that maps, unmaps, moves or resizes the window changes this.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowMark {
     pub mapped: bool,
@@ -248,7 +243,7 @@ pub fn view(surface: &WlSurface) -> Option<View> {
     })
 }
 
-/// What `check` keeps per surface: its pixels, alpha multiplier and the place of its subsurfaces as of its last commit.
+/// Per surface, as of its last commit.
 #[derive(Default)]
 struct Watch {
     kept: Kept,
@@ -306,7 +301,7 @@ pub fn check(surface: &WlSurface) -> (Pixels, bool) {
     })
 }
 
-/// What [`damage`] last read of a surface: its renderer state's commit and its alpha multiplier.
+/// What [`damage`] last read of a surface.
 #[derive(Default)]
 struct LastRead {
     commit: Option<CommitCounter>,
@@ -480,8 +475,8 @@ mod tests {
         let old = buffer(|_, _| 1);
         commit(&mut kept, &old, &[CARET]);
         commit(&mut kept, &buffer(|_, _| 2), &[Rect::new(0, 30, 100, 10)]);
-        // The caret cell is repainted over a wider damage, then the old pixels are committed there again: the screen holds 2s
-        // in the lower rows, so the caret's damage must show.
+        // The caret cell is repainted over a wider damage, then the old pixels are committed there
+        // again: its damage must show.
         assert_eq!(commit(&mut kept, &old, &[CARET]), vec![]);
     }
 

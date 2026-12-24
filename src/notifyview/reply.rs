@@ -1,5 +1,3 @@
-//! The inline reply row: its field, keys and sending.
-
 use reprisekit::controls::tooltip::{ReplyEvent, ReplyField, ReplyKey};
 use reprisekit::textedit::{EditKey, TextEdit};
 
@@ -14,7 +12,7 @@ use super::paint::paint;
 use super::stack::{Item, insert, new_balloon, overflow};
 use super::{NotifyView, REASON_DISMISSED, cap, changed, clock_ms, close, drop_balloon, replying};
 
-/// A key or the pointer in the replying balloon: its reply row gets another `REPLY_IDLE`.
+/// The reply row gets another `REPLY_IDLE`.
 pub(super) fn reply_touched(state: &mut State) {
     if let Some(i) = replying(&state.notify) {
         restart(&mut state.notify, i, reply_idle_ms());
@@ -59,7 +57,7 @@ pub(super) fn start_reply(state: &mut State, id: u32) {
     expand(state, 0, field);
 }
 
-/// `id`'s draft, focused, or an empty focused field.
+/// Focused; empty without a draft.
 pub(super) fn take_draft(drafts: &mut Vec<(u32, ReplyField)>, id: u32) -> ReplyField {
     let field = drafts
         .iter()
@@ -98,8 +96,7 @@ fn collapse(state: &mut State) -> Option<ReplyField> {
     Some(field)
 }
 
-/// The reply row sat idle: it collapses, any text typed kept for the next Reply on this
-/// notification while the history holds it.
+/// Any text typed is kept for the next Reply while the history holds the notification.
 pub(super) fn collapse_idle(state: &mut State) {
     let id = replying(&state.notify)
         .and_then(|i| state.notify.stack[i].item.note())
@@ -122,8 +119,6 @@ pub(super) fn collapse_idle(state: &mut State) {
     ));
 }
 
-/// Send `text` as the replying balloon's reply: `NotificationReplied` fires, the history marks it
-/// replied, and the notification closes unless it is resident, whose balloon goes.
 pub(super) fn send_reply(state: &mut State, text: String) {
     let v = &state.notify;
     let Some((id, resident)) = replying(v)
@@ -142,13 +137,12 @@ pub(super) fn send_reply(state: &mut State, text: String) {
     }
 }
 
-/// Whether the reply field has the keyboard.
 pub fn reply_focused(state: &State) -> bool {
     reply_edit(state).is_some()
 }
 
-/// Whether typing reaches the reply field, which lights its caret and selection: it has the
-/// keyboard and nothing that takes presses ahead of it (the switcher, a popup with keys) is up.
+/// The reply field has the keyboard and nothing that takes presses ahead of it (the switcher, a
+/// popup with keys) is up.
 pub fn reply_takes_typing(state: &State) -> bool {
     reply_focused(state) && state.field_letter_route() == crate::keyroute::KeyRoute::NotifyReply
 }
@@ -179,14 +173,13 @@ fn reply_field(v: &mut NotifyView) -> Option<&mut ReplyField> {
     v.stack[i].reply.as_mut()
 }
 
-/// The pick by Shift and the keys in the reply field of balloon `serial`, once it settles.
+/// The pick by Shift and the keys, once it settles.
 pub fn take_pick(state: &mut State, serial: u64) -> Option<String> {
     let b = state.notify.stack.iter_mut().find(|b| b.serial == serial)?;
     b.reply.as_mut()?.edit.settle_pick()
 }
 
-/// A press the key route sent to the focused reply field: Enter sends, Escape collapses, an editing
-/// key edits. Paste asks for the clipboard's text, which lands in `paste`.
+/// Paste asks for the clipboard's text, which lands in `paste`.
 pub fn key(state: &mut State, k: &DialogKey) {
     use crate::keys;
     let special = k.syms.iter().find_map(|&sym| match sym {
@@ -219,7 +212,6 @@ pub fn key(state: &mut State, k: &DialogKey) {
     reply_touched(state);
 }
 
-/// Text from the clipboard into the reply field.
 pub fn paste(state: &mut State, text: &str) {
     if let Some(field) = reply_field(&mut state.notify)
         && field.paste(text)
@@ -239,7 +231,6 @@ pub fn blur(state: &mut State) {
     }
 }
 
-/// The caret blinked: redraw the reply field.
 pub fn blink(state: &mut State) {
     paint(state);
 }

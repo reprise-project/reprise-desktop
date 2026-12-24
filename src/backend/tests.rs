@@ -530,7 +530,7 @@ fn uevents_faster_than_a_pass_let_it_scan_then_start_one_more() {
         let flapping = steps.len() < 3;
         steps.push(step);
         match step {
-            // As quiet_step: a probe step lists the connectors only when no pass is under way.
+            // As `quiet_step`: only a new pass lists the connectors.
             Step::Probe if unprobed.is_none() => (rescan, unprobed) = (false, Some(2)),
             Step::Probe => unprobed = unprobed.map(|n| n - 1),
             Step::Scan => unprobed = None,
@@ -910,7 +910,7 @@ mod plane_feedback {
         scanout_feedback(RENDER_NODE, &render(), CARD, scanout).unwrap()
     }
 
-    /// The render tranche on the render node, after `first` (device, flags, formats).
+    /// `first`, then the render tranche.
     fn expected(first: &[(libc::dev_t, TrancheFlags, FormatSet)]) -> DmabufFeedback {
         let mut b = DmabufFeedbackBuilder::new(RENDER_NODE, render().iter().copied());
         for (device, flags, formats) in first {

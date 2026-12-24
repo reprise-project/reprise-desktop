@@ -36,7 +36,7 @@ pub struct StartPanelView {
     output: Output,
     /// Indices into `app_index` parallel to `model.pinned` then `model.frequent`.
     programs: Vec<usize>,
-    /// Leading `model.frequent` rows from launch history; the rest are starters.
+    /// The frequent rows after these are starters.
     launched: usize,
     /// Parallel to `programs`: each one's jump list files, and how many lead as pinned.
     jumps: Vec<(Vec<PathBuf>, usize)>,
@@ -44,22 +44,19 @@ pub struct StartPanelView {
     /// Parallel to `model.tree`; None for a folder.
     tree_apps: Vec<Option<usize>>,
     result_apps: Vec<usize>,
-    /// The answer row's text and what Enter copies, from `search::calc_row`.
+    /// The answer row's text and what Enter copies.
     answer: Option<(String, String)>,
     result_settings: Vec<Setting>,
-    /// The settings group goes above the programs ([`crate::search::settings_first`]).
     settings_first: bool,
     result_kinds: Vec<ResultKind>,
     pub search: FileSearch,
     wheel: reprisekit::pointer::WheelCarry,
-    /// `startmenu::places()` without its rules, parallel to `model.places`.
+    /// Without the rules, parallel to `model.places`.
     places: Vec<MenuEntry>,
     pressed: Option<Spot>,
     hover: Option<RegistrationToken>,
     opened: Instant,
-    /// Whether the opening, fading or unrolling, still runs.
     opening: bool,
-    /// The side the panel unrolls from while it does.
     unroll: Option<UnrollFrom>,
     /// Where the unrolling panel draws from `at` this frame.
     shift: (i32, i32),
@@ -79,7 +76,6 @@ pub struct StartPanelView {
 }
 
 impl StartPanelView {
-    /// Every file the programs' jump lists show.
     pub(crate) fn jump_files(&self) -> impl Iterator<Item = &PathBuf> {
         self.jumps.iter().flat_map(|(files, _)| files)
     }
@@ -93,7 +89,6 @@ impl StartPanelView {
     }
 }
 
-/// The Start menu `config` opens: Blue's, Onyx's under Glass in its Onyx style, else Glass's.
 pub(crate) fn start_shape(config: &crate::config::Config) -> Shape {
     let onyx = config.interface == reprisekit::interface::Interface::Glass
         && config.glass.style == reprisekit::glass::Style::Onyx;
@@ -136,8 +131,7 @@ impl State {
         }
     }
 
-    /// The keyboard opened the panel: the Blue menu underlines its rows' letters
-    /// ([`StartPanel::keys`]).
+    /// The Blue menu opened by the keyboard underlines its rows' letters.
     pub(crate) fn start_panel_keys(&mut self) {
         let Some(v) = self.start_panel.as_mut() else {
             return;
@@ -287,7 +281,6 @@ impl State {
         self.start_panel.as_ref().map(|v| v.output.clone())
     }
 
-    /// The open panel's draw scale, at least 1.
     fn start_panel_scale(&self) -> Option<i32> {
         let v = self.start_panel.as_ref()?;
         Some(self.draw_scale_at(Some(&v.output)).max(1))

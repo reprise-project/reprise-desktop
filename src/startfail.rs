@@ -1,5 +1,5 @@
-//! The box for a program that ended with an error right after its start and showed no window: its
-//! reason would reach only the journal. Only starts the user made say so ([`Launch::tells`]).
+//! The box for a program that ended with an error right after its start and showed no window. Only
+//! starts the user made say so ([`Launch::tells`]).
 
 use crate::compositor::State;
 use crate::dialog::Dialog;
@@ -11,48 +11,46 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// How long after its start a program's end counts as not having started.
+/// An end this soon after the start counts as not having started.
 const SOON: Duration = Duration::from_secs(10);
 
-/// The most characters of a program's output the box shows.
+/// Characters of the program's output in the box.
 const LINE_MAX: usize = 200;
 
-/// How long after its start what a program left running may still end. Wine's loader exits with an
-/// error once it started a Windows program, and its services outlive one that failed.
+/// What a program left running may end this long after the start: Wine's loader exits with an error
+/// once it started its program, and Wine's services outlive one that failed.
 const LEFT: Duration = Duration::from_secs(20);
 
-/// How often what a program left running is looked at.
+/// Between two looks at what is left running.
 const LOOK: Duration = Duration::from_millis(500);
 
-/// How long the journal gets for a program's last lines.
+/// For the journal's answer.
 const READ_LIMIT: Duration = Duration::from_secs(2);
 
-/// The most bytes read of a program's last lines.
+/// Bytes of the journal's answer.
 const READ_MOST: u64 = 64 * 1024;
 
-/// What pkexec exits with once its password prompt is cancelled.
+/// pkexec's exit code once its password prompt is cancelled.
 const CANCELLED: i32 = 126;
 
-/// A start that says so when it fails.
 #[derive(Clone, Debug)]
 struct Watched {
     pid: u32,
-    /// The program's name for the box.
+    /// For the box.
     name: String,
-    /// The journal identifier its output goes under, which is its app id.
+    /// Its output's journal identifier, which is its app id.
     logs: Option<String>,
-    /// The cgroup of its app scope, which holds every process it started.
+    /// Its app scope's cgroup, which holds every process it started.
     scope: Option<PathBuf>,
     at: Instant,
     since: SystemTime,
-    /// The user's turn count at the start ([`Launch::turns`]).
+    /// The user's turn count at the start.
     turns: u64,
 }
 
 static WATCHED: Mutex<Vec<Watched>> = Mutex::new(Vec::new());
 
-/// Watches the start of child `pid` by `launch`, its output under `logs` in the journal. Runs
-/// before the child can be reaped.
+/// `logs` is the output's journal identifier. Call it before the child can be reaped.
 pub fn watch(pid: u32, launch: Option<&Launch>, logs: Option<&str>) {
     let Some((name, turns)) = launch.and_then(|l| Some((l.tells.clone()?, l.turns))) else {
         return;
@@ -71,8 +69,8 @@ pub fn watch(pid: u32, launch: Option<&Launch>, logs: Option<&str>) {
     });
 }
 
-/// Drops the watch on the start that process `pid`, which just mapped a window or a layer surface,
-/// comes from: the program showed itself, however it ends.
+/// Process `pid` mapped a window or a layer surface: the start it comes from showed itself, however
+/// it ends.
 pub fn showed(pid: i32) {
     if lock(&WATCHED).is_empty() {
         return;
@@ -84,8 +82,7 @@ pub fn showed(pid: i32) {
     });
 }
 
-/// Notes the scope of child `pid` while it can still be read: a child keeps its cgroup until it is
-/// reaped.
+/// A child keeps its cgroup until it is reaped, so its scope is noted here.
 pub fn before_reap(pid: i32) {
     if let Some(w) = (lock(&WATCHED).iter_mut()).find(|w| i32::try_from(w.pid) == Ok(pid)) {
         let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup"));
@@ -93,8 +90,7 @@ pub fn before_reap(pid: i32) {
     }
 }
 
-/// The directory of the app scope a `/proc/PID/cgroup` names; None for one that is gone or for a
-/// process with no scope of its own.
+/// None for a cgroup that is gone or no app scope.
 fn scope_of(cgroup: &str) -> Option<PathBuf> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::/"))?;
     let name = path.rsplit('/').next()?;
@@ -102,7 +98,7 @@ fn scope_of(cgroup: &str) -> Option<PathBuf> {
         .then(|| Path::new("/sys/fs/cgroup").join(path))
 }
 
-/// Takes the watched starts among `ended`, and of them those that failed by `now`.
+/// Takes the watched starts among `ended`; returns those that failed.
 fn failed(watched: &mut Vec<Watched>, ended: &[Ended], now: Instant) -> Vec<Watched> {
     let end = |w: &Watched| ended.iter().find(|e| e.pid == w.pid);
     let failed = (watched.iter())
@@ -117,7 +113,7 @@ fn failed(watched: &mut Vec<Watched>, ended: &[Ended], now: Instant) -> Vec<Watc
     failed
 }
 
-/// The shared library a program's output names as missing, by the dynamic loader or by an AppImage.
+/// As the dynamic loader or an AppImage words it.
 fn missing_library(line: &str) -> Option<&str> {
     let name = match line.split_once("error while loading shared libraries: ") {
         Some((_, rest)) => rest
@@ -131,7 +127,6 @@ fn missing_library(line: &str) -> Option<&str> {
     (name.starts_with("lib") && name.contains(".so")).then_some(name)
 }
 
-/// The box's text for program `name` that wrote `output` last.
 fn text(name: &str, output: &str) -> String {
     let shown = |line: &str| reprisefs::names::shown_line(line, LINE_MAX);
     if let Some(library) = output.lines().find_map(missing_library) {
@@ -147,18 +142,18 @@ fn text(name: &str, output: &str) -> String {
     }
 }
 
-/// The last lines `w` wrote to the journal; empty without a journal. Blocks.
+/// The last lines `w` wrote. Blocks.
 fn output_of(w: &Watched) -> String {
     let (Some(logs), true) = (&w.logs, crate::journal::on()) else {
         return String::new();
     };
-    // The journal takes a line in shortly after the program wrote it.
+    // A line reaches the journal shortly after it was written.
     std::thread::sleep(Duration::from_millis(200));
     let since = w.since.duration_since(UNIX_EPOCH).unwrap_or_default();
     // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
     let mut journal = std::process::Command::new("journalctl");
-    // The newest first, so a cut at `READ_MOST` drops the oldest.
+    // Newest first, so a cut at `READ_MOST` drops the oldest.
     journal
         .args(["--quiet", "--reverse", "--lines=40"])
         .args(reprisefs::journal::OUTPUT_ARGS)
@@ -176,7 +171,6 @@ fn output_of(w: &Watched) -> String {
 }
 
 impl State {
-    /// Says that a watched start among `ended` failed ([`State::start_failed`]).
     pub fn starts_ended(&mut self, ended: &[Ended]) {
         let failed = failed(&mut lock(&WATCHED), ended, Instant::now());
         for w in failed {
@@ -184,8 +178,8 @@ impl State {
         }
     }
 
-    /// Says that `w` failed once nothing it started runs, unless its program shows something (it may
-    /// have handed over to it) or such a box is up.
+    /// Tells once nothing `w` started runs, unless its program shows something, as one it handed
+    /// over to does, or such a box is up.
     fn start_failed(&mut self, w: Watched) {
         let left = (w.scope.as_deref()).map_or_else(Vec::new, crate::spawn::cgroup_tree_procs);
         if self.shows(&w, &left) {
@@ -220,8 +214,7 @@ impl State {
         });
     }
 
-    /// Whether a window of `w`'s program, or a window or layer surface of a process in `left`, is
-    /// open.
+    /// `left` are the processes it left running.
     fn shows(&self, w: &Watched, left: &[u32]) -> bool {
         let mut layers = (self.layers_shell.surfaces.iter()).filter(|l| l.mapped);
         if layers.any(|l| {
@@ -239,7 +232,7 @@ impl State {
         })
     }
 
-    /// The name of the program that starts `argv` as `app`: its entry's, else its file's.
+    /// The name of `app`'s entry, else the program's file name.
     pub(crate) fn start_name(
         &self,
         app: Option<&reprisefs::apps::AppId>,
@@ -281,7 +274,6 @@ mod tests {
         }
     }
 
-    /// Watches a start of `name` as process `pid` at turn count `turns`.
     fn start(pid: u32, name: &str, turns: u64) {
         let mut launch = Launch::bare(turns);
         launch.tells = Some(name.into());
@@ -391,7 +383,7 @@ mod tests {
         assert!(!h.state.dialog_has_keyboard());
         assert_eq!(h.state.focused, Some(editor.id));
 
-        // Over a box the user types in, it opens below that one.
+        // Below a box the user types in.
         h.state.close_all_dialogs();
         h.state.open_dialog(Dialog::error("Mine", "x".into()));
         let mine = h.state.active_dialog_id();

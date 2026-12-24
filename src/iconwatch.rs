@@ -1,6 +1,6 @@
 //! Keeps `State::icons` current: a thread warms the icon theme off the loop, then waits for a
-//! directory it reads to change, or, for a theme read without its roots under home, for the read
-//! of them to find the whole theme; the loop reloads the theme and redraws what shows icons.
+//! directory it reads to change, or for the read of the roots under home that the theme was read
+//! without; the loop then reloads the theme.
 use crate::compositor::State;
 use reprisefs::dirchange::{Stop, Woke};
 use reprisekit::icontheme::IconTheme;
@@ -18,7 +18,7 @@ pub struct IconWatch {
     stop: Option<Stop>,
 }
 
-/// Join the watch's channel to the loop and watch the theme. Runs once, after `State::new`.
+/// Runs once, after `State::new`.
 pub fn setup(state: &mut State) {
     let (tx, rx) = channel::channel::<Weak<IconTheme>>();
     let joined = state.handle.insert_source(rx, |ev, _, state| {
@@ -33,7 +33,6 @@ pub fn setup(state: &mut State) {
     watch(state);
 }
 
-/// Looks names up in `theme` from now on, redraws what shows icons and watches the new theme.
 pub fn apply(state: &mut State, theme: IconTheme) {
     state.icons.set_theme(theme);
     // Which icon name a desktop file wears depends on what the theme has.
@@ -45,7 +44,7 @@ pub fn apply(state: &mut State, theme: IconTheme) {
         state,
         crate::tray::TrayCommand::IconTheme(state.icons.theme()),
     );
-    // An install or removal can change which theme GTK and the Qt conf are told to draw with.
+    // An install can change which theme GTK and the Qt conf are told to draw with.
     if crate::toolkits::refresh(state) {
         crate::spawn::export_session_env(&state.env);
     }
@@ -59,8 +58,7 @@ pub fn apply(state: &mut State, theme: IconTheme) {
     watch(state);
 }
 
-/// Every open surface that drew a theme icon looks it up again and draws: a cold one shows its
-/// stand-in until it lands.
+/// A cold icon shows its stand-in until it lands.
 fn relook(state: &mut State) {
     state.redraw_taskbars();
     state.relook_menu_icons();
@@ -79,7 +77,7 @@ fn relook(state: &mut State) {
 }
 
 fn watch(state: &mut State) {
-    // The thread watching the theme before this one ends now.
+    // Ends the thread watching the theme before this one.
     state.icon_watch.stop = None;
     let Some(tx) = state.icon_watch.tx.clone() else {
         return;
@@ -111,8 +109,8 @@ fn watch(state: &mut State) {
     }
 }
 
-/// For a theme read without home's roots, the end of that read, which takes the whole theme
-/// once it found one.
+/// For a theme read without home's roots: the end of that read, with the whole theme once it found
+/// one.
 fn home_read(
     theme: &IconTheme,
 ) -> Option<(reprisefs::dirchange::Stopped, impl FnOnce() -> bool + use<>)> {
@@ -122,7 +120,7 @@ fn home_read(
     Some((ended, move || read.found()))
 }
 
-/// A directory of `watched` changed: read the theme again unless another replaced it since.
+/// Reads the theme again unless another replaced it since.
 fn changed(state: &mut State, watched: &Weak<IconTheme>) {
     let current = state.icons.theme();
     if !watched.upgrade().is_some_and(|t| Arc::ptr_eq(&t, &current)) {
@@ -138,8 +136,7 @@ mod tests {
     use crate::compositor::Host;
     use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
 
-    /// The session starts with the user's icon folder on a mount that stopped answering, and a
-    /// reload after a change on disk or a theme change in the settings waits for nothing.
+    /// At the session's start, after a change on disk and after a theme change in the settings.
     #[test]
     fn icon_theme_loads_never_wait_on_a_stopped_icon_folder() {
         if !in_child_with_mounts(

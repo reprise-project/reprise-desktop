@@ -1,8 +1,13 @@
-//! StickyKeys, SlowKeys and BounceKeys (`[accessibility]`): the filter every key passes before `keyroute`, so the aids reach clients and the compositor's binds alike.
+//! StickyKeys, SlowKeys and BounceKeys (`[accessibility]`): the filter every key passes before
+//! `keyroute`, so the aids reach clients and the compositor's binds alike.
 //!
-//! [`KeyFilter`] is the pure part. BounceKeys drops a press of the key last let go when it comes within the delay, before anything else sees it. SlowKeys holds a press back until it has been down for the delay; a key let go sooner never happens. StickyKeys turns a lone tap of Shift, Ctrl, Alt or Super into a latch the next key picks up (a second tap locks it, with `sticky_lock`). The shortcuts: Shift pressed five times and right Shift held eight seconds offer either aid or turn it off; left Alt+left Shift+Num Lock is MouseKeys' shortcut (MouseKeys itself is `mousekeys`), and Super+Alt+H High Contrast's (`highcontrast`).
+//! Order: BounceKeys drops a press before anything else sees it, SlowKeys holds one back until it
+//! has been down for the delay, StickyKeys turns a lone tap of a modifier into a latch the next key
+//! picks up. MouseKeys itself is `mousekeys`, High Contrast `highcontrast`; only their shortcuts
+//! are here.
 //!
-//! The host puts the latched and locked modifiers into the seat keyboard's xkb *latched* mask, so binds and the focused client (`wl_keyboard.modifiers`) see them (`State::sync_aids`).
+//! The host puts the latched and locked modifiers into the seat keyboard's xkb *latched* mask, so
+//! binds and the focused client see them (`State::sync_aids`).
 
 use std::time::Duration;
 
@@ -31,7 +36,6 @@ const SHIFT_GAP_MS: u64 = 1000;
 /// How long right Shift is held for the SlowKeys shortcut, in ms.
 const RIGHT_SHIFT_HOLD_MS: u64 = 8000;
 
-/// One of the aids with a shortcut.
 #[expect(clippy::enum_variant_names, reason = "the aids are named so")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aid {
@@ -58,7 +62,7 @@ impl Aid {
         }
     }
 
-    /// The argv that opens Settings with this aid's check box focused.
+    /// With this aid's check box focused.
     pub fn settings_argv(self) -> [&'static str; 5] {
         let page = match self {
             Aid::MouseKeys => "pointer-and-alerts",
@@ -81,7 +85,7 @@ impl Aid {
         }
     }
 
-    /// What the aid does; `paused` while MouseKeys waits for Num Lock.
+    /// `paused`: MouseKeys waits for Num Lock.
     fn what(self, paused: bool) -> String {
         let key = shown_chord;
         match self {
@@ -104,9 +108,8 @@ impl Aid {
     }
 }
 
-/// The balloon after `aid` was turned on or off: summary and body. `paused`: MouseKeys waits
-/// for Num Lock. `shortcuts`: the `[accessibility] shortcuts` switch, without which the body
-/// names no shortcut. `settings`: whether a click on the balloon can open Settings.
+/// Summary and body. `paused`: MouseKeys waits for Num Lock. Without `shortcuts` the body names no
+/// shortcut. `settings`: a click on the balloon can open Settings.
 fn switched_notice(
     aid: Aid,
     on: bool,
@@ -137,15 +140,14 @@ fn switched_notice(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
     pub code: u32,
-    /// The `MOD_*` bit of Shift, Ctrl, Alt or Super; None for any
-    /// other key.
+    /// The `MOD_*` bit of Shift, Ctrl, Alt or Super.
     pub modifier: Option<u32>,
     pub right_shift: bool,
-    /// The `MOD_*` bit of a left Shift or left Alt, which with Num Lock make the MouseKeys
-    /// shortcut; read at the key's first level when a `grp:` option made it a layout switch.
+    /// The `MOD_*` bit of a left Shift or left Alt, read at the key's first level when a `grp:`
+    /// option made it a layout switch.
     pub left: Option<u32>,
     pub num_lock: bool,
-    /// H with Super and Alt held and no other modifier: the High Contrast shortcut.
+    /// H with exactly Super and Alt held.
     pub high_contrast: bool,
     pub pressed: bool,
 }
@@ -153,68 +155,61 @@ pub struct Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Pass,
-    /// Nobody sees it, the keyboard's xkb state included.
+    /// The keyboard's xkb state skips it too.
     Swallow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// The shortcut of an aid that is off: ask whether to turn it on.
+    /// Ask whether to turn on this aid, which is off.
     Prompt(Aid),
-    /// The filter turned this aid off (its shortcut, or two keys at once).
+    /// By its shortcut, or by two keys at once.
     Off(Aid),
-    /// The High Contrast shortcut: ask whether to switch High Contrast.
+    /// Ask whether to switch it.
     HighContrast,
 }
 
-/// What the host does besides the verdict.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Effects {
-    /// Presses SlowKeys accepts now, in order: each is delivered as a
-    /// fresh press and comes back through [`KeyFilter::key`].
+    /// Presses SlowKeys accepts now, in order; each comes back through [`KeyFilter::key`].
     pub accept: Vec<u32>,
     pub notice: Option<Notice>,
     pub mods_changed: bool,
-    /// The key finished the MouseKeys or High Contrast shortcut: the modifiers held for it make
-    /// no chord of their own.
+    /// The modifiers held for the MouseKeys or High Contrast shortcut make no chord of their own.
     pub chord_taken: bool,
 }
 
-/// The filter's state; it keeps its own copy of the settings, since it
-/// turns aids off itself.
+/// It keeps its own copy of the settings, since it turns aids off itself.
 #[derive(Debug, Default)]
 pub struct KeyFilter {
     cfg: AccessibilityConfig,
     down: Vec<u32>,
     shift_run: (u32, u64),
-    /// Right Shift went down alone at this time and is still down.
+    /// Went down alone and is still down.
     right_shift_since: Option<u64>,
-    /// Left Shift and left Alt keys down: (keycode, `MOD_*` bit).
+    /// Left Shift and left Alt: (keycode, `MOD_*` bit).
     left_down: Vec<(u32, u32)>,
-    /// The Num Lock or H that made the MouseKeys or High Contrast shortcut, whose release is
-    /// swallowed with it.
+    /// The Num Lock or H of a shortcut, whose release is swallowed too.
     eaten: Option<u32>,
-    /// SlowKeys: presses waiting out the delay, with when they went down.
-    /// A release of one of these is swallowed with it, SlowKeys on or not.
+    /// SlowKeys: presses waiting out the delay, with when they went down. A release of one is
+    /// swallowed with it, SlowKeys on or not.
     pending: Vec<(u32, u64)>,
     delivering: Vec<u32>,
-    /// BounceKeys: the key last let go and when, and the presses it dropped, whose releases are
-    /// swallowed with them.
+    /// BounceKeys: the key last let go and when, and the dropped presses, whose releases are
+    /// swallowed too.
     last_up: Option<(u32, u64)>,
     bounced: Vec<u32>,
     /// StickyKeys: `MOD_*` bits held for the next key, and locked.
     latched: u32,
     locked: u32,
-    /// Modifier keys down that StickyKeys saw go down: (keycode, bit).
+    /// That StickyKeys saw go down: (keycode, `MOD_*` bit).
     held: Vec<(u32, u32)>,
-    /// A key went down while a modifier key was held, so letting go of
-    /// it latches nothing.
+    /// A key went down while a modifier was held, so letting go of it latches nothing.
     used: bool,
 }
 
 impl KeyFilter {
-    /// Take new settings; an aid that went off forgets its state. Returns
-    /// whether the latched or locked modifiers changed.
+    /// An aid that went off forgets its state. True when the latched or locked modifiers changed.
     pub fn configure(&mut self, cfg: &AccessibilityConfig) -> bool {
         self.cfg = cfg.clone();
         if !cfg.slow_keys {
@@ -276,8 +271,8 @@ impl KeyFilter {
         (Verdict::Pass, fx)
     }
 
-    /// A pointer button went down: it takes the latched modifiers with
-    /// it, as a key would. Returns whether that changed anything.
+    /// A pointer press takes the latched modifiers, as a key would. True when that changed
+    /// anything.
     pub fn button(&mut self) -> bool {
         let had = self.latched != 0;
         self.latched = 0;
@@ -321,7 +316,6 @@ impl KeyFilter {
         fx
     }
 
-    /// Whether SlowKeys holds a press of `code` back.
     fn waits(&self, code: u32) -> bool {
         self.pending.iter().any(|p| p.0 == code)
     }
@@ -330,8 +324,7 @@ impl KeyFilter {
         self.cfg.slow_keys_delay as u64
     }
 
-    /// BounceKeys: whether `k` is a press of the key last let go, within the delay of its
-    /// release and with no other key pressed since, or the release of such a press.
+    /// Also true for the release of a dropped press.
     fn bounce(&mut self, k: Key, now: u64) -> bool {
         if !k.pressed {
             let dropped = self.bounced.iter().position(|&c| c == k.code);
@@ -361,9 +354,8 @@ impl KeyFilter {
         }
     }
 
-    /// The shortcuts watch the keys as they are pressed, before SlowKeys.
-    /// True: the key made the MouseKeys or High Contrast shortcut (or is the release of the one
-    /// that did) and is swallowed, so Num Lock stays as it was and no program types the H.
+    /// Runs before SlowKeys. True when the key made a shortcut (or is the release of the one that
+    /// did) and is swallowed, so Num Lock stays as it was and no program types the H.
     fn shortcuts(&mut self, k: Key, now: u64, fx: &mut Effects) -> bool {
         if !k.pressed {
             self.down.retain(|&c| c != k.code);
@@ -416,8 +408,8 @@ impl KeyFilter {
         false
     }
 
-    /// Key `code` finished a shortcut and is swallowed: StickyKeys counts the modifiers held for
-    /// it as used and drops the latched ones, as for any other key.
+    /// StickyKeys counts the held modifiers as used and drops the latched ones, as for any other
+    /// key.
     fn chord_taken(&mut self, code: u32, now: u64, fx: &mut Effects) {
         self.shift_run = (0, now);
         self.eaten = Some(code);
@@ -434,8 +426,7 @@ impl KeyFilter {
         }
     }
 
-    /// Whether Num Lock (`num_lock`) going down now makes the MouseKeys
-    /// shortcut: left Alt and left Shift are down and nothing else.
+    /// Left Alt and left Shift are down and nothing else.
     fn mouse_chord(&self, num_lock: u32) -> bool {
         let held = |bit| self.left_down.iter().any(|l| l.1 == bit);
         held(MOD_ALT)
@@ -473,14 +464,12 @@ impl KeyFilter {
                 self.cfg.slow_keys = false;
                 self.delivering.clear();
             }
-            // `mousekeys` lets go of its held button once the config says
-            // it is off.
+            // `mousekeys` lets go of its held button once the config says it is off.
             Aid::MouseKeys => self.cfg.mouse_keys = false,
         }
     }
 
-    /// Forget every key it believes is down or waiting, and StickyKeys' modifiers, keeping the
-    /// settings. Returns whether the latched or locked modifiers changed.
+    /// Keeps the settings. True when the latched or locked modifiers changed.
     pub fn reset(&mut self) -> bool {
         let had = self.latched | self.locked != 0;
         let cfg = std::mem::take(&mut self.cfg);
@@ -550,24 +539,21 @@ impl KeyFilter {
     }
 }
 
-/// The filter as the session runs it: the model, its timer, and the xkb
-/// latched bits last put on the seat keyboard for it.
+/// `applied` holds the xkb latched bits last put on the seat keyboard for the filter.
 #[derive(Debug, Default)]
 pub struct KeyAids {
     pub filter: KeyFilter,
     timer: Option<RegistrationToken>,
     applied: u32,
-    /// The latched or locked modifiers changed on a key that is still
-    /// being routed: `aids_after_key` hands them over once it has been.
+    /// The modifiers changed on a key still being routed; `aids_after_key` hands them over once it
+    /// has been.
     resync: bool,
-    /// A shortcut's prompt, asked by `aids_after_key` so the key that
-    /// asked for it does not land in it.
+    /// Asked by `aids_after_key`, so the key that made the shortcut does not land in the prompt.
     prompt: Option<Notice>,
-    /// Where each key SlowKeys holds came from, so its accepted press comes back under that
-    /// source and app's session.
+    /// Where each key SlowKeys holds came from; its accepted press comes back under that source.
     held_from: Vec<(u32, InputSource, Option<AppSession>)>,
-    /// A modifier key that went down as something else (a `grp:` option's layout switch), and
-    /// the layout before it: a shortcut taken while it is down puts that layout back.
+    /// A modifier key that went down as a layout switch (a `grp:` option), and the layout before
+    /// it, which a shortcut taken while it is down puts back.
     switched: Option<(u32, u32)>,
 }
 
@@ -576,8 +562,7 @@ impl State {
         Duration::from(self.clock.now()).as_millis() as u64
     }
 
-    /// The config changed (or the session starts): follow
-    /// `[accessibility]`.
+    /// Also runs as the session starts.
     pub fn aids_configured(&mut self) {
         let cfg = self.config.accessibility.clone();
         let aids = &mut self.key_input.aids;
@@ -590,9 +575,8 @@ impl State {
         }
     }
 
-    /// Run key `code` (decoded as `k`) through the filter. False means it
-    /// is swallowed: the caller routes nothing and the keyboard's xkb
-    /// state skips it too. True: route it, then call `aids_after_key`.
+    /// `k` is the key decoded. False means it is swallowed: the keyboard's xkb state must skip it
+    /// too. After true, route it, then call `aids_after_key`.
     pub fn aids_key(&mut self, code: u32, k: &KeyPress) -> bool {
         let modifier = k.syms.iter().find_map(|&s| modifier_key(s));
         let group_switch = k
@@ -648,15 +632,13 @@ impl State {
         self.aids_effects(fx);
         self.arm_aids();
         if verdict == Verdict::Swallow {
-            // Nothing is routed, so there is no after.
+            // Nothing is routed.
             self.aids_after_key();
             return false;
         }
         true
     }
 
-    /// A key went through its route: hand over the modifiers it latched
-    /// or used up, and ask what its shortcut asks.
     pub fn aids_after_key(&mut self) {
         if std::mem::take(&mut self.key_input.aids.resync) {
             self.sync_aids();
@@ -678,8 +660,8 @@ impl State {
         }
     }
 
-    /// The modifier key `code` is at its first level, for a key the keys held made a layout
-    /// switch: with a `grp:` option the second of left Alt and left Shift is one.
+    /// For a key the held ones made a layout switch: with a `grp:` option the second of left Alt
+    /// and left Shift is one.
     fn first_level_modifier(&mut self, code: u32) -> Option<(u32, u32)> {
         let keyboard = self.seat.get_keyboard()?;
         keyboard.with_xkb_state(self, |ctx| {
@@ -694,8 +676,7 @@ impl State {
         })
     }
 
-    /// Lock mode, the session leaving the seat or the lock screen begins: the aids forget every key
-    /// they hold and what StickyKeys latched and locked, on the seat's keyboard too. Clients hear
+    /// For lock mode, the session leaving the seat and the start of the lock screen. Clients hear
     /// no release from this; the seat sends its own.
     pub fn aids_reset(&mut self) {
         let aids = &mut self.key_input.aids;
@@ -708,7 +689,6 @@ impl State {
         self.arm_aids();
     }
 
-    /// A pointer press was delivered: it used up the latch.
     pub fn aids_button(&mut self) {
         if self.key_input.aids.filter.button() {
             self.sync_aids();
@@ -716,9 +696,7 @@ impl State {
         }
     }
 
-    /// Put the filter's modifiers in the seat keyboard's latched mask,
-    /// next to whatever xkb latched itself, and tell the focused client.
-    /// Returns whether that changed the keyboard.
+    /// Keeps what xkb latched itself. True when the keyboard's mask changed.
     pub fn sync_aids(&mut self) -> bool {
         let f = &self.key_input.aids.filter;
         let bits = f.latched() | f.locked();
@@ -773,8 +751,7 @@ impl State {
                 InputSource::Other => InputSource::Physical,
                 s => s,
             };
-            // The press comes back through the key handler; its release
-            // comes from the keyboard as usual.
+            // Its release comes from the keyboard as usual.
             self.with_session(source, session, |s| {
                 s.handle_key(Keycode::new(code), true, InputTime::now())
             });
@@ -793,7 +770,7 @@ impl State {
         }
     }
 
-    /// Tell the user `aid` was turned on or off; a click opens its settings where programs may start.
+    /// A click opens its settings where programs may start.
     pub fn aid_switched(&mut self, aid: Aid, on: bool) {
         let settings = !self.env.refuses_programs;
         let shortcuts = self.config.accessibility.shortcuts;
@@ -814,14 +791,13 @@ impl State {
         }
     }
 
-    /// Turn `aid` on or off: live at once, and in config.toml.
+    /// Live at once, and in config.toml.
     pub fn set_aid(&mut self, aid: Aid, on: bool) {
         self.store_aid(aid, on);
         self.aids_configured();
         self.mousekeys_configured();
     }
 
-    /// Write `aid`'s switch into the live config and the file.
     fn store_aid(&mut self, aid: Aid, on: bool) {
         let a = &mut self.config.accessibility;
         match aid {
@@ -843,7 +819,6 @@ fn xkb_mask(indexes: &[u32], bits: u32) -> u32 {
         .fold(0, |m, (_, &idx)| m | 1 << idx)
 }
 
-/// Whether the tray shows the StickyKeys cell: while StickyKeys is on.
 pub fn shown(aids: &KeyAids) -> bool {
     aids.filter.config().sticky_keys
 }
@@ -870,14 +845,11 @@ pub fn tip(aids: &KeyAids) -> String {
     tip
 }
 
-/// Whether the tray shows the key delay cell: while SlowKeys or BounceKeys is on.
 pub fn delay_shown(aids: &KeyAids) -> bool {
     let c = aids.filter.config();
     c.slow_keys || c.bounce_keys
 }
 
-/// The key delay cell's tooltip: each aid that is on with its delay, then SlowKeys' shortcut
-/// while `[accessibility] shortcuts` is on.
 pub fn delay_tip(aids: &KeyAids) -> String {
     let c = aids.filter.config();
     // Whole tenths, cut as the Text and Keys page cuts them.
@@ -899,8 +871,6 @@ pub fn delay_tip(aids: &KeyAids) -> String {
     lines.join("\n")
 }
 
-/// What a click on the key delay cell runs: Settings on SlowKeys' check box, or BounceKeys'
-/// while only BounceKeys is on.
 pub fn delay_settings_argv(aids: &KeyAids) -> [&'static str; 5] {
     let mut argv = Aid::SlowKeys.settings_argv();
     if !aids.filter.config().slow_keys {
@@ -984,7 +954,6 @@ mod tests {
         let fx = f.key(key(LSHIFT, false), 50).1;
         assert!(fx.mods_changed);
         assert_eq!(f.latched(), MOD_SHIFT);
-        // The next key goes through with Shift and takes the latch.
         let (v, fx) = f.key(key(A, true), 100);
         assert_eq!(v, Verdict::Pass);
         assert!(fx.mods_changed);
@@ -1096,7 +1065,6 @@ mod tests {
         assert_eq!(f.key(key(B, true), 1000).0, Verdict::Swallow);
         assert!(f.tick(1499).accept.is_empty());
         assert_eq!(f.tick(1500).accept, vec![B]);
-        // The accepted press comes back in and goes through.
         assert_eq!(f.key(key(B, true), 1500).0, Verdict::Pass);
         assert_eq!(f.key(key(B, false), 1800).0, Verdict::Pass);
     }
@@ -1115,7 +1083,6 @@ mod tests {
         f.key(key(CTRL, true), 300);
         assert_eq!(f.key(key(CTRL, false), 400).0, Verdict::Pass);
         assert_eq!(f.latched(), MOD_CTRL);
-        // A rejected tap of Shift neither latches nor takes the Ctrl latch.
         f.key(key(LSHIFT, true), 500);
         f.key(key(LSHIFT, false), 600);
         assert_eq!(f.latched(), MOD_CTRL);
@@ -1279,7 +1246,6 @@ mod tests {
         tap(&mut f, A, 700);
         assert!(run(&mut f, 800).is_empty(), "a restarted the count");
         assert_eq!(tap(&mut f, LSHIFT, 2500), None, "over a second since");
-        // Shift tapped under a held key is not the shortcut.
         let mut f = KeyFilter::default();
         f.configure(&AccessibilityConfig::default());
         f.key(key(A, true), 0);
@@ -1295,7 +1261,6 @@ mod tests {
         assert_eq!(f.tick(8999).notice, None);
         assert_eq!(f.tick(9000).notice, Some(Notice::Prompt(Aid::SlowKeys)));
         assert_eq!(f.deadline(), None, "once per hold");
-        // Let go early, or with another key down: nothing.
         f.key(key(RSHIFT, false), 9500);
         f.key(key(RSHIFT, true), 10_000);
         f.key(key(RSHIFT, false), 12_000);
@@ -1420,8 +1385,6 @@ mod tests {
         f.key(key(RSHIFT, true), 1000);
         assert_eq!(f.deadline(), None);
         assert_eq!(f.tick(20_000).notice, None);
-        // Nor does left Alt+left Shift+Num Lock, which then toggles Num
-        // Lock as usual.
         f.key(key(ALT, true), 2000);
         f.key(key(LSHIFT, true), 2010);
         let (v, fx) = f.key(key(NUMLOCK, true), 2020);
@@ -1439,13 +1402,11 @@ mod tests {
         assert_eq!(f.key(key(NUMLOCK, false), 60).0, Verdict::Swallow);
         f.key(key(LSHIFT, false), 70);
         f.key(key(ALT, false), 80);
-        // A Num Lock on its own is just Num Lock.
         assert_eq!(
             f.key(key(NUMLOCK, true), 200),
             (Verdict::Pass, Effects::default())
         );
         f.key(key(NUMLOCK, false), 250);
-        // Right Shift, or another key held as well, is not the shortcut.
         f.key(key(ALT, true), 300);
         f.key(key(RSHIFT, true), 310);
         assert_eq!(f.key(key(NUMLOCK, true), 320).1.notice, None);
@@ -1712,7 +1673,7 @@ mod tests {
         assert_eq!((summary.as_str(), off.as_str()), ("StickyKeys is off", ""));
     }
 
-    /// A state on `host` that heard the StickyKeys shortcut and records what it starts.
+    /// Records what it starts.
     fn asked_for_sticky_keys(host: crate::compositor::Host) -> crate::harness::Harness {
         let mut h = crate::harness::Harness::with_host(Default::default(), host);
         h.output("TEST-1", 1024, 768);

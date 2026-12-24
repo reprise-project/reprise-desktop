@@ -1,5 +1,4 @@
-//! The 3D switcher (the `flip` bind, Super+Tab) on the scene: `reprisekit::controls::flip` lays the stack out, `reprisefx::flip`
-//! draws each card. It lists what Alt+Tab lists plus the desktop, and shows only once the bind is held `OPEN_DELAY_MS`.
+//! The 3D switcher (the `flip` bind, Super+Tab). It lists what Alt+Tab lists plus the desktop.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -37,82 +36,66 @@ use crate::{
 const DIM: f32 = 0.5;
 
 const OPEN_DELAY_MS: u64 = 190;
-/// Milliseconds the cards take to fly out of the desktop into the stack,
-/// eased out, as the dim fades in evenly.
 const OPEN_MS: u32 = 250;
 const CLOSE_MS: u32 = 250;
 const ROLL_MS: u32 = 150;
 const QUEUE_MS: u32 = 200;
 const PICK_MS: u32 = 350;
 
-/// A 3D switcher: open (`SwitcherView::stack`), or flying back after a
-/// commit or cancel (`SwitcherView::leaving`). The entries, the selected
-/// one in front, the bind's modifier mask (releasing it commits) and the
-/// stack's scene tree.
+/// Open (`SwitcherView::stack`), or flying back after a commit or cancel (`SwitcherView::leaving`).
 pub struct Stack {
     pub entries: Vec<Entry>,
     pub selected: usize,
     pub mods: u32,
     pub output: Output,
     pub area: Rect,
-    /// Every output's box as the stack opened: the windows are hidden and
-    /// dimmed on all of them, as the stack holds the windows of all.
+    /// Every output is dimmed: the stack holds the windows of all.
     screens: Vec<Rect>,
-    /// The bounding box of `screens`, which the cards' node covers: a card
-    /// flies between the stack and where its window lies on any output.
-    /// Cards and `flats` are laid out from its corner.
+    /// The bounding box of `screens`. Cards and `flats` are laid out from its corner.
     whole: Rect,
-    /// In `layers.overlay` at the output's corner, tagged
-    /// `SceneOwner::Switcher`: the dims, one per screen, which take the
-    /// pointer everywhere while the stack is open, then the cards' node.
+    /// The dims, one per screen, which take the pointer everywhere while the stack is open, then
+    /// the cards' node.
     tree: TreeId,
     dims: Vec<RectId>,
-    /// By entry: the card's size, logical (a window's frame, a dialog,
-    /// the output for the desktop).
+    /// By entry: the card's size, logical.
     sizes: Vec<(i32, i32)>,
-    /// By entry: where it lies on the desktop, in the output's own
-    /// coordinates; None for one not there (minimized, the desktop).
+    /// By entry: where it lies on the desktop, from `whole`'s corner; None when minimized, and for
+    /// the desktop.
     flats: Vec<Option<Rect>>,
-    /// The entry on top of the desktop: the focused one as the stack
-    /// opens, the picked one as it closes.
+    /// The entry drawn on top when the cards lie on the desktop.
     top: usize,
     pics: Vec<Pic>,
-    /// The scroll position: the entry at the front. Its target runs on
-    /// past either end, so a step always rolls its own way.
+    /// The entry at the front. Its target runs on past either end, so a step always rolls its own
+    /// way.
     roll: Tween,
     out: Tween,
     shade: Tween,
     reveal: Option<RegistrationToken>,
     pick: bool,
-    /// The drawn cards, back to front, laid out in the output's own
-    /// coordinates, where they are drawn now.
+    /// The drawn cards, back to front, from `whole`'s corner.
     pub cards: Vec<Card>,
     draws: Rc<RefCell<Vec<Draw>>>,
     hidden: Vec<TreeId>,
     stepping: bool,
     wheel: reprisekit::pointer::WheelCarry,
-    /// When the desktop's live picture last drew, and the timer that asks
-    /// for the frame that draws it again, `[previews] fps` on.
+    /// When the desktop's live picture last drew, and the timer for its next draw.
     desk_drawn: Option<Instant>,
     desk_timer: Option<RegistrationToken>,
 }
 
-/// One entry's picture: the card's element Id, kept for the stack's life,
-/// and the texture it draws.
+/// `card` is kept for the stack's life, as it is the element Id.
 struct Pic {
     card: Rc<reprisefx::FlipCard>,
     slot: TextureSlot,
     thumb: Option<ThumbId>,
-    /// `thumb`'s size, device pixels.
+    /// Device pixels, for `thumb`.
     px: (i32, i32),
     still: bool,
-    /// The desktop's live picture while its card is drawn; `slot` shows
-    /// its texture.
+    /// The desktop's live picture while its card is drawn.
     desk: Option<Target>,
 }
 
 impl Stack {
-    /// `area` in the cards' coordinates, from `whole`'s corner.
     fn local(&self) -> Rect {
         let (a, w) = (self.area, self.whole);
         Rect::new(a.x - w.x, a.y - w.y, a.width, a.height)
@@ -122,8 +105,8 @@ impl Stack {
         self.reveal.is_none()
     }
 
-    /// The size of entry `k`'s picture against what it shows: 1 for a card that flies to or from
-    /// the desktop, else the most the stack draws it at.
+    /// A card that flies to or from the desktop needs its full size, any other the most the stack
+    /// draws it at.
     fn picture_scale(&self, k: usize) -> f64 {
         match self.flats[k] {
             Some(_) => 1.0,
@@ -149,8 +132,7 @@ impl Pic {
     }
 }
 
-/// One drawn card: its element Id and picture, and its map from the
-/// picture (logical, `size`) to the output.
+/// `to_screen` maps the picture (logical, `size`) to the output.
 struct Draw {
     card: Rc<reprisefx::FlipCard>,
     slot: TextureSlot,
@@ -159,8 +141,6 @@ struct Draw {
     alpha: f32,
 }
 
-/// Every drawn card on the scene: covering every output (`Stack::whole`),
-/// taking no pointer (the dims under it do).
 struct CardsNode {
     ctx: Rc<GlassCtx>,
     draws: Rc<RefCell<Vec<Draw>>>,
@@ -172,7 +152,6 @@ impl CustomNode<GlesRenderer> for CardsNode {
         self.extent
     }
 
-    /// Cards draw only their own pictures.
     fn reads_beneath(&self, _scale: f64) -> Option<Vec<Rectangle<i32, Logical>>> {
         Some(Vec::new())
     }
@@ -210,15 +189,11 @@ impl CustomNode<GlesRenderer> for CardsNode {
 }
 
 impl State {
-    /// Whether the `flip` bind opens the 3D switcher: `[switcher] flip`
-    /// under Glass. Otherwise it opens the Alt+Tab panel.
     pub fn flip_wanted(&self) -> bool {
         self.config.switcher.flip
             && self.config.interface == reprisekit::interface::Interface::Glass
     }
 
-    /// Whether `w` draws as a card (inactive, no shadow): a stack is up or
-    /// flying back, which hides the windows of every output.
     pub(crate) fn carded(&self, w: WindowId) -> bool {
         self.switcher.cards && self.win(w).is_some()
     }
@@ -231,11 +206,8 @@ impl State {
         entries
     }
 
-    /// Open the 3D switcher on the keys' output ([`State::input_output`]), on its front
-    /// entry; no-op with no window or dialog. It takes the keys and pointer
-    /// now and shows after `OPEN_DELAY_MS` (`flip_reveal`); releasing `mods`
-    /// commits, or before it shows, closes it unseen. A stack still flying
-    /// back ends first.
+    /// Takes the keys and pointer now and shows after `OPEN_DELAY_MS`; releasing `mods` before that
+    /// closes it unseen.
     pub fn open_flip(&mut self, mods: u32) {
         let entries = self.flip_entries();
         if entries.iter().all(|&e| e == Entry::Desktop) {
@@ -247,8 +219,7 @@ impl State {
         if let Some(st) = self.switcher.leaving.take() {
             self.destroy_flip(st);
         }
-        // The stack takes over: a drag or held button under way ends
-        // without its release.
+        // A drag or held button under way ends without its release.
         self.cancel_interaction();
         let area = self.layout_box(Some(&output));
         let screens = self.output_boxes();
@@ -333,9 +304,6 @@ impl State {
         self.repoint(p, InputTime::now());
     }
 
-    /// The bind is still held `OPEN_DELAY_MS` on: show the stack. The
-    /// windows go off and their frames draw as cards show them, and the
-    /// cards fly out as the dim fades in.
     fn flip_reveal(&mut self) {
         let Some(st) = self.switcher.stack.as_mut() else {
             return;
@@ -374,15 +342,13 @@ impl State {
         self.overview_drop_held();
     }
 
-    /// Every output's box, in the scene's order.
     fn output_boxes(&self) -> Vec<Rect> {
         (self.scene.outputs().iter())
             .map(|o| self.layout_box(Some(o)))
             .collect()
     }
 
-    /// Turn the windows off on every output, all inside `whole`: their
-    /// layers, and every dialog's tree, which it returns.
+    /// Returns the dialogs' trees, which [`Self::show_after_flip`] shows again.
     fn hide_for_flip(&mut self, whole: Rect) -> Vec<TreeId> {
         let area = Some(logical(whole));
         for layer in self.flip_layers() {
@@ -410,8 +376,6 @@ impl State {
         self.redraw_all();
     }
 
-    /// A dialog shown while the stack is up or flying back stays under
-    /// it: its tree goes off the stack's output until the cards land.
     pub(crate) fn flip_hide_dialog(&mut self, tree: TreeId) {
         let sw = &mut self.switcher;
         let open = sw.stack.as_mut().filter(|st| st.revealed());
@@ -423,9 +387,7 @@ impl State {
         self.scene.set_hidden_in(tree, area);
     }
 
-    /// Where each of `entries` lies on the desktop, relative to `area`'s corner: a
-    /// shown window's frame, a dialog; None for a minimized window and the
-    /// desktop.
+    /// From `area`'s corner; None for a minimized window and the desktop.
     fn flip_flats(&self, entries: &[Entry], area: Rect) -> Vec<Option<Rect>> {
         let local = |r: Rect| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height);
         (entries.iter())
@@ -442,8 +404,7 @@ impl State {
             .collect()
     }
 
-    /// The size `e`'s card pictures, logical: the window's frame, the
-    /// dialog, or `area` for the desktop; at least 1x1.
+    /// Logical, at least 1x1.
     fn entry_size(&self, e: Entry, area: Rect) -> (i32, i32) {
         let (w, h) = match e {
             Entry::Window(w) => self
@@ -457,9 +418,7 @@ impl State {
         (w.max(1), h.max(1))
     }
 
-    /// Step the stack's selection, wrapping; `backwards` takes the previous
-    /// entry. The stack rolls from where it is drawn, after the steps still
-    /// rolling; before it shows, it stands there at once.
+    /// Rolls after the steps still rolling; before the stack shows, it stands there at once.
     pub fn flip_step(&mut self, backwards: bool) {
         let Some(st) = self.switcher.stack.as_mut().filter(|st| !st.pick) else {
             return;
@@ -479,7 +438,7 @@ impl State {
         self.flip_moved();
     }
 
-    /// Entry `k` rolls to the front as that many steps would, committing nothing.
+    /// Rolls as that many steps would, committing nothing.
     pub fn flip_select(&mut self, k: usize) {
         let Some(st) = self.switcher.stack.as_mut().filter(|st| !st.pick) else {
             return;
@@ -507,9 +466,8 @@ impl State {
         self.flip_moved();
     }
 
-    /// A click on entry `k`'s card: the front one commits at once; a
-    /// card further back rolls to the front over `PICK_MS` and commits
-    /// there (`flip_frame`).
+    /// The front card commits at once; one further back rolls to the front first and commits in
+    /// [`Self::flip_frame`].
     pub fn flip_pick(&mut self, k: usize) {
         let Some(st) = self.switcher.stack.as_mut() else {
             return;
@@ -531,8 +489,7 @@ impl State {
         self.flip_moved();
     }
 
-    /// The wheel over the open stack: each notch up brings the entry
-    /// before to the front, each one down the next.
+    /// A notch up brings the entry before to the front.
     pub fn flip_wheel(&mut self, discrete: i32, continuous: f64) {
         let Some(st) = self.switcher.stack.as_mut() else {
             return;
@@ -550,9 +507,7 @@ impl State {
         inside.then(|| flip::hit(&st.cards, x, y)).flatten()
     }
 
-    /// The open stack's selection or list changed, or it began to move:
-    /// draw it where it is now, and ask its output for the frames that
-    /// move it on.
+    /// After a change of the open stack: draws it now and asks for the frames that move it on.
     pub(crate) fn flip_moved(&mut self) {
         let Some(output) = self.switcher.stack.as_ref().map(|st| st.output.clone()) else {
             return;
@@ -562,10 +517,8 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// `output` is about to render a frame: put the open or leaving
-    /// stack on it where it is due now and ask for the next frame while it
-    /// moves. A leaving stack that has landed goes, and the windows show
-    /// again in this frame, under where its cards were.
+    /// Before `output` renders. A leaving stack that has landed goes here, so the windows show
+    /// again in this very frame.
     pub fn flip_frame(&mut self, output: &Output) {
         let now = Instant::now();
         for leaving in [false, true] {
@@ -604,9 +557,6 @@ impl State {
         }
     }
 
-    /// Lay the open stack, or the leaving one, out for `now` and update
-    /// its node and the dims: the drawn entries get their pictures, the
-    /// rest drop their live ones.
     fn flip_draw(&mut self, leaving: bool, now: Instant) {
         let sw = &mut self.switcher;
         let Some(st) = (if leaving {
@@ -672,10 +622,8 @@ impl State {
         st.cards = cards;
     }
 
-    /// Give entry `k` (`e`) its picture at `px` device pixels when its
-    /// card is `drawn`, or take a live one down when not: a window or
-    /// the desktop live, a dialog as a still made once. A window's is made
-    /// again when `px` grew past it (a minimized one that is to land).
+    /// Takes a live picture down when the card is not `drawn`. `px` is device pixels; a window's
+    /// picture is made again when `px` grew past it.
     fn place_flip_picture(
         &mut self,
         leaving: bool,
@@ -760,8 +708,6 @@ impl State {
         Some(texture)
     }
 
-    /// What the desktop's picture covers for the open stack, or the
-    /// leaving one: the output's layout box, and the scale it draws at.
     fn flip_desktop_view(&self, leaving: bool) -> Option<(Rect, f64)> {
         let sw = &self.switcher;
         let st = if leaving { &sw.leaving } else { &sw.stack };
@@ -771,10 +717,7 @@ impl State {
         Some((st.area, scale * st.picture_scale(k)))
     }
 
-    /// A frame of the stack's output: the desktop's live picture of the
-    /// open stack, or the leaving one, draws now when its last draw is
-    /// `[previews] fps` behind, else a timer draws it then and asks for a
-    /// frame if the desktop changed meanwhile.
+    /// Draws when the last draw is `[previews] fps` behind, else a timer does.
     fn flip_desktop_tick(&mut self, leaving: bool) {
         let period = self.preview_period();
         let now = Instant::now();
@@ -831,10 +774,8 @@ impl State {
         }
     }
 
-    /// Bring the desktop's live picture of the open stack, or the leaving
-    /// one, up to date, while its card is drawn: draw what changed in the
-    /// background layer since its last draw, and its mipmaps after. Whether
-    /// anything changed.
+    /// Draws what changed in the background layer since the last draw. Returns whether anything
+    /// did.
     fn flip_desktop_draw(&mut self, leaving: bool) -> bool {
         let sw = &self.switcher;
         let st = if leaving { &sw.leaving } else { &sw.stack };
@@ -886,9 +827,7 @@ impl State {
         st.as_mut()?.pics.get_mut(k)
     }
 
-    /// Close the open stack: its cards fly back to the desktop as the dims
-    /// fades. `picked` is the entry a commit switched to, which lands on top;
-    /// None for a cancel.
+    /// `picked`: the entry a commit switched to, which lands on top; None for a cancel.
     pub(crate) fn flip_leave(&mut self, mut st: Stack, picked: Option<usize>) {
         st.sizes = (st.entries.iter())
             .map(|&e| self.entry_size(e, st.area))
@@ -911,8 +850,7 @@ impl State {
         for &dim in &st.dims {
             self.scene.set_input(dim, Input::Passthrough);
         }
-        // The one it replaces goes with this one in place, so the frames
-        // stay drawn for the cards.
+        // After `leaving` holds the new one, so the frames stay drawn for the cards.
         if let Some(old) = self.switcher.leaving.replace(st) {
             self.destroy_flip(old);
         }
@@ -920,11 +858,8 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Take a stack down at once: its timer, its tree, and show the
-    /// windows again; with no other stack left, the frames draw for the
-    /// desktop again. The pointer finds what lies under it before the live
-    /// pictures go, so a task button it rests on keeps the windows they
-    /// show awake for its panel (`taskpreview::hover`).
+    /// The pointer finds what lies under it before the live pictures go, so a task button it rests
+    /// on keeps its windows awake for the panel.
     pub(crate) fn destroy_flip(&mut self, st: Stack) {
         for t in [st.reveal, st.desk_timer].into_iter().flatten() {
             self.handle.remove(t);
@@ -949,9 +884,7 @@ impl State {
         }
     }
 
-    /// Drop `entry` from the open stack and the leaving one
-    /// (`switcher_forget`): its card goes and the cards behind it move up
-    /// into its place. False when it was not one of the open stack's.
+    /// False when `entry` was not one of the open stack's.
     pub(crate) fn flip_forget(&mut self, entry: Entry) -> bool {
         let now = Instant::now();
         let roll_ms = self.config.effects.motion_ms(ROLL_MS);
@@ -975,8 +908,7 @@ impl State {
         true
     }
 
-    /// Whether the open or leaving stack's output went, or any output came, went or moved, since
-    /// the stack was laid out; any other layout pass (a config reload) keeps the stack.
+    /// Any other layout pass (a config reload) keeps the stack.
     pub(crate) fn flip_misplaced(&self) -> bool {
         let sw = &self.switcher;
         let screens = self.output_boxes();
@@ -987,9 +919,8 @@ impl State {
         })
     }
 
-    /// A window or dialog opened (`map_window`, `open_dialog`) or came to this desktop (`desktops_changed`): one the open
-    /// stack lists but does not hold joins it before the desktop
-    /// (`flip::insert_roll`), shown as its card.
+    /// A window or dialog that opened or came to this desktop joins the open stack before the
+    /// desktop.
     pub(crate) fn flip_join(&mut self) {
         let Some(st) = self.switcher.stack.as_ref() else {
             return;
@@ -1014,8 +945,7 @@ impl State {
         self.flip_moved();
     }
 
-    /// `heir` takes `gone`'s card in the open and leaving stacks, at its size with a new picture
-    /// (`switcher_forget`). False when `gone` was not one of the open stack's.
+    /// False when `gone` was not one of the open stack's.
     pub(crate) fn flip_replace(&mut self, gone: Entry, heir: Entry) -> bool {
         let mut open = false;
         for leaving in [false, true] {
@@ -1055,9 +985,6 @@ impl State {
         open
     }
 
-    /// `w`'s frame changed size or place (`relayout`): its card in the
-    /// open or leaving stack takes the new size, with a new picture at
-    /// it, and flies from or to where the window now lies.
     pub(crate) fn flip_window_changed(&mut self, w: WindowId) {
         let e = Entry::Window(w);
         for leaving in [false, true] {
@@ -1115,10 +1042,8 @@ fn logical(r: Rect) -> Rectangle<i32, Logical> {
     Rectangle::new((r.x, r.y).into(), (r.width, r.height).into())
 }
 
-/// Put `entry` (`size`, lying at `flat`) into `st` at `now`, before the
-/// desktop: the position, the selection and the top entry move so every
-/// card keeps its place (`flip::insert_roll`). A step rolling onto the
-/// desktop ends on `entry`, which takes the selection; a pick does not.
+/// Before the desktop; the position, selection and top entry move so every card keeps its place. A
+/// step rolling onto the desktop ends on `entry`, which takes the selection; a pick does not.
 fn join_entry(
     st: &mut Stack,
     entry: Entry,
@@ -1148,10 +1073,7 @@ fn join_entry(
     st.pics.insert(i, Pic::new());
 }
 
-/// Take `entry` out of `st` at `now`: the position and selection move so
-/// the cards in front stay and the ones behind move up one
-/// (`flip::forget_roll`). Returns its picture, for its live thumb to drop;
-/// None when it was not one of `st`'s.
+/// Returns its picture, whose live thumb the caller drops.
 fn forget_entry(st: &mut Stack, entry: Entry, now: Instant, roll_ms: u32) -> Option<Pic> {
     let k = st.entries.iter().position(|&e| e == entry)?;
     let n = st.entries.len();

@@ -199,8 +199,6 @@ fn a_dialogs_backdrop_content_is_its_client_area() {
     assert!(client_part(&canvas, &welcome, 2).is_none(), "Welcome");
 }
 
-/// A 404x611 sheet at (900, 469) on 1920x1080 whose usable area shrinks to 1280x692 (150% scale, 28 px
-/// taskbar) moves up and left just enough to fit; a fitting one stays, a Welcome panel is left alone.
 #[test]
 fn a_dialog_left_outside_a_shrunken_output_moves_back_inside() {
     let d = Dialog::run(&[]);
@@ -255,8 +253,6 @@ fn a_child_whose_parent_closed_raises_alone() {
     assert_eq!(raise_order(&links, 1), vec![0, 2, 1]);
 }
 
-/// A dialog's text is laid out at its output's scale: as it opens, when that output's scale
-/// changes, and when it is moved onto an output at another scale.
 #[test]
 fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
     use reprisekit::controls::form::Control;
@@ -296,7 +292,6 @@ fn a_dialog_lays_its_text_out_at_its_outputs_scale() {
     assert_eq!(shown(&h), at(&h, 2), "moved onto TEST-2 at 2");
 }
 
-/// A dialog moved onto an output whose subpixels run the other way draws again in their order.
 #[test]
 fn a_dialog_dragged_from_an_rgb_output_to_a_bgr_one_redraws_in_bgr() {
     use reprisekit::raster::{Lcd, Order, Subpixel};
@@ -319,8 +314,6 @@ fn a_dialog_dragged_from_an_rgb_output_to_a_bgr_one_redraws_in_bgr() {
     assert_eq!(drawn(&h), Some(Some(Lcd::Bgr)), "moved onto TEST-2");
 }
 
-/// A dialog whose output turns draws again in the order the turn lays across it, and draws per
-/// subpixel only at scale 1.
 #[test]
 fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
     use reprisekit::raster::{Lcd, Order, Subpixel};
@@ -366,8 +359,6 @@ fn a_dialog_draws_again_when_its_output_turns_and_grey_at_scale_2() {
     assert_eq!(doubled, drawn(&mut h, Subpixel::Off).0, "grey at scale 2");
 }
 
-/// A dialog and the taskbar draw grey while their output is magnified or streamed to a remote
-/// desktop, and per subpixel again once that stops.
 #[test]
 fn a_dialog_and_the_taskbar_draw_grey_while_their_output_is_magnified_or_streamed() {
     use crate::magnifier::ZoomStep;
@@ -828,7 +819,6 @@ fn every_dialog(h: &Harness) -> Vec<(&'static str, Dialog)> {
 
 const MAPS: &str = "org.example.Maps";
 
-/// A launcher read for the box that asks before it launches.
 pub(crate) fn calc_launcher() -> reprisefs::program::LauncherAsk {
     let id = reprisefs::apps::DesktopId::from_file_name("calc.desktop").unwrap();
     let text = "[Desktop Entry]\nType=Application\nName=Calc\nExec=true\n";
@@ -1115,9 +1105,6 @@ fn ctrl_v_in_a_form_field_takes_a_paste_reprise_answers_at_once() {
     assert_eq!(f.form.edit_text("field"), "own");
 }
 
-/// A press on Run's caption, close box or ? box while the typed folder is still being read: the
-/// press still drags or holds its box, the listing that lands after leaves the list shut, and the
-/// next key opens it.
 #[test]
 fn a_press_on_runs_caption_or_its_boxes_while_its_folder_reads_keeps_the_late_list_shut() {
     use crate::dialog::DialogHit;
@@ -1385,8 +1372,6 @@ fn message_boxes_publish_an_alert_dialog_and_other_dialogs_a_dialog() {
     }
 }
 
-/// A Glass Run box with the keyboard pulses its default button, so its draws keep a timer for
-/// the next frame; once the keyboard leaves, it draws still and the timer goes.
 #[test]
 fn only_a_dialog_with_the_keyboard_keeps_a_timer_for_its_moving_parts() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
@@ -1407,8 +1392,6 @@ fn only_a_dialog_with_the_keyboard_keeps_a_timer_for_its_moving_parts() {
     );
 }
 
-/// A Glass Run box whose pulse came to rest keeps no timer; the pointer moving over it starts
-/// the pulse again, and so does the keyboard coming back.
 #[test]
 fn a_rested_dialog_pulse_keeps_no_timer_until_input_or_focus_stirs_it() {
     use reprisekit::anim::Pulse;
@@ -1472,8 +1455,6 @@ fn under_reduce_motion_a_dialog_with_the_keyboard_keeps_no_timer() {
     );
 }
 
-/// Under the lock or with its output dark, the dialog with the keyboard draws still; unlock and
-/// wake draw it again, so it pulses at once.
 #[test]
 fn a_dialog_with_the_keyboard_keeps_still_locked_on_a_dark_output_or_with_the_seat_away() {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();

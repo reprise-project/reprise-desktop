@@ -14,7 +14,6 @@ use smithay::reexports::calloop::{Interest, Mode, PostAction};
 use crate::compositor::State;
 use crate::spawn::SessionEnv;
 
-/// What [`take_back`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// Another session holds the user manager.
@@ -31,40 +30,35 @@ pub enum Outcome {
     Publishes,
 }
 
-/// The Reprise sessions of the user a session leaves the user manager to.
+/// The Reprise sessions a session leaves the user manager to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GivesWay {
-    /// A login manager's: what a text login gives way to.
+    /// For a text login.
     LoginManager,
-    /// A login manager's, or one logind opened before this one's: what a session that deferred
-    /// at its start goes on deferring to.
+    /// For a session that deferred at its start: also one logind opened before it.
     LoginManagerOrOlder,
-    /// A login manager's opened after this one: what a login manager's session gives way to.
+    /// For a login manager's session: one opened after it.
     NewerLoginManager,
 }
 
 /// What [`take_back`] reads and does.
 pub trait World {
-    /// Whether a Reprise session `to` names runs.
     fn gives_way(&self, to: GivesWay) -> bool;
-    /// Whether the Wayland display `WAYLAND_DISPLAY` names accepts a connection.
     fn accepts(&self, display: &str) -> bool;
-    /// Whether the nested session `env` describes still has a live parent display.
+    /// `env` is a nested session's.
     fn parent_live(&self, env: &SessionEnv) -> bool;
     /// The `WAYLAND_DISPLAY` the running portal frontend started with.
     fn frontend_display(&self) -> Option<String>;
     fn retake_names(&mut self);
     /// Write `owner`'s GTK portal theme drop-in, reloading the user manager when it changed.
     fn retheme(&mut self, owner: &SessionEnv);
-    /// Whether another desktop of the user runs ([`crate::spawn::other_desktop_runs`]).
     fn desktop_beside(&self) -> bool;
     fn run(&mut self, argv: &[String]);
 }
 
-/// Takes the bus names back unless the session `env` gives way to runs or `manager` (the user
-/// manager's display) still accepts; the variables and target too when `manager` is among
-/// `holder` (the displays of other Reprise sessions seen), or is this nested run's own and its
-/// parent is gone.
+/// `manager` is the user manager's display and `holder` the displays of other Reprise sessions
+/// seen. The variables and target are taken only from a session in `holder`, or for a nested run
+/// whose parent is gone.
 pub fn take_back(
     env: &SessionEnv,
     manager: Option<&str>,
@@ -145,7 +139,7 @@ enum Msg {
     Ended,
     /// The holder [`Holders::add`] numbered exited.
     Exited(u64),
-    /// Another Reprise compositor of the user took a view name, or took or holds the tray's name.
+    /// Another Reprise compositor of the user, seen by its view name or the tray's.
     Holder {
         pidfd: OwnedFd,
         holder: Holder,
@@ -153,11 +147,11 @@ enum Msg {
     Done(Outcome),
 }
 
-/// Another Reprise compositor of the user seen on the bus ([`owners`]).
+/// A compositor from [`owners`].
 #[derive(Clone, Debug, Default)]
 struct Holder {
     displays: Vec<String>,
-    /// Its logind session; None for a run outside every session.
+    /// None for a run outside every session.
     session: Option<String>,
 }
 
@@ -185,8 +179,8 @@ impl Holders {
         self.next
     }
 
-    /// Adds `holder` and has `watch` follow its exit under the id it got. A holder `watch` cannot
-    /// follow (false) counts as exited at once: only logind's report hands back from it.
+    /// `watch` follows the exit under the id it gets. A holder it cannot follow (false) counts as
+    /// exited at once.
     fn follow(&mut self, holder: Holder, watch: impl FnOnce(u64) -> bool) {
         let id = self.add(holder);
         if !watch(id) {
@@ -200,7 +194,7 @@ impl Holders {
         }
     }
 
-    /// The holders a take-back starting now reads.
+    /// For a take-back starting now.
     fn start(&mut self) -> Vec<Holder> {
         for (_, _, life) in &mut self.seen {
             if *life == Life::Exited {
@@ -210,7 +204,6 @@ impl Holders {
         self.seen.iter().map(|(_, h, _)| h.clone()).collect()
     }
 
-    /// The take-back in flight ended with `outcome`.
     fn done(&mut self, outcome: Outcome) {
         if outcome != Outcome::Stays {
             self.seen.retain(|(_, _, life)| *life != Life::Handled);
@@ -218,23 +211,21 @@ impl Holders {
     }
 }
 
-/// Every display `holders` hold.
 fn displays(holders: &[Holder]) -> Vec<String> {
     holders.iter().flat_map(|h| h.displays.clone()).collect()
 }
 
-/// The session of the newest of `holders` on `manager`, else of the newest one.
+/// The newest of `holders` on `manager`, else the newest one.
 fn given_way(holders: &[Holder], manager: Option<&str>) -> Option<String> {
     let on = |h: &&Holder| h.displays.iter().any(|d| Some(d.as_str()) == manager);
     let newest = holders.iter().rev();
     (newest.clone().find(on).or(newest.clone().next())).and_then(|h| h.session.clone())
 }
 
-/// The worker in flight, which [`finish`] waits for.
+/// [`finish`] waits for it.
 static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
-/// Handed to the session's begin, which calls [`Begun::done`] once its commands ran: until then
-/// no [`take_back`] runs.
+/// Until the session's begin calls [`Begun::done`], no [`take_back`] runs.
 pub struct Begun(Option<Sender<Msg>>);
 
 impl Begun {
@@ -307,7 +298,7 @@ pub fn setup(state: &mut State) -> Begun {
     Begun(Some(tx))
 }
 
-/// Wait for a worker in flight, so its target start lands before the session's end stops it.
+/// So a worker's target start lands before the session's end stops it.
 pub fn finish() {
     let worker = WORKER.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(worker) = worker {
@@ -315,12 +306,11 @@ pub fn finish() {
     }
 }
 
-/// The world [`take_back`] acts on in a running session.
 struct Live {
     theme: String,
     tray: Option<async_channel::Sender<crate::tray::TrayCommand>>,
     session_id: Option<String>,
-    /// The session of the holder given way to, which may not have closed yet.
+    /// It may not have closed yet.
     given_way: Option<String>,
 }
 
@@ -408,7 +398,6 @@ fn start(state: &State, done: &Sender<Msg>, holders: &mut Holders) -> bool {
     }
 }
 
-/// The user manager's `WAYLAND_DISPLAY`, None when unset.
 fn manager_display() -> std::io::Result<Option<String>> {
     let mut c = std::process::Command::new("systemctl");
     c.args(["--user", "show-environment"]);
@@ -424,7 +413,7 @@ fn manager_display() -> std::io::Result<Option<String>> {
     Ok(display.map(String::from))
 }
 
-/// The running portal frontend's `WAYLAND_DISPLAY`; None in a test build.
+/// None in a test build.
 pub(crate) fn frontend_display() -> Option<String> {
     if cfg!(test) {
         return None;
@@ -440,14 +429,12 @@ pub(crate) fn frontend_display() -> Option<String> {
     wayland_display_of(&environ)
 }
 
-/// `WAYLAND_DISPLAY` of a process's `environ` file.
 fn wayland_display_of(environ: &[u8]) -> Option<String> {
     let value = (environ.split(|&b| b == 0)).find_map(|v| v.strip_prefix(b"WAYLAND_DISPLAY="))?;
     Some(String::from_utf8_lossy(value).into_owned())
 }
 
-/// Whether the Unix socket at `path` accepts a connection; true when that can't be told.
-/// Non-blocking, so a server with a full backlog counts as live and nothing waits.
+/// True when that can't be told. Non-blocking, so a server with a full backlog counts as live.
 pub(crate) fn socket_accepts(path: &Path) -> bool {
     use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
     let Ok(addr) = SocketAddrUnix::new(path) else {
@@ -464,7 +451,7 @@ pub(crate) fn socket_accepts(path: &Path) -> bool {
     }
 }
 
-/// The rest of a start once the worker is done: from then on the session defers to none.
+/// From here on the session defers to none.
 fn took(state: &mut State, outcome: Outcome) {
     match outcome {
         Outcome::Stays => return,
@@ -493,8 +480,7 @@ fn took(state: &mut State, outcome: Outcome) {
     }
 }
 
-/// Sends [`Msg::Ended`] for each session logind removes (once more up front if `defers`), and
-/// [`Msg::Holder`] for each other Reprise session's compositor that [`owners`] names.
+/// Sends [`Msg::Ended`] for each session logind removes, and once up front if `defers`.
 async fn watch(ended: Sender<Msg>, defers: bool) {
     use crate::power::{LOGIN1_MANAGER, LOGIN1_NAME, LOGIN1_PATH, signal_rule};
     use futures_util::stream::{BoxStream, SelectAll, StreamExt};
@@ -552,9 +538,8 @@ async fn holders(
         .boxed())
 }
 
-/// The owners of the tray's name and of each session's view name now, then each new owner of one:
-/// a text login keeps the tray's name, so a login manager's session started after it holds only
-/// its view name.
+/// Of the tray's name and each session's view name, now and as they change: a text login keeps the
+/// tray's name, so a login manager's session after it holds only its view name.
 async fn owners(
     conn: &zbus::Connection,
     dbus: &zbus::fdo::DBusProxy<'_>,
@@ -589,8 +574,7 @@ async fn owners(
     Ok(futures_util::stream::iter(now).chain(changes).boxed())
 }
 
-/// The names whose owners [`owners`] reads first: the tray's, then each view name in `listed`
-/// (ListNames' reply). A failed ListNames leaves the tray's.
+/// The tray's, then each view name in `listed` (ListNames' reply).
 fn first_names(listed: zbus::fdo::Result<Vec<zbus::names::OwnedBusName>>) -> Vec<String> {
     let listed = listed.unwrap_or_else(|e| {
         log::warn!("takeback: {e}; of the view names only new owners are followed");
@@ -605,8 +589,8 @@ fn first_names(listed: zbus::fdo::Result<Vec<zbus::names::OwnedBusName>>) -> Vec
         .collect()
 }
 
-/// The pid and a pidfd of the process behind connection `name`: the bus's `ProcessFD`, else (an
-/// older dbus-daemon) a pidfd opened for its pid, which a pid reused meanwhile fools.
+/// From the bus's `ProcessFD`, else (an older dbus-daemon) a pidfd opened for the pid, which a pid
+/// reused meanwhile fools.
 async fn owner_process(
     dbus: &zbus::fdo::DBusProxy<'_>,
     name: zbus::names::BusName<'_>,
@@ -626,8 +610,7 @@ async fn owner_process(
     ))
 }
 
-/// A [`Holder`] when `p` is this compositor's program in another of the user's sessions, or
-/// outside every session ([`crate::spawn::unscoped_reprise`]); `own` is this compositor.
+/// None unless `p` is this program in another of the user's sessions, or outside every session.
 fn holder_from(p: &crate::spawn::Proc, own: &crate::spawn::Own) -> Option<Holder> {
     let session = match reprisebus::logind::session_of_cgroup(&p.cgroup) {
         Some(s) => {
@@ -644,8 +627,8 @@ fn holder_from(p: &crate::spawn::Proc, own: &crate::spawn::Own) -> Option<Holder
     Some(Holder { displays, session })
 }
 
-/// The Wayland displays whose lock files are among `open` (a process's open files), named as
-/// `WAYLAND_DISPLAY` names them: by file name when directly in `runtime`.
+/// From the lock files among a process's `open` files, named as `WAYLAND_DISPLAY` names them: by
+/// file name when directly in `runtime`.
 fn displays_held(open: impl IntoIterator<Item = PathBuf>, runtime: &Path) -> Vec<String> {
     open.into_iter()
         .filter_map(|path| {
@@ -670,12 +653,11 @@ mod tests {
         }
     }
 
-    /// Answers `gives_way` in turn, the last repeating; `live` displays accept a connection.
-    /// `did` lists what was done, commands by their first three words but whole when queued or a
-    /// stop.
+    /// `gives_way` answers in turn, the last repeating. `did` lists commands by their first three
+    /// words, but whole when queued or a stop.
     struct Fake {
         gives_way: Vec<bool>,
-        /// An older login manager's session runs: `gives_way` answers by what it is asked.
+        /// `gives_way` then answers by what it is asked.
         older_login_manager: bool,
         desktop_beside: bool,
         asked: std::cell::RefCell<Vec<GivesWay>>,
@@ -736,7 +718,7 @@ mod tests {
         }
     }
 
-    /// What `take_back` decided and did, with `holder` serving wayland-1.
+    /// With `holder` serving wayland-1.
     fn run(env: &SessionEnv, manager: Option<&str>, w: &mut Fake) -> (Outcome, Vec<String>) {
         let outcome = take_back(env, manager, &["wayland-1".into()], w);
         (outcome, std::mem::take(&mut w.did))
@@ -936,7 +918,6 @@ mod tests {
         }
     }
 
-    /// `TAKES` up to the publish, then the stop of the ended session's target and backend.
     fn stops(frontend: bool) -> Vec<String> {
         let mut v = did(&TAKES[..3]);
         let mut stop = "systemctl --user --no-block stop reprise-session.target \
@@ -949,8 +930,6 @@ mod tests {
         v
     }
 
-    /// The ended session's target held a dead display: a nested run restarts it with its parent
-    /// gone, and stops it while the parent still runs.
     #[test]
     fn a_run_nested_in_a_text_login_takes_back_as_that_text_login_would() {
         assert_eq!(
@@ -1007,8 +986,7 @@ mod tests {
         );
     }
 
-    /// After a take-back that left the target to the parent, the user manager has the run's own
-    /// display; once the parent is gone too, the target is the run's.
+    /// The take-back that left the target to the parent published the run's own display.
     #[test]
     fn a_nested_run_takes_the_target_once_its_parent_ends() {
         let published = SessionEnv {

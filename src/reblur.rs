@@ -12,8 +12,8 @@ use smithay::output::Output;
 use crate::backend::Ask;
 use crate::compositor::State;
 
-/// The least time between two blurs at `rate` on an output refreshing every `interval`. Frames
-/// start on refreshes with some jitter, so one up to a quarter interval early counts as on time.
+/// The least time between two blurs. Frames start on refreshes with some jitter, so one up to a
+/// quarter `interval` early counts as on time.
 pub fn cap(rate: u16, interval: Duration) -> Option<Duration> {
     (rate > 0).then(|| (Duration::from_secs(1) / u32::from(rate)).saturating_sub(interval / 4))
 }
@@ -33,8 +33,8 @@ pub fn when(content_only: bool, since: Option<Duration>, cap: Option<Duration>) 
     }
 }
 
-/// The wait before a frame of its own re-blurs what a frame `held`: none while the water asks for
-/// frames, which re-blur once the cap is up; an extra frame would hold the next water frame in turn.
+/// None while the water asks for frames, which re-blur once the cap is up; an extra frame would
+/// hold the next water frame in turn.
 pub fn catch_up(held: Option<Duration>, water_moves: bool) -> Option<Duration> {
     held.filter(|_| !water_moves)
 }
@@ -43,8 +43,8 @@ pub fn catch_up(held: Option<Duration>, water_moves: bool) -> Option<Duration> {
 type Armed = Option<(RegistrationToken, Vec<Output>)>;
 
 impl State {
-    /// Refresh the glass `output`'s held frame left stale after `wait` and ask the outputs that
-    /// held since the timer was armed for a frame; an armed timer keeps its wait.
+    /// Asks a frame of the outputs that held since the timer was armed; an armed timer keeps its
+    /// wait.
     pub fn arm_reblur(&mut self, output: &Output, wait: Duration) {
         self.arm(
             |s| &mut s.reblur,

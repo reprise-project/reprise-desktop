@@ -181,7 +181,7 @@ fn an_icon_file_lands_on_its_waiting_rows_only() {
     assert_eq!(waits, [(2, other.to_string(), 16)]);
 }
 
-/// Two side-by-side outputs, the pointer on the first.
+/// Side by side, the pointer on the first.
 fn two_outputs() -> (crate::harness::Harness, crate::harness::TestClient) {
     let mut h = crate::harness::Harness::new();
     h.add_output("TEST-1", 1024, 768, Some((0, 0)));
@@ -192,7 +192,6 @@ fn two_outputs() -> (crate::harness::Harness, crate::harness::TestClient) {
     (h, c)
 }
 
-/// The window holding the seat's keyboard.
 fn keyboard(h: &crate::harness::Harness) -> Option<WindowId> {
     let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
     (h.state.windows.iter())
@@ -200,7 +199,7 @@ fn keyboard(h: &crate::harness::Harness) -> Option<WindowId> {
         .map(|w| w.id)
 }
 
-/// The windows bottom to top: the normal layer, then the on-top one.
+/// Bottom to top: the normal layer, then the on-top one.
 fn stacking(h: &crate::harness::Harness) -> Vec<WindowId> {
     let layers = [h.state.layers.windows, h.state.layers.on_top];
     let trees = layers.map(|l| h.state.scene.children(l)).concat();
@@ -603,7 +602,6 @@ fn a_quick_overflow_row_launches_its_own_file() {
     assert_eq!(kind.pick(2), MenuPick::Nothing);
 }
 
-/// A Quick Launch item in `file` whose entry holds the extra lines `extra`.
 fn quick_item(file: &str, extra: &str) -> crate::quicklaunch::QuickItem {
     let text = format!("[Desktop Entry]\nType=Application\nName={file}\nExec=run\n{extra}");
     let id = file.parse().unwrap();
@@ -614,7 +612,7 @@ fn quick_item(file: &str, extra: &str) -> crate::quicklaunch::QuickItem {
     }
 }
 
-/// Opens the » menu with every Quick Launch item behind it.
+/// With every Quick Launch item behind the » menu.
 fn open_quick_overflow(h: &mut crate::harness::Harness) {
     let bar = &mut h.state.bars[0];
     bar.layout.quick.clear();
@@ -623,14 +621,14 @@ fn open_quick_overflow(h: &mut crate::harness::Harness) {
     h.state.open_quick_overflow(tree);
 }
 
-/// Turns the loop until every icon the open menu waits on has landed.
+/// Every icon the open menu waits on.
 fn land_menu_icons(h: &mut crate::harness::Harness) {
     crate::icon::land_until(h, |h| {
         h.state.icon_jobs.decoding.is_empty() && h.state.menus[0].icons.waits.is_empty()
     });
 }
 
-/// The pixel at the middle of row `row`'s icon in the open menu.
+/// In the open menu.
 fn row_icon_middle(h: &crate::harness::Harness, row: usize) -> Option<u32> {
     match &h.state.menus[0].items[row] {
         MenuItem::Entry { icon, .. } => {
@@ -640,11 +638,11 @@ fn row_icon_middle(h: &crate::harness::Harness, row: usize) -> Option<u32> {
     }
 }
 
-/// [`crate::icon::svg_theme`]'s red, and the green [`green_icon`] draws.
+/// What [`crate::icon::svg_theme`] and [`green_icon`] draw.
 const RED: u32 = 0xFFFF_0000;
 const GREEN: u32 = 0xFF00_FF00;
 
-/// Adds theme icon `name`, drawn green, to [`crate::icon::svg_theme`] root `root`.
+/// Adds theme icon `name` to [`crate::icon::svg_theme`] root `root`.
 fn green_icon(root: &std::path::Path, name: &str) {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#0f0"/></svg>"##;
     std::fs::write(root.join(format!("test/scalable/apps/{name}.svg")), svg).unwrap();
@@ -1505,12 +1503,11 @@ fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
     }
 }
 
-/// Classic Start > Programs > Accessories open, Accessories (depth 2) listing Notepad alone.
+/// Classic Start > Programs > Accessories, Accessories (depth 2) listing Notepad alone.
 pub(crate) fn accessories_cascade() -> crate::harness::Harness {
     accessories_cascade_with("reprise-notepad.desktop")
 }
 
-/// [`accessories_cascade`] with Notepad's desktop entry id `id`.
 pub(crate) fn accessories_cascade_with(id: &str) -> crate::harness::Harness {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"classic\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);
@@ -1645,7 +1642,7 @@ fn a_program_rows_menu_opens_over_the_cascade_and_leaves_it_open() {
     assert!(h.state.menus.is_empty(), "Open closes every menu");
 }
 
-/// The middle of row `row` of menu `depth` on screen.
+/// On screen.
 fn row_middle(h: &crate::harness::Harness, depth: usize, row: usize) -> (f64, f64) {
     let m = &h.state.menus[depth];
     let r = m.layout.rows[row];
@@ -1780,8 +1777,8 @@ fn resting_on_a_submenus_frame_keeps_it_open_with_its_lead_row_lit() {
     );
 }
 
-/// Pin and Unpin run their file work and Quick Launch scans in the order asked: an Unpin waits
-/// for the Pin before it, so the Pin's scan never lands last and brings the unpinned button back.
+/// An Unpin waits for the Pin before it, so the Pin's scan never lands last and brings the unpinned
+/// button back.
 #[test]
 fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
     if !crate::harness::in_child(
@@ -2326,7 +2323,7 @@ const KEY_Z: u32 = 44;
 const KEY_N: u32 = 49;
 const KEY_LEFTALT: u32 = 56;
 
-/// A Classic Start menu opened from the keyboard, with no programs, under `config` too.
+/// With no programs.
 fn classic_start_from_keys_with(config: &str) -> crate::harness::Harness {
     let text = format!("[appearance]\ninterface = \"classic\"\n{config}");
     let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
@@ -2459,7 +2456,7 @@ fn an_access_key_in_classic_start_runs_its_row_and_a_folder_passes_other_letters
     );
 }
 
-/// A Blue Start menu opened from the keyboard, with no programs.
+/// With no programs.
 fn blue_start_from_keys() -> crate::harness::Harness {
     let config = crate::config::Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap();
     let mut h = crate::harness::Harness::with_config(config);

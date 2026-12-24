@@ -1,8 +1,7 @@
-//! Re-reads the session proxy file when Settings writes it, so programs started afterwards get
-//! its variables ([`crate::spawn::SessionEnv::set_proxy`]). The start reads it within [`WAIT`]
-//! ([`at_start`]); past that, as home may sit on a mount that stopped answering, the session
-//! starts without it, autostart reads it again ([`read_owed`]) and the watch's first sync lands
-//! it once the folder answers.
+//! Re-reads the session proxy file when Settings writes it, so programs started afterwards get its
+//! variables ([`crate::spawn::SessionEnv::set_proxy`]). Home may sit on a mount that stopped
+//! answering: past [`WAIT`] ([`at_start`]) the session starts without the file, autostart reads it
+//! again ([`read_owed`]) and the watch's first sync lands it once the folder answers.
 
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, Want};
@@ -14,7 +13,7 @@ use std::ffi::OsString;
 use std::os::fd::BorrowedFd;
 use std::path::Path;
 
-/// The file's folder, and its parent for a folder made after the start.
+/// The parent too, for a folder made after the start.
 fn wants(file: &Path) -> Vec<Want> {
     let mask = WatchMask::CLOSE_WRITE
         | WatchMask::MOVED_TO
@@ -40,7 +39,7 @@ fn wants(file: &Path) -> Vec<Want> {
     out
 }
 
-/// The start's read of the proxy file: None past [`WAIT`].
+/// None past [`WAIT`].
 pub fn at_start() -> Option<Vec<(String, String)>> {
     let read = read_within();
     if read.is_none() {
@@ -49,8 +48,8 @@ pub fn at_start() -> Option<Vec<(String, String)>> {
     read
 }
 
-/// Reads the proxy file again within [`WAIT`] when the start's read went past it, off the loop:
-/// autostart's programs take a file that answered after the start went on.
+/// Off the loop, within [`WAIT`]: autostart's programs take a file that answered after the start
+/// went on.
 pub fn read_owed(env: &mut SessionEnv) {
     if !env.proxy_owed {
         return;
@@ -89,8 +88,7 @@ pub fn setup(state: &mut State) {
     sync(state);
 }
 
-/// Watches again on a file job and reads the file there; a file written between the start's
-/// read and the first watch is read here too.
+/// A file written between the start's read and the first watch is read here too.
 fn sync(state: &mut State) {
     let Some(job) = state.proxy_watch.start() else {
         return;

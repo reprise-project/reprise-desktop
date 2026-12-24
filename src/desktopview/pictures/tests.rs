@@ -67,7 +67,6 @@ fn a_picture_stands_in_the_folder_centred_and_never_grows() {
     );
 }
 
-/// A folder's cell wearing its picture, at scale 1 and 2.
 #[test]
 fn a_desktop_cell_wears_its_folders_picture() {
     reprisekit::pins::fonts();
@@ -276,9 +275,8 @@ fn a_stopped_round_answers_nothing_it_did_not_ask() {
     assert!(got.is_empty());
 }
 
-/// The helper's slowest answer: its open and read of the file, then a thumbnailer slot wait, a
-/// fresh helper's jail probe and the jailed run, as `repriseapp::thumbs` and
-/// `reprisefs::thumbnailers` bound them.
+/// The open and read, a thumbnailer slot wait, a fresh helper's jail probe and the jailed run, as
+/// `repriseapp::thumbs` and `reprisefs::thumbnailers` bound them.
 #[test]
 fn the_answer_limit_covers_the_helpers_slowest_answer() {
     let reads = 2 * Duration::from_secs(3);
@@ -296,7 +294,6 @@ fn pictures_that_gave_none_are_asked_after_the_untried() {
     assert_eq!(p.wanted([&a, &c], 32, t0 + RETRY_AFTER), [c, a]);
 }
 
-/// A folder's cell draws its icon until its picture lands at the desktop's size, then wears it.
 #[test]
 fn a_folder_icon_wears_its_picture_once_it_lands() {
     let mut h = crate::harness::Harness::new();

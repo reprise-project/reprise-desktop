@@ -23,9 +23,8 @@ pub(super) enum GammaStep {
     Commit,
 }
 
-/// A gamma set is a blocking commit: it waits while the session is away, the output is off, a flip is in
-/// flight, or no frame was queued since power-on. A LUT another master left (`held` None) is replaced before
-/// that first frame, which would show it.
+/// A gamma set is a blocking commit, so it waits for [`CrtcNow::ready`]. A LUT another master left
+/// (`held` None) is replaced before the first frame, which would show it.
 pub(super) fn gamma_step(wanted: &Lut, held: Option<&Lut>, crtc: CrtcNow) -> GammaStep {
     if held == Some(wanted) {
         return GammaStep::Skip;
@@ -41,7 +40,7 @@ pub(super) fn gamma_step(wanted: &Lut, held: Option<&Lut>, crtc: CrtcNow) -> Gam
     }
 }
 
-/// What a CRTC whose GAMMA_LUT reads `value` holds, given the blob we last put there (`ours`, holding `held`).
+/// What a CRTC whose GAMMA_LUT reads `value` holds; `ours` is the blob last put there, with `held`.
 pub(super) fn lut_from_blob(value: u64, ours: Option<u64>, held: Option<Lut>) -> Option<Lut> {
     if value == 0 {
         Some(Lut::Identity)
@@ -101,7 +100,7 @@ pub(super) fn find_gamma(dev: &DrmDevice, crtc: crtc::Handle) -> Option<Gamma> {
     (size > 1).then_some(Gamma::Legacy { size })
 }
 
-/// What the CRTC's gamma holds now: GAMMA_LUT is read back, a legacy table is unknown.
+/// GAMMA_LUT is read back; a legacy table is unknown.
 pub(super) fn read_lut(
     dev: &DrmDevice,
     crtc: crtc::Handle,
@@ -132,8 +131,8 @@ fn create_blob(dev: &impl std::os::fd::AsFd, data: &[u8]) -> std::io::Result<u64
         length: data.len() as u32,
         blob_id: 0,
     };
-    // SAFETY: `arg` is the kernel's `drm_mode_create_blob` layout and points
-    // at `data`, which outlives the call; the kernel copies it.
+    // SAFETY: `arg` is the kernel's `drm_mode_create_blob` layout and points at `data`, which
+    // outlives the call.
     let r = unsafe {
         libc::ioctl(
             dev.as_fd().as_raw_fd(),
@@ -166,9 +165,8 @@ pub fn gamma_size(state: &State, output: &Output) -> Option<usize> {
     s.hw.gamma.map(|g| g.size() as usize)
 }
 
-/// Put `ramp` (None: identity) on `output`'s CRTC, now or once it is ready; nothing when it holds it already.
-/// False when the output has no gamma table; a ramp the kernel refuses later goes to
-/// `nightlight::gamma_failed`.
+/// Puts `ramp` (None: identity) on `output`'s CRTC, now or once it is ready. False when the output
+/// has no gamma table; a ramp the kernel refuses later goes to `nightlight::gamma_failed`.
 pub fn set_gamma(state: &mut State, output: &Output, ramp: Option<&[u16]>) -> bool {
     let Some((b, head)) = surface_of(state, output) else {
         return false;
@@ -203,7 +201,7 @@ pub fn set_gamma(state: &mut State, output: &Output, ramp: Option<&[u16]>) -> bo
     }
 }
 
-/// Put a ramp that waited on the CRTC if it can take it now (`gamma_step`).
+/// Puts on a ramp that waited, if the CRTC can take it now.
 pub(super) fn flush_gamma(state: &mut State, head: Head) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -224,7 +222,7 @@ pub(super) fn flush_gamma(state: &mut State, head: Head) {
     }
 }
 
-/// Hand `wanted` to the output's commit thread (`write_gamma`); false when it is gone.
+/// False when the commit thread is gone.
 fn commit_gamma(s: &mut Surface, wanted: Lut) -> bool {
     let Some(gamma) = s.hw.gamma else {
         return false;
@@ -232,8 +230,8 @@ fn commit_gamma(s: &mut Surface, wanted: Lut) -> bool {
     send_job(s, commit::Kind::Gamma, Work::Gamma { gamma, wanted })
 }
 
-/// Put `wanted` on `crtc`'s gamma, on the commit thread. Returns the GAMMA_LUT blob now
-/// holding it; the one `gamma` held before is destroyed.
+/// Runs on the commit thread. Returns the GAMMA_LUT blob now holding `wanted` and destroys the one
+/// before.
 pub(super) fn write_gamma(
     fd: &DrmDeviceFd,
     crtc: crtc::Handle,

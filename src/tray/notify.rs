@@ -1,6 +1,4 @@
-//! What a `Notify` call carries beyond its summary: action pairs, honoured hints, body markup
-//! reduced to plain text and the `image-data` icon. Pure, so the D-Bus handler only glues these
-//! together.
+//! Reads what a `Notify` call carries beyond its summary.
 
 use crate::raster::Canvas;
 use repriseaudio::sounds::Sound;
@@ -28,8 +26,7 @@ pub const MAX_ACTIONS: usize = 16;
 pub const ACTION_LABEL_CHARS: usize = 63;
 const ACTION_KEY_BYTES: usize = 255;
 
-/// The longest `sound-name` and `sound-file` kept; a longer one is dropped, as no theme sound or
-/// path that long can play.
+/// Longer ones are dropped: no theme sound or path that long can play.
 const SOUND_NAME_BYTES: usize = 255;
 const SOUND_FILE_BYTES: usize = 4096;
 
@@ -37,7 +34,6 @@ pub const DEFAULT_ACTION: &str = "default";
 
 pub const INLINE_REPLY: &str = "inline-reply";
 
-/// What a balloon plays when its sender names no sound.
 pub const DEFAULT_SOUND: &str = repriseaudio::sounds::Event::Notification.names()[0];
 
 pub fn actions(raw: &[String]) -> Vec<(String, String)> {
@@ -223,7 +219,6 @@ pub struct Hints<'a> {
 }
 
 impl Hints<'_> {
-    /// What the balloon plays: the hinted sound, else [`DEFAULT_SOUND`]; None under `suppress-sound`.
     pub fn balloon_sound(&self) -> Option<Sound> {
         (!self.suppress_sound)
             .then(|| (self.sound.clone()).unwrap_or_else(|| Sound::Name(DEFAULT_SOUND.into())))
@@ -286,19 +281,16 @@ pub fn icon_keys(actions: &[(String, String)]) -> impl Iterator<Item = &str> {
         .filter(|k| ![DEFAULT_ACTION, INLINE_REPLY].contains(k) && !k.contains('/'))
 }
 
-/// Notification pictures show at most 96 px a side and are scaled down to it. `image-data`'s
-/// bytes are already in memory; its side is capped so each resample stays cheap.
+/// Keeps each resample of `image-data` cheap; its bytes are already in memory.
 const MAX_IMAGE_SIDE: i32 = 1024;
 /// A picture file's side; its decoder's memory is bounded by [`MAX_PICTURE_ALLOC`].
 const MAX_PICTURE_SIDE: u32 = 4096;
-/// Bytes a picture file's decoder may allocate: 8-bit RGBA at [`MAX_PICTURE_SIDE`] square.
 const MAX_PICTURE_ALLOC: u64 = MAX_PICTURE_SIDE as u64 * MAX_PICTURE_SIDE as u64 * 4;
 
 /// The box a picture's `whole` is shrunk into: enough for a balloon's picture area at scale 2.
 const WHOLE_W: u32 = 640;
 const WHOLE_H: u32 = 320;
-/// A picture no larger than this a side is an app's icon sent as a picture (a 48 px PNG from
-/// /usr/share/pixmaps, say), so it gets no `whole` and stays the header icon.
+/// A picture up to this side is an app's icon: it gets no `whole` and stays the header icon.
 const ICON_SIDE: u32 = 64;
 
 /// A notification's picture: `sources` fitted into squares at each of [`super::NOTIFY_SIZES`]
@@ -318,7 +310,6 @@ impl From<Vec<IconSource>> for Picture {
     }
 }
 
-/// `image-data` decoded as a [`Picture`].
 pub fn image_sources(img: &ImageData) -> Picture {
     if img.width > MAX_IMAGE_SIDE || img.height > MAX_IMAGE_SIDE {
         return Picture::default();
@@ -354,7 +345,6 @@ fn fitted(img: &ImageData) -> Picture {
     picture_from(w as u32, h as u32, pixel)
 }
 
-/// A picture already drawn, `canvas`, as [`image_sources`] gives one.
 pub fn canvas_sources(canvas: &Canvas) -> Picture {
     let (w, h) = (canvas.width, canvas.height);
     if w == 0 || h == 0 {
@@ -363,8 +353,7 @@ pub fn canvas_sources(canvas: &Canvas) -> Picture {
     picture_from(w, h, |x, y| canvas.pixels[(y * w + x) as usize])
 }
 
-/// The `w` x `h` premultiplied picture `pixel` reads as a [`Picture`], its `whole` only past
-/// [`ICON_SIDE`] on a side.
+/// `pixel` reads a premultiplied `w` x `h` picture.
 fn picture_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> Picture {
     Picture {
         sources: fitted_from(w, h, &pixel),
@@ -372,8 +361,7 @@ fn picture_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> Picture {
     }
 }
 
-/// The picture `pixel` reads shrunk to fit inside [`WHOLE_W`] x [`WHOLE_H`] with its shape kept,
-/// never enlarged.
+/// Fits the picture inside [`WHOLE_W`] x [`WHOLE_H`], never enlarged.
 fn whole_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> IconSource {
     let (bw, bh) = (u64::from(WHOLE_W), u64::from(WHOLE_H));
     let (w64, h64) = (u64::from(w), u64::from(h));
@@ -387,7 +375,6 @@ fn whole_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> IconSource {
     Canvas::resample_box_from(w, h, fw as u32, fh as u32, pixel).into()
 }
 
-/// The `w` x `h` premultiplied picture `pixel` reads, at each of [`super::NOTIFY_SIZES`].
 fn fitted_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> Vec<IconSource> {
     super::NOTIFY_SIZES
         .iter()
@@ -409,14 +396,11 @@ fn fitted_from(w: u32, h: u32, pixel: impl Fn(u32, u32) -> u32) -> Vec<IconSourc
         .collect()
 }
 
-/// Bytes read of a picture file.
 const MAX_PICTURE_BYTES: u64 = 32 << 20;
 
-/// A picture or icon file a notification names by path, read once: a PNG, JPEG or SVG's sources
-/// as the icon loader draws it at each of [`super::NOTIFY_SIZES`] turned upright by its Exif
-/// orientation, any other picture's (a WebP
-/// cover say) as [`image_sources`] gives; a raster past [`ICON_SIDE`] has its `whole`. Only a regular file is
-/// read, so a FIFO or device a sender names can't hold the caller.
+/// An icon file's `sources` come from the icon loader, turned upright by their Exif orientation;
+/// any other picture's (a WebP cover) from [`fitted`]. Only a regular file is read, so a sender's
+/// FIFO or device can't hold the caller.
 pub fn picture_file_sources(path: &Path) -> Picture {
     let Ok(bytes) = reprisefs::ops::read_regular(path, MAX_PICTURE_BYTES) else {
         return Picture::default();
@@ -500,7 +484,6 @@ pub fn plain_text(markup: &str, max: usize) -> String {
     out.text
 }
 
-/// Text that keeps at most `room` more chars.
 struct Shown {
     text: String,
     room: usize,

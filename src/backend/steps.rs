@@ -19,7 +19,6 @@ use super::session::{first_frame, reset_device};
 use super::{Backend, Flip, Head, Screen, commit, device_added, is_master, screen_of};
 
 impl Backend {
-    /// No commit holds the kernel's modeset locks (`commit::quiet`).
     pub(super) fn quiet(&self) -> bool {
         commit::quiet(
             self.tracks(),
@@ -28,8 +27,6 @@ impl Backend {
         )
     }
 
-    /// The session is `settled`, no commit holds the modeset locks and no frame holds a
-    /// compositor (`commit::modes_settle`).
     fn modes_settle(&self) -> bool {
         let all: Vec<_> = self.tracks().collect();
         commit::modes_settle(
@@ -40,13 +37,11 @@ impl Backend {
         )
     }
 
-    /// Every output's track and the device reset's.
     fn tracks(&self) -> impl Iterator<Item = &commit::Track<Flip>> {
         let outputs = self.surfaces.values().map(|s| &s.track);
         outputs.chain(self.devices.iter().map(|(_, d)| &d.reset.track))
     }
 
-    /// `head`'s output is held at `now` (`commit::held`).
     pub(super) fn held(&self, head: Head, now: std::time::Instant) -> bool {
         let Some(s) = self.surfaces.get(&head) else {
             return false;
@@ -55,24 +50,23 @@ impl Backend {
         commit::held(&s.track, &all, !self.retiring.is_empty(), now)
     }
 
-    /// The session is ours and its return has been handled (`reset_device`).
+    /// The session is ours and its return has been handled.
     pub(super) fn settled(&self) -> bool {
         self.session.is_active() && !self.devices.iter().any(|(_, d)| d.back.pending())
     }
 }
 
-/// Main is about to issue `op`, an ioctl that takes every modeset lock.
+/// `op` is an ioctl that takes every modeset lock.
 pub(super) fn gated(b: &Backend, op: &str) {
     debug_assert!(b.quiet(), "{op} while a commit holds the modeset locks");
 }
 
-/// Whether main may change outputs now (`commit::quiet`).
 pub fn quiet(state: &State) -> bool {
     state.backend.as_ref().is_none_or(Backend::quiet)
 }
 
-/// Whether a mode change may go now; else a reload's output changes wait
-/// (`defer_output_config`) and an output management apply is held.
+/// Whether a mode change may go now; else a reload's output changes and an output management apply
+/// wait.
 pub fn modes_settle(state: &State) -> bool {
     match state.backend.as_ref() {
         Some(b) => b.modes_settle(),
@@ -83,8 +77,7 @@ pub fn modes_settle(state: &State) -> bool {
     }
 }
 
-/// Keep the config from before a reload whose output changes wait (`modes_settle`); of several
-/// reloads meanwhile, the first one's.
+/// Of several reloads whose output changes wait, the config before the first is kept.
 pub fn defer_output_config(state: &mut State, old: &crate::config::Config) {
     if let Some(b) = state.backend.as_mut() {
         log::info!("display busy or away: the configured output changes wait for it");
@@ -92,8 +85,7 @@ pub fn defer_output_config(state: &mut State, old: &crate::config::Config) {
     }
 }
 
-/// `output`'s next frame waits past `commit::STALL` (`commit::held`): its own job or flip,
-/// or another output's, has stalled.
+/// `output`'s next frame waits past `commit::STALL`.
 pub fn stalled(state: &State, output: &Output) -> bool {
     let Some(b) = state.backend.as_ref() else {
         return false;
@@ -104,10 +96,7 @@ pub fn stalled(state: &State, output: &Output) -> bool {
     }
 }
 
-/// Deferred work, in the order it runs: the device reset before the scan reads connectors
-/// again, each connector's probe, the scan of what they read, outputs enabled again, modes
-/// refused while the display was busy (`retry_mode`), then the reloaded config's output
-/// changes and the held output management applies.
+/// Deferred work, in the order it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {
     Reset,
@@ -118,9 +107,8 @@ pub(super) enum Step {
     Config,
 }
 
-/// The next step. `rescan` asks for a new scan, taken once the pass under way has scanned, so
-/// uevents faster than a pass still let it finish; `unprobed` counts the connectors left to probe
-/// while one is under way; `mode` says a `PendingMode` is due.
+/// `rescan` waits until the pass under way has scanned, so uevents faster than a pass still let it
+/// finish; `unprobed` counts that pass's connectors left to probe.
 pub(super) fn next_step(
     reset: bool,
     rescan: bool,
@@ -144,8 +132,7 @@ pub(super) fn next_step(
 /// Tries of a `PendingMode` before the output keeps the mode it runs.
 pub(super) const MODE_TRIES: u32 = 6;
 
-/// A mode `set_mode` refused, tried again by `Step::Mode` once modes settle. A refusal there
-/// backs the next try off like a failed modeset (`commit::backoff_after`).
+/// A mode `set_mode` refused. Another refusal backs the next try off like a failed modeset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PendingMode<M> {
     pub mode: M,
@@ -162,17 +149,15 @@ impl<M> PendingMode<M> {
         }
     }
 
-    /// The next try may go at `now`.
     pub fn due(&self, now: Instant) -> bool {
         self.at.is_none_or(|at| now >= at)
     }
 
-    /// When a backed-off try may go, while it waits.
     pub fn waits_until(&self, now: Instant) -> Option<Instant> {
         self.at.filter(|&at| at > now)
     }
 
-    /// The try at `now` was refused: the next one and its wait, or None after `MODE_TRIES`.
+    /// The next try and its wait, or None after `MODE_TRIES`.
     pub fn refused(self, now: Instant) -> Option<(Self, Duration)> {
         let tries = self.tries + 1;
         if tries >= MODE_TRIES {
@@ -189,8 +174,7 @@ impl<M> PendingMode<M> {
 }
 
 impl Backend {
-    /// The step `on_quiet` may run now. The reset also waits for every job's `Done`, which
-    /// calls `on_quiet` again.
+    /// The step `on_quiet` may run now. The reset also waits for every job's `Done`.
     fn step_due(&self, outman: bool) -> Option<Step> {
         if !self.quiet() || !self.session.is_active() {
             return None;
@@ -215,7 +199,6 @@ impl Backend {
         .then_some(step)
     }
 
-    /// An output whose `PendingMode` may be tried at `now`.
     fn mode_due(&self, now: Instant) -> Option<Head> {
         self.surfaces
             .iter()
@@ -223,7 +206,7 @@ impl Backend {
             .map(|(c, _)| *c)
     }
 
-    /// The soonest a backed-off `PendingMode` may be tried.
+    /// The soonest of the backed-off tries.
     fn mode_waits_until(&self, now: Instant) -> Option<Instant> {
         self.surfaces
             .values()
@@ -232,9 +215,8 @@ impl Backend {
     }
 }
 
-/// Run the device work that waited for quiet (`Backend::step_due`), one step per loop turn so
-/// no turn holds clients' round trips for all of it. A step that sends a blocking job leaves
-/// the rest for its `Done`.
+/// Runs the work that waited for quiet, one step per loop turn so no turn holds clients' round
+/// trips for all of it. A step that sends a blocking job leaves the rest for its `Done`.
 pub(super) fn on_quiet(state: &mut State) {
     if state.vrr_stale {
         state.sync_vrr();
@@ -410,7 +392,7 @@ fn quiet_step(state: &mut State) {
             }
         }
         Step::Config => {
-            // A trial's put back goes before what waited behind it, which the next quiet runs.
+            // A trial's put back goes before what waited behind it.
             if crate::outputtrial::put_back_waiting(state) {
                 return;
             }
@@ -425,11 +407,9 @@ fn quiet_step(state: &mut State) {
     }
 }
 
-/// How often `watch` looks for stalled outputs.
 const WATCH_EVERY: Duration = Duration::from_millis(500);
 
-/// Look for stalled outputs every `WATCH_EVERY` while any output has a job or flip out; the watch
-/// ends as soon as none has, not at its next tick.
+/// Runs every `WATCH_EVERY`, only while an output has a job or flip out.
 pub(super) fn watch(state: &mut State) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -464,9 +444,8 @@ pub(super) fn watch(state: &mut State) {
     }
 }
 
-/// Label outputs past `commit::STALL`. On every held output (`commit::held`) lock and sleep
-/// stop waiting for its cover and its clients get a frame callback each tick. A first frame that
-/// stalled may reset the device (`first_frame`). False once nothing is out.
+/// On every held output lock and sleep stop waiting for its cover, and its clients get a frame
+/// callback each tick. False once nothing is out.
 fn watch_tick(state: &mut State) -> bool {
     let now = std::time::Instant::now();
     let Some(b) = state.backend.as_mut() else {

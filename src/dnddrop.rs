@@ -1,18 +1,13 @@
-//! The desktop and the taskbar as the target of a drag. Over a desktop cell,
-//! a folder icon, the Recycle Bin or Quick Launch a drag has no client focus,
-//! so Reprise answers its source itself.
+//! The desktop and the taskbar as the target of a drag. Over a desktop cell, a folder icon, the
+//! Recycle Bin or Quick Launch a drag has no client focus, so Reprise answers its source itself
+//! ([`Answer`]).
 //!
-//! The desktop's own drag (`dndsource`) answers with [`Answer`] too. For
-//! another program's drag Reprise accepts the mime it reads the drag as
-//! ([`reprisefs::dropdata`]) and names the action the held modifiers pick
-//! ([`answer`]) through `dnd::DragSource`, which sends
-//! `wl_data_source.target` and keeps Smithay's cancel from the source. On
-//! release (`DndGrabHandler::dropped`, then an idle: the grab holds the
-//! pointer's lock) the source hears the drop and is asked for the data over
-//! a pipe, read on a thread (`fsjobs`); the drag ends without reaching any
-//! client. Once the data is in (files arrive as a document portal key traded
-//! for paths), the source hears the drop is done with the action it took and
-//! the drop runs through the desktop's put path (`State::perform_all`).
+//! For another program's drag Reprise accepts the mime it reads the drag as
+//! ([`reprisefs::dropdata`]) and names the action the held modifiers pick ([`answer`]) through
+//! `dnd::DragSource`. After the release, from an idle as the grab holds the pointer's lock, the
+//! source is asked for the data over a pipe, read on a thread (`fsjobs`). Once it is in (files
+//! arrive as a document portal key traded for paths), the source hears the action taken and the
+//! drop runs through `State::perform_all`.
 //!
 //! Portal files, and those a sandboxed program names, are only ever copied: the portal lent them
 //! read-only. A key that brings no files is followed by a second read of the drag's URI list.
@@ -101,18 +96,13 @@ fn allows(allowed: WlDndAction, action: DndAction) -> bool {
     action != NONE && allowed.contains(action.into())
 }
 
-/// Reprise's answer to a drag of web links (`links`) or files over a `spot`,
-/// held with the left button (`left`) and modifiers, from a source allowing
-/// `allowed`. None refuses the drag.
+/// Reprise's answer to a drag of web links (`links`) or files over a `spot`, held with the left
+/// button (`left`) and modifiers, from a source allowing `allowed`. None refuses the drag.
 ///
-/// On a desktop cell or folder icon Ctrl copies and Shift moves, each only
-/// when the source allows it; Alt or Ctrl+Shift, and the right button, ask
-/// with the drop menu (a shortcut drag with Create Shortcuts Here as default);
-/// with no modifier the natural op decides at the drop. A link becomes a link
-/// file, a copy. The Recycle Bin only moves (Ctrl or Alt refuses), Quick
-/// Launch only copies (Shift refuses); neither takes a link. A zip or a
-/// launcher takes a copy of files whatever is held, and no link. The Recycle Bin refuses its
-/// own items (`dropdata::BIN_FILES`), which are in it already.
+/// On a cell or folder icon Ctrl copies and Shift moves when the source allows it; Alt,
+/// Ctrl+Shift and the right button ask with the drop menu; with no modifier the natural op
+/// decides at the drop. The Recycle Bin only moves, Quick Launch, a zip and a launcher only copy,
+/// and none of them takes a link. The Recycle Bin refuses its own items (`dropdata::BIN_FILES`).
 pub fn answer(
     mime: &str,
     spot: Spot,
@@ -181,9 +171,8 @@ pub fn reported(op: DropOp) -> DndAction {
     }
 }
 
-/// None when the source allows nothing that fits (the drop is cancelled). A
-/// move of files already in the target's folder moves nothing, so it is
-/// reported as a copy.
+/// None when the source allows nothing that fits. A move of files already in the target's folder
+/// moves nothing, so it is reported as a copy.
 pub fn report(op: DropOp, in_place: bool, allowed: WlDndAction) -> Option<DndAction> {
     let action = match op {
         DropOp::Move if in_place => COPY,
@@ -267,13 +256,13 @@ pub struct Receiving {
     mime: &'static str,
     /// The drag offers a URI list: read when a portal key brings no files.
     uris: bool,
-    /// The drag is a browser's ([`dropdata::from_browser`]).
     browser: bool,
     target: DropTarget,
     answer: Answer,
     allowed: WlDndAction,
     at: (i32, i32),
-    /// The drop menu is asking about this drop: Some(false) while open, Some(true) once closed with its pick (if any) due.
+    /// The drop menu is asking about this drop: Some(true) once it closed with its pick (if any)
+    /// due.
     waiting: Option<bool>,
     links: Vec<Dropped>,
     in_place: bool,
@@ -281,7 +270,6 @@ pub struct Receiving {
     alive: std::sync::Arc<()>,
 }
 
-/// Where a drop's data comes from.
 enum Reading {
     Pipe(OwnedFd),
     /// Read while the drag hovered.
@@ -321,8 +309,8 @@ pub struct Drops {
     next: u64,
 }
 
-/// What cannot go on `target` is dropped: a folder on its own icon, a zip or a folder holding it on
-/// the zip's icon, a launcher on its own icon, and links and pictures anywhere but a desktop cell or folder
+/// Drops what cannot go on `target`: a folder on its own icon, a zip or a folder holding it on the
+/// zip's icon, a launcher on its own icon, and links and pictures off a desktop cell or folder
 /// icon.
 fn split(items: Vec<Dropped>, target: &DropTarget) -> (Vec<DragSource>, Vec<Dropped>) {
     let mut files = Vec::new();
@@ -352,13 +340,10 @@ struct Sorted {
     links: Vec<Dropped>,
     /// The first file sits on the target folder's file system.
     same: bool,
-    /// Every file sits in the target folder already.
     in_place: bool,
-    /// What the files are on disk against the target folder.
     found: crate::dragview::Found,
 }
 
-/// `items` dropped on `target`, whose folder is `dir`.
 fn sort(items: Vec<Dropped>, target: &DropTarget, dir: Option<&std::path::Path>) -> Sorted {
     let nothing = items.is_empty();
     let (files, links) = split(items, target);
@@ -509,7 +494,6 @@ fn readable(source: &SeatSource, mut offered: Vec<String>) -> Vec<String> {
     offered
 }
 
-/// The error box's title for a drop given up before its op was settled.
 fn give_up_title(plan: Plan) -> String {
     match plan {
         Plan::Put(Some(op)) | Plan::Ask(Some(op)) => op.failure_title(),
@@ -533,11 +517,9 @@ fn end(r: Receiving, action: Option<DndAction>) {
 }
 
 impl State {
-    /// Another program's drag is over Reprise's drawing at `pos`: answer the
-    /// source for the target there and draw the folder icon under it selected.
-    /// Returns the answer's cursor, or None where nothing takes the drop. A URI
-    /// list of web addresses only is refused where only files go, once read
-    /// ([`State::holds_no_files`]).
+    /// Answers the source for the target at `pos` and draws the folder icon under it selected;
+    /// returns the answer's cursor, or None where nothing takes the drop. A URI list of web
+    /// addresses only is refused where only files go ([`State::holds_no_files`]).
     pub fn drop_over(
         &mut self,
         source: &SeatSource,
@@ -592,10 +574,10 @@ impl State {
         answer.map(|a| a.cursor())
     }
 
-    /// Whether `source`'s URI list (`mime`) is known to name no file, over a `target` that takes no
-    /// web address. Only a drag that also offers `web_links` is read before its drop, as reading
-    /// may make the source work (extract or save a file); the list is read the first time the drag
-    /// reaches such a target and kept for the rest of the drag. Until it is in, the drag is taken.
+    /// Whether `source`'s URI list (`mime`) is known to name no file. Only a drag that also offers
+    /// `web_links` is read before its drop, as reading may make the source work (extract or save a
+    /// file); the list is read once and kept for the rest of the drag. Until it is in, the drag is
+    /// taken.
     fn holds_no_files(
         &mut self,
         source: &SeatSource,
@@ -652,13 +634,12 @@ impl State {
         }
     }
 
-    /// Tests: what the read of the drag's URI list found ([`Peek::files`]).
     #[cfg(test)]
     pub(crate) fn peeked_files(&self) -> Option<bool> {
         self.dnd.drops.peek.as_ref()?.files()
     }
 
-    /// The drag left Reprise's targets: the source hears nothing takes it here, and the folder icon resets.
+    /// The source hears nothing takes it here, and the folder icon resets.
     pub fn drop_left(&mut self) {
         self.target_left();
         self.field_left();
@@ -677,9 +658,8 @@ impl State {
         self.drop_hilite(None);
     }
 
-    /// Runs under the pointer's lock (no pointer calls). `dropped`: it landed on a
-    /// Reprise target, whose data is asked for from an idle. Such a drop counts as input to
-    /// Reprise, as a press on the target would.
+    /// Runs under the pointer's lock (no pointer calls): a drop's data is asked for from an idle.
+    /// Such a drop counts as input to Reprise, as a press on the target would.
     pub fn drop_drag_ended(&mut self, source: &SeatSource, dropped: bool) {
         let peeked = (self.dnd.drops.peek.take())
             .filter(|p| p.source.same_drag(source))
@@ -808,7 +788,6 @@ impl State {
         }
     }
 
-    /// The folder a drop on `target` lands in, None on a target that is none.
     fn drop_dir(&self, target: &DropTarget) -> Option<std::path::PathBuf> {
         match target {
             DropTarget::Folder(dir) => Some(dir.clone()),
@@ -821,9 +800,8 @@ impl State {
         }
     }
 
-    /// Reads the picture beside the link `items` of drop `id`, within the deadline
-    /// [`State::receive_drop`] set. It is asked for only once the link is in: an X11 source answers
-    /// one request at a time, and a second one replaces the first.
+    /// Within the deadline [`State::receive_drop`] set. Asked for only once the link is in: an X11
+    /// source answers one request at a time, and a second one replaces the first.
     fn receive_picture(&mut self, id: u64, items: Vec<Dropped>) {
         let Some(r) = self.dnd.drops.receiving.iter().find(|r| r.id == id) else {
             return;
@@ -848,9 +826,8 @@ impl State {
         self.spawn_drop_job(work, Some(Box::new(move || alive.strong_count() > 0)));
     }
 
-    /// A drop whose data is still being read and sorted at its deadline (its target folder sits
-    /// on a mount that stopped answering) is refused with an error box; [`State::drop_received`]
-    /// drops its answer whenever it comes.
+    /// A drop still read or sorted at its deadline (its target may sit on a mount that stopped
+    /// answering) is refused with an error box; [`State::drop_received`] drops its late answer.
     fn drop_gave_up(&mut self, id: u64) {
         let drops = &mut self.dnd.drops.receiving;
         let Some(i) = drops.iter().position(|r| r.id == id && r.waiting.is_none()) else {
@@ -961,10 +938,9 @@ impl State {
         Some(drops.remove(i))
     }
 
-    /// The drop menu was answered with `op` (None: Cancel). A drop from another
-    /// program ends with it if its source allows and is still there, else it is
-    /// cancelled; its links are made then. True when the drop goes ahead (the
-    /// desktop's own drags always do).
+    /// `op` is None for Cancel. A drop from another program ends with it if its source allows and
+    /// is still there, else it is cancelled. True when the drop goes ahead (the desktop's own drags
+    /// always do).
     pub fn drop_menu_answered(&mut self, op: Option<DropOp>) -> bool {
         let Some(mut r) = self.take_waiting_drop() else {
             return op.is_some();
@@ -980,7 +956,8 @@ impl State {
         action.is_some()
     }
 
-    /// A pick that closed the menu runs right after; a drop still waiting when the loop idles was dismissed and is cancelled.
+    /// A pick runs right after the menu closes; a drop still waiting when the loop idles was
+    /// dismissed.
     pub fn drop_menu_closed(&mut self) {
         let mut any = false;
         for r in self
@@ -1026,7 +1003,6 @@ mod tests {
     const W_NONE: WlDndAction = WlDndAction::empty();
     const NO_MODS: (bool, bool, bool) = (false, false, false);
 
-    /// `source`'s drag over what lies at `at`.
     fn over(
         state: &mut State,
         source: &SeatSource,
@@ -1296,8 +1272,6 @@ mod tests {
         assert_eq!(paths, [std::path::Path::new("/d/a.txt")]);
     }
 
-    /// The read job sorts a drop's files against the target folder: a file reached through a
-    /// link is in it, a file elsewhere is not, and the drop is in place only when all are.
     #[test]
     fn a_drop_is_sorted_against_its_folder_in_the_read_job() {
         let t = std::env::temp_dir().join(format!("reprise-dndsort-{}", std::process::id()));
@@ -1791,9 +1765,9 @@ mod tests {
         }
     }
 
-    /// An X11 browser's drag of a picture, or a compressed folder's. As XWayland's window reads
-    /// it: a read closes the one open before it, and each answer, some time later and in the
-    /// order asked, goes to the read open by then.
+    /// An X11 browser's drag of a picture, or a compressed folder's, as XWayland's window reads it:
+    /// a read closes the one open before it, and each answer, in the order asked, goes to the read
+    /// open by then.
     struct X11Picture {
         offers: Vec<(&'static str, &'static [u8])>,
         asked: std::sync::Mutex<Vec<(std::time::Instant, String)>>,
@@ -2018,9 +1992,8 @@ mod tests {
         assert_eq!(text(&h), "file:///home/u/notes.txt");
     }
 
-    /// A drag source that takes the drop's pipe and never writes, as a drop onto a folder on a
-    /// mount that stopped answering never sorts. Dropping the pipes ends the read. It offers a
-    /// URI list, and the staged mark when `staged`.
+    /// A drag source that takes the drop's pipe and never writes; dropping the pipes ends the read.
+    /// It offers a URI list, and the staged mark when `staged`.
     #[derive(Default)]
     struct Stall {
         pipes: std::sync::Mutex<Vec<OwnedFd>>,
@@ -2102,7 +2075,6 @@ mod tests {
         );
     }
 
-    /// Drags `text` from a new client onto the Run box's field and drops it there.
     fn drop_text_on_the_run_box(
         h: &mut crate::harness::Harness,
         text: &[u8],

@@ -20,7 +20,6 @@ pub(super) fn settings(scale: u32, unscaled: i32) -> [(&'static str, i32); 3] {
     ]
 }
 
-/// Publishes [`settings`] for `scale` over `unscaled` dpi.
 pub(super) fn publish(wm: &mut X11Wm, scale: u32, unscaled: i32) {
     let settings = settings(scale, unscaled).map(|(name, v)| (name.to_owned(), Value::Integer(v)));
     if let Err(e) = wm.set_xsettings(settings.into_iter()) {

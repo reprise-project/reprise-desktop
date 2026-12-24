@@ -1,7 +1,5 @@
-//! The Alt+Tab switcher panel on the scene; `reprisekit::controls::switcher` orders, lays out and draws it.
-//! Minimized windows and open dialogs are entries after the shown ones; a closing dialog leaves the open panel (`switcher_forget`).
-//! The selected window, when its program's player plays or is paused, wears a badge saying which.
-//! A step glides the selection box from where it is drawn and cross-fades the title (`[effects] switcher_glide`).
+//! The Alt+Tab switcher panel on the scene; `reprisekit::controls::switcher` orders, lays out and
+//! draws it.
 
 use reprisekit::anim::{Ease, Tween};
 use reprisekit::controls::switcher::{self, SwitcherLayout, ThumbCell};
@@ -35,8 +33,7 @@ pub enum Entry {
     Desktop,
 }
 
-/// What peeking at `e` keeps on screen; None for a dialog, which has no
-/// window to show alone.
+/// None for a dialog, which has no window to show alone.
 fn peek_target(e: &Entry) -> Option<PeekTarget> {
     match *e {
         Entry::Window(w) => Some(PeekTarget::Window(w)),
@@ -45,11 +42,10 @@ fn peek_target(e: &Entry) -> Option<PeekTarget> {
     }
 }
 
-/// How long the panel takes to fade in as it opens, and out as it closes, from whole.
 const FADE_IN_MS: u32 = 100;
 const FADE_OUT_MS: u32 = 150;
 
-/// A closed panel's picture fading out: gone for input, its thumbnails dropped once it ends.
+/// Gone for input; its thumbnails are dropped once it ends.
 pub struct Fading {
     tree: TreeId,
     thumbs: Vec<ThumbId>,
@@ -62,11 +58,9 @@ pub struct SwitcherView {
     pub fading: Option<Fading>,
     pub stack: Option<crate::flipview::Stack>,
     pub leaving: Option<crate::flipview::Stack>,
-    /// Buttons whose press a switcher took: their releases reach no
-    /// client either, even after it has closed.
+    /// Buttons whose press a switcher took: their releases reach no client, even after it closed.
     taken: Vec<u32>,
-    /// The 3D switcher's cards are up or flying: every frame draws
-    /// inactive and no window shows its shadow (`State::cards_changed`).
+    /// The 3D switcher's cards are up or flying (`State::cards_changed`).
     pub cards: bool,
 }
 
@@ -75,7 +69,6 @@ impl SwitcherView {
         self.panel.is_some() || self.stack.is_some()
     }
 
-    /// The output the Alt+Tab panel or the 3D switcher is on.
     pub fn open_on(&self) -> Option<Output> {
         match (&self.panel, &self.stack) {
             (Some(p), _) => p.output.clone(),
@@ -90,7 +83,6 @@ pub struct Switcher {
     pub selected: usize,
     pub mods: u32,
     pub area: Rect,
-    /// The output it opened on ([`State::input_output`]).
     output: Option<Output>,
     pub layout: SwitcherLayout,
     pub tree: TreeId,
@@ -99,32 +91,24 @@ pub struct Switcher {
     badges: Option<BufferId>,
     pub preview: bool,
     pub thumbnails: bool,
-    /// The entry under the pointer, which the title names over the
-    /// selected one's; None while the pointer is off every cell, and
-    /// cleared when the keys move the selection or the list or the shown
-    /// page changes, until the pointer next moves.
+    /// The entry under the pointer, which the title names over the selected one's. A key, a changed
+    /// list or another page clears it until the pointer next moves.
     pub hot: Option<usize>,
-    /// The blurred backdrop under a glass panel; it shows nothing for
-    /// Classic's icon panel, a look without glass or one drawn opaque.
+    /// Shows nothing without glass, for an opaque panel or for Classic's icon panel.
     backdrop: Backdrop,
-    /// The desktop entry's wallpaper picture, in its cell or the well, and the rect (device
-    /// pixels, panel-relative) it was fetched for; the wallpaper keeps it across opens
-    /// (`State::wallpaper_thumbnail`).
+    /// The desktop entry's picture and the rect (device px, panel-relative) it was fetched for.
     desktop_still: Option<(Rect, std::rc::Rc<Canvas>)>,
     thumb: Option<ThumbId>,
     thumbs: Vec<Option<ThumbId>>,
     peeking: bool,
     fade: Tween,
-    /// The selection box gliding to the selected cell and the title cross-fading, keyed by the
-    /// entry the outgoing title names (`[effects] switcher_glide`).
+    /// Keyed by the entry the outgoing title names (`[effects] switcher_glide`).
     glide: Option<switcher::Glide<Option<Entry>>>,
     /// A pictured window changed size: the panel redraws once at the next frame.
     resized: bool,
 }
 
 impl Switcher {
-    /// Whether the panel draws a picture of `e` fitted to its size: a thumbnail on the shown
-    /// page, or the well's picture of the selected entry.
     fn pictures(&self, e: Entry) -> bool {
         let page = self.layout.first..self.layout.first + self.layout.cells.len();
         let cell = self.thumbnails && self.entries.get(page).is_some_and(|s| s.contains(&e));
@@ -134,10 +118,7 @@ impl Switcher {
         cell || well
     }
 
-    /// The layout for `selected` among the current entries; thumbnails go
-    /// on `grid`, the look's sized by `[switcher] size`, and icons on `icons` when the look has an
-    /// icon grid, else on the icon panel, its title field grown by `text`. `[switcher] preview`
-    /// adds the well to either icon layout.
+    /// `icons` is None for a look without an icon grid, whose icons go on the icon panel.
     fn compute_layout(
         &self,
         grid: switcher::Grid,
@@ -155,8 +136,8 @@ impl Switcher {
         }
     }
 
-    /// Mid-glide at `now`: the selection box's rect in device pixels at `scale`, and the entry the
-    /// outgoing title names with how far the new title has faded in. None once it settles.
+    /// The box's rect in device px, the entry the outgoing title names, and how far the new title
+    /// has faded in. None once settled.
     fn glide_at(&self, scale: i32, now: Instant) -> Option<(Rect, Option<Entry>, f32)> {
         let g = self.glide.filter(|g| !g.settled(now))?;
         let k = self.selected.checked_sub(self.layout.first)?;
@@ -165,13 +146,13 @@ impl Switcher {
     }
 }
 
-/// Where `x`'s picture sits in `well`: its framed size fitted, as the live picture draws it.
+/// Fitted by its framed size, as the live picture draws it.
 fn fit_framed(x: &Window, well: Rect) -> Rect {
     let (w, h) = Framing::Framed.size(x);
     fit(w, h, well, 1)
 }
 
-/// `ms` for a fade over `part` of the way, so a fade cut short goes on at the same pace.
+/// So a fade cut short goes on at the same pace.
 fn scaled(ms: u32, part: f64) -> u32 {
     (f64::from(ms) * part.clamp(0.0, 1.0)).round() as u32
 }
@@ -184,14 +165,12 @@ fn input_rect(r: Rect) -> Input {
 }
 
 impl State {
-    /// The windows Alt+Tab and `Action::Cycle` pick from, minimized ones
-    /// included, in focus order (least recently focused first). Dialogs
-    /// are represented by their owner, a tab group by its shown tab.
+    /// For Alt+Tab and `Action::Cycle`, minimized ones too, least recently focused first. A dialog
+    /// is represented by its owner, a tab group by its shown tab.
     pub fn switchable_windows(&self) -> Vec<WindowId> {
         self.switchable_windows_on(self.desktops.current)
     }
 
-    /// `switchable_windows` as desktop `n` would have them.
     pub fn switchable_windows_on(&self, n: usize) -> Vec<WindowId> {
         self.focus_order
             .iter()
@@ -221,21 +200,19 @@ impl State {
         switcher::order(&windows, &dialogs, self.dialogs.active, desktop)
     }
 
-    /// Whether a window or a dialog has the keyboard, which makes it entry 0
-    /// of `switch_entries`. False when the desktop has it.
+    /// What has the keyboard is entry 0 of `switch_entries`; False when the desktop has it.
     pub fn keyboard_held(&self) -> bool {
         self.focused.is_some() || self.dialog_has_keyboard()
     }
 
-    /// The entry Alt+Tab's panel opens on, from `switch_entries`' length
-    /// (`switcher::start`); None when there is nothing to switch to, which
-    /// the desktop entry alone is.
+    /// `len` is `switch_entries`'. None when there is nothing to switch to, which the desktop entry
+    /// alone is.
     pub fn switcher_start(&self, len: usize) -> Option<usize> {
         switcher::start(len, self.keyboard_held(), self.config.switcher.desktop)
     }
 
-    /// Compose on a job each output's desktop entry picture at the size its panel will want, so
-    /// the first Alt+Tab after a wallpaper lands finds it kept.
+    /// Composes each output's desktop entry picture on a job, so the first Alt+Tab after a new
+    /// wallpaper finds it kept.
     pub fn warm_switcher_still(&mut self) {
         let c = &self.config.switcher;
         let thumbnails = c.style == SwitcherStyle::Thumbnails;
@@ -278,8 +255,7 @@ impl State {
         }
     }
 
-    /// The windows of the focused window's app in `switch_entries` order, the focused one first;
-    /// empty when no window has the keyboard or its app id is empty.
+    /// The focused window first; empty when its app id is empty.
     pub fn app_switch_entries(&self) -> Vec<Entry> {
         let Some(app) = (self.focused.and_then(|w| self.win(w)))
             .map(|w| w.app_id())
@@ -293,9 +269,7 @@ impl State {
             .collect()
     }
 
-    /// The `cycle-app` bind: the panel over `app_switch_entries` on the next window, the last with
-    /// `backwards`; a switch straight there for a bind with no modifier to hold. Nothing with one
-    /// window.
+    /// A bind with no modifier to hold switches at once, without the panel.
     pub fn cycle_app(&mut self, mods: u32, backwards: bool) {
         let entries = self.app_switch_entries();
         if entries.len() < 2 {
@@ -310,8 +284,7 @@ impl State {
     }
 
     fn open_switcher_on(&mut self, mods: u32, entries: Vec<Entry>, selected: usize) {
-        // The panel takes over: a drag or held button under way ends
-        // without its release.
+        // A drag or a held button ends here without its release.
         self.cancel_interaction();
         let out = self.input_output();
         if let Some(o) = &out {
@@ -321,7 +294,7 @@ impl State {
         let preview = self.config.switcher.preview;
         let thumbnails = self.config.switcher.style == SwitcherStyle::Thumbnails;
         let now = Instant::now();
-        // A panel reopened while the last one fades out goes on from how much of it showed.
+        // A panel reopened mid fade goes on from how much of it showed.
         let fading = self.switcher.fading.take();
         let shown = fading.as_ref().map_or(0.0, |f| f.fade.value(now));
         let fade = match self.config.effects.switcher_fade {
@@ -376,18 +349,15 @@ impl State {
         if !fade.settled(now) {
             self.animate(Anim::SwitcherFade);
         }
-        // Peek is one state shared with the taskbar's preview panel and
-        // Show desktop strip. Release their hold first, so their later
-        // leave cannot end ours and the selection arms a fresh delay.
+        // Peek is shared with the preview panel and the Show desktop strip. They release it first,
+        // so their later leave cannot end ours.
         crate::taskpreview::hide(self);
         crate::snappickerview::hide(self);
         self.taskbar_hover(None, TaskbarHit::Nothing);
         self.switcher_peek();
         // The keys stay with the switcher, so an open X11 menu closes here.
         crate::xwayland::menus::dismiss(self);
-        // A resting pointer over the panel shows its hover box now, and
-        // one elsewhere loses the window's pointer focus. Peek follows the
-        // selection only, so this starts none.
+        // The panel may have come up under a resting pointer, or taken a window's pointer focus.
         let p = self.pointer_location();
         self.repoint(p, InputTime::now());
     }
@@ -404,7 +374,7 @@ impl State {
         self.switcher_move(i);
     }
 
-    /// A reader's focus on entry `i`: the selection moves there as Tab would, and nothing switches.
+    /// From a screen reader: the selection moves as Tab would, and nothing switches.
     pub fn switcher_select(&mut self, i: usize) {
         if self.switcher.stack.is_some() {
             self.flip_select(i);
@@ -420,14 +390,11 @@ impl State {
         }
     }
 
-    /// Selects entry `i` of the panel, clearing the hover. With `[effects] switcher_glide` the box
-    /// glides there from where it is drawn and the title cross-fades; a step onto another page
-    /// moves it at once.
+    /// Clears the hover. A step onto another page moves the box at once, without a glide.
     fn switcher_move(&mut self, i: usize) {
         self.switcher_move_at(i, Instant::now());
     }
 
-    /// [`State::switcher_move`] with a glide starting at `now`.
     fn switcher_move_at(&mut self, i: usize, now: Instant) {
         let glides = self.config.effects.switcher_glide;
         let (grid, icons, text) = self.switcher_grids();
@@ -490,11 +457,9 @@ impl State {
         self.switcher_commit();
     }
 
-    /// A button pressed while a switcher is up, which owns the pointer: a
-    /// press on it acts, a press anywhere else cancels it, and neither
-    /// reaches a client. Closed on the same client with the bind's keys
-    /// still down, their releases reach it no more than when releasing
-    /// them commits, so it never reads its Alt as a lone tap.
+    /// A press off the panel cancels it, and no press reaches a client. When it closes on the same
+    /// client with the bind's keys still down, their releases are held back too, so the client
+    /// never reads its Alt as a lone tap.
     pub fn switcher_press(&mut self, button: u32) {
         if !self.switcher.taken.contains(&button) {
             self.switcher.taken.push(button);
@@ -540,7 +505,6 @@ impl State {
         }
     }
 
-    /// The look's thumbnail grid sized by `[switcher] size`, its icon grid if any, and the text size.
     fn switcher_grids(&self) -> (switcher::Grid, Option<switcher::Grid>, TextUnits) {
         let theme = &self.config.theme;
         let grid = interfaces::switcher_grid(theme).sized(self.config.switcher.size);
@@ -569,8 +533,7 @@ impl State {
         self.settle_switcher_glide();
         if let Some(mut sw) = self.switcher.panel.take() {
             let entry = sw.entries.get(sw.selected).copied();
-            // The pictures go after the switch, so a minimized window picked is never suspended
-            // in between.
+            // After the switch, so a minimized window picked is never suspended in between.
             let pictures: Vec<ThumbId> = (sw.thumb.take().into_iter())
                 .chain(std::mem::take(&mut sw.thumbs).into_iter().flatten())
                 .collect();
@@ -594,8 +557,7 @@ impl State {
         } else {
             return;
         }
-        // The window under a resting pointer takes it back, as it lost
-        // it when the switcher opened.
+        // The window under a resting pointer takes the pointer focus back.
         let p = self.pointer_location();
         self.repoint(p, InputTime::now());
         self.follow_field_keyboard();
@@ -609,17 +571,13 @@ impl State {
         match entry {
             Some(Entry::Window(w)) => self.pick_window(w),
             Some(Entry::Dialog(id)) => self.focus_dialog(id),
-            // Only ever minimizes: picking the desktop never restores.
-            // The panel is gone already, so the minimizes find no
-            // switcher to forget from.
+            // Not the toggle: picking the desktop never restores.
             Some(Entry::Desktop) => self.show_desktop_now(),
             None => {}
         }
     }
 
-    /// Close the switcher without changing focus, at once: the 3D one and
-    /// one flying back too. No-op if neither is up. The callers then
-    /// `repoint`, `switcher_forget` on the next idle pass.
+    /// At once and without changing focus, also one flying back. Callers `repoint` afterwards.
     pub fn switcher_cancel(&mut self) {
         self.settle_switcher_glide();
         if let Some(sw) = self.switcher.panel.take() {
@@ -646,8 +604,7 @@ impl State {
         self.switcher_cancel();
     }
 
-    /// Takes the panel down: at once, or with `[effects] switcher_fade` its picture fades out,
-    /// passing the pointer through from the start.
+    /// A panel fading out passes the pointer through from the start.
     fn destroy_switcher_tree(&mut self, sw: Switcher) {
         if sw.peeking {
             crate::peek::leave(self);
@@ -676,7 +633,6 @@ impl State {
         crate::autohideview::poke(self);
     }
 
-    /// Drops `pictures` now, or with the panel's picture once its fade out ends.
     fn drop_switcher_pictures(&mut self, pictures: Vec<ThumbId>) {
         match self.switcher.fading.as_mut() {
             Some(f) => f.thumbs.extend(pictures),
@@ -695,8 +651,7 @@ impl State {
         }
     }
 
-    /// One frame of the panel fading in and of a closed one fading out; whether either still
-    /// fades.
+    /// Whether a panel still fades.
     pub(crate) fn switcher_fade_step(&mut self, now: Instant) -> bool {
         let mut fades = false;
         if let Some(sw) = &self.switcher.panel {
@@ -721,7 +676,7 @@ impl State {
         fades
     }
 
-    /// Ends a glide under way and, when the panel fades out, draws the selection settled first.
+    /// A panel that fades out is drawn with its selection settled first.
     fn settle_switcher_glide(&mut self) {
         let fades = self.config.effects.switcher_fade;
         let Some(sw) = self.switcher.panel.as_mut() else {
@@ -732,8 +687,7 @@ impl State {
         }
     }
 
-    /// One frame of the selection gliding; whether it still glides. The frame it settles on draws
-    /// the selection as a panel without the glide does.
+    /// Whether it still glides.
     pub(crate) fn switcher_glide_step(&mut self, now: Instant) -> bool {
         let Some(sw) = self.switcher.panel.as_mut() else {
             return false;
@@ -749,9 +703,7 @@ impl State {
         glides
     }
 
-    /// Peek at the selected entry while `[switcher] peek` is on: its window
-    /// alone, every window off for the desktop, and no peek for a dialog.
-    /// Hover never calls this: peek follows the selection only.
+    /// Follows the selection only, never the hover.
     fn switcher_peek(&mut self) {
         if !self.config.switcher.peek {
             return;
@@ -772,13 +724,10 @@ impl State {
         }
     }
 
-    /// Drop `entry` from the open switcher's list (called as a window
-    /// unmaps or leaves the desktop, and as a dialog closes), cancelling the panel
-    /// outright once fewer than two entries remain. A group's shown tab hands its place, and the
-    /// selection on it, to the tab that shows next (`switcher_heir`). A changed list drops
-    /// the hovered entry, whose index may now name another. A cancel hands
-    /// the pointer back on the next idle pass: the callers are
-    /// mid-teardown, with the leaving window still in the scene.
+    /// For a window that unmaps or leaves the desktop, and a closing dialog. A group's shown tab
+    /// hands its place to the tab that shows next (`switcher_heir`). A cancel hands the pointer
+    /// back on the next idle pass, as the callers are mid-teardown with the leaving window still in
+    /// the scene.
     pub fn switcher_forget(&mut self, entry: Entry) {
         if let Some(heir) = self.switcher_heir(entry) {
             self.switcher_replace(entry, heir);
@@ -834,7 +783,6 @@ impl State {
             .then_some(Entry::Window(heir))
     }
 
-    /// Put `heir` in `gone`'s place in the open panel or stack.
     fn switcher_replace(&mut self, gone: Entry, heir: Entry) {
         if self.flip_replace(gone, heir) {
             self.flip_moved();
@@ -857,14 +805,12 @@ impl State {
         self.redraw_switcher_at(Instant::now());
     }
 
-    /// Redraws the panel with a glide under way posed at `now`.
     fn redraw_switcher_at(&mut self, now: Instant) {
         let waits = self.icons.waits();
         let tree = self.switcher.panel.as_ref().map(|sw| sw.tree);
         let was = tree.map_or_else(Vec::new, |t| self.scene.outputs_of(t));
         match self.switcher.panel.as_ref() {
-            // A look's icon grid draws as its thumbnail panel, without
-            // pictures.
+            // A look's icon grid draws as the thumbnail panel, without pictures.
             Some(sw) if sw.thumbnails || sw.layout.grid.is_some() => {
                 self.redraw_switcher_thumbnails(now)
             }
@@ -954,8 +900,7 @@ impl State {
         upload_scaled(&mut self.scene, buffer, &canvas, scale);
     }
 
-    /// `w`'s client changed size: a panel drawing its picture redraws at the next frame
-    /// ([`State::switcher_frame`]), so the picture's shadow and badge take the new shape.
+    /// The next frame redraws the panel, so the picture's shadow and badge take the new shape.
     pub(crate) fn switcher_window_resized(&mut self, w: WindowId) {
         let Some(sw) = self.switcher.panel.as_mut() else {
             return;
@@ -1047,9 +992,8 @@ impl State {
             return;
         };
         let layout = sw.layout.scaled(scale);
-        // Pictures are fitted to the logical well and scaled, as
-        // `livepreview` draws them, so the badges land on their corners.
-        // A picture that could not be made gets the icon in its well.
+        // Fitted to the logical well and scaled, as `livepreview` draws them, so the badges land on
+        // their corners. A picture that could not be made gets the icon in its well.
         let cells: Vec<ThumbCell> = (0..layout.cells.len())
             .map(|k| {
                 let window = windows[k].and_then(|w| self.win(w));
@@ -1083,8 +1027,7 @@ impl State {
                 },
             }
         });
-        // The canvas reaches past the panel by the look's shadow; the
-        // buffers sit where it starts, relative to the panel.
+        // The canvas reaches past the panel by the look's shadow.
         let area = layout.canvas();
         let at = sw.layout.canvas();
         let (w, h) = (area.width.max(1) as u32, area.height.max(1) as u32);
@@ -1122,7 +1065,6 @@ impl State {
         let (buffer, badges) = (sw.buffer, sw.badges);
         let k = sw.selected.checked_sub(layout.first);
         let on = k.and_then(|k| cells.get(k)?.picture.or(layout.wells.get(k).copied()));
-        // The canvas starts at the look's shadow, up and left of the panel the rects are in.
         let on = on.map(|r| Rect::new(r.x - area.x, r.y - area.y, r.width, r.height));
         let selected = sw.entries.get(sw.selected).copied();
         if let (Some(on), Some(playing)) = (on, self.switcher_media(selected)) {
@@ -1142,7 +1084,7 @@ impl State {
         }
     }
 
-    /// The title a glide fades out and how far the new `title` has faded in, while they differ.
+    /// With how far the new `title` has faded in, while the two differ.
     fn outgoing_title(
         &self,
         glide: Option<(Rect, Option<Entry>, f32)>,
@@ -1195,8 +1137,7 @@ impl State {
         }
     }
 
-    /// What `sw` says for entry `e`: its title, after its place among the windows while the panel
-    /// does not show the whole list at once.
+    /// The title, after its place among the windows while the panel does not show the whole list.
     fn panel_title(&self, sw: &Switcher, e: Entry) -> String {
         let title = self.entry_title(e);
         let windows = || sw.entries.iter().filter(|&&x| x != Entry::Desktop);
@@ -1262,8 +1203,7 @@ impl State {
         }
     }
 
-    /// A wallpaper picture or still landed: an open panel fetches its desktop entry's picture
-    /// again, which may have been the desktop colour while it was missing.
+    /// The desktop entry may have drawn the desktop colour while its picture was missing.
     pub(crate) fn switcher_wallpaper_landed(&mut self) {
         let fetched =
             (self.switcher.panel.as_mut()).is_some_and(|sw| sw.desktop_still.take().is_some());
@@ -1272,9 +1212,8 @@ impl State {
         }
     }
 
-    /// The desktop entry's picture in `well` (logical): `out`'s wallpaper fitted as a window's
-    /// picture is, its rect and canvas at `scale`, kept on the panel while the rect stays. None
-    /// when nothing fits.
+    /// `out`'s wallpaper fitted in `well` (logical) and drawn at `scale`; the panel keeps it while
+    /// its rect stays.
     fn desktop_still(
         &mut self,
         out: Option<&Output>,
@@ -1326,7 +1265,7 @@ mod tests {
     #[test]
     fn the_switcher_asks_for_frames_only_on_its_output() {
         for look in ["classic", "glass"] {
-            // The fade asks frames of its own: `the_switcher_fades_in_and_out_on_its_output_and_takes_no_press_while_it_fades_out`.
+            // The fade asks frames of its own.
             let text = format!(
                 "[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n[effects]\nswitcher_fade = false\n"
             );
@@ -1470,8 +1409,7 @@ mod tests {
         }
     }
 
-    /// Windows titled Alpha, Bravo and Charlie under `look` with the panel's fade off and the
-    /// glide `glide`, the panel open.
+    /// Windows titled Alpha, Bravo and Charlie, the panel open and its fade off.
     fn glide_panel(look: &str, glide: bool) -> (Harness, TestClient) {
         let text = format!(
             "[appearance]\ninterface = \"{look}\"\n[switcher]\npeek = false\n\
@@ -1571,7 +1509,6 @@ mod tests {
         }
     }
 
-    /// The entry a Tab selects next.
     fn next(h: &Harness) -> usize {
         let sw = h.state.switcher.panel.as_ref().expect("the panel");
         super::switcher::step(sw.selected, sw.entries.len(), false)
@@ -1877,7 +1814,7 @@ mod tests {
     const SHIFT: u32 = 42;
     const GRAVE: u32 = 41;
 
-    /// Alt held, the key above Tab tapped `taps` times (with Shift held when `shift`), Alt let go.
+    /// Taps the key above Tab with Alt held, then lets go of Alt.
     fn alt_grave(h: &mut Harness, taps: usize, shift: bool) {
         h.key(ALT, true);
         if shift {
@@ -1893,8 +1830,7 @@ mod tests {
         h.key(ALT, false);
     }
 
-    /// Three "note" windows and a "term" one, mapped as note 1, term, note 2, note 3: note 3 has
-    /// the keyboard.
+    /// Mapped as note 1, term, note 2, note 3, which has the keyboard.
     fn notes(layout: &str) -> (Harness, TestClient, [crate::window::WindowId; 3]) {
         let text = format!("[keyboard]\nlayout = \"{layout}\"\n");
         let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
@@ -2043,7 +1979,7 @@ mod tests {
         assert_ne!(framed, client);
     }
 
-    /// Three windows in one tab group, then another window, on a 1024x768 output under `text`.
+    /// On a 1024x768 output.
     fn three_tabs_and_another(
         text: &str,
     ) -> (

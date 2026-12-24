@@ -37,7 +37,7 @@ fn clipped(moved: Rect, area: Rect, still: Rect, opacity: f32) -> Option<Piece> 
     Some(Piece { dest, src, opacity })
 }
 
-/// How far a horizontal slide `width` wide has moved the old and the new desktop at eased progress `e`.
+/// The old and the new desktop's x offsets at eased progress `e`.
 pub fn slide_shift(width: i32, forward: bool, e: f64) -> (i32, i32) {
     let sign = if forward { -1 } else { 1 };
     let old = sign * (e.clamp(0.0, 1.0) * f64::from(width)).round() as i32;
@@ -163,7 +163,7 @@ impl Default for SwitchAnim {
     }
 }
 
-/// Each screen's `slide_shift` (only `only`'s when given), for the overview's grids to slide along.
+/// For the overview's grids to slide along; `only` limits it to one screen.
 fn overview_shifts(a: &SwitchAnim, only: Option<&Output>, e: f64) -> Vec<(Output, (i32, i32))> {
     if a.style != SwitchStyle::Slide {
         return Vec::new();
@@ -307,8 +307,7 @@ impl State {
         true
     }
 
-    /// Forget the swipe the compositor keeps, uncommitted and at once, when the lock takes the
-    /// input, a reader clicks or a key acts on a bar item: its desktop slide comes down and the
+    /// For a lock, a reader's click or a key on a bar item: its desktop slide comes down and the
     /// overview it fades is back as the swipe found it.
     pub fn drop_kept_swipe(&mut self) {
         let fade = self.pointers.swipe.take().and_then(|k| k.fading_overview());
@@ -322,8 +321,8 @@ impl State {
         }
     }
 
-    /// Forget the kept swipe before a key acts on the overview it shows: a desktop slide under it
-    /// comes down and the overview stays, fully shown, so the fingers moving on or lifting leave it be.
+    /// Before a key acts on the overview: it stays, fully shown, so the fingers moving on or
+    /// lifting leave it be.
     pub fn settle_kept_swipe_shown(&mut self) {
         if self.pointers.swipe.take().is_none() {
             return;
@@ -383,9 +382,7 @@ impl State {
         true
     }
 
-    /// Take desktop `to`'s stills for the running swipe, dropping any
-    /// other neighbour's. False, the slide given up, when an output
-    /// cannot render one.
+    /// Swaps in desktop `to`'s stills. False, the slide given up, when an output cannot render one.
     fn drag_retarget(&mut self, to: usize) -> bool {
         let Some(tree) = self.switch_anim.tree else {
             return false;
@@ -562,9 +559,7 @@ impl State {
         self.scene.set_enabled(node, true);
     }
 
-    /// Render `output`'s box `b` of the scene as it would show without
-    /// anything from `layers.switching` up, onto a new, hidden buffer on
-    /// `tree`. None when it cannot be rendered.
+    /// `output`'s box `b` without anything from `layers.switching` up, on a new, hidden buffer.
     fn still_of(&mut self, output: &Output, b: Rect, tree: TreeId) -> Option<Still> {
         let l = &self.layers;
         let above = [l.switching, l.balloons, l.menu, l.overlay, l.lock];
@@ -591,7 +586,7 @@ impl State {
         })
     }
 
-    /// Whether a fullscreen window that keeps its screen ([`State::restack`]) covers any of `b`.
+    /// Counts only a fullscreen window that keeps its screen ([`State::restack`]).
     pub(crate) fn fullscreen_on(&self, b: Rect) -> bool {
         let lifted = self.layers.fullscreen;
         self.windows.iter().any(|w| {

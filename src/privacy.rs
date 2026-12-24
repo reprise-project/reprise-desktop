@@ -31,36 +31,33 @@ pub(crate) const STILL_HOLD: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
 pub struct Privacy {
-    /// What the last ongoing captures showed ([`crate::capture::shown_by`]).
+    /// [`crate::capture::shown_by`] of the last ongoing captures, kept while the dot lingers.
     shown: [(bool, bool); 2],
-    /// Whether the ongoing captures show a screen or area and a window now: neither once they end.
+    /// The ongoing captures show a screen or area, and a window.
     ongoing: (bool, bool),
     /// Whether an ext session was ongoing at the last `note_live`.
     ext: bool,
-    /// When a capture was last seen live; the linger runs `HOLD` from here.
+    /// The linger runs `HOLD` from here.
     live_at: Option<Instant>,
     sharing: bool,
     hold: Option<RegistrationToken>,
-    /// The shares and the control the last `note_ended` found live.
+    /// As the last `note_ended` found them.
     live: Vec<Share>,
-    /// What stopped being shared, and who stopped controlling this computer, within `HOLD`, and
-    /// when: the dot's menu still offers its Stop.
+    /// Shares and control that ended within `HOLD`: the dot's menu still offers their Stop.
     ended: Vec<(Share, Instant)>,
     /// A timer runs for the oldest of `ended`.
     ended_timer: bool,
-    /// The app ids of the apps whose RemoteDesktop sessions hold input, sorted, "" for an unnamed
-    /// one (`control_changed`).
+    /// App ids whose RemoteDesktop sessions hold input, sorted, "" for an unnamed one.
     controlling: Vec<String>,
-    /// The programs that took a still within `STILL_HOLD`, and when.
+    /// Those within `STILL_HOLD`.
     takers: Vec<(Taker, Instant)>,
-    /// While `STILL_HOLD` after a repeated still: whether one showed a screen and one a window.
+    /// Whether a repeated still showed a screen, and one a window.
     still: Option<(bool, bool)>,
     still_until: Option<Instant>,
     still_timer: Option<RegistrationToken>,
     mic_apps: Vec<String>,
     share_apps: Vec<String>,
-    /// The apps the portal casts to, by the names it put on the casts, "An application" for one it
-    /// had no name for.
+    /// By the names the portal put on the casts, "An application" for one it had no name for.
     cast_apps: Vec<String>,
     camera_apps: Vec<String>,
     camera_holders: Vec<crate::camdev::Holder>,
@@ -94,7 +91,7 @@ impl Privacy {
         }
     }
 
-    /// Whether a capture is shared: the dot shows, and balloons wait.
+    /// The dot shows, and balloons wait.
     pub fn sharing_shown(&self) -> bool {
         self.sharing
     }
@@ -115,7 +112,6 @@ impl Privacy {
         self.sharing || self.still.is_some() || self.controllers().next().is_some()
     }
 
-    /// Whether app `id` controls this computer now.
     pub fn controls(&self, id: &str) -> bool {
         self.controlling.iter().any(|c| c == id)
     }
@@ -142,9 +138,8 @@ impl Privacy {
     }
 }
 
-/// The camera's tooltip: the PipeWire consumers by name, and each
-/// process holding a device by the window of the process or the nearest
-/// parent that has one, else by its program's file name.
+/// The PipeWire consumers by name, and each process holding a device by the window of the process
+/// or the nearest parent that has one, else by its program's file name.
 pub fn camera_tip(state: &State) -> String {
     let p = &state.privacy;
     let mut names = p.camera_apps.clone();
@@ -190,7 +185,7 @@ pub fn sharing_tip(state: &State) -> String {
     lines.join("\n")
 }
 
-/// The tooltip's line for repeated screenshots while they light the dot.
+/// While repeated screenshots light the dot.
 pub fn stills_line(state: &State) -> Option<String> {
     (state.privacy.still).map(|(screen, window)| still_label(screen, window))
 }
@@ -203,8 +198,7 @@ fn still_label(screen: bool, window: bool) -> String {
     }
 }
 
-/// Who took a still: its executable, so a shell loop of one-shot screenshot tools counts as one
-/// taker, else its pid.
+/// Its executable, so a shell loop of one-shot screenshot tools counts as one taker, else its pid.
 #[derive(Debug, PartialEq, Eq)]
 enum Taker {
     Exe(std::path::PathBuf),
@@ -213,12 +207,12 @@ enum Taker {
 
 #[cfg(test)]
 thread_local! {
-    /// The takers looked up on this thread.
+    /// Lookups on this thread.
     static TAKERS_READ: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 impl Taker {
-    /// The taker of a client's still: its pid as it connected once that process exited.
+    /// Its pid as it connected once that process exited.
     fn of(sandbox: &crate::sandbox::ClientSandbox) -> Option<Taker> {
         let pid = sandbox.pid?;
         #[cfg(test)]
@@ -348,8 +342,7 @@ impl Who {
     }
 }
 
-/// An app's RemoteDesktop sender bound or lost a device, or its keys object came or went:
-/// the dot shows while any app holds input, and for `HOLD` after.
+/// An app's RemoteDesktop sender bound or lost a device, or its keys object came or went.
 pub fn control_changed(state: &mut State) {
     let mut apps: Vec<String> = (state.inputproto.eis.app_senders())
         .chain(state.inputproto.keys.apps())
@@ -406,11 +399,10 @@ fn start_camera_devices(handle: &LoopHandle<'static, State>) {
     }
 }
 
-/// A capture started, asked for a frame or ended: the dot shows while one
-/// is ongoing (`captureborder::ongoing`), so a screenshot shows none.
-/// Only a change in what is ongoing re-arms the hold, so the dot goes
-/// `HOLD` after the last ongoing capture ends: an ext session when it goes,
-/// a wlr recorder at its last frame rather than when the border lets it go.
+/// A capture started, asked for a frame or ended. Only a change in what is ongoing
+/// (`captureborder::ongoing`) re-arms the hold, so the dot goes `HOLD` after the last ongoing
+/// capture ends: an ext session when it goes, a wlr recorder at its last frame rather than when the
+/// border lets it go.
 pub fn captures_changed(state: &mut State) {
     let at = Instant::now();
     note_ended(state, at);
@@ -488,7 +480,6 @@ fn live(state: &State) -> Vec<Share> {
     live
 }
 
-/// Adds what `share` shows to its sharer's row in `shares`.
 fn add(shares: &mut Vec<Share>, share: Share) {
     match shares.iter_mut().find(|x| x.sharer == share.sharer) {
         Some(x) => {
@@ -501,9 +492,8 @@ fn add(shares: &mut Vec<Share>, share: Share) {
     }
 }
 
-/// Keeps what sharers stopped showing and who stopped controlling since the last call in the dot's
-/// menu for `HOLD`: a program that ends and starts either over and over must not take its Stop away
-/// from under the pointer, and the portal may let an app go on with an ended cast for a moment.
+/// A program that ends and starts sharing or control over and over must not take its Stop away from
+/// under the pointer, and the portal may let an app go on with an ended cast for a moment.
 fn note_ended(state: &mut State, at: Instant) {
     let live = live(state);
     let was = std::mem::replace(&mut state.privacy.live, live);
@@ -545,8 +535,7 @@ fn note_ended(state: &mut State, at: Instant) {
     }
 }
 
-/// Whom the screen is shared with and who controls this computer, or did until less than `HOLD`
-/// ago, each once with all it shows or showed, sorted.
+/// Live, or ended less than `HOLD` ago, each sharer once with all it shows or showed, sorted.
 pub fn shares(state: &State) -> Vec<Share> {
     let mut shares = live(state);
     for (s, _) in &state.privacy.ended {
@@ -619,7 +608,7 @@ fn hold_fired(state: &mut State) -> TimeoutAction {
     TimeoutAction::Drop
 }
 
-/// Whether `targets` show a screen or an area of one, and a window.
+/// (a screen or an area of one, a window).
 fn kinds<O, W>(targets: &[Captured<O, W>]) -> (bool, bool) {
     let window = |t: &Captured<O, W>| matches!(t, Captured::Window(_));
     (
@@ -628,9 +617,8 @@ fn kinds<O, W>(targets: &[Captured<O, W>]) -> (bool, bool) {
     )
 }
 
-/// The dot's tooltip while something is shared: `apps`, the consumers of the portal's casts, with
-/// what the captures `through` it show, and an application with what those `beside` it do. While
-/// no name is known, one line for all.
+/// `apps` are the consumers of the portal's casts, named with what the captures `through` it show;
+/// those `beside` it name an application. While no name is known, one line for all.
 fn share_lines(apps: &[String], [through, beside]: [(bool, bool); 2]) -> Vec<String> {
     let shows = |(screen, window)| screen || window;
     if apps.is_empty() || !shows(through) {
@@ -645,8 +633,7 @@ fn share_lines(apps: &[String], [through, beside]: [(bool, bool); 2]) -> Vec<Str
     lines
 }
 
-/// Who is sharing what. `screen` and `window` say
-/// what kind of capture is live; `apps` names the consumers, if known.
+/// `apps` names the consumers, if known.
 fn share_label(apps: &[String], screen: bool, window: bool) -> String {
     if apps.is_empty() {
         return match (screen, window) {
@@ -765,9 +752,8 @@ struct NodeInfo {
     running: bool,
 }
 
-/// The registry view the thread keeps: nodes by id, links as
-/// (output node, input node) by id, and the bound proxies that keep the
-/// node state events flowing.
+/// Nodes by id, links as (output node, input node) by id, and the bound proxies that keep the node
+/// state events flowing.
 #[derive(Default)]
 struct Graph {
     nodes: std::collections::HashMap<u32, NodeInfo>,
@@ -812,7 +798,7 @@ struct Apps {
     camera: Vec<String>,
 }
 
-/// A program on the PipeWire graph as it names itself.
+/// As the program names itself.
 #[derive(Default, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 struct Consumer {
     /// `application.name`; empty when it has none.
@@ -854,7 +840,6 @@ impl Consumer {
 }
 
 impl NodeInfo {
-    /// Whether it is a cast of the portal's.
     fn is_cast(&self) -> bool {
         self.name == SCREENCAST_NODE || self.name == OWN_SCREENCAST_NODE
     }
@@ -873,8 +858,7 @@ impl NodeInfo {
 }
 
 impl Graph {
-    /// Whether `class` is a node that produces microphone (not monitor)
-    /// audio.
+    /// Microphones, not monitors.
     fn is_mic_source(class: &str) -> bool {
         class == "Audio/Source" || class.starts_with("Audio/Source/") || class == "Audio/Duplex"
     }
@@ -904,8 +888,7 @@ impl Graph {
         apps
     }
 
-    /// The apps the portal casts to, by the name it put on each cast's node, empty for one it had
-    /// no name for.
+    /// By the name the portal put on each cast's node, empty for one it had no name for.
     fn casting(&self) -> Vec<Consumer> {
         let mut apps: Vec<Consumer> = (self.nodes.values())
             .filter(|n| n.name == SCREENCAST_NODE)
@@ -919,8 +902,7 @@ impl Graph {
         apps
     }
 
-    /// The apps filming right now: Running video capture streams fed by a
-    /// video source that is not a Reprise screencast.
+    /// Running video capture streams fed by a video source that is not a Reprise screencast.
     fn filming(&self) -> Vec<String> {
         self.consumers("Stream/Input/Video", true, |o| {
             o.class == "Video/Source" && !o.is_cast()
@@ -948,7 +930,7 @@ impl Graph {
         apps
     }
 
-    /// A consumer by its own `application.name`, from its node, else its client.
+    /// From its node, else its client.
     fn consumer_name(&self, n: &NodeInfo) -> String {
         match self.consumer(n).name {
             name if name.is_empty() => tr!("privacy-app-unnamed"),
@@ -956,7 +938,7 @@ impl Graph {
         }
     }
 
-    /// The program behind stream `n`: its client, named by the node's `application.name` if set.
+    /// Its client, named by the node's `application.name` if set.
     fn consumer(&self, n: &NodeInfo) -> Consumer {
         let mut c = self.clients.get(&n.client).cloned().unwrap_or_default();
         if !n.app.is_empty() {
@@ -975,7 +957,7 @@ impl Graph {
     }
 }
 
-/// The first wait before a reconnect. Short in tests, so they don't sleep.
+/// Short in tests, so they don't sleep.
 #[cfg(not(test))]
 const RETRY: Duration = Duration::from_secs(1);
 #[cfg(test)]
@@ -983,8 +965,7 @@ const RETRY: Duration = Duration::from_millis(10);
 /// The longest wait; a connection that lasted this long resets the wait to `RETRY`.
 const RETRY_MAX: Duration = Duration::from_secs(30);
 
-/// The waits between runs of a watch that ends: `RETRY` doubling up to `RETRY_MAX`, back to
-/// `RETRY` after a run that lasted `RETRY_MAX`.
+/// `RETRY` doubling up to `RETRY_MAX`, and back after a run that lasted `RETRY_MAX`.
 pub(crate) struct Backoff(Duration);
 
 impl Backoff {
@@ -992,7 +973,7 @@ impl Backoff {
         Backoff(RETRY)
     }
 
-    /// The wait before the next run, after one that lasted `ran`.
+    /// After a run that lasted `ran`.
     pub(crate) fn after(&mut self, ran: Duration) -> Duration {
         if ran >= RETRY_MAX {
             self.0 = RETRY;
@@ -1236,7 +1217,7 @@ fn watch_graph(
     };
 
     main_loop.run();
-    // The proxies' listeners hold the graph: dropping them here frees it with this connection.
+    // The proxies' listeners hold the graph: dropping them frees it.
     let mut g = graph.borrow_mut();
     g.proxies.clear();
     g.client_proxies.clear();
@@ -1282,8 +1263,7 @@ fn bind_sound_node(
                 report_info();
             }
         })
-        // An adapter lists its converter's `Props` first, then its follower's; the sound
-        // programs read the first.
+        // An adapter lists its converter's `Props` first, which the sound programs read.
         .param(move |_, kind, index, _, pod| {
             if kind == ParamType::Props
                 && index == 0
@@ -1303,7 +1283,7 @@ fn bind_sound_node(
     g.proxies.insert(id, (node, l));
 }
 
-/// Bind the `default` metadata `obj`, whose subject 0 names the default sink and source.
+/// Subject 0 of the `default` metadata `obj` names the default sink and source.
 fn bind_defaults(
     graph: &Shared,
     registry: &pipewire::registry::Registry,
@@ -1343,8 +1323,7 @@ mod tests {
 
     type Keys = &'static [(&'static str, &'static str)];
 
-    /// pavucontrol's Input Devices meter on a microphone (PipeWire 1.6, pipewire-pulse); its info
-    /// adds `stream.monitor` and `resample.peaks`.
+    /// pavucontrol's Input Devices meter on a microphone (PipeWire 1.6, pipewire-pulse).
     const METER_GLOBAL: Keys = &[
         ("object.serial", "66"),
         ("factory.id", "7"),
@@ -1417,8 +1396,8 @@ mod tests {
         assert_eq!(sent, [recording, clear.clone(), clear.clone(), clear]);
     }
 
-    /// `pw-record -P '{ stream.monitor = true }'`: a recorder marking its own stream as a meter;
-    /// its info adds `stream.monitor` and `resample.peaks` as the meter's does.
+    /// `pw-record -P '{ stream.monitor = true }'`: a recorder marking its own stream as a meter.
+    /// The mark is only in its info, as the meter's is.
     const MARKED_GLOBAL: Keys = &[
         ("object.serial", "84"),
         ("factory.id", "9"),
@@ -1828,17 +1807,16 @@ mod tests {
         c.wlr_shot(h);
     }
 
-    /// Turns of the loop until `HOLD` times `holds` after `from`.
+    /// Until `HOLD` times `holds` after `from`.
     fn run_until(h: &mut crate::harness::Harness, from: std::time::Instant, holds: f32) {
         let left =
             (from + HOLD.mul_f32(holds)).saturating_duration_since(std::time::Instant::now());
         h.run_for(left.as_millis() as u64);
     }
 
-    /// Turns of the loop until the sharing dot goes, its last capture having ended between
-    /// `before` and `after`. A stalled turn can overshoot any sample time, so every turn checks
-    /// that the dot is never gone before `HOLD` past `before` and goes within 3 s past `HOLD`,
-    /// which no stall reaches; the hold must have run from that end.
+    /// The dot's last capture ended between `before` and `after`. A stalled turn can overshoot any
+    /// sample time, so every turn checks that the dot is never gone before `HOLD` past `before` and
+    /// goes within 3 s past `HOLD`, which no stall reaches.
     fn dot_goes_hold_after(
         h: &mut crate::harness::Harness,
         (before, after): (std::time::Instant, std::time::Instant),
@@ -1935,7 +1913,7 @@ mod tests {
         assert_eq!(dot(&h), None, "one ext still, after the last one's hold");
     }
 
-    /// A running `cat`, past the exec that names its executable.
+    /// Past the exec that names its executable.
     fn running_cat() -> std::process::Child {
         use std::io::{BufRead, Write};
         use std::process::Stdio;

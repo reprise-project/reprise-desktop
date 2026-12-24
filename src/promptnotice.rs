@@ -1,9 +1,8 @@
-//! The balloon that tells the person why a consent prompt ignored a press or key: it came from an
-//! app's RemoteDesktop session ([`crate::consent`]). One shows at a time, in `layers.overlay`
-//! beside the prompt and never over it or another, and the pointer passes through it. Each refused press
-//! keeps it up for [`HOLD`] more; it goes with the prompt ([`sync`]). Over the area overlay and
-//! the colour picker, which fill the screens, it is a plain box at the edge of the screen away
-//! from the pointer. A screen reader hears it as it appears.
+//! The balloon that says why a consent prompt ignored a press or key: it came from an app's
+//! RemoteDesktop session ([`crate::consent`]). One shows at a time, beside the prompt and never
+//! over it or another, and the pointer passes through it. Each refused press keeps it up for
+//! [`HOLD`] more; it goes with the prompt ([`sync`]). Over the area overlay and the colour picker,
+//! which fill the screens, it is a plain box at the edge of the screen away from the pointer.
 
 use std::time::Duration;
 
@@ -31,13 +30,12 @@ const NAME_W: i32 = 200;
 /// From the screen's edge to the box over an overlay.
 const GAP: i32 = 24;
 
-/// The prompt a press or key was refused at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum At {
     Window(WindowId),
     /// A dialog of Reprise's own, by its id.
     Dialog(u64),
-    /// The area overlay or colour picker a program asked for.
+    /// The area overlay or colour picker.
     Pick,
 }
 
@@ -49,14 +47,14 @@ pub struct PromptNotice {
 
 struct Up {
     at: At,
-    /// The app id of the program that was refused.
+    /// The refused program's app id.
     app: String,
     spot: Spot,
     /// None where nothing around the prompt had room.
     panel: Option<(TreeId, Rect)>,
 }
 
-/// What the notice was placed by; another one places it again.
+/// What the notice was placed by.
 #[derive(Clone, PartialEq)]
 struct Spot {
     prompt: Rect,
@@ -77,8 +75,8 @@ fn says(name: &str, theme: &Theme, text: &TextRenderer) -> (String, String) {
     (title, tr!("prompt-notice-own-input"))
 }
 
-/// Where a balloon of `size` goes around `prompt` on `screen`: under it, over it, else beside it;
-/// None when it would cover the prompt or one of the `others` everywhere.
+/// Under `prompt`, over it, else beside it; None when it would cover the prompt or one of the
+/// `others` everywhere.
 fn place(prompt: Rect, others: &[Rect], size: (i32, i32), screen: Rect) -> Option<(Rect, Stem)> {
     let local = Rect::new(
         prompt.x - screen.x,
@@ -116,7 +114,7 @@ fn others(state: &State, at: At) -> Vec<Rect> {
     windows.chain(forms).collect()
 }
 
-/// Where the prompt at `at` stands now; None once it is gone or out of sight.
+/// None once the prompt is gone or out of sight.
 fn spot(state: &State, at: At) -> Option<Spot> {
     if state.desktop_locked() {
         return None;
@@ -261,7 +259,7 @@ pub fn sync(state: &mut State) {
     }
 }
 
-/// Draw it again, for a new look, text size or place.
+/// For a new look, text size or place.
 pub fn redraw(state: &mut State) {
     if let Some((at, app)) = (state.prompt_notice.up.as_ref()).map(|u| (u.at, u.app.clone())) {
         put(state, at, app);
@@ -272,7 +270,7 @@ pub fn is_up(state: &State) -> bool {
     state.prompt_notice.up.is_some()
 }
 
-/// The notice for a reader, a polite alert; its first tree is staged (`access::staged`).
+/// A polite alert; its first tree is staged (`access::staged`).
 pub fn access(state: &State) -> Option<Tree> {
     let up = state.prompt_notice.up.as_ref()?;
     let r = up.panel.map_or(up.spot.prompt, |(_, r)| r);

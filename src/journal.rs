@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const SOCKET: &str = "/run/systemd/journal/stdout";
 
-/// Set once [`init`] chose the journal; spawned programs then get streams of their own.
 static ON: AtomicBool = AtomicBool::new(false);
 
 /// Whether spawned programs log to the journal, each under its app.
@@ -17,9 +16,8 @@ pub fn on() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
-/// Points stdout and stderr at the journal unless they log to a terminal or already to a journal
-/// stream. True when log lines should carry `<N>` priority prefixes. Runs first in `main`, before
-/// any thread starts.
+/// Points stdout and stderr at the journal unless they are a terminal or a journal stream. True
+/// when log lines should carry `<N>` priority prefixes. Runs before any thread starts.
 pub fn init() -> bool {
     let stderr = std::io::stderr();
     if std::env::var_os("REPRISE_LOG_STDERR").is_some_and(|v| v == "1")
@@ -48,8 +46,8 @@ pub fn init() -> bool {
     true
 }
 
-/// A stream for a spawned program's stdout and stderr, and its `JOURNAL_STREAM` value. None in a
-/// terminal run or without a journal; the program then shares the compositor's.
+/// With its `JOURNAL_STREAM` value. None in a terminal run or without a journal; the program then
+/// shares the compositor's.
 pub fn stream_for(identifier: &str) -> Option<(OwnedFd, String)> {
     if !on() {
         return None;

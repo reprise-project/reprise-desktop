@@ -77,17 +77,15 @@ pub fn retired(state: &mut State, output: &Output) {
     }
 }
 
-/// What a test head does with a mode change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Modes {
-    /// Refused: no device to set it on.
+    /// No device to set it on.
     #[default]
     Refused,
     /// Refused until `idle` runs the retries, as while a commit holds the display.
     Busy,
     Taken,
-    /// The next mode change takes and leaves the display `Busy`, as a modeset still committing
-    /// does.
+    /// The next change takes and leaves the display `Busy`, as a modeset still committing does.
     TakenOnce,
 }
 
@@ -107,7 +105,6 @@ pub(super) fn set_mode(state: &mut State, output: &Output, index: usize) -> bool
     true
 }
 
-/// Modes settle unless the display is `Busy`.
 pub(super) fn modes_settle(state: &State) -> bool {
     state.test_modes != Modes::Busy
 }
@@ -118,14 +115,12 @@ pub(super) fn retry_mode(state: &mut State, output: &Output, index: usize) {
     }
 }
 
-/// What test heads do with VRR: `capable` ones take it unless `busy`.
+/// With `capable`, test heads take a change unless `busy`.
 #[derive(Debug, Default)]
 pub struct Vrr {
     pub capable: bool,
     pub busy: bool,
-    /// The outputs running VRR.
     pub on: Vec<String>,
-    /// Each change taken, in order.
     pub set: Vec<(String, bool)>,
 }
 
@@ -160,8 +155,7 @@ pub(super) fn vrr_of(state: &State, output: &Output) -> Option<(bool, bool)> {
     driven(state, output).then(|| (v.capable, v.on.contains(&output.name())))
 }
 
-/// The display goes idle: mode and VRR changes take, and the ones refused while busy and the
-/// output-management changes held run as `Step::Mode` and `on_quiet` run them.
+/// The display goes idle: the refused and held changes run as `Step::Mode` and `on_quiet` run them.
 pub fn idle(state: &mut State) {
     state.test_modes = Modes::Taken;
     state.test_vrr.busy = false;
@@ -178,14 +172,14 @@ pub fn idle(state: &mut State) {
     }
 }
 
-/// Whether test output `output` is on; None for one with no power state.
+/// None for an output with no power state.
 pub(super) fn power_of(state: &State, output: &Output) -> Option<bool> {
     (state.test_power.iter())
         .find(|(o, _)| o == output)
         .map(|(_, on)| *on)
 }
 
-/// Switch test output `output` on or off; whether it has a power state.
+/// Whether `output` has a power state.
 pub(super) fn set_power(state: &mut State, output: &Output, on: bool) -> bool {
     let Some(p) = state.test_power.iter_mut().find(|(o, _)| o == output) else {
         return false;

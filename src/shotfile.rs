@@ -1,5 +1,4 @@
-//! A screenshot's saved file in `[screenshot] format`, encoded by `reprisefs::stillfile`. The
-//! clipboard always takes the fast PNG.
+//! Encodes a screenshot's file in `[screenshot] format`; the clipboard always takes the fast PNG.
 
 use repriseconf::config::{PngCompression, ScreenshotConfig, ShotFormat};
 pub use reprisefs::stillfile::Failed;
@@ -7,22 +6,22 @@ use reprisefs::stillfile::Pixels;
 
 use crate::raster::Canvas;
 
-/// File encodes under way at once: the one running and one waiting for it. A screenshot taken past
-/// them is saved as its clipboard PNG, so queued stills cannot pile up in the compositor.
+/// The one running and one waiting. A screenshot past them is saved as its clipboard PNG, so queued
+/// stills cannot pile up in the compositor.
 pub const MAX_ENCODES: usize = 2;
 
-/// Where a screenshot's file comes from.
+/// Where the file's bytes come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
-    /// The clipboard's PNG byte for byte: `[screenshot] format` is PNG at fast compression.
+    /// The clipboard's PNG byte for byte.
     Clipboard,
-    /// An encode of its own in `[screenshot] format`.
+    /// An encode of its own.
     Encode,
-    /// The clipboard's PNG, saved as PNG: [`MAX_ENCODES`] are under way.
+    /// The clipboard's PNG, as [`MAX_ENCODES`] are under way.
     Busy,
 }
 
-/// The file of a screenshot taken while `encodes` file encodes are under way.
+/// `encodes` are under way.
 pub fn plan(s: &ScreenshotConfig, encodes: usize) -> Plan {
     if s.format == ShotFormat::Png && s.png_compression == PngCompression::Fast {
         Plan::Clipboard
@@ -33,12 +32,11 @@ pub fn plan(s: &ScreenshotConfig, encodes: usize) -> Plan {
     }
 }
 
-/// Held through each file encode, so a second Print Screen waits for the first rather than
-/// both taking the cores at once.
+/// One encode at a time, so two do not take the cores at once.
 static ENCODING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// `still` in `s.format`, its clear parts kept in a PNG and black in any other format, one
-/// encode at a time, on a thread at nice 10. Blocking: a JPEG XL at high effort takes seconds.
+/// Clear parts stay clear in a PNG and turn black in other formats. Blocking: a JPEG XL at high
+/// effort takes seconds.
 pub fn encode(still: &Canvas, s: &ScreenshotConfig) -> Result<Vec<u8>, Failed> {
     let _one = ENCODING.lock().unwrap_or_else(|e| e.into_inner());
     std::thread::scope(|scope| {
@@ -57,9 +55,9 @@ pub fn encode(still: &Canvas, s: &ScreenshotConfig) -> Result<Vec<u8>, Failed> {
     })
 }
 
-/// Nice 10 for the calling thread; the reprise-encode it starts inherits it.
+/// The reprise-encode this thread starts inherits it.
 fn lower_priority() {
-    // SAFETY: plain system calls about the calling thread.
+    // SAFETY: takes no pointers.
     let set = unsafe { libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 10) };
     if set != 0 {
         log::debug!(

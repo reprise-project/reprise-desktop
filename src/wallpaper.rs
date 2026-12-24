@@ -1,7 +1,6 @@
-//! Wallpaper: decode an image file and compose it into an output's pixels
-//! per the Position setting over the desktop colour. JPEG XL and AVIF decode in the confined
-//! reprise-decode, BMP, JPEG and PNG here with the image crate. A photo of the screen saver's may be
-//! a HEIC, TIFF, WebP or GIF too, decoded in reprise-decode alone.
+//! Decodes a wallpaper file and composes it for an output by its Position. JPEG XL and AVIF decode
+//! in the confined reprise-decode, BMP, JPEG and PNG here; the screen saver's photos may be HEIC,
+//! TIFF, WebP or GIF too, decoded in reprise-decode alone.
 
 use crate::raster::Canvas;
 use std::io::Read;
@@ -23,7 +22,6 @@ pub fn decode(path: &Path) -> image::ImageResult<image::DynamicImage> {
     decode_with(path, MAX_SIDE, Some(MAX_BYTES))
 }
 
-/// `decode` refusing past `max_side` a side and `max_alloc` bytes of decoder memory.
 pub fn decode_with(
     path: &Path,
     max_side: u32,
@@ -32,8 +30,7 @@ pub fn decode_with(
     limited(image::ImageReader::open(path)?, max_side, max_alloc)
 }
 
-/// `reader`'s picture by its content, turned upright by its Exif orientation, refused past
-/// `max_side` a side and `max_alloc` bytes of decoder memory, a quarter turn's copy counted.
+/// Turned upright by its Exif orientation; `max_alloc` also counts a quarter turn's copy.
 pub fn limited<R: std::io::BufRead + std::io::Seek>(
     reader: image::ImageReader<R>,
     max_side: u32,
@@ -106,7 +103,6 @@ fn draw_builtin(b: Builtin, cut: Option<Cut>) -> Loaded {
     }
 }
 
-/// `b` drawn at `w` x `h` device pixels, through the cache.
 pub fn draw(b: Builtin, w: u32, h: u32) -> Canvas {
     let t = std::time::Instant::now();
     let name = wallpapers::cache_name(b, w, h, wallpapers::SEED);
@@ -165,12 +161,10 @@ impl Drawn {
         self.pictures.first()
     }
 
-    /// Whether `size` was drawn, held or let go.
     pub fn has(&self, size: (u32, u32)) -> bool {
         self.get(size).is_some() || self.released.contains(&size)
     }
 
-    /// Whether any size was drawn, held or let go.
     pub fn drew_any(&self) -> bool {
         !self.pictures.is_empty() || !self.released.is_empty()
     }
@@ -185,17 +179,14 @@ impl Drawn {
         bytes
     }
 
-    /// Whether a size is being drawn.
     pub fn busy(&self) -> bool {
         !self.drawing.is_empty()
     }
 
-    /// Whether any picture was let go.
     pub fn any_released(&self) -> bool {
         !self.released.is_empty()
     }
 
-    /// A size let go, if any.
     pub fn released_size(&self) -> Option<(u32, u32)> {
         self.released.first().copied()
     }
@@ -210,8 +201,7 @@ impl Drawn {
         true
     }
 
-    /// No size counts as being drawn any more: the drawings under way were for a wallpaper since
-    /// replaced, so `want` asks for them again.
+    /// The drawings under way were for a wallpaper since replaced, so `want` asks for them again.
     pub fn forget_drawing(&mut self) {
         self.drawing.clear();
     }
@@ -222,10 +212,9 @@ pub struct Loaded {
     pub cut: Option<Cut>,
 }
 
-/// Decode `path` (JPEG, PNG, BMP, JPEG XL or AVIF) to a premultiplied canvas reduced to `cut`
-/// (see `reduce`), or None with a log line. Under a Stretch, Fill, Fit or Span cut a JPEG decodes at the
-/// smallest DCT scale covering it; Center and Tile show pixels 1:1, so they decode at full size.
-/// A configured picture that is gone loads from its copy in [`kept_dir`].
+/// A premultiplied canvas reduced to `cut`, or None with a log line. A JPEG decodes at the smallest
+/// DCT scale covering the cut, or at full size for Center and Tile, which show pixels 1:1. A
+/// configured picture that is gone loads from its copy in [`kept_dir`].
 pub fn load(path: &Path, cut: Option<Cut>, wanted: Wanted) -> Option<Loaded> {
     let path = &*reprisefs::keptpicture::standing(&kept_dir(), path);
     load_with(path, cut, &Helper::INSTALLED, wanted)
@@ -265,17 +254,14 @@ fn decoded_for(path: &Path, cut: Option<Cut>, helper: &Helper, wanted: Wanted) -
     }
 }
 
-/// Why [`load_fit`] gave no picture, as it logged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Missed {
     Undecoded,
-    /// The library that decodes a HEIC is not installed.
     NoHeicDecoder,
 }
 
-/// The photo at `path` fitted whole into `w` x `h` and centred on black (`saver::fit`). A JPEG
-/// decodes at the smallest DCT scale that still covers the fit, so a large photo never exists at
-/// full size.
+/// The photo fitted whole into `w` x `h` and centred on black. A JPEG decodes at the smallest DCT
+/// scale covering the fit, so a large photo never exists at full size.
 pub fn load_fit(path: &Path, w: u32, h: u32, wanted: Wanted) -> Result<Canvas, Missed> {
     load_fit_with(path, w, h, &Helper::INSTALLED, wanted)
 }
@@ -364,8 +350,7 @@ impl Decoded {
     }
 }
 
-/// The picture at `path` in the format its content names ([`pictures::Format`]), None with a log
-/// line for a file of no format the desktop shows, or one that does not decode.
+/// By the format the content names, not the extension; None with a log line.
 fn decoded(path: &Path, helper: &Helper, wanted: Wanted) -> Option<Decoded> {
     match pictures::Format::of(&head_of(path)?) {
         Some(pictures::Format::Jxl) => helper.decoded(path, Format::Jxl, wanted).ok(),
@@ -381,7 +366,6 @@ fn decoded(path: &Path, helper: &Helper, wanted: Wanted) -> Option<Decoded> {
     }
 }
 
-/// The first bytes of the file at `path`, enough to tell its format; None with a log line.
 fn head_of(path: &Path) -> Option<Vec<u8>> {
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head));
@@ -394,8 +378,7 @@ fn head_of(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
-/// How long a decode in reprise-decode may take, and `stop`, which ends it early once it returns
-/// true (a newer wallpaper).
+/// `stop` ends the decode early once it returns true (a newer wallpaper).
 #[derive(Clone, Copy)]
 pub struct Wanted<'a> {
     pub deadline: Duration,
@@ -403,7 +386,6 @@ pub struct Wanted<'a> {
 }
 
 impl Wanted<'static> {
-    /// The whole [`DECODE_DEADLINE`], never stopped.
     pub const WHOLE: Wanted<'static> = Wanted {
         deadline: DECODE_DEADLINE,
         stop: &never,
@@ -431,7 +413,6 @@ impl Helper {
         budget: MAX_BYTES,
     };
 
-    /// The `format` picture at `path`, or why not, which a log line names.
     fn decoded(&self, path: &Path, format: Format, wanted: Wanted) -> Result<Decoded, NoPicture> {
         let name = match format {
             Format::Jxl => "JPEG XL",
@@ -493,7 +474,6 @@ impl Helper {
         })
     }
 
-    /// Refuses a `w` x `h` picture past `MAX_SIDE` a side or the budget.
     fn fits(&self, w: u32, h: u32) -> Result<(), NoPicture> {
         let past = match w > MAX_SIDE || h > MAX_SIDE {
             true => format!("{MAX_SIDE} a side"),
@@ -534,9 +514,8 @@ fn image_decoded(path: &Path) -> Option<Decoded> {
     })
 }
 
-/// A grey or RGB JPEG decoded at the smallest DCT scale (1/8 to 1) whose both sides reach
-/// `cover(full width, full height)` and turned upright by its Exif orientation, `cover` taking
-/// and giving upright sizes; None for anything else, which `decoded` then reads at full size.
+/// Decodes at the smallest DCT scale (1/8 to 1) whose both sides reach `cover(full width, full
+/// height)`, which takes and gives upright sizes; None for anything but a grey or RGB JPEG.
 fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Option<Decoded> {
     let file = std::fs::File::open(path).ok()?;
     let mut dec = jpeg_decoder::Decoder::new(std::io::BufReader::new(file));
@@ -583,9 +562,7 @@ fn jpeg_scaled(path: &Path, cover: impl FnOnce(u32, u32) -> (u32, u32)) -> Optio
         .oriented(orientation)
 }
 
-/// Reduce a `sw` x `sh` picture (premultiplied ARGB via `px`) to `cut`: Stretch box-downscales,
-/// Fill, Fit and Span box-downscale evenly to cover it, Tile keeps the top-left, Center keeps the middle,
-/// trimming an even count so `compose` centres alike.
+/// `px` reads premultiplied ARGB. Center trims an even count, so `compose` centres alike.
 fn reduce(sw: u32, sh: u32, px: impl Fn(u32, u32) -> u32, cut: Option<Cut>) -> Loaded {
     let even = cut
         .filter(|c| matches!(c.position, Position::Fill | Position::Fit | Position::Span))
@@ -1076,7 +1053,6 @@ mod tests {
         }
     }
 
-    /// A fresh folder for one test's files.
     fn folder(test: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("reprise-wallpaper-{}-{test}", std::process::id()));

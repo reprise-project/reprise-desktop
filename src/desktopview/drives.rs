@@ -8,9 +8,8 @@ use crate::{compositor::State, dirwatch::Want};
 
 use super::scan::TRASH_MASK;
 
-/// The drives' Recycle Bins as the last reads found them: the folders the watch adds for them
-/// and whether all are empty. A drive can be a mount that never answers, so each drive is read on
-/// a file job of its own.
+/// The drives' Recycle Bins as the last reads found them. A drive can be a mount that never
+/// answers, so each is read on a file job of its own.
 #[derive(Default)]
 pub(crate) struct DriveBins {
     pub(super) wants: Vec<Want>,
@@ -105,9 +104,8 @@ pub(super) fn read_drive_bin(bins: &reprisefs::trash::Bins, top: &Path) -> (Vec<
     (wants, full)
 }
 
-/// Drive `top`'s trashes, and the top itself for its trash being made; an eject drops the
-/// watch, which is a change. A top the user cannot read (`/root` on its own subvolume) holds no
-/// trash of theirs and is left out.
+/// The top itself too, for its trash being made; an eject drops the watch, which is a change. A top
+/// the user cannot read (`/root` on its own subvolume) holds no trash of theirs and is left out.
 pub(super) fn drive_trash_wants(bins: &reprisefs::trash::Bins, top: &Path) -> Vec<Want> {
     let mut want = Vec::new();
     if readable(top) {

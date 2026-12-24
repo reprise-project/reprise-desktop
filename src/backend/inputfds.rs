@@ -7,7 +7,7 @@ use smithay::{
     reexports::{input::LibinputInterface, rustix::fs::OFlags},
 };
 
-/// Device files libinput has closed but the session has not released yet.
+/// Closed by libinput, not released by the session yet.
 pub type Held = Rc<RefCell<Vec<OwnedFd>>>;
 
 /// Holds each close until `release`: logind answers ReleaseDevice only once a VT switch is
@@ -37,7 +37,6 @@ impl<S: Session> LibinputInterface for InputFds<S> {
     }
 }
 
-/// Releases the held device files, only while the session is active.
 fn release<S: Session>(session: &mut S, held: &Held) {
     if !session.is_active() {
         return;
@@ -49,7 +48,7 @@ fn release<S: Session>(session: &mut S, held: &Held) {
     }
 }
 
-/// EINVAL is logind's "Device not taken": a removed device was dropped from the session already.
+/// EINVAL is logind's "Device not taken": the session dropped a removed device already.
 fn log_release_error(e: &impl AsErrno) {
     if e.as_errno() == Some(libc::EINVAL) {
         log::debug!("input device release: {e:?}");
@@ -58,12 +57,11 @@ fn log_release_error(e: &impl AsErrno) {
     }
 }
 
-/// What a turn of the return to an active session did (`release_one`).
 #[derive(Debug, PartialEq)]
 pub enum Back {
-    /// One held device file was released; more may be left.
+    /// More may be left.
     Released,
-    /// None is held: libinput may reopen its devices.
+    /// None is held.
     Resume,
     /// The session went away again.
     Paused,

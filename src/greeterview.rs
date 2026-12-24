@@ -1,5 +1,5 @@
-//! The login screen on the greeter's scene. Under `Host::Greeter` every key and press that no
-//! open dialog or menu takes comes here, ahead of the binds (`keyroute`).
+//! The login screen. Under `Host::Greeter` every key and press no open dialog or menu takes comes
+//! here, ahead of the binds (`keyroute`).
 
 use reprisekit::interface::Interface;
 use reprisekit::logon::{self, Logon, LogonAction, LogonUser, UserNote};
@@ -19,7 +19,7 @@ use crate::startmenu::MenuItem;
 
 #[derive(Default)]
 pub struct GreeterView {
-    /// The link to reprise-login closed; the greeter exits 1.
+    /// The link to reprise-login; the greeter then exits 1.
     pub lost: bool,
     pub login: Option<Greeter>,
     /// The screen reader Super+Alt+S started (`screenreader`).
@@ -28,7 +28,6 @@ pub struct GreeterView {
     pub heard: Vec<Heard>,
 }
 
-/// What reached the login screen, in order.
 #[cfg(test)]
 #[derive(Debug, PartialEq)]
 pub enum Heard {
@@ -40,11 +39,10 @@ pub enum Heard {
 pub struct Greeter {
     pub view: LogonView,
     pub conv: Conversation,
-    /// The session started; the loop stops after this turn.
+    /// The loop stops after this turn.
     pub started: bool,
-    /// The newest greeting's listed users, which the screen takes once no check holds it.
+    /// The newest greeting's, which the screen takes once no check holds it.
     users: Vec<UserEntry>,
-    /// The interface and scheme the screen wears ([`crate::greeter::worn`]).
     worn: Worn,
 }
 
@@ -71,8 +69,8 @@ fn user_note(note: Note) -> UserNote {
     }
 }
 
-/// The picture at `path`, at most [`USER_PICTURE`](crate::logonview::USER_PICTURE) a side: the
-/// screen copies and compares its model on every key.
+/// At most [`USER_PICTURE`](crate::logonview::USER_PICTURE) a side: the screen copies and compares
+/// its model on every key.
 fn user_picture(path: &std::path::Path) -> Option<reprisekit::raster::Canvas> {
     use crate::startpanelview::picture::{decode_picture, picture_at, read_picture};
     let bytes = read_picture(path)?;
@@ -91,7 +89,6 @@ fn user_picture(path: &std::path::Path) -> Option<reprisekit::raster::Canvas> {
     .ok()
 }
 
-/// The screen's tiles for a greeting's `users`, each picture read and decoded.
 fn logon_users(users: &[UserEntry]) -> Vec<LogonUser> {
     let stock = crate::lock::stock_pictures();
     users
@@ -106,7 +103,6 @@ fn logon_users(users: &[UserEntry]) -> Vec<LogonUser> {
         .collect()
 }
 
-/// Starts the login screen from reprise-login's `greeting`.
 pub fn setup(state: &mut State, g: Greeting) {
     let worn = worn(&g);
     let model = screen(&g, worn.0);
@@ -121,9 +117,9 @@ pub fn setup(state: &mut State, g: Greeting) {
     came_forward(state);
 }
 
-/// The login screen `g` asks for, in `interface`. Glass opens on every tile while another listed
-/// account than the console's last one is logged on, so its session is one click away; the
-/// ended-early notice keeps the last user's tile, the only screen that shows it.
+/// Glass opens on every tile while another account than the console's last one is logged on, so its
+/// session is one click away; the ended-early notice keeps the last user's tile, the only screen
+/// that shows it.
 fn screen(g: &Greeting, interface: Interface) -> Logon {
     let users = logon_users(&g.users);
     let mut model = Logon::new(interface, users, g.show_users, g.last_user.as_deref());
@@ -147,7 +143,6 @@ fn screen(g: &Greeting, interface: Interface) -> Logon {
     model
 }
 
-/// One reply from reprise-login, in the order it sent them; none counts once the link is lost.
 pub fn reply(state: &mut State, reply: GreeterReply) {
     #[cfg(test)]
     state.greeter.heard.push(Heard::Reply(reply.clone()));
@@ -179,8 +174,7 @@ pub fn reply(state: &mut State, reply: GreeterReply) {
     update(state);
 }
 
-/// The screen takes the newest greeting's list when its tiles differ from it. A check in flight
-/// may decline it, and the next reply offers it again.
+/// A check in flight may decline the list; the next reply offers it again.
 fn follow_users(g: &mut Greeter) -> Option<LogonAction> {
     let shown = (g.view.model.users.iter()).map(|u| (&u.name, &u.real_name));
     if shown.eq(g.users.iter().map(|u| (&u.name, &u.real_name))) {
@@ -193,9 +187,8 @@ fn follow_users(g: &mut Greeter) -> Option<LogonAction> {
     g.view.model.set_users(logon_users(&g.users))
 }
 
-/// The High Contrast switch changed what the screen wears: the look follows at once. True when the
-/// interface changed with it (Blue's High Contrast is Classic's): the screen then starts afresh
-/// from `fresh`, cancelling a login in progress.
+/// Puts on what the High Contrast switch chose. True when the interface changed with it (Blue's
+/// High Contrast is Classic's): the screen then starts afresh, cancelling a login in progress.
 fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     let worn = worn(fresh);
     log::info!(
@@ -232,8 +225,8 @@ fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     afresh
 }
 
-/// A later Greeting, in place: the list follows accounts added and removed, the tiles' notes and
-/// the notice catch up with the sessions, and Switch User's opens on the tiles or an empty name.
+/// A later Greeting: the list, the tiles' notes and the notice follow it in place, and Switch
+/// User's opens on the tiles or an empty name.
 fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
     g.users = if fresh.show_users {
         fresh.users.clone()
@@ -277,7 +270,7 @@ fn apply(state: &mut State, step: Step) {
     crate::greeterconv::show(&mut g.view.model, step);
 }
 
-/// The greeter started or its seat came back to it: the screen enters.
+/// The greeter started or its seat came back to it.
 pub fn came_forward(state: &mut State) {
     let Some(g) = state.greeter.login.as_mut() else {
         return;
@@ -286,14 +279,14 @@ pub fn came_forward(state: &mut State) {
     redraw(state);
 }
 
-/// The link to reprise-login closed or broke: nothing can log in through this greeter.
+/// Nothing can log in through this greeter any more.
 pub fn lost(state: &mut State) {
     log::error!("greeter: lost the link to the login manager");
     state.greeter.lost = true;
     state.signal.stop();
 }
 
-/// A press `h` decoded for the login screen, inside the keyboard's filter.
+/// Inside the keyboard's filter.
 pub fn decode(state: &mut State, h: &KeysymHandle<'_>) -> Vec<Typed> {
     #[cfg(test)]
     state.greeter.heard.push(Heard::Key(
@@ -314,8 +307,7 @@ pub fn repeat_backspace(state: &mut State) {
     logonview::repeat_backspace(state, &HOST);
 }
 
-/// A press beside any dialog or menu: one closes an open menu, one beside an open dialog does
-/// nothing, and otherwise a left press clicks the part under it.
+/// A press beside any dialog or menu.
 pub fn button(state: &mut State, button: u32, pos: Point<f64, Logical>) {
     #[cfg(test)]
     state.greeter.heard.push(Heard::Button(button));
@@ -337,7 +329,6 @@ pub fn wheel(state: &mut State, frame: &AxisFrame) {
     logonview::wheel(state, &HOST, frame);
 }
 
-/// Turn Off or Restart, from the Turn Off dialog or Glass's power button and menu.
 pub fn power(state: &mut State, action: PowerAction) {
     let Some(g) = state.greeter.login.as_mut() else {
         return;
@@ -376,7 +367,7 @@ fn act(state: &mut State, action: LogonAction) {
     }
 }
 
-/// Restart and Shut down, over the screen's power arrow.
+/// Over the screen's power arrow.
 fn open_power_menu(state: &mut State) {
     let items = vec![
         MenuItem::item(&logon::text::restart()),
@@ -386,13 +377,12 @@ fn open_power_menu(state: &mut State) {
     logonview::open_power_menu(state, &HOST, items, kind);
 }
 
-/// The login screen as a reader sees it, while it shows.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     state.greeter.login.as_ref()?.view.access()
 }
 
-/// Cover every output, clear over a background or Glass's wallpaper, with the screen on the
-/// greeting's primary one while shown, else the first in layout order. Runs on layout changes.
+/// Covers every output; the screen itself is on the greeting's primary one, else the first in
+/// layout order.
 pub fn refit(state: &mut State) {
     let outputs = logonview::shown_outputs(state);
     let primary = state.config.primary_output_name();
@@ -412,7 +402,7 @@ pub fn refit(state: &mut State) {
     logonview::refit(state, &HOST, fit);
 }
 
-/// The greeting's background did not load: the login screen takes its interface's own look.
+/// The login screen then takes its interface's own look.
 pub fn background_failed(state: &mut State) {
     let Some(g) = state.greeter.login.as_mut() else {
         return;
@@ -432,12 +422,11 @@ pub fn redraw(state: &mut State) {
     logonview::redraw(state, &HOST);
 }
 
-/// [`redraw`] after a change to the model alone: see [`logonview::update`].
 pub fn update(state: &mut State) {
     logonview::update(state, &HOST);
 }
 
-/// `output` is about to render: the login screen there steps what plays on it.
+/// `output` is about to render.
 pub fn frame(state: &mut State, output: &smithay::output::Output) {
     logonview::frame(state, &HOST, output);
 }

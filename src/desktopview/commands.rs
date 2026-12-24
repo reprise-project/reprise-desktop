@@ -49,9 +49,8 @@ impl State {
         aimed.into_iter().any(|i| view.entries[i].is_dir)
     }
 
-    /// Send To row `row` (of the rows the submenu last listed) for `sources`:
-    /// a zip, a desktop shortcut on the cell nearest `beside` (else the first
-    /// free one), a mail (none for a `folder` among them), a copy or a share to a phone.
+    /// `row` is one the submenu last listed. A desktop shortcut goes on the cell nearest `beside`,
+    /// else the first free one; no mail for a `folder` among `sources`.
     pub(crate) fn send_sources_to(
         &mut self,
         row: usize,
@@ -155,7 +154,6 @@ impl State {
         });
     }
 
-    /// The box for what [`launcher_found`] read of the `.desktop` file at `path`.
     fn raise_launcher(&mut self, path: PathBuf, found: LauncherFound) {
         match found {
             LauncherFound::Ask(ask) => self.ask_launcher(path, &ask),
@@ -168,9 +166,8 @@ impl State {
         }
     }
 
-    /// The launcher box `ask`'s Allow Launching on the `.desktop` file at `path`: marked while it
-    /// holds the bytes the box showed and the plan the box showed launched, or asked about again
-    /// on a fresh box when the file holds others ([`apps::allow_shown`]).
+    /// Marks the file while it holds the bytes the box showed, and launches the plan it showed;
+    /// asks again on a fresh box when it holds others ([`apps::allow_shown`]).
     pub(crate) fn allow_shown(&mut self, path: PathBuf, ask: LauncherAsk) {
         let Some(plan) = ask.plan else {
             return;
@@ -202,7 +199,6 @@ impl State {
         });
     }
 
-    /// Raise the launcher box `ask` for the `.desktop` file at `path`.
     fn ask_launcher(&mut self, path: PathBuf, ask: &LauncherAsk) {
         let t = &self.config.theme;
         let (px, u) = (t.fonts.size_px, t.text);
@@ -210,7 +206,6 @@ impl State {
         self.open_dialog(d);
     }
 
-    /// The error box for Allow Launching on `path` failing with `e`.
     fn allow_failed(&mut self, path: &Path, e: &std::io::Error) {
         let name = path
             .file_name()
@@ -225,7 +220,6 @@ impl State {
         self.open_dialog(d);
     }
 
-    /// The folder icon `index` opens: a folder's or a place's, None for any other icon.
     fn icon_folder(&self, index: usize) -> Option<PathBuf> {
         let entry = self.desktop.as_ref()?.entries.get(index)?;
         match &entry.target {
@@ -275,9 +269,9 @@ impl State {
         self.spawn_argv_activated(&argv);
     }
 
-    /// Open `path` in `with`, else its type's default program, asking first as security.md
-    /// "Launchers and scripts" says; without `with`, a launcher allowed to launch does, and one not
-    /// allowed yet asks with [`Dialog::ask_launcher`]. The disk checks run off the loop.
+    /// Opens in `with`, else the type's default program, asking first as security.md "Launchers and
+    /// scripts" says. Without `with` an allowed launcher launches and another asks
+    /// ([`Dialog::ask_launcher`]).
     pub(crate) fn open_document(
         &mut self,
         path: &Path,
@@ -412,8 +406,7 @@ impl State {
         });
     }
 
-    /// Sends the desktop icon at `path`, its box having asked, or the user's own menu entry there to
-    /// the Recycle Bin. Without a bin for it, Delete asks again, as the icon would go for good.
+    /// Its box has asked already. Without a bin for it, Delete asks again, as it would go for good.
     pub(crate) fn recycle_icon(&mut self, path: PathBuf) {
         self.recycle(vec![path], |_| true);
     }
@@ -449,7 +442,6 @@ impl State {
         });
     }
 
-    /// Open on the disk image at icon `index` ([`State::open_image_in_program`]).
     fn open_in_program(&mut self, index: usize) {
         let path = (self.desktop.as_ref())
             .and_then(|v| v.entries.get(index))
@@ -474,7 +466,6 @@ impl State {
         }
     }
 
-    /// Disk Usage on the folder `dir`.
     pub(crate) fn spawn_disk_usage(&mut self, dir: PathBuf) {
         self.spawn_argv_activated(&[std::ffi::OsString::from("reprise-diskusage"), dir.into()]);
     }
@@ -503,9 +494,9 @@ impl State {
         });
     }
 
-    /// Allow and Run on the program at `path` while it is the file `shown`
-    /// ([`reprisefs::program::allow_running`]), off the loop: it then runs as
-    /// [`State::run_program`] runs it, unasked, or an error box says why not.
+    /// Allows the program only while it is the file `shown`
+    /// ([`reprisefs::program::allow_running`]), off the loop, then runs it unasked; an error box
+    /// says why not.
     pub(crate) fn allow_and_run(&mut self, path: PathBuf, open: ScriptOpen, shown: Shown) {
         self.spawn_job(move || {
             let allowed = reprisefs::program::allow_running(&path, shown).map(|allowed| {
@@ -573,7 +564,6 @@ impl State {
         });
     }
 
-    /// The error box for the program at `path` that did not start with `e`.
     fn run_failed(&mut self, path: &Path, e: &std::io::Error) {
         log::warn!("run {}: {e}", path.display());
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -581,10 +571,9 @@ impl State {
         self.open_dialog(Dialog::error(&name, text));
     }
 
-    /// Run the program file at `path` in its own folder and an app scope named after it, a script
-    /// bare or in the terminal as `open` says. A program `how` asks about first raises
-    /// [`Dialog::ask_run`] instead. The exec waits on the file's mount, so it runs off the
-    /// loop; a program that does not start gets an error box.
+    /// Runs in its own folder and an app scope named after it, a script as `open` says. A program
+    /// `how` asks about raises [`Dialog::ask_run`] instead. The exec waits on the file's mount, so
+    /// it is off the loop.
     pub(crate) fn run_program(
         &mut self,
         path: &Path,
@@ -638,17 +627,15 @@ impl State {
         self.open_selection_as(index, self.config.script_open, how);
     }
 
-    /// Opens every icon of the selection around `index`, a script running as `open` says and
-    /// asking first as `how` says.
     pub(crate) fn open_selection_as(&mut self, index: usize, open: ScriptOpen, how: Confirm) {
         for i in self.selection_around(index) {
             self.open_icon_as(i, open, how);
         }
     }
 
-    /// A new item `name` exists on disk, its Undo New pushed ([`record_new`]): land it in the cell
-    /// under `at` (Auto Arrange flows it on that output), then rescan once; the scan that lists it
-    /// selects it and begins its rename.
+    /// `name` exists on disk, its Undo New pushed ([`record_new`]). It lands in the cell under `at`
+    /// (Auto Arrange flows it on that output); the scan that lists it selects it and begins its
+    /// rename.
     fn created(&mut self, name: &str, at: Option<(i32, i32)>) {
         if let Some(view) = self.desktop.as_mut() {
             view.made = Some(name.to_string());
@@ -659,10 +646,9 @@ impl State {
         self.rescan_desktop();
     }
 
-    /// Paste of a picture alone on the clipboard: a new file in `[screenshot] format`
-    /// ([`reprisefs::stillfile::pasted_file`]) in the folder `target` names, or in its desktop
-    /// cell, selected with its rename begun as New's item is. The encode runs on a file job of its
-    /// own: a JPEG XL takes past an action's deadline.
+    /// Saves a picture alone on the clipboard as a new file
+    /// ([`reprisefs::stillfile::pasted_file`]), selected with its rename begun. The encode runs on
+    /// a file job of its own: a JPEG XL takes past an action's deadline.
     pub(crate) fn paste_image(&mut self, target: DropTarget) {
         let (dir, cell) = match target {
             DropTarget::Desktop(cell) => match self.desktop.as_ref() {
@@ -728,9 +714,7 @@ impl State {
         self.rescan_desktop();
     }
 
-    /// Create a new folder with a unique name ("New Folder", "New Folder (2)", ...)
-    /// in the cell under `at` or the next free one. Does nothing while the desktop's
-    /// files are off.
+    /// In the cell under `at` or the next free one; nothing while the desktop's files are off.
     fn new_folder(&mut self, at: Option<(i32, i32)>) {
         if !self.config.desktop_icons {
             return;
@@ -757,9 +741,8 @@ impl State {
         });
     }
 
-    /// New > `what`: a file holding `body` at the first free `name`, `name (2)`, ..., claimed
-    /// with `O_EXCL`, in the cell under `at` as New Folder places its folder. A file whose write
-    /// fails is removed. Does nothing while the desktop's files are off.
+    /// Claims the first free `name`, `name (2)`, ... with `O_EXCL` and removes a file whose write
+    /// fails. Nothing while the desktop's files are off.
     fn new_file(
         &mut self,
         what: String,
@@ -802,8 +785,8 @@ impl State {
         });
     }
 
-    /// A copy of `template` named after it ([`reprisefs::templates::make`]), in the cell under
-    /// `at` as New Folder places its folder. Does nothing while the desktop's files are off.
+    /// Named after `template` ([`reprisefs::templates::make`]); nothing while the desktop's files
+    /// are off.
     fn new_from_template(&mut self, template: PathBuf, at: Option<(i32, i32)>) {
         if !self.config.desktop_icons {
             return;
@@ -834,14 +817,12 @@ impl State {
         });
     }
 
-    /// A New the desktop's folder refused, in an error box.
     fn create_failed(&mut self, what: &str, e: std::io::Error) {
         log::warn!("desktop: could not create a {what}: {e}");
         let text = tr!("desk-create-failed", what = what, error = e.to_string());
         self.open_dialog(crate::dialog::Dialog::error(what, text));
     }
 
-    /// Open each of `paths` in program `app` (a desktop-file id).
     pub(crate) fn open_files_with(&mut self, paths: Vec<PathBuf>, app: &apps::DesktopId) {
         let Some(app) = self.app_index.iter().find(|a| a.id == *app).cloned() else {
             return;
@@ -864,8 +845,7 @@ impl State {
         self.record_recent(paths, Some(app));
     }
 
-    /// Puts `path` in the Start menu, or takes it out, on a file job; nothing of it runs. A box says
-    /// in which folder it is.
+    /// On a file job; nothing of `path` runs. A box says in which folder it is.
     pub(crate) fn put_in_start_menu(&mut self, path: PathBuf, add: bool) {
         use reprisefs::startentry;
         self.spawn_fs_job(move || {
@@ -894,10 +874,8 @@ impl State {
         });
     }
 
-    /// Print `paths` (files, not folders) through Explorer ([`State::print_files`]), or open each
-    /// in its editor ([`reprisefs::props::editor`]): a picture Paint saves in Paint, text in the
-    /// text/plain default, without one Open With asking for a program; a file with no editor is
-    /// left out.
+    /// Prints through Explorer, or opens each in its editor ([`reprisefs::props::editor`]). Text
+    /// without a default editor asks with Open With; a file with no editor is left out.
     pub(crate) fn print_or_edit(&mut self, paths: Vec<PathBuf>, print: bool) {
         use reprisefs::props::Editor;
         if print {
@@ -943,8 +921,7 @@ impl State {
         }
     }
 
-    /// Set as Desktop Background on the picture at `path`, off the loop as a by-hand action: the
-    /// config's file changes and the watch shows it. A failure raises a box.
+    /// Off the loop as a by-hand action: the config's file changes and the watch shows it.
     pub(crate) fn set_background(&mut self, path: PathBuf) {
         let config = self.config_path.clone();
         let title = tr!("desk-background-failed-title");
@@ -967,8 +944,7 @@ impl State {
         }
     }
 
-    /// Run a desktop-menu command; `aim` is the icon it was aimed at, which may have
-    /// since gone.
+    /// `aim` is the icon it was aimed at, which may have gone since.
     pub fn desktop_command(&mut self, cmd: DesktopCommand, aim: Option<IconId>) {
         use DesktopCommand as Dc;
         let target = match &aim {
@@ -1096,8 +1072,7 @@ impl State {
                 }
             }
             Dc::Paste | Dc::PasteShortcut => {
-                // The same as dropping the files on the cell under the
-                // right click.
+                // As dropping the files on the cell under the right click.
                 let area = self.desktop_area();
                 let at = self.desktop_menu_at.unwrap_or((area.x, area.y));
                 if let Some(target) = self.desktop_drop_at(at.0, at.1) {
@@ -1183,8 +1158,8 @@ impl State {
                     Dc::DropMove => DropOp::Move,
                     _ => DropOp::Shortcut,
                 };
-                // Another program's drop hears the answer first, and one
-                // its source does not allow is cancelled.
+                // Another program's drop hears the answer first; one its source does not allow is
+                // cancelled.
                 if let Some((sources, target)) = self.drags.pending_drop.take()
                     && self.drop_menu_answered(Some(op))
                 {
@@ -1235,7 +1210,6 @@ impl State {
     }
 }
 
-/// Pushes New's undo for the item it made at `path`, from the action's thread.
 fn record_new(history: &Option<SharedUndo>, path: &Path) {
     if let Some(h) = history {
         h.push(Undoable::New(path.to_path_buf(), file_id(path)));
@@ -1248,9 +1222,8 @@ enum LauncherFound {
     Refused,
 }
 
-/// What the `.desktop` file at `path` is to Allow Launching, its box worked out with a
-/// `Terminal=true` entry under `terminal`; None when it is no such file. Reads the file, so off
-/// the loop.
+/// None when it is no `.desktop` file to ask about; `terminal` runs a `Terminal=true` entry. Reads
+/// the file, so off the loop.
 fn launcher_found(path: &Path, terminal: &str) -> Option<LauncherFound> {
     match apps::launchable(path) {
         apps::Launchable::Asks(found) => Some(LauncherFound::Ask(Box::new(LauncherAsk::new(

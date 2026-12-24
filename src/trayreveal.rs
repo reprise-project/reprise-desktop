@@ -1,15 +1,10 @@
-//! The tray arrow in looks whose shape has one
-//! (`TaskbarShape::tray_arrow`): a left click (on the release over the
-//! arrow) slides the hidden icons out between the arrow and the shown
-//! ones, and a second click slides them back, as does the pointer leaving the bar's notification area (the
-//! arrow, the tray and its well) for `IDLE_MS`, each bar on its own
-//! timer. A run opened with the
-//! pointer elsewhere (from the keyboard) stays out until the pointer has
-//! passed over the area and left it, or under auto-hide until the
-//! keyboard leaves the bar (`keys_gone`). Each bar keeps its own run
-//! (`Bar::tray_open`, `Bar::tray_reveal`), stepped on the frame clock
-//! (`animclock`) while any run moves. Looks without the arrow, and bars too short for their
-//! icons ([`slides`]), keep the ^ flyout (`trayflyout`).
+//! The tray arrow, in looks whose shape has one (`TaskbarShape::tray_arrow`): a click slides the
+//! hidden icons out between the arrow and the shown ones, or back in. The pointer leaving the bar's
+//! notification area (the arrow, the tray and its well) shuts the run after `IDLE_MS`, each bar on
+//! its own timer. A run opened from the keyboard stays out until the pointer has passed over the
+//! area and left it, or under auto-hide until the keyboard leaves the bar (`keys_gone`). Looks
+//! without the arrow, and bars too short for their icons ([`slides`]), keep the ^ flyout
+//! (`trayflyout`).
 
 use std::time::{Duration, Instant};
 
@@ -23,11 +18,8 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::{animclock::Anim, compositor::State, input::Interaction, taskbarview::Bar};
 
-/// How long a run takes to open or shut on a Bottom or Top bar. A side
-/// bar's run opens and shuts at once.
+/// On a Bottom or Top bar; a side bar's run opens and shuts at once.
 const SLIDE_MS: u32 = 150;
-/// How long an open run stays out once the pointer has left its bar's
-/// notification area.
 const IDLE_MS: u64 = 1500;
 /// How often the idle timer looks again while a popup holds it.
 const HELD_POLL_MS: u64 = 100;
@@ -39,7 +31,6 @@ pub fn slides(state: &State, tree: TreeId) -> bool {
         && state.bar(tree).is_none_or(|b| b.layout.tray_folded == 0)
 }
 
-/// How many items wait behind the arrow; 0 while the bar shows none.
 pub fn hidden(state: &State) -> usize {
     if crate::tray::chevron_shown(state) {
         state.tray.as_ref().map_or(0, |t| t.hidden.len())
@@ -48,10 +39,8 @@ pub fn hidden(state: &State) -> usize {
     }
 }
 
-/// How many hidden cells a bar draws with its run opened `reveal` px, of
-/// `hidden`: whole cells inside the run along a Bottom or Top bar, every
-/// one of them on a side bar once the run is open at all. The tray's
-/// pictures (`tray::bar_icons`) take the same count as the layout.
+/// How many of `hidden` a run open `reveal` px draws: whole cells only on a Bottom or Top bar, all
+/// of them on a side bar. The layout and `tray::bar_icons` must agree on it.
 pub fn cells(side: bool, shape: &TaskbarShape, hidden: usize, reveal: i32) -> usize {
     if side {
         if reveal > 0 { hidden } else { 0 }
@@ -60,11 +49,9 @@ pub fn cells(side: bool, shape: &TaskbarShape, hidden: usize, reveal: i32) -> us
     }
 }
 
-/// Keep a run in step with the hidden items: an open run shuts at once
-/// when `full` is 0 (nothing hidden, no room, overflow off, a look without
-/// the arrow), drops at once to a `full` it is past, since the layout
-/// draws no more than `full`, and otherwise slides on to `full`. Returns
-/// whether the run moves on from `now`.
+/// An open run shuts at once when `full` is 0, drops at once to a `full` it is past, since the
+/// layout draws no more than that, and otherwise slides on to it. True while it moves on from
+/// `now`.
 fn follow(open: &mut bool, slide: &mut Slide, full: i32, now: Instant) -> bool {
     if !*open {
         return false;
@@ -85,23 +72,18 @@ fn follow(open: &mut bool, slide: &mut Slide, full: i32, now: Instant) -> bool {
     !slide.settled(now)
 }
 
-/// A left press on bar `tree`'s arrow: it draws held, and the release
-/// over it ([`release`]) opens or shuts the run.
+/// The release over the arrow ([`release`]) opens or shuts the run.
 pub fn press(state: &mut State, tree: TreeId) {
     state.interaction = Interaction::ArrowPress { bar: tree };
     set_held(state, tree, true);
 }
 
-/// The pointer moved with bar `tree`'s arrow held: it draws held, and
-/// lit, only while the pointer is on it, so dragging off shows it
-/// released in every look.
+/// Held, the arrow draws so only under the pointer, so dragging off shows it released.
 pub fn press_moved(state: &mut State, tree: TreeId) {
     let on = on_arrow(state, tree);
     set_look(state, tree, on, on);
 }
 
-/// The press on bar `tree`'s arrow came up: over the arrow it opens or
-/// shuts the run; elsewhere it does nothing.
 pub fn release(state: &mut State, tree: TreeId) {
     set_held(state, tree, false);
     if on_arrow(state, tree) {
@@ -116,10 +98,8 @@ fn on_arrow(state: &State, tree: TreeId) -> bool {
         .is_some_and(|b| state.bar_hit(b, p.x, p.y) == TaskbarHit::Chevron)
 }
 
-/// Light bar `tree`'s arrow only while the pointer is on it where it is
-/// drawn now: a click that opens or shuts the run moves the arrow, and
-/// it goes to rest once it has slid out from under a still pointer.
-/// While the arrow is held, `press_moved` owns its look.
+/// The run moves the arrow, so it goes to rest once it slid out from under a still pointer. While
+/// it is held, `press_moved` owns its look.
 fn relight(state: &mut State, tree: TreeId) {
     let Some(hot) = state.bar(tree).map(|b| b.chevron_hot) else {
         return;
@@ -132,9 +112,6 @@ fn relight(state: &mut State, tree: TreeId) {
     }
 }
 
-/// Whether an arrow lit `hot` stays lit after its run moved, the pointer
-/// now `on` it or not: a held arrow keeps its look, any other is lit
-/// exactly while the pointer is on it.
 fn lit_after_slide(held: bool, hot: bool, on: bool) -> bool {
     if held { hot } else { on }
 }
@@ -153,8 +130,7 @@ fn set_look(state: &mut State, tree: TreeId, hot: bool, held: bool) {
     }
 }
 
-/// Open bar `tree`'s run, or shut it: a click on its arrow, or Enter on
-/// it from the bar keys, which acts on a bar still sliding in too.
+/// Enter from the bar keys acts on a bar still sliding in too.
 pub fn toggle(state: &mut State, tree: TreeId) {
     let Some(open) = state.bar(tree).map(|b| !b.tray_open) else {
         return;
@@ -204,10 +180,8 @@ pub fn collapse_all(state: &mut State) {
     }
 }
 
-/// Keep `bar`'s run heading for the width its new layout opens fully
-/// (`TaskbarLayout::run_width`, see [`follow`]), so a run capped by the
-/// bar's room stops sliding where its cells stop. `bar` is out of
-/// `state.bars` while it draws.
+/// Slides on to the width the new layout opens fully, so a run capped by the bar's room stops where
+/// its cells stop. `bar` is out of `state.bars` while it draws.
 pub fn follow_layout(state: &mut State, bar: &mut Bar, now: Instant) {
     let full = bar.layout.run_width;
     if follow(&mut bar.tray_open, &mut bar.tray_reveal, full, now) {
@@ -215,11 +189,9 @@ pub fn follow_layout(state: &mut State, bar: &mut Bar, now: Instant) {
     }
 }
 
-/// What the idle timers do as the pointer goes from the notification
-/// area of bar `was` to that of bar `now` (None: off every area): stop
-/// `now`'s timer if it is `pending`, and arm `was`'s if its run is
-/// `open`. Each bar's timer is its own, so going from one bar's area
-/// straight to another's neither restarts nor stops the first one's.
+/// What the idle timers do as the pointer goes from bar `was`'s notification area to bar `now`'s.
+/// Each bar has its own: going straight from one area to another neither restarts nor stops the
+/// first one's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct IdleStep<T> {
     cancel: Option<T>,
@@ -244,11 +216,8 @@ fn idle_step<T: Copy + PartialEq>(
     }
 }
 
-/// The pointer moved onto bar `area`'s notification area (the arrow, the
-/// tray and its well), or off every one (None). Leaving an open run's
-/// area arms its bar's idle timer, which shuts that run; coming back
-/// onto it stops the timer. An access click's stand-in press moves
-/// nothing.
+/// The pointer moved onto bar `area`'s notification area, or off every one. An access click's
+/// stand-in press moves nothing.
 pub fn hover(state: &mut State, area: Option<TreeId>) {
     if state.access.click_at.is_some() {
         return;
@@ -281,19 +250,15 @@ fn disarm_idle(state: &mut State, tree: TreeId) {
 enum Fire {
     /// The run is shut already, or the pointer is back on its area: stop.
     Done,
-    /// A menu or tray popup on the run's bar is open: look again in
-    /// `HELD_POLL_MS`.
+    /// A menu or tray popup holds the run: look again in `HELD_POLL_MS`.
     Wait,
-    /// The popup that held it closed: the whole `IDLE_MS` again, from
-    /// now.
+    /// That popup closed: the whole `IDLE_MS` again.
     Rearm,
-    /// Shut the run.
     Shut,
 }
 
-/// [`Fire`] for a timer whose run is `open`, with the pointer `on` its
-/// area or not, that was `was_held` by a popup at its last look and is
-/// `held` now.
+/// `on`: the pointer is on the run's area. `was_held`, `held`: a popup held it at the last look,
+/// holds it now.
 fn idle_fire(open: bool, on: bool, was_held: bool, held: bool) -> Fire {
     match (was_held, held) {
         _ if !open || on => Fire::Done,
@@ -303,9 +268,8 @@ fn idle_fire(open: bool, on: bool, was_held: bool, held: bool) -> Fire {
     }
 }
 
-/// Arm bar `tree`'s idle timer, from now. A menu or client popup on the
-/// bar's output (`autohideview::popup_on`), such as a revealed icon's,
-/// holds it; its time starts again once that closes.
+/// A menu or client popup on the bar's output (`autohideview::popup_on`) holds it; its time starts
+/// again once that closes.
 fn arm_idle(state: &mut State, tree: TreeId) {
     disarm_idle(state, tree);
     let mut held = false;
@@ -341,16 +305,12 @@ fn arm_idle(state: &mut State, tree: TreeId) {
     }
 }
 
-/// Whether the bar keys going off a bar arm its idle timer: under
-/// auto-hide, a run that is `open` with the pointer not `on` its area
-/// would otherwise hold the bar shown until the pointer passes over the
-/// area. With auto-hide off a run opened from the keyboard stays out.
+/// Under auto-hide a run opened from the keyboard would hold the bar shown until the pointer passed
+/// over its area. With auto-hide off it stays out.
 fn keys_arm(auto_hide: bool, open: bool, on: bool) -> bool {
     auto_hide && open && !on
 }
 
-/// The bar keys left bar `tree` (Escape, a click elsewhere, an act that
-/// hands the keyboard on): arm its idle timer if [`keys_arm`] says so.
 pub fn keys_gone(state: &mut State, tree: TreeId) {
     let open = state.bar(tree).is_some_and(|b| b.tray_open);
     let on = state.bar_shared.tray_pointer == Some(tree);
@@ -359,21 +319,17 @@ pub fn keys_gone(state: &mut State, tree: TreeId) {
     }
 }
 
-/// Whether `bar` must stay shown under auto-hide: its run is open or
-/// still moving.
+/// Whether `bar` must stay shown under auto-hide.
 pub fn holds(bar: &Bar) -> bool {
     bar.tray_open || !bar.tray_reveal.settled(crate::animclock::now())
 }
 
-/// Whether a step redraws a bar whose run is `slide` and was last drawn
-/// open `drawn` px: while it moves, and once more at its end.
+/// True while the run moves, and once more at its end: `drawn` is the px it was last drawn at.
 fn step_redraws(slide: &Slide, drawn: i32, now: Instant) -> bool {
     !slide.settled(now) || drawn != slide.x(now)
 }
 
-/// One frame of every moving run: redraw its bar; whether any still
-/// moves. A run that settled since its bar's last draw gets one more, at
-/// its end.
+/// Redraws the bar of each moving run, and once more at its end. True while any still moves.
 pub fn step(state: &mut State, now: Instant) -> bool {
     let due: Vec<TreeId> = (state.bars.iter())
         .filter(|b| step_redraws(&b.tray_reveal, b.tray_reveal_drawn, now))
@@ -396,8 +352,7 @@ pub fn step(state: &mut State, now: Instant) -> bool {
         crate::backend::schedule_on(state, &moving, crate::backend::Ask::Scene);
         return true;
     }
-    // The last frame may have drawn the end already; auto-hide still has
-    // to hear that the run settled.
+    // The last frame may have drawn the end already; auto-hide still has to hear of it.
     crate::autohideview::poke(state);
     false
 }
@@ -486,8 +441,7 @@ mod tests {
         assert_eq!(slide.x(now), 60);
     }
 
-    /// `idle_step` with the timers in `pending` armed and the runs in
-    /// `open` open.
+    /// `pending`: the bars with an armed timer; `open`: those with an open run.
     fn step(was: Option<u8>, now: Option<u8>, pending: &[u8], open: &[u8]) -> IdleStep<u8> {
         idle_step(was, now, |t| pending.contains(&t), |t| open.contains(&t))
     }

@@ -11,7 +11,7 @@ use super::input_client::reprise_keys_v1::RepriseKeysV1;
 use super::input_client::reprise_lock_screen_v1::{self, RepriseLockScreenV1};
 use super::{ClientSide, TestClient};
 
-/// What a lock-screen object heard, oldest first.
+/// Oldest first in a log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
     Screen(String),
@@ -27,14 +27,14 @@ pub struct LockScreen {
 }
 
 impl TestClient {
-    /// The version `interface` is offered at, None when this client doesn't see it.
+    /// None when this client doesn't see `interface`.
     pub fn global_version(&self, interface: &str) -> Option<u32> {
         (self.side.globals.iter())
             .find(|(_, i, _)| i == interface)
             .map(|&(_, _, v)| v)
     }
 
-    /// Bind `reprise_input_v1` v16 and make a lock-screen object, as the portal does.
+    /// Binds `reprise_input_v1` v16, as the portal does.
     pub fn lock_screen(&self) -> LockScreen {
         let input: RepriseInputV1 = self.bind("reprise_input_v1", 16);
         let heard = Log::default();
@@ -42,8 +42,7 @@ impl TestClient {
         LockScreen { object, heard }
     }
 
-    /// Send `connect_eis` for a sender of `kind` with `devices`, as the portal's ConnectToEIS
-    /// does; returns the libei client's end of the socket.
+    /// As the portal's ConnectToEIS does; returns the libei client's end of the socket.
     pub fn connect_eis(&self, kind: Kind, devices: u32) -> UnixStream {
         let input: RepriseInputV1 = self.bind("reprise_input_v1", 9);
         let (ours, theirs) = UnixStream::pair().expect("socket pair");
@@ -58,14 +57,12 @@ impl TestClient {
         theirs
     }
 
-    /// Bind `reprise_input_v1` at `version` and make a keys object with `create_keys`.
     pub fn create_keys(&self, version: u32) -> RepriseKeysV1 {
         let input: RepriseInputV1 = self.bind("reprise_input_v1", version);
         input.create_keys(&self.qh(), ())
     }
 
-    /// Bind `reprise_input_v1` v12 and make a keys object for `app_id`, as the portal does for
-    /// an app's session.
+    /// Binds `reprise_input_v1` v12, as the portal does for an app's session.
     pub fn create_app_keys(&self, app_id: &str) -> RepriseKeysV1 {
         let input: RepriseInputV1 = self.bind("reprise_input_v1", 12);
         input.create_app_keys(app_id.into(), &self.qh(), ())
@@ -76,7 +73,7 @@ wc::delegate_noop!(ClientSide: ignore RepriseEisClientV1);
 wc::delegate_noop!(ClientSide: ignore RepriseKeysV1);
 
 impl LockScreen {
-    /// Send `monitors` as (x, y, width, height, scale percent), primary first.
+    /// Each (x, y, width, height, scale percent), primary first.
     pub fn set_layout(&self, monitors: &[(i32, i32, i32, i32, u32)]) {
         let mut bytes = Vec::new();
         for &(x, y, w, h, scale) in monitors {
@@ -92,7 +89,7 @@ impl LockScreen {
         self.heard.lock().unwrap().clone()
     }
 
-    /// The names of the `screen` events heard, then forgotten with the `done`s.
+    /// Of the `screen` events heard, which it forgets with the `done`s.
     pub fn take_screens(&self) -> Vec<String> {
         let mut heard = self.heard.lock().unwrap();
         let screens = (heard.iter())

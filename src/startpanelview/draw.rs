@@ -21,8 +21,7 @@ use crate::raster::{Canvas, Rect};
 use super::StartPanelView;
 
 const CROSSFADE: Duration = Duration::from_millis(350);
-/// How long the Onyx picture holds the last one while the pointer rests on a place, then how long
-/// it fades to the place's.
+/// The Onyx picture holds while the pointer rests on a place, then fades to the place's.
 const ONYX_PICTURE_HOLD: Duration = Duration::from_millis(470);
 const ONYX_PICTURE_FADE: Duration = Duration::from_millis(250);
 
@@ -36,7 +35,7 @@ pub(super) struct RasterKey {
     pub(super) target: reprisekit::raster::Target,
 }
 
-/// The last two canvases drawn, so a caret blink back to a drawn state reuses its canvas.
+/// Two, so a caret blink back to a drawn state reuses its canvas.
 #[derive(Default)]
 pub(super) struct Rasters(Vec<(RasterKey, Rc<Canvas>, Option<TextSpot>)>);
 
@@ -63,8 +62,7 @@ pub(super) struct Drawn {
 }
 
 impl Drawn {
-    /// Where `next` can differ from this canvas: the box from the last change when `next` is the
-    /// canvas shown before it, as a caret blink shows; None when it may differ anywhere.
+    /// None when they may differ anywhere; a caret blink goes back to `before`.
     pub(super) fn differs_within(&self, next: &Rc<Canvas>) -> Option<Rectangle<i32, BufferCoords>> {
         self.before
             .as_ref()
@@ -73,7 +71,6 @@ impl Drawn {
     }
 }
 
-/// `from` shown over `rect` for `hold`, then fading out over `fade`.
 pub(super) struct Crossfade {
     from: Rc<Canvas>,
     rect: Rect,
@@ -83,7 +80,6 @@ pub(super) struct Crossfade {
 }
 
 impl Crossfade {
-    /// How much of `from` shows at `now`: 1 through the hold, then falling to 0.
     fn weight(&self, now: Instant) -> f32 {
         let t = now.saturating_duration_since(self.start + self.hold);
         1.0 - (t.as_secs_f32() / self.fade.as_secs_f32()).min(1.0)
@@ -94,7 +90,7 @@ impl Crossfade {
     }
 }
 
-/// Where a `w` x `h` panel by bar `p` stands on `area`, its picture `overhang` px above its top.
+/// The user picture stands `overhang` px above the panel's top.
 pub(super) fn panel_origin(
     dock: StartMenuDock,
     p: &BarPlacement,
@@ -135,8 +131,7 @@ pub(super) fn panel_origin(
     }
 }
 
-/// The most height a panel by bar `p` stands in at [`panel_origin`] whole on `area`, with the
-/// user picture's `overhang` on the screen.
+/// The most height at which [`panel_origin`] keeps the panel and its picture on `area`.
 pub(super) fn panel_room(dock: StartMenuDock, p: &BarPlacement, area: Rect, overhang: i32) -> i32 {
     let (dock, bar) = p.start_dock(dock);
     let (top, bottom) = match p.edge {
@@ -177,7 +172,6 @@ pub(super) fn takes_pointer(l: &Layout) -> impl Fn(Point<f64, Logical>) -> bool 
     }
 }
 
-/// Shows the unrolling panel `v` at `t` (0 to 1) of its opening; at 1 it stands whole.
 fn unroll_frame(v: &mut StartPanelView, scene: &mut crate::compositor::DeskScene, t: f32) {
     let Some(from) = v.unroll else {
         return;
@@ -202,8 +196,7 @@ fn unroll_frame(v: &mut StartPanelView, scene: &mut crate::compositor::DeskScene
 }
 
 impl State {
-    /// The scheme the Blue Start menu and its menus draw in: the active one under Blue, Blue's own
-    /// under another interface.
+    /// Blue's default scheme under another interface.
     pub(crate) fn blue_start_variant(&self) -> Tone {
         match self.config.interface {
             Interface::Blue => Tone::of(&self.config.theme.look),
@@ -211,7 +204,7 @@ impl State {
         }
     }
 
-    /// One frame of the open panel's opening and picture crossfades; whether either still runs.
+    /// Whether an animation still runs.
     pub(crate) fn start_panel_step(&mut self, now: Instant) -> bool {
         let fade = crate::popupfade::open_ms(self);
         let Some(v) = self.start_panel.as_mut() else {
@@ -423,7 +416,6 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// The look or the text size changed under the open panel: draw it again from scratch.
     pub fn retheme_start_panel(&mut self) {
         self.start_backing = Default::default();
         let text = self.config.theme.text;

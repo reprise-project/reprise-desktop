@@ -1,16 +1,12 @@
-//! Installing PackageKit's prepared offline update at the next start. Whether one is prepared is
-//! read off the loop when a Turn Off Computer panel or the Glass Start panel opens, at most once
-//! per [`FRESH`]; the panel shows its Install updates check box from the last answer, and a box a
-//! later answer brings shows unticked. The Glass Shut down options list their two install rows
-//! from the last answer.
+//! Installing PackageKit's prepared offline update at the next start.
 //!
-//! The update is triggered on the power attempt's own thread ([`around`]), just before logind or
-//! the `[power]` command turns the computer off or restarts it, so a session end that never gets
-//! there leaves nothing set. PackageKit restarts into the desktop once the update is in, whether
-//! it was a Turn Off or a Restart. A trigger made there is taken back when the action fails, and
-//! when the attempt is given up on while its action runs, by the next attempt or the session's
-//! end ([`Made`]), unless the computer is going down by then; a trigger another program made is
-//! taken back only when the user unticks a box that showed.
+//! The trigger is made on the power attempt's own thread ([`around`]), just before logind or the
+//! `[power]` command acts, so a session end that never gets there leaves nothing set. PackageKit
+//! restarts into the desktop once the update is in, whether it was a Turn Off or a Restart. A
+//! trigger made there is taken back when the action fails, and when the attempt is given up on
+//! while its action runs, by the next attempt or the session's end ([`Made`]), unless the computer
+//! is going down by then; a trigger another program made is taken back only when the user unticks a
+//! box that showed.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -21,25 +17,22 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::compositor::State;
 
-/// How long an answer stands before a panel opening reads PackageKit again, which starts
-/// packagekitd when it is not running.
+/// How long an answer stands: reading PackageKit starts packagekitd when it is not running.
 const FRESH: Duration = Duration::from_secs(10);
 
-/// How long a session end waits for its take-back before it ends anyway: past a take-back that
-/// got the lock (a 5 s shutdown read and a 30 s Cancel), under systemd's 90 s stop timeout.
+/// Past a take-back that got the lock (a 5 s shutdown read and a 30 s Cancel), under systemd's 90 s
+/// stop timeout.
 const TAKE_BACK_WITHIN: Duration = Duration::from_secs(40);
 
 /// A bus call's answer: the error is what to tell the user, None for a dismissed password prompt.
 pub type Answer = Result<(), Option<String>>;
 
-/// What Reprise asks PackageKit, logind whether the computer is going down, and reprise-polkit to
-/// withdraw its prompts. `interactive` lets polkit ask for a password.
+/// `interactive` lets polkit ask for a password.
 pub trait Bus: Send + Sync {
     /// None when PackageKit does not answer.
     fn status(&self) -> Option<Status>;
     fn trigger(&self, after: After, interactive: bool) -> Answer;
     fn cancel(&self, interactive: bool) -> Answer;
-    /// Whether the computer is going down ([`crate::power::shutting_down`]).
     fn shutting_down(&self) -> bool;
     /// Withdraw the password prompts polkit shows for Reprise, and those on their way when the
     /// session is `ending` ([`reprisebus::polkit::withdraw`]).
@@ -96,9 +89,7 @@ impl Bus for Absent {
 }
 
 pub struct Offline {
-    /// PackageKit's last answer.
     pub known: Status,
-    /// When it came.
     read: Option<Instant>,
     reading: bool,
     pub(crate) bus: Arc<dyn Bus>,
@@ -130,8 +121,7 @@ impl Offline {
     }
 }
 
-/// Read the update's state off the loop unless an answer is under [`FRESH`] old or on its way,
-/// then show or hide the check box of any Turn Off Computer panel open.
+/// Reads off the loop, unless an answer is under [`FRESH`] old or on its way.
 pub fn refresh(state: &mut State) {
     let o = &mut state.offline;
     if o.reading || o.read.is_some_and(|t| t.elapsed() < FRESH) {
@@ -177,14 +167,14 @@ impl Made {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Take back, blocking, a trigger an attempt other than `but` made and left.
+    /// Blocking. Leaves attempt `but`'s own trigger.
     pub fn take_back(&self, bus: &dyn Bus, but: Option<u64>) -> Left {
         let (mut held, down) = lock_down(self, bus, |id| Some(id) != but);
         left_behind(&mut held, bus, but, down)
     }
 
-    /// Whether attempt `id`'s trigger stands, leaving it to stay as another program's would: nothing
-    /// takes it back after this. None while a Trigger or Cancel holds the lock.
+    /// Whether attempt `id`'s trigger stands; nothing takes it back after this. None while a
+    /// Trigger or Cancel holds the lock.
     pub fn hand_over(&self, id: u64) -> Option<bool> {
         let mut made = match self.0.try_lock() {
             Ok(made) => made,
@@ -233,7 +223,6 @@ fn stays_down(id: u64) -> bool {
     false
 }
 
-/// What a [`Made::take_back`] left set to install.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Left {
     Nothing,
@@ -264,8 +253,8 @@ fn left_behind(made: &mut Option<u64>, bus: &dyn Bus, but: Option<u64>, down: bo
     }
 }
 
-/// Take back, off the loop, a trigger a given-up attempt left as the session ends, then run `then`
-/// once: a Trigger holding the lock may wait on a password prompt this compositor draws.
+/// Off the loop, since a Trigger holding the lock may wait on a password prompt this compositor
+/// draws. `then` runs once.
 pub fn take_back_left(state: &mut State, then: fn(&mut State)) {
     take_back_within(state, TAKE_BACK_WITHIN, then);
 }
@@ -313,23 +302,20 @@ fn end(state: &mut State) {
 pub enum Held<F> {
     /// A password prompt was dismissed, or the attempt was given up on.
     Dismissed,
-    /// The update could not be set to install; what PackageKit said.
+    /// What PackageKit said.
     NotSet(String),
     /// An update another program set to install could not be taken back.
     StillSet,
     /// The power action failed so, and the trigger made for it could not be taken back.
     Stays(F),
-    /// The attempt was given up on once its trigger was made, and the trigger could not be taken
-    /// back.
+    /// The attempt was given up on and its trigger could not be taken back.
     GivenUpStays,
 }
 
-/// Run `power`, attempt `id`'s logind call or `[power]` command, on its thread with the update as
-/// `updates` asks, first taking back a trigger an earlier attempt left. Install triggers it unless
-/// the attempt is no longer `still` the newest, nothing is prepared any more, or it is set to
-/// install already, and takes back a trigger it made when the attempt was given up on meanwhile
-/// or `power` fails, unless the computer is going down. Skip takes back a trigger another program
-/// made first.
+/// Runs `power`, attempt `id`'s logind call or `[power]` command, on its thread, first taking back
+/// a trigger an earlier attempt left. Install takes back its own trigger when the attempt was given
+/// up on (not `still` the newest) or `power` fails, unless the computer is going down. Skip takes
+/// back a trigger another program made first.
 pub fn around<F>(
     bus: &dyn Bus,
     made: &Made,
@@ -413,8 +399,7 @@ fn install<F>(
     }
 }
 
-/// `failed`, as a failure that leaves the update set to install when a trigger an earlier attempt
-/// `left` stays.
+/// A failure while an earlier attempt's trigger is `left` leaves the update set to install.
 fn stays_if<F>(left: bool, failed: Option<F>) -> Result<Option<F>, Held<F>> {
     match failed {
         Some(failed) if left => Err(Held::Stays(failed)),
@@ -422,7 +407,7 @@ fn stays_if<F>(left: bool, failed: Option<F>) -> Result<Option<F>, Held<F>> {
     }
 }
 
-/// Take back attempt `id`'s trigger unless something already did; false when it stays.
+/// True when something already did; false when it stays.
 fn take_own(made: &Made, bus: &dyn Bus, id: u64) -> bool {
     let (mut held, down) = lock_down(made, bus, |n| n == id);
     if held.take_if(|n| *n == id).is_none() {

@@ -1,5 +1,4 @@
-//! Editing the desktop icons: inline rename, the file clipboard (Cut, Copy, Paste, Paste Shortcut) and the
-//! keys on the icons. Delete and Properties go through `desktopfiles`.
+//! Editing the desktop icons: inline rename, the file clipboard and the keys on the icons.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,9 +22,8 @@ use crate::{
     keys,
 };
 
-/// What a Paste of `paths` drops: a path with an icon on the desktop as
-/// that icon (Documents is a place, not a file), any other as a file
-/// named after itself.
+/// A path with an icon on the desktop pastes as that icon (Documents is a place, not a file), any
+/// other as a file.
 pub fn clip_sources(entries: &[DesktopEntry], paths: &[PathBuf]) -> Vec<DragSource> {
     paths
         .iter()
@@ -47,9 +45,7 @@ pub fn clip_sources(entries: &[DesktopEntry], paths: &[PathBuf]) -> Vec<DragSour
         .collect()
 }
 
-/// What is left of clipboard `clip` once `moved` went elsewhere: a cut
-/// file that moved leaves it, and a cut with nothing left is gone. A
-/// copy stays whole.
+/// A cut file that moved leaves `clip`, and a cut with nothing left is gone. A copy stays whole.
 fn after_move(mut clip: FileClip, moved: &[PathBuf]) -> Option<FileClip> {
     if clip.cut {
         clip.paths.retain(|p| !moved.contains(p));
@@ -66,7 +62,7 @@ pub fn properties_row(commands: &[Option<DesktopCommand>]) -> Option<DesktopComm
         .cloned()
 }
 
-/// Counts renames for the whole run: `DesktopView::rename_serial`.
+/// For `DesktopView::rename_serial`.
 static RENAMES: AtomicU64 = AtomicU64::new(0);
 
 impl State {
@@ -81,9 +77,8 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// Move the icon focus with an arrow (or Home/End) by the icons' on-screen positions, `mods`
-    /// deciding the selection as in Explorer's list, a Shift range running down the columns; the
-    /// focus ring shows from now on.
+    /// By the icons' on-screen positions; a Shift range runs down the columns. The focus ring shows
+    /// from now on.
     pub(crate) fn navigate(&mut self, dir: IconMove, mods: Mods) {
         let Some(v) = self.desktop.as_mut() else {
             return;
@@ -96,8 +91,7 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// Ctrl+Space: the focused icon joins or leaves the selection, the first icon down the columns
-    /// taking the focus when none has it.
+    /// Ctrl+Space; the first icon down the columns takes the focus when none has it.
     pub(crate) fn toggle_focused_icon(&mut self) {
         let Some(v) = self.desktop.as_mut() else {
             return;
@@ -116,10 +110,7 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// A letter typed on the icons: the icon [`TypeAhead::find_in`] picks among the labels, read
-    /// down the columns left to right ([`desktop::free_order`]), becomes the selection.
-    ///
-    /// [`TypeAhead::find_in`]: reprisekit::selection::TypeAhead::find_in
+    /// Picks among the labels read down the columns, left to right ([`desktop::free_order`]).
     pub(crate) fn type_ahead_icon(&mut self, ch: char) {
         let Some(v) = self.desktop.as_mut() else {
             return;
@@ -151,8 +142,7 @@ impl State {
         }
     }
 
-    /// Alt+Enter on icon `index`: what its menu's Properties row does. An
-    /// icon whose menu has no Properties row does nothing.
+    /// Alt+Enter: nothing for an icon whose menu has no Properties row.
     pub(crate) fn properties_key(&mut self, index: usize) {
         let Some(id) = self
             .desktop
@@ -170,9 +160,8 @@ impl State {
         }
     }
 
-    /// Put a launcher for each of `sources` on the desktop, as a right-drag
-    /// "Create Shortcuts Here" onto icon `index`'s own cell would: each takes
-    /// the free cell nearest its icon.
+    /// As a right-drag "Create Shortcuts Here" onto the icon's own cell would: each takes the free
+    /// cell nearest it.
     pub fn shortcuts_beside(&mut self, index: usize, sources: &[DragSource]) {
         let Some(cell) = self
             .desktop
@@ -187,8 +176,7 @@ impl State {
         }
     }
 
-    /// Cut or Copy aimed at icon `index`: its file and the other files of
-    /// its selection go on the clipboard, `index` first.
+    /// With the other files of its selection, `index` first.
     pub fn copy_icons(&mut self, index: usize, cut: bool) {
         if self.desktop_locked() {
             return;
@@ -206,7 +194,7 @@ impl State {
         }
     }
 
-    /// The paths of the file icons a command at `index` takes: the selection around it.
+    /// Of the file icons a command at `index` takes: the selection around it.
     pub(crate) fn aimed_paths(&self, index: usize) -> Vec<std::path::PathBuf> {
         let Some(view) = self.desktop.as_ref() else {
             return Vec::new();
@@ -217,7 +205,7 @@ impl State {
             .collect()
     }
 
-    /// Copy as Path: `paths` on the clipboard as shell words ([`reprisefs::ops::shell_paths`]).
+    /// As shell words ([`reprisefs::ops::shell_paths`]).
     pub(crate) fn copy_paths(&mut self, paths: &[std::path::PathBuf]) {
         if self.desktop_locked() || paths.is_empty() {
             return;
@@ -227,8 +215,7 @@ impl State {
         ));
     }
 
-    /// Ctrl+V on the desktop: the clipboard's files land from the first free
-    /// cell at the top left, and a cut icon already on the desktop keeps its cell.
+    /// From the first free cell at the top left; a cut icon already on the desktop keeps its cell.
     pub fn paste_on_desktop(&mut self) {
         let area = self.desktop_area();
         if let Some(target) = self.desktop_drop_at(area.x, area.y) {
@@ -236,16 +223,13 @@ impl State {
         }
     }
 
-    /// Paste the clipboard's files onto `target` as a drop there would:
-    /// cut files move, copied ones are copied, and with `shortcut` each
-    /// gets a launcher instead. The files may come from a client, so they
-    /// land once its pipe has closed.
+    /// As a drop on `target` would; with `shortcut` each file gets a launcher instead. The files
+    /// may come from a client, so they land once its pipe has closed.
     pub fn paste_files(&mut self, target: DropTarget, shortcut: bool) {
         self.paste_onto(target, shortcut, false);
     }
 
-    /// [`Self::paste_files`]; with `keep_here`, cut files already in the
-    /// desktop folder stay where they are.
+    /// With `keep_here`, cut files already in the desktop folder stay where they are.
     fn paste_onto(&mut self, target: DropTarget, shortcut: bool, keep_here: bool) {
         if self.desktop_locked() {
             return;
@@ -256,7 +240,7 @@ impl State {
         self.clip_files(move |state, clip| state.paste_clip(clip, &target, shortcut, keep_here));
     }
 
-    /// Paste on a launcher: the clipboard's files open in `app`, as Open With would open them.
+    /// As Open With would open them.
     pub fn paste_open(&mut self, app: reprisefs::apps::AppEntry) {
         if self.desktop_locked() {
             return;
@@ -264,7 +248,7 @@ impl State {
         self.clip_files(move |state, clip| state.open_files_in(app, clip.paths.clone()));
     }
 
-    /// `paths` open in launcher `app`'s program, as Open With would open them.
+    /// As Open With would open them.
     pub fn open_files_in(&mut self, app: reprisefs::apps::AppEntry, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
@@ -292,10 +276,8 @@ impl State {
         });
     }
 
-    /// [`Self::paste_files`] once the files are known. A cut file leaves
-    /// Reprise's clipboard once it has moved ([`Self::cut_moved`]), so a
-    /// move that fails keeps it. A file gone since it was cut or copied is
-    /// skipped.
+    /// A cut file leaves Reprise's clipboard only once it has moved, so a move that fails keeps it.
+    /// A file gone since is skipped.
     fn paste_clip(&mut self, clip: FileClip, target: &DropTarget, shortcut: bool, keep_here: bool) {
         let dir = self.desktop.as_ref().map(|v| v.dir.clone());
         let target = target.clone();
@@ -312,8 +294,7 @@ impl State {
         });
     }
 
-    /// [`Self::paste_clip`] once `paths` holds the clipboard's files that still exist and `found`
-    /// what they are on disk against the desktop folder.
+    /// `found`: what `paths` are on disk against the desktop folder.
     fn paste_found(
         &mut self,
         paths: Vec<PathBuf>,
@@ -348,8 +329,7 @@ impl State {
         }
     }
 
-    /// Cut files a move just took elsewhere (`moved`) leave Reprise's
-    /// clipboard; it empties once none is left.
+    /// Reprise's clipboard empties once none is left.
     pub fn cut_moved(&mut self, moved: &[PathBuf]) {
         let Some(clip) = self.own_file_clip() else {
             return;
@@ -364,8 +344,7 @@ impl State {
         }
     }
 
-    /// Begin renaming icon `index`: its label becomes an editable box
-    /// holding the current name (`desktop::rename_edit`). The Recycle Bin keeps its name.
+    /// The Recycle Bin keeps its name.
     pub fn begin_rename(&mut self, index: usize) {
         let Some(view) = self.desktop.as_mut() else {
             return;
@@ -392,9 +371,6 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// A key during an inline rename, whose keysyms are `syms`: Enter
-    /// renames the file, Escape abandons the edit, anything else edits the
-    /// name (`textedit`).
     pub(crate) fn rename_key(&mut self, code: Keycode, syms: &[u32]) {
         for &sym in syms {
             match sym {
@@ -412,8 +388,7 @@ impl State {
         self.rename_edit(key);
     }
 
-    /// An editing key for the rename in progress: typed, or the input
-    /// method's delete or commit.
+    /// Typed, or the input method's delete or commit.
     pub(crate) fn rename_edit(&mut self, key: EditKey) {
         if matches!(&key, EditKey::Insert(s) if s.contains('/')) {
             return;
@@ -436,9 +411,9 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// A right press at layout (`lx`, `ly`) during a rename: inside the edit box the caret moves
-    /// under the pointer unless the press is inside the selection, and `true` leaves the box to
-    /// its edit menu; elsewhere `rename_press` decides.
+    /// Layout coordinates. A press in the edit box moves the caret there, unless it is inside the
+    /// selection, and `true` leaves the box to its edit menu; elsewhere [`Self::rename_press`]
+    /// decides.
     pub fn rename_right_press(&mut self, lx: f64, ly: f64) -> bool {
         let Some(i) = self.rename_index_at(lx, ly) else {
             return false;
@@ -451,9 +426,8 @@ impl State {
         true
     }
 
-    /// A middle press at layout (`lx`, `ly`) during a rename: inside the edit box the caret moves
-    /// under the pointer and the primary selection's text pastes there; elsewhere `false`, and
-    /// `rename_press` decides.
+    /// Layout coordinates. In the edit box the primary selection pastes under the pointer;
+    /// elsewhere `false`, and [`Self::rename_press`] decides.
     pub fn rename_middle_press(&mut self, lx: f64, ly: f64) -> bool {
         let Some(i) = self.rename_index_at(lx, ly) else {
             return false;
@@ -471,17 +445,14 @@ impl State {
         true
     }
 
-    /// The rename's text index under layout (`lx`, `ly`), when that is inside its edit box.
+    /// Layout coordinates; None outside the edit box.
     fn rename_index_at(&self, lx: f64, ly: f64) -> Option<usize> {
         let b = self.rename_box()?;
         b.contains(lx, ly).then(|| b.index_at(&self.text, lx, ly))
     }
 
-    /// A left press at layout (`lx`, `ly`) while a rename is in progress:
-    /// inside the edit box it puts the caret under the pointer (Shift
-    /// extends) or selects the word on a double click, and returns true so
-    /// the caller can drag-select; elsewhere it commits the rename and
-    /// returns false. False when nothing is being renamed.
+    /// Layout coordinates. In the edit box it moves the caret or selects a word and returns true so
+    /// the caller can drag-select; elsewhere it commits the rename and returns false.
     pub fn rename_press(&mut self, lx: f64, ly: f64, time_msec: u32) -> bool {
         let Some(b) = self.rename_box() else {
             return false;
@@ -513,8 +484,7 @@ impl State {
         !double
     }
 
-    /// The pointer, held since a press in the edit box, is at layout
-    /// (`lx`, `ly`): extend the selection to the char under it.
+    /// The button is held since a press in the edit box; layout coordinates.
     pub fn drag_rename(&mut self, lx: f64, ly: f64) {
         let Some(b) = self.rename_box() else {
             return;
@@ -527,8 +497,7 @@ impl State {
         }
     }
 
-    /// Clipboard text for the rename box (Ctrl+V's answer): its first line,
-    /// without any `/`.
+    /// Only the first line, without any `/`.
     pub fn rename_paste(&mut self, text: &str) {
         let changed = self
             .desktop
@@ -540,10 +509,8 @@ impl State {
         }
     }
 
-    /// Finish a rename: rename the file to the edited name
-    /// (`desktop::rename_file`), rewrite a launcher's `Name=`, or relabel a
-    /// place, unless the name is empty or unchanged. The file work runs in a file job; a name the
-    /// file system refuses leaves the file as it was and an error box says why.
+    /// Renames the file, rewrites a launcher's `Name=` or relabels a place, unless the name is
+    /// empty or unchanged.
     pub fn commit_rename(&mut self) {
         let Some(view) = self.desktop.as_mut() else {
             return;
@@ -578,8 +545,7 @@ impl State {
         self.rename_entry(entry, typed, ext, false);
     }
 
-    /// The desktop file at `path`, if it is still there, takes `name`, as the question about its
-    /// ending was answered.
+    /// Once the question about its ending was answered.
     pub fn rename_desktop_file(&mut self, path: &Path, name: String) {
         let entries = self.desktop.as_ref().map(|v| v.entries.as_slice());
         let entry = entries.and_then(|e| e.iter().find(|e| e.path == path));
@@ -588,8 +554,8 @@ impl State {
         }
     }
 
-    /// Opens the rename box of the desktop file at `path` again on `typed`, unless another is open.
-    /// The desktop takes the keyboard for it: a key in a window would take the name as typed.
+    /// Opens the rename box again on `typed`, unless another is open. The desktop takes the
+    /// keyboard for it: a key in a window would take the name as typed.
     pub fn retype_name(&mut self, path: &Path, typed: &str) {
         let Some(view) = self.desktop.as_ref().filter(|v| v.rename.is_none()) else {
             return;
@@ -605,9 +571,8 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// Renames `entry` to `typed` plus `ext`, which its rename box left off, asking first about a
-    /// name of another type unless `sure`. The file may sit on a mount that never answers: the
-    /// label shows the old name until the rename lands.
+    /// `ext` is what the rename box left off. Asks first about a name of another type unless
+    /// `sure`. The label shows the old name until the rename lands.
     fn rename_entry(
         &mut self,
         entry: DesktopEntry,
@@ -638,7 +603,7 @@ impl State {
             }
             let done = if entry.label_is_name_key() {
                 history.iter().for_each(SharedUndo::clear);
-                // A launcher's or a link's label is its `Name=`; the file keeps its name.
+                // A launcher's or a link's label; the file keeps its name.
                 (reprisefs::apps::set_launcher_name(&entry.path, &typed))
                     .map(|()| None)
                     .map_err(|e| {
@@ -686,8 +651,6 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// A desktop file was renamed on disk by an inline rename: [`follow_rename`], then the desktop
-    /// rescans.
     pub fn renamed(&mut self, from: &Path, to: &Path) {
         if let Some(view) = self.desktop.as_mut() {
             follow_rename(view, from, to);
@@ -695,41 +658,36 @@ impl State {
         self.rescan_desktop();
     }
 
-    /// The session's undo history for a desktop file action's thread, which pushes the action's
-    /// entry or, for one Undo cannot reverse, clears it once the change starts.
+    /// For a file action's thread, which pushes its entry or, for an action Undo cannot reverse,
+    /// clears the history once the change starts.
     pub(crate) fn desktop_history(&self) -> Option<SharedUndo> {
         self.desktop.as_ref().map(|v| v.undos.clone())
     }
 
-    /// Whether a desktop Undo runs, on a file action or in Explorer, or a desktop Rotate does.
+    /// On a file action or in Explorer; a desktop Rotate counts too.
     pub(crate) fn desktop_undoing(&self) -> bool {
         self.desktop.as_ref().is_some_and(|v| v.undoing) || self.undo_job_running()
     }
 
-    /// Ctrl+Z on the desktop: [`State::undo_icons`] of the entry the history's head names.
+    /// Ctrl+Z on the desktop.
     pub fn undo_icons_head(&mut self) {
         if let Some((entry, _)) = self.desktop.as_ref().and_then(|v| v.undos.head()) {
             self.undo_icons(entry);
         }
     }
 
-    /// The desktop menu's Undo row: `entry`, provided it is still the top entry of the session's
-    /// undo history, is reversed, one undo at a time in the whole session and only while the
-    /// desktop shows its files. The history is read on a file action, off the loop. A rename or
-    /// New of the desktop's own items is instant and runs on that action, where the entry is
-    /// taken, reversed and put back; what a failure leaves undone goes back on the stack and an
-    /// error box says why, and an item its Recycle Bin refuses asks to be deleted for good
-    /// ([`Dialog::ask_undo_erase`]). Anything else runs in Explorer
-    /// ([`State::undo_in_explorer`]), with its progress and Cancel. Undo stays greyed while a
-    /// reversal that outlived its deadline holds the history, and while pictures rotate in Explorer a
-    /// box says so. Asked while one of the desktop's own
-    /// renames has not landed, it waits for the last to land ([`DesktopView::queued_undo`]).
+    /// Only while `entry` tops the session's undo history, one undo at a time in the whole session.
+    ///
+    /// The history is read off the loop. A rename or New of the desktop's own items is reversed
+    /// there; what a failure leaves undone goes back on the stack and an error box says why, and an
+    /// item its Recycle Bin refuses asks to be deleted for good. Anything else runs in Explorer,
+    /// with its progress and Cancel. While one of the desktop's own renames has not landed, the
+    /// Undo waits for it ([`DesktopView::queued_undo`]).
     pub fn undo_icons(&mut self, entry: EntryId) {
         self.undo_desktop(entry, false);
     }
 
-    /// The erase question's Yes: `entry` is undone again, erasing what the bin refused, provided
-    /// it is still the top entry.
+    /// The erase question's Yes: erases what the bin refused.
     pub fn undo_icons_erasing(&mut self, entry: EntryId) {
         self.undo_desktop(entry, true);
     }
@@ -762,7 +720,7 @@ impl State {
             state.undo_ended();
             state.rescan_desktop();
         };
-        // A give-up past `Gate::change` keeps Undo greyed: the work may still hold the history.
+        // Past `Gate::change` Undo stays greyed: the work may still hold the history.
         let gave_up = |state: &mut State, changing: bool| {
             state.desktop_rename_ended();
             if !changing {
@@ -832,7 +790,7 @@ impl State {
                 state.rescan_desktop();
             })
         };
-        // An undone rename is one of the desktop's own renames: no read overlaps it.
+        // Counts as one of the desktop's own renames, so no read overlaps it.
         self.desktop_rename_started();
         let spawned = self.spawn_fs_action(action, move |gate| {
             let done = reverse(gate);
@@ -844,15 +802,14 @@ impl State {
         }
     }
 
-    /// The last of the desktop's own renames landed or gave up: an Undo asked meanwhile runs, and
-    /// finds its entry no longer on top when the history changed otherwise.
+    /// After the last of the desktop's own renames. The entry is no longer on top when the history
+    /// changed otherwise.
     pub(crate) fn run_queued_undo(&mut self) {
         if let Some((entry, erase)) = self.desktop.as_mut().and_then(|v| v.queued_undo.take()) {
             self.undo_desktop(entry, erase);
         }
     }
 
-    /// The desktop's Undo landed or gave up: Ctrl+Z works again.
     fn undo_ended(&mut self) {
         if let Some(view) = self.desktop.as_mut() {
             view.undoing = false;
@@ -860,8 +817,7 @@ impl State {
     }
 }
 
-/// Ends one of the desktop's own renames ([`State::desktop_rename_ended`]) when dropped, so a
-/// panic in its landing still ends it.
+/// On drop, so a panic in the rename's landing still ends it.
 struct RenameEnds<'a>(&'a mut State);
 
 impl std::ops::Deref for RenameEnds<'_> {
@@ -883,8 +839,7 @@ impl Drop for RenameEnds<'_> {
     }
 }
 
-/// The icon at `from` takes the name and path `to` and its saved cell follows, so the next read,
-/// which matches icons by path, keeps it selected.
+/// The saved cell follows, so the next read, which matches icons by path, keeps the icon selected.
 fn follow_rename(view: &mut crate::desktopview::DesktopView, from: &Path, to: &Path) {
     let (old, name) = (file_name(from), file_name(to));
     if let Some(e) = view.entries.iter_mut().find(|e| e.path == from) {
@@ -894,7 +849,7 @@ fn follow_rename(view: &mut crate::desktopview::DesktopView, from: &Path, to: &P
     move_cell(view, &old, &name);
 }
 
-/// The names of the items reversing `undo` puts back in the desktop folder `dir`.
+/// Of the items reversing `undo` puts back in `dir`.
 fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
     (undo.restores().into_iter())
         .filter(|p| p.parent() == Some(dir))
@@ -902,7 +857,7 @@ fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The saved cell and output of the icon named `from` move to the name `to`.
+/// With its output.
 fn move_cell(view: &mut crate::desktopview::DesktopView, from: &str, to: &str) {
     let (cell, screen) = (view.positions.remove(from), view.screens.remove(from));
     if cell.is_none() && screen.is_none() {
@@ -1061,8 +1016,7 @@ mod tests {
         s.desktop.as_ref().unwrap().rename_keyed
     }
 
-    /// A desktop in `folder` of the scratch dir holding one file, renamed in place and drawn
-    /// with the keyboard.
+    /// One file on a desktop in `folder` of the scratch dir, renamed by keyboard.
     fn rename_on_desktop(h: &mut crate::harness::Harness, folder: &str) {
         let desk = crate::harness::scratch().join(folder);
         std::fs::create_dir_all(&desk).unwrap();

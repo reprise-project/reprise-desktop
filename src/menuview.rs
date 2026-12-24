@@ -1,10 +1,7 @@
-//! The menu stack on the scene: Start menu and submenus, window, taskbar, Quick
-//! Launch and desktop menus, jump lists, window lists and tray DBusMenus. Layout
-//! and drawing come from `startmenu` (reprisekit); this module opens, places,
-//! drives and closes them. Each open menu is a tree in `layers.menu` (a reply
-//! field's edit menu in `layers.overlay`), tagged `SceneOwner::Menu(depth)`,
-//! holding its shadow (no input) under its buffer.
-//! Menus carry no glass, so the glass below never blurs a menu.
+//! The menu stack on the scene. Layout and drawing come from `startmenu` (reprisekit); this module
+//! opens, places, drives and closes menus. Each open menu is a tree in `layers.menu` (a reply
+//! field's edit menu in `layers.overlay`), tagged `SceneOwner::Menu(depth)`, holding its shadow (no
+//! input) under its buffer. Menus carry no glass, so the glass below never blurs one.
 
 mod activate;
 pub use activate::{Arranged, ShownDesktops};
@@ -46,12 +43,12 @@ use crate::{
 #[cfg(test)]
 use crate::startmenu::MenuStyle;
 
-/// A program menu's rows: indices into the app index as it stood when the menu
-/// opened, so a rescan while open does not shift them.
+/// `rows` index `apps`, the app index as it stood when the menu opened, so a rescan while open does
+/// not shift them.
 pub struct AppRows {
     apps: Rc<[AppEntry]>,
     rows: Vec<usize>,
-    /// The name each row shows ([`reprisefs::apps::shown_names`]).
+    /// What each row shows ([`reprisefs::apps::shown_names`]).
     names: Vec<String>,
     /// How many of `apps` are the index's programs; the rest are Settings pages Control Panel
     /// lists, which have no program menu and no file to drag.
@@ -65,13 +62,13 @@ impl AppRows {
         self.apps.get(*self.rows.get(row)?)
     }
 
-    /// Row `row`'s entry when it is a program of the index.
+    /// None for a Settings page.
     pub fn program(&self, row: usize) -> Option<&AppEntry> {
         let &i = self.rows.get(row)?;
         (i < self.programs).then(|| &self.apps[i])
     }
 
-    /// Row `row`'s Control Panel row id when it is a Settings page.
+    /// Its Control Panel row id; None for a program.
     pub fn page(&self, row: usize) -> Option<&str> {
         let &i = self.rows.get(row)?;
         self.pages
@@ -79,7 +76,7 @@ impl AppRows {
             .map(String::as_str)
     }
 
-    /// Each row's entry with the name it shows.
+    /// With the name each row shows.
     fn iter(&self) -> impl Iterator<Item = (&AppEntry, &str)> {
         (self.rows.iter().zip(&self.names))
             .filter_map(|(&i, n)| Some((self.apps.get(i)?, n.as_str())))
@@ -106,13 +103,13 @@ pub enum MenuKind {
     Documents {
         paths: Vec<Option<PathBuf>>,
         tips: Vec<Option<String>>,
-        /// The document folders head the list (the Start menu's Documents, not Recent Items).
+        /// The document folders head the list (Documents, not Recent Items).
         dirs: bool,
         icon_px: i32,
-        /// The widest the menu grows when narrower than the screen: the room beside the row or
-        /// parent menu it opened from, past which a long name is cut with an ellipsis.
+        /// The room beside the row or parent menu it opened from; a longer name is cut with an
+        /// ellipsis.
         widest: Option<i32>,
-        /// Stands left of the row or parent menu it opened from: a relist keeps its right edge.
+        /// A relist keeps the right edge.
         grows_left: bool,
         /// The last row is Clear Recent Items.
         clears: bool,
@@ -136,14 +133,14 @@ pub enum MenuKind {
         commands: Vec<Option<DesktopCommand>>,
         target: Option<IconId>,
     },
-    /// A file or folder search found (`filemenu`).
+    /// From a file search (`filemenu`).
     File {
         commands: Vec<Option<DesktopCommand>>,
         path: PathBuf,
         facts: Box<crate::desktop::FileFacts>,
     },
-    /// A grouped taskbar button's popup (`taskbar::window_list`): `button` is the
-    /// taskbar button index it hangs off, so clicking it again toggles the list shut.
+    /// `button` is the taskbar button index the list hangs off, so clicking it again toggles it
+    /// shut.
     WindowList {
         windows: Vec<WindowId>,
         rows: Vec<Option<WindowListRow>>,
@@ -158,20 +155,19 @@ pub enum MenuKind {
         id: u32,
         keys: Vec<String>,
     },
-    /// A program's group in the notification history: its key.
+    /// A group's key in the notification history.
     NotifyProgram(String),
     Layouts(Vec<Option<crate::kblayout::Row>>),
     NightLight(Vec<Option<crate::nightlight::Row>>),
-    /// The sharing indicator's menu: a row per share, as `Captures::sharers` listed them.
+    /// A row per share, as `Captures::sharers` listed them.
     Sharing(Vec<crate::capture::Share>),
-    /// The login screen's power menu: what each row asks of reprise-login.
+    /// What each row asks of reprise-login.
     GreeterPower(Vec<repriselogin::greeter::PowerAction>),
-    /// The lock screen's power menu, in `layers.lock`.
+    /// In `layers.lock`.
     LockPower(Vec<crate::lockpower::LockPower>),
-    /// The security page's power button: the lock's rows, run from the session.
+    /// The lock's rows, run from the session.
     SecurityPower(Vec<crate::lockpower::LockPower>),
-    /// Where Restart Into... or the Shut down options' Restart into restart to
-    /// ([`crate::restartinto::menu_items`]).
+    /// Also for the Shut down options' Restart into ([`crate::restartinto::menu_items`]).
     RestartInto(Vec<crate::restartinto::BootTarget>),
     Dnd(Vec<Option<crate::notifydnd::Row>>),
     StartPanel {
@@ -181,19 +177,19 @@ pub enum MenuKind {
         bar: TreeId,
         keys: Vec<TaskKey<WindowId>>,
     },
-    /// The Quick Launch band's » menu: per row, the hidden launcher's file.
+    /// The Quick Launch band's » menu: each row's launcher file.
     QuickOverflow {
         bar: TreeId,
         files: Vec<String>,
     },
-    /// A field's edit menu (`editmenuview`), its rows `editmenu::items`.
+    /// `editmenuview`'s, its rows `editmenu::items`.
     Edit {
         editor: crate::caret::Editor,
     },
 }
 
 impl MenuKind {
-    /// The variant's name, for [`crate::inputdump`].
+    /// For [`crate::inputdump`].
     pub fn name(&self) -> &'static str {
         match self {
             MenuKind::Entries(_) => "Entries",
@@ -226,8 +222,7 @@ impl MenuKind {
     }
 }
 
-/// What row `idx` of a menu stands for, resolved through the kind's own parallel
-/// vector; `State::menu_activate` is a match over this.
+/// `State::menu_activate` is a match over this.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuPick {
     Nothing,
@@ -290,8 +285,7 @@ pub enum MenuPick {
 }
 
 impl MenuKind {
-    /// How wide the menu may grow on `usable`: its width, or a recent files menu's room beside
-    /// the row or parent menu it opened from.
+    /// The width of `usable`, or a recent files menu's room beside what it opened from.
     pub(crate) fn widest(&self, usable: Rect) -> i32 {
         match self {
             MenuKind::Documents {
@@ -463,16 +457,16 @@ impl MenuKind {
     }
 }
 
-/// The look a menu is laid out and drawn in ([`State::menu_theme`]).
+/// See [`State::menu_theme`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Skin {
     Theme,
     /// The Start panel's Shut down options, in the [`Skin::StartPopup`] look.
     Options,
-    /// The style's Start panel popup look ([`reprisekit::theme::Theme::for_start_popup`]): a
-    /// program's context menu, Recent Items and the submenus of either.
+    /// For a program's context menu, Recent Items and the submenus of either
+    /// ([`reprisekit::theme::Theme::for_start_popup`]).
     StartPopup,
-    /// The Blue Start menu's, for the menus it opens and their folders
+    /// For the menus the Blue Start menu opens and their folders
     /// ([`reprisekit::interfaces::blue_start_menus`]).
     BlueStart,
 }
@@ -481,11 +475,11 @@ pub struct Menu {
     pub tree: TreeId,
     buffer: BufferId,
     shadow: BufferId,
-    /// How far down from the menu's top its shadow may reach; None lets all of it
-    /// show. Under a look that stands the Start menu on the bar it casts none (0).
+    /// How far down from the menu's top its shadow may reach; None shows all of it, 0 none (a Start
+    /// menu standing on the bar).
     shadow_floor: Option<i32>,
-    /// (width, height, shadow size, floor, scale) the shadow was last uploaded
-    /// for, the floor in device px: a hover redraw leaves it, a rescale redraws it.
+    /// (width, height, shadow size, floor, scale) of the last upload, the floor in device px: a
+    /// hover redraw leaves it, a rescale redraws it.
     shadow_drawn: Option<(i32, i32, i32, i32, i32)>,
     pub layout: MenuLayout,
     pub items: Vec<MenuItem>,
@@ -495,19 +489,19 @@ pub struct Menu {
     pub output: Output,
     pub kind: MenuKind,
     pub from: MenuFrom,
-    /// What a reader calls the menu in place of its kind's name.
+    /// For a reader, in place of its kind's name.
     pub name: Option<String>,
     pub parent_row: Option<usize>,
     pub(crate) skin: Skin,
     opened: Instant,
-    /// The animation still running since `opened`.
+    /// Still running since `opened`.
     opening: Option<Opening>,
     /// Where an unrolling menu draws from `x`, `y` this frame.
     shift: (i32, i32),
     icons: RowIcons,
-    /// A Start menu row renamed in place: its index and its rename box (`startedit`).
+    /// The row's index and its rename box (`startedit`).
     pub(crate) rename: Option<(usize, reprisekit::textedit::TextEdit)>,
-    /// Where a Start menu row dragged over this menu would land (`startedit`).
+    /// For a Start menu row dragged over this menu (`startedit`).
     pub(crate) drop_mark: Option<usize>,
 }
 
@@ -517,7 +511,7 @@ enum Opening {
     Unroll(UnrollFrom),
 }
 
-/// The side a menu opened from a bar on `edge` unrolls from.
+/// For a bar on `edge`.
 pub(crate) fn unroll_from_bar(edge: Edge) -> UnrollFrom {
     match edge {
         Edge::Bottom => UnrollFrom::Bottom,
@@ -527,12 +521,11 @@ pub(crate) fn unroll_from_bar(edge: Edge) -> UnrollFrom {
     }
 }
 
-/// Where a menu was opened. One opened from the taskbar, or over the Start panel, keeps an
-/// auto-hidden bar shown while it is up; one opened elsewhere does not.
+/// A menu from the taskbar, or over the Start panel, keeps an auto-hidden bar shown while it is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuFrom {
     Bar,
-    /// Over the Start panel: unrolls facing the press, as a context menu elsewhere does.
+    /// Unrolls facing the press, as a context menu elsewhere does.
     StartPanel,
     Elsewhere,
 }
@@ -554,9 +547,8 @@ pub enum MenuRoot {
 }
 
 impl Menu {
-    /// Relists a Documents menu or a jump list as `items` and `kind`, built afresh by
-    /// `documents_rows` or `jump_menu` (with its `icons`), in place. Returns whether a row
-    /// changed. `fit` gives the column width the new rows need (`MenuLayout::fit_column`).
+    /// Relists a Documents menu or a jump list in place. Returns whether a row changed. `fit` gives
+    /// the column width the new rows need (`MenuLayout::fit_column`).
     pub(crate) fn relist_to(
         &mut self,
         items: Vec<MenuItem>,
@@ -653,7 +645,6 @@ impl Menu {
 
 #[cfg(test)]
 impl Menu {
-    /// An empty menu of `kind` on `output`, with buffers in `scene`.
     pub(crate) fn for_test(
         scene: &mut crate::compositor::DeskScene,
         output: Output,
@@ -690,8 +681,8 @@ impl Menu {
 }
 
 pub(crate) const RECENT_DOCUMENTS: usize = 15;
-/// The narrowest a recent files menu gets to stand beside its row or parent menu, at 100% text:
-/// an icon and about 20 characters.
+/// At 100% text: an icon and about 20 characters. A narrower menu does not stand beside its row or
+/// parent menu.
 pub(crate) const RECENT_LEAST: i32 = 160;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -700,11 +691,9 @@ pub enum MenuPending {
     CloseAbove { depth: usize },
 }
 
-/// The top-left of a Start menu `size` big hung off Start at `start` on bar `p`
-/// the way `dock` says. Along the bottom or top it is flush with Start's left
-/// edge and kept inside `area`; beside a side bar its near edge is where `dock`
-/// puts it, level with Start's top (`barplace::beside_on_output`). A hidden
-/// auto-hidden bar's menu stands on its reveal line (`BarPlacement::start_dock`).
+/// A menu `size` big, hung off Start at `start` on bar `p`. Along the bottom or top it is flush
+/// with Start's left edge and kept inside `area`; beside a side bar it is level with Start's top
+/// (`barplace::beside_on_output`). A hidden auto-hidden bar's menu stands on its reveal line.
 fn start_menu_at(
     dock: StartMenuDock,
     p: &BarPlacement,
@@ -752,26 +741,24 @@ fn list_anchor(layout: &reprisekit::taskbar::TaskbarLayout, i: usize) -> Rect {
         .unwrap_or_default()
 }
 
-/// Where a menu row's icon comes from, so an icon theme change can look it up again.
+/// Kept so an icon theme change can look the icon up again.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum RowIcon {
-    /// Icon files or theme names; the row wears the first that draws.
+    /// The row wears the first that draws.
     Names(Vec<String>),
     Window(WindowId),
 }
 
-/// The icons a menu's rows wear.
 #[derive(Debug, Default)]
 pub(crate) struct RowIcons {
-    /// (row, source, px) for every row with a looked-up icon.
+    /// (row, source, px).
     from: Vec<(usize, RowIcon, i32)>,
-    /// (row, icon file or theme name, px) for the rows showing a stand-in until a job decodes it.
+    /// (row, icon file or theme name, px) of a row showing a stand-in until a job decodes it.
     waits: Vec<(usize, String, i32)>,
 }
 
-/// Puts `art`, icon file or theme name `key` decoded at `px`, on the rows of `items` that `waits`
-/// holds for it, and returns those rows. A row's own icon ends its wait on the stand-in shown
-/// meanwhile.
+/// `key`, an icon file or theme name, was decoded at `px`. Returns the rows it went on. A row's own
+/// icon ends its wait on the stand-in.
 fn land_icon(
     items: &mut [MenuItem],
     waits: &mut Vec<(usize, String, i32)>,
@@ -796,16 +783,13 @@ fn land_icon(
     took
 }
 
-/// Whether picking `pick` closes the Glass Start menu as well. A menu open
-/// with the panel is one of its popups: a pick closes the panel too, but
-/// for the panel's own rows, which decide (`start_row`). A menu key never
-/// reaches the panel otherwise: Escape (`KeyAct::CloseTopmost`) and Left
-/// close menus only.
+/// A menu open with the Glass Start menu is one of its popups: a pick closes the panel too, but for
+/// the panel's own rows, which decide (`start_row`).
 fn pick_closes_start_panel(pick: &MenuPick) -> bool {
     !matches!(pick, MenuPick::StartPanel(_))
 }
 
-/// What a reader calls a menu stack opened with menu `m`.
+/// For a reader; `m` is the menu that opened the stack.
 fn stack_name(m: &Menu) -> String {
     if m.skin == Skin::Options {
         return tr!("start-menu-shut-down-options");

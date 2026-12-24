@@ -1,5 +1,3 @@
-//! What a picked menu row does.
-
 use crate::{
     compositor::State,
     startmenu::MenuItem,
@@ -9,11 +7,11 @@ use crate::{
 
 use super::*;
 
-/// What the taskbar menu's Task Manager row and the task-manager bind start without a `task_manager` key.
+/// Without a `task_manager` key.
 const TASK_MANAGER: &str = "reprise-taskmgr";
 
-/// Pin and Unpin's file work and the Quick Launch scans after it, run one at a time in the order
-/// asked, so a scan never lands after a newer one.
+/// Pin and Unpin's file work and the scans after it run one at a time in the order asked, so a scan
+/// never lands after a newer one.
 pub(super) static QUICK_JOBS: std::sync::LazyLock<reprisexdg::worker::Worker> =
     std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("quick-launch"));
 
@@ -23,7 +21,7 @@ impl State {
             crate::tray::menu_activate(self, depth, idx);
             return;
         }
-        // A click on a row whose submenu is already open keeps it, and the keys go to it.
+        // A click on a row whose submenu is open keeps it, and the keys go to it.
         if self.row_opens_submenu(depth, idx) {
             if self.submenu_open_for(depth, idx) {
                 self.close_menus_above(depth + 1);
@@ -51,8 +49,8 @@ impl State {
             self.edit_menu_pick(editor, command);
             return;
         }
-        // A row that opens nothing leaves the menus under its menu open: the recent files without
-        // the removed one, the program list a program was pinned from.
+        // A row that opens nothing leaves the menus under it open: the recent files without the
+        // removed one, the program list a program was pinned from.
         if depth > 0
             && let MenuPick::StartPanel(row) = &pick
             && row.opens_nothing()
@@ -131,7 +129,6 @@ impl State {
         }
     }
 
-    /// The `task_manager` command, else Reprise's Task Manager.
     pub fn start_task_manager(&mut self) {
         let cmd = (self.config.task_manager.clone()).unwrap_or_else(|| TASK_MANAGER.into());
         self.spawn_activated(&cmd);
@@ -163,7 +160,7 @@ impl State {
         }
     }
 
-    /// Explorer on the user's applications folder, made first when it is missing.
+    /// Made first when it is missing.
     fn open_programs_folder(&mut self) {
         let Some(dir) = reprisexdg::data_home().map(|d| d.join("applications")) else {
             return;
@@ -212,8 +209,8 @@ impl State {
         let mut windows = Vec::new();
         for ((w, before, kept), r) in before.into_iter().zip(&rects) {
             if let Some(x) = self.win_mut(w).filter(|x| x.maximized) {
-                // One size ask, the slot's: a client picking its own size would answer the
-                // unmaximize with its maximized one first. Undo writes `own_size` back.
+                // Two asks would have a client that picks its own size answer the unmaximize with
+                // its maximized one. Undo writes `own_size` back.
                 x.own_size = false;
                 self.set_maximized(w, false);
             }
@@ -253,8 +250,8 @@ impl State {
         }
     }
 
-    /// The taskbar menu's Undo row on the bar of `output`: the last Cascade or Tile, when it
-    /// happened there on the desktop shown and [`State::arrange_held`].
+    /// For the bar of `output`: the last Cascade or Tile, when it happened there on the desktop
+    /// shown and [`State::arrange_held`].
     pub fn arrange_undo(&mut self, output: Option<&str>) -> Option<crate::arrange::Undo> {
         let a = self.arranged.as_ref()?;
         let here = a.output.as_deref() == output && a.desktop == self.desktops.current;
@@ -262,8 +259,8 @@ impl State {
         (here && self.arrange_held()).then_some(undo)
     }
 
-    /// Whether each window the last Cascade or Tile placed is still mapped, unmaximized, on its
-    /// desktop and where it put it.
+    /// Each window the last Cascade or Tile placed is still mapped, unmaximized, on its desktop and
+    /// where it put it.
     fn arrange_holds(&self) -> bool {
         self.arranged.as_ref().is_some_and(|a| {
             (a.windows.iter()).all(|p| {
@@ -275,7 +272,7 @@ impl State {
         })
     }
 
-    /// [`State::arrange_holds`]; the record goes when it does not.
+    /// Drops the record when it no longer holds.
     fn arrange_held(&mut self) -> bool {
         let held = self.arrange_holds();
         if !held {
@@ -284,24 +281,22 @@ impl State {
         held
     }
 
-    /// Whether `w` stands at `at`, where the last Cascade or Tile put it, and that arrange still
-    /// holds.
+    /// The last Cascade or Tile put `w` at `at` and still holds.
     pub(crate) fn arranged_at(&self, w: WindowId, at: (i32, i32)) -> bool {
         (self.arranged.as_ref()).is_some_and(|a| a.windows.iter().any(|p| p.id == w && p.put == at))
             && self.arrange_holds()
     }
 
-    /// Reprise asks `w` for another size: a window the last Cascade or Tile placed ends its Undo.
+    /// An ask for another size: one for a window the last Cascade or Tile placed ends its Undo.
     pub(crate) fn arrange_sized(&mut self, w: WindowId) {
         if (self.arranged.as_ref()).is_some_and(|a| a.windows.iter().any(|p| p.id == w)) {
             self.arranged = None;
         }
     }
 
-    /// `w` put at `frame` and asked for `client` by Cascade, Tile or their Undo, a place the user
-    /// gave it. An anchor left from a drag-resize would move it off `frame` later, and without a
-    /// way its commit would place the old size at the new spot. The way holds the size sent, so a
-    /// frame a minimum makes larger than `frame` keeps its overhang.
+    /// By Cascade, Tile or their Undo, a place the user gave it. An anchor left from a drag-resize
+    /// would move `w` off `frame` later. The way keeps its commit from placing the old size there,
+    /// and holds the size sent, so a frame a minimum makes larger keeps its overhang.
     fn place_for_arrange(
         &mut self,
         w: WindowId,
@@ -320,8 +315,7 @@ impl State {
         self.way_at(w, frame, sent);
     }
 
-    /// Each window the last Cascade or Tile placed back as it stood: frame, size, maximized and
-    /// its snap group and zone.
+    /// Frame, size, maximized, snap group and zone.
     fn undo_arrange(&mut self) {
         if !self.arrange_held() {
             return;
@@ -361,17 +355,14 @@ impl State {
         self.sync_tiled();
     }
 
-    /// Show Desktop: with any task window shown, minimise them all; with none, restore the ones
-    /// this desktop's last press minimized (every minimized one when it has no record), where
-    /// they stood. The keyboard goes back to the window that had it, else to the last focused
-    /// one on the pointer's output. A Show desktop strip's peek ends with the windows it hid
-    /// already gone, so they minimize at once.
+    /// With any task window shown, minimizes them all; with none, restores the ones this desktop's
+    /// last press minimized (every minimized one when it has no record). The keyboard goes back to
+    /// the window that had it, else to the last focused one on the pointer's output.
     pub fn toggle_show_desktop(&mut self) {
         self.after_peek(Self::toggle_desktop_shown);
     }
 
-    /// The `minimize-all` bind: Show Desktop's minimizing press, whether or not any window is
-    /// already down.
+    /// Whether or not any window is already down.
     pub fn minimize_all(&mut self) {
         self.after_peek(|s| {
             crate::peek::leave(s);
@@ -379,8 +370,7 @@ impl State {
         });
     }
 
-    /// The `restore-minimized` bind: Show Desktop's restoring press, limited to the windows this
-    /// desktop's last press or Minimize all took down.
+    /// Only the windows this desktop's last press or Minimize all took down.
     pub fn restore_minimized(&mut self) {
         self.after_peek(|s| {
             crate::peek::leave(s);
@@ -398,8 +388,8 @@ impl State {
         self.restore_desktop(true);
     }
 
-    /// Restores the task windows this desktop's record holds, where they stood, and gives the
-    /// keyboard back; with no record, every minimized one when `all`, else none.
+    /// Those of this desktop's record, where they stood, with the keyboard; with no record, every
+    /// minimized one when `all`, else none.
     fn restore_desktop(&mut self, all: bool) {
         let minimized: Vec<WindowId> = (self.task_windows().into_iter())
             .filter(|&w| self.win(w).is_some_and(|x| x.minimized))
@@ -416,8 +406,8 @@ impl State {
             return;
         }
         // With nobody focused, a restore takes neither the keyboard nor a new place in the stack.
-        // The desktop lets go of the keyboard too, or each window would go to the bottom; it takes
-        // it back when no window here does.
+        // The desktop holding the keyboard would send each window to the bottom; it takes it back
+        // when no window does.
         let held = self.desktop_holds();
         self.unfocus();
         self.desktop_pressed = false;
@@ -442,9 +432,8 @@ impl State {
         }
     }
 
-    /// Minimizes every shown task window, recording them and the focused one for the restore.
-    /// With the keyboard let go first, no window takes it on the way down, so stacking and focus
-    /// order stay.
+    /// Records the windows and the focused one for the restore. The keyboard is let go first, so no
+    /// window takes it on the way down and stacking and focus order stay.
     pub(crate) fn show_desktop_now(&mut self) {
         let shown: Vec<WindowId> = (self.task_windows().into_iter())
             .filter(|&w| self.win(w).is_some_and(|x| !x.hidden()))
@@ -470,7 +459,7 @@ impl State {
         });
     }
 
-    /// Shows `scan`, a file job's scan of the Quick Launch folder, in the buttons' order.
+    /// In the buttons' order.
     pub(crate) fn quick_scanned(&mut self, scan: crate::quicklaunch::Scan) {
         if scan.unkeyed {
             crate::startread::quick_unkeyed(self);
@@ -482,9 +471,8 @@ impl State {
         self.redraw_taskbars();
     }
 
-    /// Adds Quick Launch buttons for `srcs` from `slot` on (the end without one), once a file job
-    /// has read each (a dragged `.desktop` file, or whether it is a folder) and written its
-    /// button's file. Once one lands, the task row's unpinned buttons take their `anchored` places.
+    /// From `slot` on (the end without one), once a file job has read each of `srcs` and written
+    /// its button's file. Then the task row's unpinned buttons take their `anchored` places.
     pub(crate) fn quick_add(
         &mut self,
         srcs: Vec<std::path::PathBuf>,
@@ -545,8 +533,7 @@ impl State {
         });
     }
 
-    /// Runs `work` on [`QUICK_JOBS`] and what it returns on the loop; inline without the file
-    /// jobs' channel.
+    /// On [`QUICK_JOBS`], what `work` returns on the loop; inline without the file jobs' channel.
     fn spawn_quick_job(&mut self, work: impl FnOnce() -> crate::fsjobs::OnLoop + Send + 'static) {
         let Some(tx) = self.fsjobs.sender() else {
             return work()(self);
@@ -555,8 +542,7 @@ impl State {
     }
 }
 
-/// The windows the last Cascade or Tile placed on `output` and `desktop`, and the snap groups
-/// they left, for the taskbar menu's Undo row (`State::arrange_undo`).
+/// By the last Cascade or Tile, with the snap groups the windows left, for `State::arrange_undo`.
 pub struct Arranged {
     undo: crate::arrange::Undo,
     output: Option<String>,
@@ -565,14 +551,14 @@ pub struct Arranged {
     groups: crate::snapview::LeftGroups,
 }
 
-/// A window an arrange placed at `put`, and how it stood before.
+/// At `put`, and how it stood before.
 struct Placed {
     id: WindowId,
     put: (i32, i32),
     before: Before,
 }
 
-/// The window state an arrange changes, as Undo writes it back.
+/// What an arrange changes, as Undo writes it back.
 struct Before {
     at: (i32, i32),
     /// A pending ask's size over the committed one; for X11, the last configure.
@@ -604,13 +590,12 @@ impl Before {
     }
 }
 
-/// Show Desktop's and Minimize all's records, at most one per desktop: what that desktop's last
-/// press minimized, for its next Show Desktop or Restore minimized windows.
+/// At most one record per desktop: what its last Show Desktop or Minimize all minimized.
 #[derive(Default)]
 pub struct ShownDesktops(Vec<ShownDesktop>);
 
-/// The task windows a press on `desktop` minimized, less those restored by other means, closed
-/// or moved to another desktop since, and the window that had the keyboard then.
+/// `minimized` leaves out the windows restored by other means, closed or moved to another desktop
+/// since; `focus` had the keyboard at the press.
 struct ShownDesktop {
     desktop: usize,
     focus: Option<WindowId>,
@@ -618,13 +603,11 @@ struct ShownDesktop {
 }
 
 impl ShownDesktops {
-    /// Takes desktop `d`'s record.
     fn take(&mut self, d: usize) -> Option<ShownDesktop> {
         let i = self.0.iter().position(|r| r.desktop == d)?;
         Some(self.0.swap_remove(i))
     }
 
-    /// Records a press on `r.desktop`, replacing that desktop's last.
     fn put(&mut self, r: ShownDesktop) {
         self.take(r.desktop);
         if !r.minimized.is_empty() {
@@ -632,8 +615,7 @@ impl ShownDesktops {
         }
     }
 
-    /// `w` was restored by other means, closed or moved to another desktop: it leaves every
-    /// record, and a record left empty goes.
+    /// `w` was restored by other means, closed or moved to another desktop.
     pub fn forget(&mut self, w: WindowId) {
         for r in &mut self.0 {
             r.minimized.retain(|&m| m != w);
@@ -641,8 +623,7 @@ impl ShownDesktops {
         self.0.retain(|r| !r.minimized.is_empty());
     }
 
-    /// Down to `count` desktops: a removed desktop's record joins the last one's, as its windows
-    /// do.
+    /// A removed desktop's record joins the last one's, as its windows do.
     pub fn resized(&mut self, count: usize) {
         let last = count.max(1) - 1;
         let (gone, mut kept): (Vec<_>, Vec<_>) =
@@ -674,7 +655,7 @@ mod tests {
         h.state.win(t.id).map(|x| (x.x, x.y))
     }
 
-    /// The client size Reprise last asked `t` for.
+    /// The client size.
     fn asked(h: &Harness, t: Toplevel) -> Option<(i32, i32)> {
         let x = h.state.win(t.id)?.xdg()?;
         x.with_pending_state(|s| s.size).map(|s| (s.w, s.h))
@@ -779,7 +760,7 @@ mod tests {
         h.state.kept_entry(t.id).expect("a frame")
     }
 
-    /// A window of client size 300x200 at (40, 50), and what is kept for it, cascaded since.
+    /// Client size 300x200 at (40, 50), and what is kept for it, cascaded since.
     fn cascaded() -> (
         Harness,
         TestClient,

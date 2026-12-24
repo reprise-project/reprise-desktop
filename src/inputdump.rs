@@ -1,8 +1,6 @@
-//! Where pointer and keyboard input goes right now, as plain text: one line per item, logged at
-//! info and answered to `org.reprise.Tray.DumpInput`
-//! (`busctl --user call org.reprise.Tray /org/reprise/Tray org.reprise.Tray DumpInput`).
-//! A line names a surface by its window's id and app id, else by what holds it (a layer surface,
-//! a popup) and its client's pid and program name; as elsewhere in the log, no window title.
+//! Where pointer and keyboard input goes right now, logged and answered to
+//! `busctl --user call org.reprise.Tray /org/reprise/Tray org.reprise.Tray DumpInput`.
+//! As elsewhere in the log, no line holds a window title.
 
 use std::fmt::Write as _;
 
@@ -16,7 +14,6 @@ use crate::input::Hit;
 use crate::popups::Popup;
 use crate::xdnd::PointerFocus;
 
-/// [`lines`], each written to the log; answered as one text, a line each.
 pub fn log(state: &State) -> String {
     let lines = lines(state);
     for l in &lines {
@@ -25,7 +22,6 @@ pub fn log(state: &State) -> String {
     lines.join("\n")
 }
 
-/// The input routing, one line per item.
 pub fn lines(state: &State) -> Vec<String> {
     let mut out = Vec::new();
     let pos = state.pointer_location();
@@ -119,7 +115,6 @@ fn list(items: &[String]) -> String {
     }
 }
 
-/// A press at the point would go to this; a client surface by its owner.
 pub(crate) fn describe_hit(state: &State, hit: &Hit) -> String {
     match hit {
         Hit::Surface { surface, .. } => describe_surface(state, surface),
@@ -150,8 +145,6 @@ fn describe_window(state: &State, w: crate::window::WindowId) -> String {
     }
 }
 
-/// A client surface by what holds it: a window (through a subsurface or popup), a layer
-/// surface, or neither.
 fn describe_surface(state: &State, surface: &WlSurface) -> String {
     let root = crate::constraint::root_of(surface);
     let sub = if &root != surface {

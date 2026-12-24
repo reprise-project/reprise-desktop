@@ -1,6 +1,5 @@
-//! A screen capture client for tests: wlr-screencopy copies and ext-image-copy-capture sessions
-//! of the first output, its pointer or a listed window, into shm buffers of the size the test
-//! gives.
+//! A screen capture client for tests: wlr-screencopy and ext-image-copy-capture into shm buffers of
+//! the size the test gives.
 
 use std::fs::File;
 use std::os::{
@@ -64,31 +63,29 @@ pub mod framed_client {
     wayland_scanner::generate_client_code!("protocols/reprise-framed-source-v1.xml");
 }
 
-/// A wlr `damage` rectangle: x, y, width, height.
+/// x, y, width, height.
 type Damage = (u32, u32, u32, u32);
-/// An ext frame's `damage` rectangle: x, y, width, height.
+/// x, y, width, height.
 type ExtDamage = (i32, i32, i32, i32);
 
 #[derive(Default)]
 struct Side {
     globals: Vec<(u32, String, u32)>,
-    /// Every ext session `buffer_size`, oldest first.
+    /// Oldest first.
     buffer_sizes: Vec<(u32, u32)>,
-    /// The listed windows, oldest first.
+    /// Oldest first.
     toplevels: Vec<ExtForeignToplevelHandleV1>,
-    /// The wlr frames that came ready, each with the damage it reported.
+    /// With the damage each reported.
     wlr_ready: Vec<(ZwlrScreencopyFrameV1, Vec<Damage>)>,
-    /// The damage of wlr frames not ready yet.
+    /// Of frames not ready yet.
     wlr_damage: Vec<(ZwlrScreencopyFrameV1, Damage)>,
-    /// The wlr frames that failed.
     wlr_failed: Vec<ZwlrScreencopyFrameV1>,
-    /// The ext frames that came ready, each with the damage it reported.
+    /// With the damage each reported.
     ext_ready: Vec<(ExtImageCopyCaptureFrameV1, Vec<ExtDamage>)>,
-    /// The damage of ext frames not ready yet.
+    /// Of frames not ready yet.
     ext_damage: Vec<(ExtImageCopyCaptureFrameV1, ExtDamage)>,
-    /// The ext sessions the compositor stopped.
     stopped: Vec<ExtImageCopyCaptureSessionV1>,
-    /// The app ids of `reprise_input_v1.app_stopped`.
+    /// App ids of `reprise_input_v1.app_stopped`.
     app_stops: Vec<String>,
 }
 
@@ -102,40 +99,36 @@ pub struct CaptureClient {
     wlr: ZwlrScreencopyManagerV1,
     sources: ExtOutputImageCaptureSourceManagerV1,
     window_sources: ExtForeignToplevelImageCaptureSourceManagerV1,
-    /// `reprise_framed_source_manager_v1`, when the compositor offered it.
+    /// When the compositor offered it.
     framed_sources: Option<RepriseFramedSourceManagerV1>,
     ext: ExtImageCopyCaptureManagerV1,
     size: (i32, i32),
 }
 
-/// An ext session and its frame in flight.
 pub struct ExtSession {
     session: ExtImageCopyCaptureSessionV1,
     frame: Option<ExtImageCopyCaptureFrameV1>,
-    /// The pointer cursor session a pointer capture session comes from.
+    /// For a pointer capture session.
     cursor: Option<ExtImageCopyCaptureCursorSessionV1>,
 }
 
 impl Harness {
-    /// A trusted client capturing the first output, which is `w`x`h`.
+    /// Trusted; the first output is `w`x`h`.
     pub fn connect_capture(&mut self, size: (i32, i32)) -> CaptureClient {
         self.connect_capture_as(size, None)
     }
 
-    /// The portal's capture connection for the remote desktop server, marked through
-    /// `reprise_input_v1.remote_capture`.
+    /// The portal's connection for the remote desktop server.
     pub fn connect_remote_capture(&mut self, size: (i32, i32)) -> CaptureClient {
         self.connect_capture_as(size, Some(&RepriseInputV1::remote_capture))
     }
 
-    /// The portal's capture connection for the screen recorder, marked through
-    /// `reprise_input_v1.recorder_capture`.
+    /// The portal's connection for the screen recorder.
     pub fn connect_recorder_capture(&mut self, size: (i32, i32)) -> CaptureClient {
         self.connect_capture_as(size, Some(&RepriseInputV1::recorder_capture))
     }
 
-    /// The portal's capture connection for app `app_id`'s ScreenCast session, marked through
-    /// `reprise_input_v1.app_capture`.
+    /// The portal's connection for `app_id`'s ScreenCast session.
     pub fn connect_app_capture(&mut self, size: (i32, i32), app_id: &str) -> CaptureClient {
         self.connect_capture_as(
             size,
@@ -143,12 +136,12 @@ impl Harness {
         )
     }
 
-    /// A capture connection the global filter takes for the installed reprise-portal.
+    /// The global filter takes it for the installed reprise-portal.
     pub fn connect_portal_capture(&mut self, size: (i32, i32)) -> CaptureClient {
         self.connect_capture_as(size, Some(&|_: &RepriseInputV1| {}))
     }
 
-    /// A capture connection, marked as the portal's with `mark` when given.
+    /// `mark` marks the connection as the portal's.
     fn connect_capture_as(
         &mut self,
         (w, h): (i32, i32),
@@ -236,8 +229,7 @@ impl CaptureClient {
         roundtrip(h, &mut self.queue, &mut self.side);
     }
 
-    /// Bind `reprise_input_v1` for good, as the portal's own link does; [`CaptureClient::app_stops`]
-    /// hears it.
+    /// Binds `reprise_input_v1` for good, as the portal's own link does.
     pub fn hear_app_stops(&mut self, h: &mut Harness) {
         let &(name, _, v) = (self.side.globals.iter())
             .find(|g| g.1 == "reprise_input_v1")
@@ -247,28 +239,27 @@ impl CaptureClient {
         self.roundtrip(h);
     }
 
-    /// The app ids the compositor said the user stopped sharing with, oldest first.
+    /// The apps the user stopped sharing with, oldest first.
     pub fn app_stops(&self) -> &[String] {
         &self.side.app_stops
     }
 
-    /// An Xrgb8888 shm buffer the output's size.
+    /// Xrgb8888, the output's size.
     pub fn buffer(&self) -> WlBuffer {
         self.buffer_as(wl_shm::Format::Xrgb8888, 0).0
     }
 
-    /// An Argb8888 shm buffer the output's size, which a pointer capture takes too.
+    /// Argb8888, the output's size, which a pointer capture takes too.
     pub fn argb_buffer(&self) -> WlBuffer {
         self.buffer_as(wl_shm::Format::Argb8888, 0).0
     }
 
-    /// An Xrgb8888 shm buffer the output's size with every pixel `fill`, and its memory, which
-    /// [`CaptureClient::pixels`] reads.
+    /// Every pixel is `fill`; [`CaptureClient::pixels`] reads the returned memory.
     pub fn filled_buffer(&self, fill: u32) -> (WlBuffer, File) {
         self.buffer_as(wl_shm::Format::Xrgb8888, fill)
     }
 
-    /// The pixels of an shm buffer's `memory`, row by row, as the client reads them.
+    /// Of an shm buffer's `memory`, row by row.
     pub fn pixels(memory: &File) -> Vec<u32> {
         let mut bytes = vec![0; memory.metadata().expect("memfd size").len() as usize];
         memory.read_exact_at(&mut bytes, 0).expect("memfd read");
@@ -294,7 +285,7 @@ impl CaptureClient {
         (buffer, file)
     }
 
-    /// One wlr-screencopy `copy` of the whole output, as a screenshot tool takes it.
+    /// A `copy` of the whole output, as a screenshot tool takes it.
     pub fn wlr_shot(&mut self, h: &mut Harness) {
         let qh = self.queue.handle();
         let frame = self.wlr.capture_output(0, &self.output, &qh, ());
@@ -304,13 +295,12 @@ impl CaptureClient {
         self.roundtrip(h);
     }
 
-    /// A wlr-screencopy `copy_with_damage` of the whole output into a new buffer, the frame kept.
+    /// Of the whole output into a new buffer; the frame is kept.
     pub fn wlr_copy_with_damage(&mut self, h: &mut Harness) -> ZwlrScreencopyFrameV1 {
         let buffer = self.buffer();
         self.wlr_copy_with_damage_into(h, &buffer)
     }
 
-    /// [`CaptureClient::wlr_copy_with_damage`] into `buffer`.
     pub fn wlr_copy_with_damage_into(
         &mut self,
         h: &mut Harness,
@@ -321,7 +311,7 @@ impl CaptureClient {
         frame
     }
 
-    /// A `copy_with_damage` into `buffer` queued, sent with the next requests.
+    /// Queued only: it goes with the next requests.
     pub fn wlr_send_copy_with_damage(&mut self, buffer: &WlBuffer) -> ZwlrScreencopyFrameV1 {
         let qh = self.queue.handle();
         let frame = self.wlr.capture_output(0, &self.output, &qh, ());
@@ -329,46 +319,45 @@ impl CaptureClient {
         frame
     }
 
-    /// Destroy the wlr-screencopy manager, the connection kept.
+    /// The connection stays.
     pub fn wlr_destroy_manager(&mut self, h: &mut Harness) {
         self.wlr.destroy();
         self.roundtrip(h);
     }
 
-    /// The damage `frame` reported once it came ready; None while it is not.
+    /// Its damage; None while it is not ready.
     pub fn wlr_ready(&self, frame: &ZwlrScreencopyFrameV1) -> Option<&[Damage]> {
         (self.side.wlr_ready.iter())
             .find(|(f, _)| f == frame)
             .map(|(_, d)| d.as_slice())
     }
 
-    /// The damage the last frame of `s` reported once it came ready; None while it is not.
+    /// The damage of its last frame; None while that is not ready.
     pub fn ext_ready(&self, s: &ExtSession) -> Option<&[ExtDamage]> {
         (self.side.ext_ready.iter())
             .find(|(f, _)| Some(f) == s.frame.as_ref())
             .map(|(_, d)| d.as_slice())
     }
 
-    /// Whether `frame` failed.
     pub fn wlr_failed(&self, frame: &ZwlrScreencopyFrameV1) -> bool {
         self.side.wlr_failed.contains(frame)
     }
 
-    /// An ext session on the output, no frame asked yet.
+    /// On the output, no frame asked yet.
     pub fn ext_session(&mut self, h: &mut Harness) -> ExtSession {
         let qh = self.queue.handle();
         let source = self.sources.create_source(&self.output, &qh, ());
         self.session_of(h, source, Options::empty())
     }
 
-    /// An ext session on the output with the pointer drawn in, no frame asked yet.
+    /// On the output with the pointer drawn in, no frame asked yet.
     pub fn ext_session_with_pointer(&mut self, h: &mut Harness) -> ExtSession {
         let qh = self.queue.handle();
         let source = self.sources.create_source(&self.output, &qh, ());
         self.session_of(h, source, Options::PaintCursors)
     }
 
-    /// An ext session on the window listed last, no frame asked yet.
+    /// On the window listed last, no frame asked yet.
     pub fn window_session(&mut self, h: &mut Harness) -> ExtSession {
         self.roundtrip(h);
         let qh = self.queue.handle();
@@ -377,12 +366,11 @@ impl CaptureClient {
         self.session_of(h, source, Options::empty())
     }
 
-    /// Whether the compositor offered the framed source global to this connection.
     pub fn offers_framed(&self) -> bool {
         self.framed_sources.is_some()
     }
 
-    /// An ext session on the window listed last with its frame, no frame asked yet.
+    /// On the window listed last with its frame, no frame asked yet.
     pub fn framed_session(&mut self, h: &mut Harness) -> ExtSession {
         self.roundtrip(h);
         let qh = self.queue.handle();
@@ -395,7 +383,7 @@ impl CaptureClient {
         self.session_of(h, source, Options::empty())
     }
 
-    /// A session on the pointer's image over the output, no frame asked yet.
+    /// On the pointer's image over the output, no frame asked yet.
     pub fn cursor_session(&mut self, h: &mut Harness) -> ExtSession {
         let qh = self.queue.handle();
         let source = self.sources.create_source(&self.output, &qh, ());
@@ -427,18 +415,18 @@ impl CaptureClient {
         }
     }
 
-    /// One frame of `s` into a new buffer: the previous one goes, a new one is captured.
+    /// Captures into a new buffer; the previous frame goes.
     pub fn ext_frame(&mut self, h: &mut Harness, s: &mut ExtSession) {
         let buffer = self.buffer();
         self.ext_frame_into(h, s, &buffer);
     }
 
-    /// [`CaptureClient::ext_frame`] into `buffer`, which the client says it damaged whole.
+    /// The client says it damaged `buffer` whole.
     pub fn ext_frame_into(&mut self, h: &mut Harness, s: &mut ExtSession, buffer: &WlBuffer) {
         self.frame_into(h, s, buffer, true);
     }
 
-    /// [`CaptureClient::ext_frame`] into `buffer`, which the client says it left as it was.
+    /// The client says it left `buffer` as it was.
     pub fn ext_frame_clean_into(&mut self, h: &mut Harness, s: &mut ExtSession, buffer: &WlBuffer) {
         self.frame_into(h, s, buffer, false);
     }
@@ -465,7 +453,7 @@ impl CaptureClient {
         self.roundtrip(h);
     }
 
-    /// A frame of `s` into `buffer` captured and destroyed in one go, before it can come ready.
+    /// Captured and destroyed in one go, before the frame can come ready.
     pub fn ext_frame_dropped(&mut self, h: &mut Harness, s: &mut ExtSession, buffer: &WlBuffer) {
         if let Some(f) = s.frame.take() {
             f.destroy();
@@ -480,12 +468,11 @@ impl CaptureClient {
         self.roundtrip(h);
     }
 
-    /// Whether the compositor stopped `s`.
     pub fn stopped(&self, s: &ExtSession) -> bool {
         self.side.stopped.contains(&s.session)
     }
 
-    /// The buffer sizes the ext sessions were told, oldest first.
+    /// Told to the ext sessions, oldest first.
     pub fn buffer_sizes(&self) -> &[(u32, u32)] {
         &self.side.buffer_sizes
     }

@@ -282,7 +282,7 @@ fn each_desktop_keeps_its_own_layout() {
     let quarters = ZoneLayout::parse("1:2|1:2").unwrap();
     let thirds = ZoneLayout::parse("1|1|1").unwrap();
     s.apply(a, "DP-1", quarters.clone(), true, true, WORK, 0, all);
-    // The second desktop shown: `a` is off screen.
+    // `a` is off screen.
     s.desktop = 1;
     let away = |m: WindowId| m != a;
     s.apply(b, "DP-1", thirds.clone(), true, true, WORK, 2, away);
@@ -335,9 +335,8 @@ fn a_drop_joins_the_group_cut_as_the_active_layout() {
     let mut s = Snapping::default();
     let quarters = ZoneLayout::parse("1:2|1:2").unwrap();
     s.apply(a, "DP-1", quarters.clone(), true, true, WORK, 0, all);
-    // A suggestion's pick of the same layout starts a newer group.
+    // The same layout again starts a newer group.
     s.apply(b, "DP-1", quarters.clone(), true, false, WORK, 1, all);
-    // The older group's border moves, and the active layout's with it.
     s.move_splits(a, WORK, &[(true, 960, 1100)]);
     let outline = s.active[&k("DP-1")].clone().zones(WORK).to_vec();
     assert_eq!(outline[3].x, 1100);
@@ -352,11 +351,10 @@ fn a_corner_drop_outlines_where_it_lands_with_two_groups() {
     let mut s = Snapping::default();
     let quarters = ZoneLayout::parse("1:2|1:2").unwrap();
     s.apply(a, "DP-1", quarters.clone(), true, true, WORK, 1, all);
-    // A suggestion's pick of the same layout starts a newer group.
+    // The same layout again starts a newer group.
     s.apply(b, "DP-1", quarters.clone(), true, false, WORK, 0, all);
-    // The older group's border moves, and the active layout's with it.
     s.move_splits(a, WORK, &[(true, 960, 1100)]);
-    // A release in the top-right corner.
+    // The top-right corner.
     let (target, outline) = s
         .outlined_target(
             "DP-1",
@@ -414,8 +412,7 @@ fn a_key_step_joins_the_group_a_drop_joins() {
     s.apply(b, "DP-1", quarters, true, false, WORK, 1, all);
     s.move_splits(a, WORK, &[(true, 960, 1100)]);
     let outline = s.active[&k("DP-1")].clone().zones(WORK).to_vec();
-    // b steps out of its own, newer group into a's, cut as the
-    // active layout is.
+    // b leaves its own, newer group for a's.
     assert_eq!(
         s.key_zone(b, "DP-1", WORK, 2, false, all).map(|l| l.zones),
         Some(outline)
@@ -447,7 +444,7 @@ fn super_up_and_down_step_by_group_zone_after_a_split_move() {
     }
     s.move_splits(y, WORK, &[(true, 960, 1150)]);
     let (_, _, zones) = s.active_target("DP-1", WORK, &all);
-    // The clients' own sizes leave the frames short of the moved split.
+    // The clients' own sizes fall short of the split.
     let y_frame = Rect::new(1139, 0, 781, 516);
     let z_frame = Rect::new(1139, 516, 781, 516);
     assert_eq!(crate::snap::zone_of(&zones, y_frame), Some(1));
@@ -574,7 +571,7 @@ fn a_drop_covers_only_an_occupant_on_screen() {
     let mut s = Snapping::default();
     s.apply(a, "DP-1", halves(), true, true, WORK, 0, all);
     s.join_group(a, b, 1);
-    // b is minimized or on another desktop: it keeps its zone.
+    // b is minimized or on another desktop.
     let shown = |m: WindowId| m != b;
     s.apply(c, "DP-1", halves(), true, true, WORK, 1, shown);
     assert_eq!(s.group_of(b), s.group_of(a));
@@ -617,8 +614,7 @@ fn a_cancelled_move_puts_the_window_back_in_its_group() {
     s.cancel_move(b);
     assert_eq!(s.group_of(b), g);
     assert_eq!(s.free_zones(a, 2, |_| true), Vec::<usize>::new());
-    // Alone in its group, the group and the active layout went with
-    // it; both come back.
+    // Its group and the active layout went with it; both come back.
     let thirds = ZoneLayout::parse("1|1|1").unwrap();
     s.apply(c, "DP-2", thirds.clone(), true, true, WORK, 2, all);
     let g = s.group_of(c);
@@ -671,7 +667,7 @@ fn a_follower_riding_two_sides_takes_both_from_its_first_frame() {
             edge: Edges::TOP,
             start: Rect::new(0, 516, 960, 516),
         },
-        // Picked second, after the first side had moved it.
+        // Picked after the first side had moved it.
         Partner {
             window: tr,
             side: Edges::BOTTOM,
@@ -701,7 +697,7 @@ fn a_size_takes_its_window_off_its_zone_only_by_a_side_no_member_followed() {
     let mut s = Snapping::default();
     s.new_group(a, "DP-1", &halves(), Splits::new(&halves(), WORK), 0);
     s.join_group(a, b, 1);
-    // `follows`: None while b is hidden, else whether b, shown, follows the right side.
+    // `follows`: None while b is hidden.
     let size = |s: &mut Snapping, w: WindowId, edges: Edges, last: Rect, follows: Option<bool>| {
         s.resize = Some((w, left, edges));
         s.last = Some(last);
@@ -909,7 +905,7 @@ fn a_group_keeps_its_own_splits_through_a_refit() {
         1100,
         "the active layout's split moves with its group"
     );
-    // Thirds become active; the halves keep their moved split.
+    // The halves keep their moved split.
     s.apply(c, "DP-1", thirds.clone(), true, false, WORK, 0, all);
     s.join_group(c, d, 1);
     s.move_splits(c, WORK, &[(true, 640, 700)]);
@@ -920,8 +916,7 @@ fn a_group_keeps_its_own_splits_through_a_refit() {
         Rect::new(700, 0, 580, 1032),
         "the halves' resize leaves the thirds' split"
     );
-    // The bar moves to the left side, 60 wide: 1200 of 1920 is 1163
-    // of 1860 (1162.5 rounded up) from x 60, 700 is 678, 1280 is 1240.
+    // From x 60, scaled by 1860/1920: 1200 is 1163 (1162.5 rounded up), 700 is 678, 1280 is 1240.
     let moved = Rect::new(60, 0, 1860, 1032);
     let mut moves = s.refit("DP-1", moved);
     moves.sort_by_key(|m| (m.1.x, m.1.width));
@@ -1000,7 +995,7 @@ const KEY_UP: u32 = 103;
 const KEY_DOWN: u32 = 108;
 const KEY_LEFTMETA: u32 = 125;
 
-/// Super and the arrow `key`, then the client's answer.
+/// Also takes the client's answer.
 fn super_arrow(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient, key: u32) {
     h.key(KEY_LEFTMETA, true);
     h.key(key, true);
@@ -1226,7 +1221,6 @@ fn a_lone_snapped_windows_inner_edge_stops_short_of_the_screen_and_its_next_zone
     );
 }
 
-/// Press at `from`, drag to `to` and let go.
 fn drag_frame(
     h: &mut crate::harness::Harness,
     c: &mut crate::harness::TestClient,
@@ -1556,7 +1550,7 @@ fn a_rolled_up_snapped_window_stays_rolled_up_as_its_work_area_moves() {
 
 const KEY_LEFTSHIFT: u32 = 42;
 
-/// Super+Shift and the arrow `key`, then the client's answer.
+/// Also takes the client's answer.
 fn super_shift_arrow(
     h: &mut crate::harness::Harness,
     c: &mut crate::harness::TestClient,
@@ -1571,7 +1565,6 @@ fn super_shift_arrow(
     h.roundtrip(c);
 }
 
-/// A 1024x768 output and a 2048x1536 one right of it, with a window mapped on the first.
 fn two_sizes() -> (
     crate::harness::Harness,
     crate::harness::TestClient,
@@ -1769,7 +1762,7 @@ fn super_shift_arrow_round_trips_put_a_window_too_tall_for_the_other_output_back
     let tall = h.add_output("TEST-2", 1440, 900, Some((1536, 0)));
     h.dispatch();
     let mut c = h.connect();
-    // Opened on TEST-2, where it fits.
+    // On TEST-2, where it fits.
     h.pointer_to(2200.0, 400.0);
     let w = h.map_toplevel(&mut c, "test.app", 944, 850).id;
     h.state.move_to(w, 2005, 196);
@@ -2031,7 +2024,7 @@ fn super_down_leaves_a_maximized_window_that_turned_fixed_size_maximized() {
     );
 }
 
-/// Drags `t` by its title bar through `path` with every motion settled, then lets go.
+/// Every motion along `path` settles.
 fn caption_drag(
     h: &mut crate::harness::Harness,
     c: &mut crate::harness::TestClient,
@@ -2164,7 +2157,7 @@ fn an_x11_window_drawing_its_own_shadow_dragged_out_of_maximized_keeps_its_title
     );
 }
 
-/// A 600 px tall window with its top 5 px above TEST-1, drag snapping off.
+/// 600 px tall, its top 5 px above TEST-1; drag snapping is off.
 fn above_the_top() -> (
     crate::harness::Harness,
     crate::harness::TestClient,
@@ -2224,8 +2217,8 @@ fn a_keyboard_move_leaves_a_window_above_the_work_area() {
     assert_eq!(top_of(&h, w), moved);
 }
 
-/// A window on TEST-2 under TEST-1, dropped with its top 2 px above the seam, with drag
-/// snapping off and the taskbars at `position`. Returns the window's top after the drop.
+/// Drops a window with its top 2 px above the seam between two stacked outputs, drag snapping off
+/// and the taskbars at `position`. Returns its top.
 fn seam_drop(position: &str) -> i32 {
     let text =
         format!("[window_snapping]\nenabled = false\n[taskbar]\nposition = \"{position}\"\n");
@@ -2353,7 +2346,7 @@ fn a_window_dropped_on_a_smaller_output_it_does_not_fit_fills_its_work_area() {
     h.add_output("TEST-2", 2048, 1536, Some((1024, 0)));
     h.dispatch();
     let mut c = h.connect();
-    // Opened on TEST-2, where it fits.
+    // On TEST-2, where it fits.
     h.pointer_to(2000.0, 700.0);
     let w = h.map_toplevel(&mut c, "test.app", 1500, 1000).id;
     h.state.move_to(w, 1100, 100);
@@ -2516,8 +2509,8 @@ fn a_maximized_window_dragged_sideways_along_the_top_band_comes_out_restored() {
     assert!(!h.state.win(t.id).expect("window").maximized);
 }
 
-/// Snaps a window to the left half under `config`, drags it by its title bar in ten steps up
-/// onto the usable area's top row as a hand would, lets go, and returns whether it maximized.
+/// Drags a window from the left half by its title bar onto the usable area's top row, in ten steps
+/// as a hand would.
 fn snapped_window_dragged_up_maximizes(config: &str) -> bool {
     let mut h = crate::harness::Harness::with_config(crate::config::Config::parse(config).unwrap());
     let out = h.output("TEST-1", 1024, 768);
@@ -2564,7 +2557,7 @@ fn a_snapped_window_pressed_on_the_top_row_and_slid_along_it_comes_out_free() {
     h.state.focus_window(t.id);
     super_arrow(&mut h, &mut c, KEY_LEFT);
     assert!(h.state.win(t.id).expect("window").snapped.is_some());
-    // A client-drawn caption flush to the top asks for the move on the row's press.
+    // As a client-drawn caption flush to the top does.
     h.pointer_to(256.0, 0.0);
     h.button(crate::harness::LEFT, true);
     h.state.begin_move(t.id, true);
@@ -2752,8 +2745,7 @@ fn super_shift_right_onto_a_smaller_screen_asks_a_fixed_size_window_to_fit_it() 
     assert!(win.frame_rect().x >= 1920, "on TEST-2");
 }
 
-/// A 1920x1080 TEST-1 and a 1440x900 TEST-2 right of it, with a window put at `at` on TEST-1 and
-/// carried to TEST-2 by Super+Shift+Right.
+/// TEST-2 is smaller and right of TEST-1; Super+Shift+Right carries a window from `at` to it.
 fn carried_right(
     at: (i32, i32),
 ) -> (
@@ -2907,7 +2899,7 @@ fn a_snapped_window_dragged_along_the_top_band_into_a_corner_takes_its_quarter()
     assert!(win.snapped.is_some(), "snapped");
 }
 
-/// A 900x400 window on `h`'s first output snapped by Super and `key`, and its frame from before.
+/// Returns its frame from before the snap.
 fn snapped_wide(
     h: &mut crate::harness::Harness,
     c: &mut crate::harness::TestClient,
@@ -2921,7 +2913,7 @@ fn snapped_wide(
     (t.id, before)
 }
 
-/// Press `w`'s title bar at `x` and move the pointer to `to` without the client answering.
+/// The client does not answer.
 fn draw_out(h: &mut crate::harness::Harness, w: WindowId, x: f64, to: (f64, f64)) -> Rect {
     let r = h.state.win(w).expect("window").frame_rect();
     h.pointer_to(x, f64::from(r.y + 10));
@@ -2937,7 +2929,7 @@ fn a_window_drawn_out_of_its_snap_lands_inside_the_screen_at_its_size_from_befor
     let out = h.output("TEST-1", 1024, 768);
     let mut c = h.connect();
     let (w, before) = snapped_wide(&mut h, &mut c, KEY_RIGHT);
-    // Half way along the right half: the restored frame would reach past the screen's right edge.
+    // The restored frame would reach past the screen's right edge.
     let r = draw_out(&mut h, w, 768.0, (780.0, 60.0));
     let work = h.state.usable_area(Some(&out));
     assert_eq!(
@@ -3004,8 +2996,8 @@ fn a_window_drawn_out_of_its_snap_and_parked_off_screen_stays_there() {
     assert_eq!(win.frame_rect().x, work.x - 100, "where the drag left it");
 }
 
-/// A title drag on V-2 (right of V-1, both 1920x1080) under `look`, with V-2 going to 200%
-/// mid-drag, let go at `drop`, a point on V-2's 200% box. Whether the drop snapped the window.
+/// V-2, right of V-1, goes to 200% mid-drag; `drop` picks a point in its new box. Whether the drop
+/// snapped the window.
 fn scaled_mid_drag(look: &str, drop: impl Fn(Rect) -> (f64, f64)) -> bool {
     let text = format!("[appearance]\ninterface = \"{look}\"\n[effects]\nreduce_motion = true\n");
     let cfg = |extra: &str| crate::config::Config::parse(&format!("{text}{extra}")).unwrap();
@@ -3190,9 +3182,8 @@ fn a_press_in_a_window_under_snap_assist_closes_it_and_reaches_the_program() {
     assert_ne!(w.frame_rect(), r, "and moves it");
 }
 
-/// Over a half (`a`, its split moved right), with quarters made by a corner drop holding `b` and
-/// `c` until `c` floats again: snap assist offers no quarter the half fills, and Super+Right takes
-/// the floating `c` to the right half beside `a`'s split.
+/// `a` fills a half, its split moved right; a corner drop's quarters hold `b`, and held `c`, which
+/// floats again. Snap assist offers no quarter the half fills.
 #[test]
 fn over_quarters_a_corner_drop_made_super_right_takes_a_floating_window_to_the_right_half() {
     let text = "[effects]\nreduce_motion = true\n";
@@ -3343,8 +3334,7 @@ fn a_grouped_frame_switch_fills_the_zone_its_group_resize_left() {
     }
 }
 
-/// Snaps a 300x200 window to the right half of a 1024x768 output, then drags its left edge
-/// `inward` pixels right when that is not 0. Returns the frame before full screen.
+/// Drags the left edge `inward` px right after the snap. Returns the frame before full screen.
 fn snapped_right_then_sized(
     h: &mut crate::harness::Harness,
     c: &mut crate::harness::TestClient,
@@ -3370,7 +3360,7 @@ fn snapped_right_then_sized(
     (t, h.state.win(t.id).expect("window").frame_rect())
 }
 
-/// The client asks for full screen and then leaves it, as a page's player does.
+/// As a page's player does.
 fn fullscreen_round_trip(
     h: &mut crate::harness::Harness,
     c: &mut crate::harness::TestClient,

@@ -1,17 +1,11 @@
-//! The bars' auto-hide on the scene (`[taskbar] auto_hide`): one
-//! `autohide::AutoHide` per output's bar, fed what the compositor sees around
-//! it (`signals`). `poke` steps every bar once the loop is idle (`refresh`); a
-//! timer steps them when they change by themselves, and each output's frames
-//! move its bar along a slide (`frame`). The Start key, Alt+Tab and a press on
-//! a reveal line step a bar at once, so a menu opened by the same key docks
-//! on the bar it brings back. A client layer surface mapping soon after a
-//! press on the tray or the hidden icons (`tray_popup_holds`) is that item's
-//! popup and holds the bar until it unmaps.
+//! The bars' auto-hide on the scene (`[taskbar] auto_hide`): one `autohide::AutoHide` per output's
+//! bar. `poke` steps every bar once the loop is idle, a timer when they change by themselves, and
+//! each output's frames move its bar along a slide (`frame`). A key or a press on a reveal line
+//! steps at once, so a menu opened by the same key docks on the bar it brings back.
 //!
-//! `State::bar_drawn` is where a bar is drawn, partway along its slide;
-//! `State::bar_placement` is where it is headed, which popups, the usable area
-//! and window placement read. Hiding and showing never touch the usable area.
-//! The lock screen leaves every bar where it is; unlock pokes them.
+//! `State::bar_drawn` is where a bar is drawn, partway along its slide; `State::bar_placement` is
+//! where it is headed, which popups, the usable area and window placement read. Hiding and showing
+//! never touch the usable area. The lock screen leaves every bar where it is; unlock pokes them.
 
 use std::time::{Duration, Instant};
 
@@ -31,8 +25,7 @@ use crate::menuview::Menu;
 use crate::raster::Rect;
 use crate::taskbarview::Bar;
 
-/// One output's bar: its machine, how hidden it was last put on the scene,
-/// and whether it was headed out as of the last step.
+/// `drawn` and `was_out` are the hidden share and heading last put on the scene.
 struct Entry {
     output: Output,
     hide: AutoHide,
@@ -50,13 +43,11 @@ pub struct BarHide {
 }
 
 impl BarHide {
-    /// How hidden `output`'s bar is drawn: 0.0 shown (and with auto-hide
-    /// off), 1.0 hidden.
+    /// 0.0 shown (and with auto-hide off), 1.0 hidden.
     pub fn drawn(&self, output: &Output) -> f32 {
         self.entry(output).map_or(0.0, |e| e.drawn)
     }
 
-    /// Whether `output`'s bar is hiding or hidden.
     pub fn headed_out(&self, output: &Output) -> bool {
         self.entry(output).is_some_and(|e| e.hide.headed_out())
     }
@@ -69,12 +60,8 @@ impl BarHide {
         self.entries.iter_mut().find(|e| e.output == *output)
     }
 
-    /// Whether a client layer surface that mapped on `output` at
-    /// `mapped_at` with exclusive zone `zone` is the popup of the last tray
-    /// press on that bar, mapped within `window` of it (`tray_popup_holds`).
-    /// A press opens one popup: the surface it catches uses it up. A
-    /// press whose window passed is dropped, on any bar, whether or not
-    /// it opened anything.
+    /// Whether a surface mapping now is the last tray press's popup ([`tray_popup_holds`]). A press
+    /// catches one surface at most, and is dropped once its window has passed.
     fn catch_tray_popup(
         &mut self,
         output: &Output,
@@ -95,7 +82,6 @@ impl BarHide {
     }
 }
 
-/// The triggers and the slide time `c` sets.
 fn rules(c: &Config) -> Rules {
     Rules {
         edge: c.taskbar.reveal_on_edge,
@@ -105,8 +91,6 @@ fn rules(c: &Config) -> Rules {
     }
 }
 
-/// Whether the root of `menus` was opened from the bar on `out`, holding it
-/// shown while open.
 fn menu_holds(menus: &[Menu], out: &Output) -> bool {
     menus
         .first()
@@ -156,8 +140,7 @@ fn signals(state: &State, bar: &Bar) -> Signals {
     let area = state.layout_box(Some(out));
     let drawn = state.bar_drawn(out);
     let s = drawn.shown;
-    // A shown bar's orb reaches past it, and the pointer on it is on the
-    // bar.
+    // A shown bar's orb reaches past it and counts as the bar.
     let orb = (state.bar_hide.drawn(out) == 0.0)
         .then_some(bar.layout.start_above)
         .flatten()
@@ -184,8 +167,7 @@ fn signals(state: &State, bar: &Bar) -> Signals {
     }
 }
 
-/// Something a bar's auto-hide reads may have changed: step the bars once the
-/// loop is idle.
+/// Call when something `signals` reads may have changed.
 pub fn poke(state: &mut State) {
     if !state.config.taskbar.auto_hide || state.bar_hide.queued {
         return;
@@ -197,9 +179,7 @@ pub fn poke(state: &mut State) {
     });
 }
 
-/// Step every bar's machine to now with what it sees, move the bars whose
-/// slide changed and arm the timer for the next change. Nothing moves while
-/// the session is locked.
+/// Steps every bar to now. Nothing moves while the session is locked.
 pub fn refresh(state: &mut State) {
     if !state.config.taskbar.auto_hide || state.desktop_locked() {
         return;
@@ -281,8 +261,7 @@ fn arm(state: &mut State, now: Instant) {
     }
 }
 
-/// `output` is about to render a frame: put its bar where its slide is now
-/// and ask for the next frame while it still slides.
+/// Runs before `output` renders: puts its bar where its slide is now.
 pub fn frame(state: &mut State, output: &Output) {
     if state.locked_on(output) {
         return;
@@ -307,9 +286,8 @@ pub fn frame(state: &mut State, output: &Output) {
     }
 }
 
-/// The Start key, Ctrl+Esc or Alt+Tab acts on `output`: with
-/// `reveal_on_keys` its bar ([`State::bar_for`]) heads out first, so the menu
-/// docks on the shown bar. Over a fullscreen window only the Start key does.
+/// The Start key, Ctrl+Esc (`start`) or Alt+Tab acts on `output`: its bar heads out first, so the
+/// menu docks on the shown bar.
 pub fn keys(state: &mut State, output: &Output, start: bool) {
     if !state.config.taskbar.auto_hide || state.desktop_locked() {
         return;
@@ -326,8 +304,7 @@ pub fn keys(state: &mut State, output: &Output, start: bool) {
     refresh(state);
 }
 
-/// A key acts on bar `tree` (Enter, the Menu key): a bar still sliding in
-/// lands shown first, so the press reaches the item it names.
+/// A bar still sliding in lands first, so the key reaches the item it names.
 pub fn land(state: &mut State, tree: TreeId) {
     let Some(output) = state.bar(tree).map(|b| b.output.clone()) else {
         return;
@@ -346,9 +323,7 @@ pub fn land(state: &mut State, tree: TreeId) {
     refresh(state);
 }
 
-/// A pointer button went down on bar `tree`. A bar not all the way out takes
-/// it as a press on its reveal line (`reveal_on_edge`). Returns whether the
-/// bar took the press.
+/// A bar not all the way out takes a press as one on its reveal line; true when it did.
 pub fn line_pressed(state: &mut State, tree: TreeId) -> bool {
     if state.desktop_locked() {
         return false;
@@ -368,16 +343,13 @@ pub fn line_pressed(state: &mut State, tree: TreeId) -> bool {
     true
 }
 
-/// How soon after a tray press a client layer surface must map to count as
-/// that item's popup: `c`'s double click interval and 250 ms.
+/// How soon after a tray press a layer surface must map to count as that item's popup.
 fn tray_popup_window(c: &Config) -> Duration {
     Duration::from_millis(c.theme.metrics.double_click_ms.max(0) as u64 + 250)
 }
 
-/// Whether a layer surface that mapped at `mapped_at` with exclusive zone
-/// `zone` is the popup of the last tray press (`last_tray_press`): it mapped
-/// within `window` of it and reserves no space. A surface that reserves space
-/// (a panel, an on-screen keyboard) would hold the bar shown for good.
+/// A surface that reserves space (a panel, an on-screen keyboard) is no popup: it would hold the
+/// bar shown for good.
 pub fn tray_popup_holds(
     last_tray_press: Option<Instant>,
     mapped_at: Instant,
@@ -394,7 +366,6 @@ pub fn tray_pressed(state: &mut State, output: &Output) {
     state.bar_hide.tray_press = Some((output.clone(), Instant::now()));
 }
 
-/// Moves the last tray press back by `by`, as if the button had been held that long.
 #[cfg(test)]
 pub(crate) fn age_tray_press(state: &mut State, by: Duration) {
     if let Some((_, t)) = state.bar_hide.tray_press.as_mut() {
@@ -402,17 +373,14 @@ pub(crate) fn age_tray_press(state: &mut State, by: Duration) {
     }
 }
 
-/// Whether a popup mapping on `output` now would be held as the last tray press's.
 #[cfg(test)]
 pub(crate) fn would_hold_popup(state: &mut State, output: &Output) -> bool {
     let window = tray_popup_window(&state.config);
     (state.bar_hide).catch_tray_popup(output, Instant::now(), window, 0)
 }
 
-/// Layer surface `surface` mapped on `output`: right after a tray press and
-/// reserving no space, it is the item's popup and holds the bar and its open
-/// tray run until it unmaps or goes (`popup_gone`). A press holds one surface
-/// at most.
+/// Right after a tray press, a surface that reserves no space is the item's popup and holds the bar
+/// and its open tray run until `popup_gone`.
 pub fn popup_mapped(state: &mut State, output: &Output, surface: &WlSurface, zone: i32) {
     let window = tray_popup_window(&state.config);
     if state
@@ -424,8 +392,7 @@ pub fn popup_mapped(state: &mut State, output: &Output, surface: &WlSurface, zon
     }
 }
 
-/// Layer surface `surface` unmapped or went: it holds no bar now. A destroyed
-/// surface redraws no bar, so this steps the bars itself.
+/// A destroyed surface redraws no bar, so this pokes them itself.
 pub fn popup_gone(state: &mut State, surface: &WlSurface) {
     let popups = &mut state.bar_hide.tray_popups;
     let before = popups.len();
@@ -435,9 +402,7 @@ pub fn popup_gone(state: &mut State, surface: &WlSurface) {
     }
 }
 
-/// `[taskbar] auto_hide` was turned on or off; runs on reload. Every machine,
-/// the timer and the tray holds go, and every bar is placed whole at once so
-/// none is left hidden or taking presses only as a reveal line.
+/// Places every bar whole at once, so none is left hidden or taking presses only as a reveal line.
 pub fn config_changed(state: &mut State) {
     if let Some((t, _)) = state.bar_hide.timer.take() {
         state.handle.remove(t);

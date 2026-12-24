@@ -16,7 +16,7 @@ impl State {
         if area.is_empty() {
             return None;
         }
-        // The glass draws for the screen the area is mostly on.
+        // Glass draws for the screen the area is mostly on.
         let output = self.output_at(
             f64::from(area.x + area.width / 2),
             f64::from(area.y + area.height / 2),
@@ -58,8 +58,8 @@ impl State {
         rendered.map_err(|e| log::warn!("snapshot: {e}")).ok()
     }
 
-    /// A still of each of `outputs` for Reprise's own screenshots and colour picker: no
-    /// notification balloons, and debug panels only with `[debug] overlay_in_captures`.
+    /// For Reprise's own screenshots and colour picker: no notification balloons, and debug panels
+    /// only with `[debug] overlay_in_captures`.
     pub fn own_stills(&mut self, outputs: &[Output]) -> Vec<Option<Canvas>> {
         let shown = self.config.debug.overlay_in_captures;
         crate::notifyview::without_balloons(self, |s| {
@@ -80,8 +80,7 @@ impl State {
             .ok()
     }
 
-    /// Show `output` in grey on scene buffer `node`, rendered and greyed on the GPU. Without the
-    /// colour program the still shows as drawn, so the screen still freezes.
+    /// Without the colour program the still shows as drawn, so the screen still freezes.
     pub fn show_grey_still(&mut self, output: &Output, node: BufferId) -> bool {
         let area = self.layout_box(Some(output));
         let scale = output.current_scale().fractional_scale();
@@ -115,13 +114,12 @@ impl State {
     }
 }
 
-/// Rec. 601 luma into every channel.
+/// Rec. 601 luma.
 const GREY: Matrix = Matrix {
     rows: [[0.299, 0.587, 0.114, 0.0]; 3],
     linear: false,
 };
 
-/// `still` greyed through `fx`, or as drawn when there is no `fx` or the grey pass fails.
 fn grey_or_as_drawn(
     renderer: &mut GlesRenderer,
     fx: Option<&reprisefx::ColorFx>,
@@ -136,7 +134,6 @@ fn grey_or_as_drawn(
     still.into_texture()
 }
 
-/// `still` drawn through [`GREY`] into a new texture of its size, on the GPU.
 fn grey(
     renderer: &mut GlesRenderer,
     fx: &reprisefx::ColorFx,
@@ -175,7 +172,7 @@ mod tests {
         1.0,
     ];
 
-    /// A 2x1 still: a blue pixel, then a red one.
+    /// 2x1: a blue pixel, then a red one.
     fn still(r: &mut GlesRenderer) -> Target {
         let solid = |x: i32, colour: [f32; 4]| {
             SolidColorRenderElement::new(

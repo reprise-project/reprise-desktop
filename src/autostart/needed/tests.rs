@@ -17,7 +17,6 @@ fn ids(entries: &[Entry]) -> Vec<&str> {
     entries.iter().map(|e| e.id.as_str()).collect()
 }
 
-/// An empty system of the test's own.
 fn root(name: &str) -> PathBuf {
     let root = crate::harness::scratch().join(name);
     let _ = std::fs::remove_dir_all(&root);

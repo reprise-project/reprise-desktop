@@ -5,7 +5,7 @@ fn names(h: &Harness) -> Vec<String> {
     h.state.scene.outputs().iter().map(|o| o.name()).collect()
 }
 
-/// A monitor leaving the layout, as `backend::disable` and `leave_layout` take it out.
+/// As `backend::disable` and `leave_layout` take a monitor out.
 fn unplug(h: &mut Harness, o: &Output) {
     h.state.scene.remove_output(o);
     h.state.output_removed(o);

@@ -18,8 +18,7 @@ use super::lists::{app_icon, unread};
 const SEARCH_ROWS: usize = 8;
 const SEARCH_SETTINGS: usize = 4;
 
-/// The shown entries `query` word-starts, at most `max`: those it finds by name first, then those
-/// it finds by a keyword or their desktop file id ([`with_terms`]).
+/// Matches by name first, then those by a keyword or their desktop file id.
 pub(super) fn panel_matches(
     query: &str,
     apps: &[AppEntry],
@@ -47,14 +46,12 @@ pub(super) enum ResultKind {
     Calc,
     Programs,
     Settings,
-    /// Found section `.0` of the search ([`crate::search::FileSearch::sections`]).
+    /// An index into [`crate::search::FileSearch::sections`].
     Found(usize),
 }
 
-/// The search's groups and what each holds: the answer, programs, settings (above the programs
-/// with `settings_first`), then each found section under its heading, every group but the answer
-/// counted. A setting is (name, detail), the detail [`crate::search::Setting::detail`]'s or empty.
-/// A found row's detail is its folder ([`UserDirs::shown`]) or its search provider's description.
+/// A setting is (name, detail), its detail possibly empty. A found row's detail is its folder or
+/// its search provider's description.
 pub(super) fn result_groups<'a>(
     calc: Option<&str>,
     apps: &[String],
@@ -267,7 +264,6 @@ impl State {
         v.model.relist_results(groups, |_, _| moved);
     }
 
-    /// Row `row` of found section `section`, as Enter on it would.
     pub(crate) fn start_panel_open_found(&mut self, section: usize, row: usize) {
         let Some(v) = self.start_panel.as_ref() else {
             return;

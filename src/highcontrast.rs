@@ -1,14 +1,9 @@
-//! The High Contrast shortcut, Super+Alt+H (`[accessibility]
-//! high_contrast_shortcut`; `keyfilter` hears it and asks first).
+//! The High Contrast shortcut, Super+Alt+H (`[accessibility] high_contrast_shortcut`).
 //!
-//! On, it writes what Appearance writes to pick High Contrast: `[appearance] color_scheme` named
-//! as the last High Contrast scheme it turned on or off (`high_contrast_scheme`, else the first),
-//! and under Blue, which has no High Contrast schemes, `interface = "classic"` as well. The
-//! interface and `color_scheme` it replaced go into `high_contrast_restore` and
-//! `high_contrast_restore_scheme`; off puts them back, or without them takes `color_scheme` out.
-//! An interface or scheme picked since then stays, and off only takes `color_scheme` out.
-//! The config watch applies the write. On the login screen reprise-login keeps the switch
-//! instead (`greeter::worn`).
+//! On, it writes `color_scheme`, and `interface = "classic"` under Blue, which has no High Contrast
+//! schemes. What it replaced goes into `high_contrast_restore` and `high_contrast_restore_scheme`,
+//! which off puts back; an interface or scheme picked since then stays. The config watch applies
+//! the write. On the login screen reprise-login keeps the switch (`greeter::worn`).
 
 use reprisekit::glass::contrast::Contrast;
 use reprisekit::interface::Interface;
@@ -17,7 +12,7 @@ use toml_edit::Value;
 use crate::compositor::State;
 use crate::config::Config;
 
-/// The argv that opens Settings with the shortcut's check box focused.
+/// Opens Settings on the shortcut's check box.
 pub const SETTINGS_ARGV: [&str; 5] = [
     "reprise-settings",
     "--page",
@@ -33,7 +28,6 @@ const RESTORE: repriseconf::Key = repriseconf::key("accessibility", "high_contra
 const RESTORE_SCHEME: repriseconf::Key =
     repriseconf::key("accessibility", "high_contrast_restore_scheme");
 
-/// Whether `cfg` wears a High Contrast scheme: Classic or Glass with one as `color_scheme`.
 pub fn is_on(cfg: &Config) -> bool {
     cfg.interface != Interface::Blue && worn(cfg).is_some()
 }
@@ -50,7 +44,7 @@ fn worn_by(interface: Interface) -> Interface {
     }
 }
 
-/// The keys to write (None: take out) that switch `cfg` to High Contrast (`on`) or back.
+/// The keys to write; None takes one out.
 pub fn edits(cfg: &Config, on: bool) -> Vec<(repriseconf::Key, Option<Value>)> {
     let text = |s: &str| Some(Value::from(s));
     let a = &cfg.accessibility;
@@ -85,8 +79,8 @@ pub fn edits(cfg: &Config, on: bool) -> Vec<(repriseconf::Key, Option<Value>)> {
 }
 
 impl State {
-    /// Switch High Contrast on or off in config.toml, which the config watch then applies. The
-    /// login screen asks reprise-login instead, which greets it again in the new look.
+    /// The config watch applies the write. The login screen asks reprise-login instead, which
+    /// greets it again in the new look.
     pub fn set_high_contrast(&mut self, on: bool) {
         if is_on(&self.config) == on {
             return;
@@ -107,7 +101,7 @@ impl State {
 mod tests {
     use super::*;
 
-    /// `cfg` with `edits(cfg, on)` written over its own text.
+    /// `text` with the edits written over it.
     fn switched(text: &str, on: bool) -> (String, Config) {
         let cfg = Config::parse(text).expect("the config");
         let out = crate::configwrite::set_values(text, &edits(&cfg, on)).unwrap();
@@ -235,14 +229,14 @@ mod tests {
         assert!(!text.contains("high_contrast_restore"), "{text}");
     }
 
-    /// Evdev codes, as `Harness::key` takes them.
+    /// Evdev, as `Harness::key` takes them.
     const EV_LEFTMETA: u32 = 125;
     const EV_LEFTALT: u32 = 56;
     const EV_LEFTSHIFT: u32 = 42;
     const EV_H: u32 = 35;
     const EV_ENTER: u32 = 28;
 
-    /// A session on `config` writing its own config.toml under `name`.
+    /// It writes its own config.toml under `name`.
     fn session(name: &str, config: &str) -> crate::harness::Harness {
         let mut h = crate::harness::Harness::with_config(Config::parse(config).unwrap());
         h.output("TEST-1", 1024, 768);
@@ -254,7 +248,7 @@ mod tests {
         h
     }
 
-    /// Press `held` in order, tap H, and let them go.
+    /// With `held` down, in order.
     fn press_h(h: &mut crate::harness::Harness, held: &[u32]) {
         for &code in held {
             h.key(code, true);
@@ -270,7 +264,7 @@ mod tests {
         press_h(h, &[EV_LEFTMETA, EV_LEFTALT]);
     }
 
-    /// Answer the question with Enter (Yes), then reload config.toml as the config watch does.
+    /// Yes, then a reload of config.toml as the config watch does.
     fn yes(h: &mut crate::harness::Harness, asks: &str) {
         let top = h
             .state

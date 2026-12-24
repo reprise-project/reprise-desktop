@@ -23,8 +23,7 @@ thread_local! {
     pub(crate) static DISMISSES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// Whether an override-redirect window of type `kind` is a menu that holds the X pointer grab
-/// while open.
+/// Whether a window of type `kind` is a menu that holds the X pointer grab while open.
 fn is_menu(kind: Option<WmWindowType>) -> bool {
     matches!(
         kind,
@@ -37,8 +36,7 @@ fn is_menu(kind: Option<WmWindowType>) -> bool {
     )
 }
 
-/// Whether `w` is an open X11 menu: a mapped override-redirect window typed as a menu, or an
-/// untyped one that showed during an X pointer grab.
+/// Typed as a menu, or an untyped override-redirect window that showed during an X pointer grab.
 pub fn is_open_menu(state: &State, w: &Window) -> bool {
     w.mapped
         && w.override_redirect
@@ -100,9 +98,8 @@ pub fn keyboard_move_closes(to_x11: Option<bool>) -> bool {
     to_x11 != Some(true)
 }
 
-/// Press once for the open X11 menus at `press_at`, then give the pointer back to what lies under
-/// it. Not while the pointer is grabbed or the screen is locked. A menu is one [`is_open_menu`]
-/// takes.
+/// Presses once for the open X11 menus, then gives the pointer back to what lies under it. Not
+/// while the pointer is grabbed or the screen is locked.
 pub fn dismiss(state: &mut State) {
     #[cfg(test)]
     DISMISSES.set(DISMISSES.get() + 1);

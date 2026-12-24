@@ -1,14 +1,14 @@
-//! Glass's blurred backdrop on the scene: one `reprisefx` element per piece of glass, made each
-//! frame by a scene node beneath the chrome it backs.
-//! Glass blurs the output's backdrop with chrome left out (`GlassCtx::update_backdrop`); glass over
-//! chrome or under other glass (`[glass] blur_frames`) blurs a backdrop of its own, with the glass
-//! beneath it drawn in.
-//! The output's backdrop holds only the part of the output its glass reads while that is small (the
-//! taskbar's on a bare desktop, `strip`), and all of it from the update that reads more until none
-//! did for [`SPREAD_IDLE`].
-//! During a drag with `[glass] fast_drag`, a screen frame of an output the dragged window shows on
-//! draws its glass from the pictures as they stand and they are brought up to date after it
-//! (`trails_on`).
+//! Glass's blurred backdrop: one `reprisefx` element per piece of glass, made each frame by a scene
+//! node beneath the chrome it backs.
+//!
+//! Glass blurs the output's backdrop with chrome left out ([`GlassCtx::update_backdrop`]). Glass
+//! over chrome or under other glass (`[glass] blur_frames`) blurs a private backdrop, with the
+//! glass beneath it drawn in.
+//!
+//! The output's backdrop holds only the part its glass reads while that is small ([`strip`]).
+//!
+//! During a drag with `[glass] fast_drag` a frame draws its glass from the pictures as they stand;
+//! they are brought up to date after it (`trails_on`).
 
 #[cfg(test)]
 mod tests;
@@ -56,28 +56,25 @@ use crate::shaders::OnNeed;
 
 #[derive(Default)]
 pub struct GlassCtx {
-    /// The shaders, compiled on first use; the getters return None when they did not compile
-    /// (glass then draws nothing behind its art).
+    /// None when they did not compile: glass then draws nothing behind its art.
     fx: OnNeed<GlassFx>,
     flip: OnNeed<reprisefx::FlipFx>,
     strokes: OnNeed<reprisefx::StrokeFx>,
     pass: Cell<Pass>,
-    /// The backdrop the frame being built blurs; None blurs the frame beneath each piece of glass.
+    /// What the frame being built blurs; None: the frame beneath each piece of glass.
     source: RefCell<Option<Source>>,
     backdrops: RefCell<HashMap<String, OutputBackdrop>>,
     glasses: RefCell<Vec<Weak<Glass>>>,
     made: RefCell<Vec<Id>>,
     nodes: RefCell<Vec<Placed>>,
     own: RefCell<Vec<(Rc<Glass>, Source)>>,
-    /// Private backdrops by output and glass (a resize makes the glass a new node); the entry's
-    /// `Weak` keeps the glass's address from being reused while it lives.
+    /// A resize makes the glass a new node. The entry's `Weak` keeps the glass's address from being
+    /// reused.
     beneath: RefCell<HashMap<BeneathKey, Beneath>>,
-    /// The nodes of the pass's glass that its output draws none of ([`GlassCtx::find_unseen`]).
     unseen: RefCell<Vec<NodeId>>,
-    /// The elements being made are a backdrop of its own for glass above, this many output pixels
-    /// per texel: glass draws into it at that resolution.
+    /// Set while drawing a private backdrop: its output pixels per texel.
     drawing_beneath: Cell<Option<i32>>,
-    /// The time every update takes as now, so [`KEEP_IDLE`] never passes between a test's frames.
+    /// Fixed, so [`KEEP_IDLE`] never passes between a test's frames.
     #[cfg(test)]
     clock: Cell<Option<Instant>>,
 }
@@ -88,27 +85,25 @@ struct Placed {
     pane: Rc<RefCell<Pane>>,
 }
 
-/// A private backdrop's output and glass.
 type BeneathKey = (String, *const Glass);
 
 struct Beneath {
     backdrop: OutputBackdrop,
     glass: Weak<Glass>,
     reuse: Reuse,
-    /// Where its glass lay at the last update ([`Stacked::place`]).
+    /// Of the glass, at the last update ([`Stacked::place`]).
     place: Rectangle<i32, Logical>,
-    /// When `place` last changed: its glass moved or resized.
+    /// When `place` last changed.
     moved: Option<Instant>,
 }
 
 impl Beneath {
-    /// Whether it is output-sized and stays so at `now`.
     fn output_sized(&self, now: Instant) -> bool {
         self.backdrop.within.is_some() && moving(self.moved, now)
     }
 
-    /// Whether to keep it after a frame at `now` whose glass did not draw from it. An output-sized
-    /// one goes once its glass stops moving: it comes back feed-sized.
+    /// After a frame whose glass did not draw from it. An output-sized one goes once its glass
+    /// stops moving: it comes back feed-sized.
     fn kept(&mut self, now: Instant) -> bool {
         self.reuse.kept(now)
             && self.glass.strong_count() > 0
@@ -116,20 +111,19 @@ impl Beneath {
     }
 }
 
-/// How long a private backdrop outlives its last use: glass dragged past other glass resumes it,
-/// its damage tracker drawing only what changed in between.
+/// A private backdrop outlives its last use this long: glass dragged past other glass resumes it
+/// and draws only what changed.
 const KEEP_IDLE: Duration = Duration::from_secs(2);
 
-/// How long an output's backdrop stays output-sized after its glass last read that much of it. Its
-/// growth can make that frame late, so it may come only after a real pause.
+/// How long an output's backdrop stays output-sized unused. Growing again can make a frame late, so
+/// it may come only after a real pause.
 const SPREAD_IDLE: Duration = Duration::from_secs(5 * 60);
 
-/// How many private backdrops an output holds output-sized at once: each is three textures the
-/// size of the output.
+/// Output-sized private backdrops per output: each is three textures the size of the output.
 const OUTPUT_SIZED: usize = 2;
 
-/// Whether glass whose feed last changed at `moved` draws from an output-sized private backdrop
-/// at `now`, `others` on its output doing so already: only glass that moves draws less from one.
+/// For a private backdrop, `others` on its output being so already: only glass that moves draws
+/// less from one.
 fn output_sized(moved: Option<Instant>, now: Instant, others: usize) -> bool {
     others < OUTPUT_SIZED && moving(moved, now)
 }
@@ -138,14 +132,14 @@ fn moving(moved: Option<Instant>, now: Instant) -> bool {
     moved.is_some_and(|t| now.saturating_duration_since(t) <= KEEP_IDLE)
 }
 
-/// How many pieces a private backdrop keeps apart before it keeps only what its glass reads now.
+/// Pieces a private backdrop keeps apart before it keeps only what its glass reads now.
 const KEPT_PIECES: usize = 16;
 
 /// When glass last drew from its private backdrop.
 #[derive(Debug, Default)]
 struct Reuse {
     last: Option<Instant>,
-    /// It drew from it in the last update.
+    /// In the last update.
     used: bool,
 }
 
@@ -155,12 +149,11 @@ impl Reuse {
         self.used = true;
     }
 
-    /// Whether the glass drew from it in the last update.
     fn in_use(&self) -> bool {
         self.used
     }
 
-    /// Whether to keep it after an update at `now` that did not draw from it.
+    /// After an update that did not draw from it.
     fn kept(&mut self, now: Instant) -> bool {
         self.used = false;
         self.last
@@ -169,8 +162,7 @@ impl Reuse {
 }
 
 smithay::render_elements! {
-    /// What a backdrop draws: the output's, only within its cuts (cut into pieces when it holds a
-    /// capturing element); a private one, the scene below its glass where it feeds that glass.
+    /// What a backdrop draws, cut to what its glass reads.
     Private<=GlesRenderer>;
     Moved=RelocateRenderElement<CropRenderElement<Shared>>,
     Whole=Shared,
@@ -179,7 +171,7 @@ smithay::render_elements! {
     Piece=NamespacedElement<CropRenderElement<Shared>>,
 }
 
-/// A scene element made once per walk and cut into each piece of the backdrop.
+/// Made once per walk and cut into each piece of the backdrop.
 struct Shared(Rc<SceneElement<GlesRenderer>>);
 
 impl Element for Shared {
@@ -248,9 +240,8 @@ impl RenderElement<GlesRenderer> for Shared {
     }
 }
 
-/// The parts of the output's backdrop to draw for glass fed from `feeds` (texels): overlapping
-/// feeds joined, top first. Glass far apart (a caption and the taskbar) leaves what lies between
-/// undrawn.
+/// Overlapping `feeds` joined, top first. Glass far apart (a caption and the taskbar) leaves what
+/// lies between undrawn.
 fn pieces(feeds: impl Iterator<Item = Rectangle<i32, Physical>>) -> Vec<Rectangle<i32, Physical>> {
     let mut out: Vec<Rectangle<i32, Physical>> = Vec::new();
     for mut f in feeds {
@@ -263,7 +254,7 @@ fn pieces(feeds: impl Iterator<Item = Rectangle<i32, Physical>>) -> Vec<Rectangl
     out
 }
 
-/// The area `rects` cover, as disjoint rects.
+/// The area `rects` cover.
 fn disjoint(
     rects: impl Iterator<Item = Rectangle<i32, Physical>>,
 ) -> Vec<Rectangle<i32, Physical>> {
@@ -275,7 +266,7 @@ fn disjoint(
     out
 }
 
-/// `r` (output pixels) in texels of `d` output pixels, rounded out.
+/// From output pixels to texels of `d` output pixels, rounded out.
 fn shrunk(r: Rectangle<i32, Physical>, d: i32) -> Rectangle<i32, Physical> {
     let (x0, y0) = (r.loc.x.div_euclid(d), r.loc.y.div_euclid(d));
     let x1 = (r.loc.x + r.size.w + d - 1).div_euclid(d);
@@ -283,12 +274,12 @@ fn shrunk(r: Rectangle<i32, Physical>, d: i32) -> Rectangle<i32, Physical> {
     Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
 }
 
-/// Texels an output's whole backdrop has at least (a MiB) before it holds a strip.
+/// In texels (a MiB): a smaller whole backdrop holds no strip.
 const STRIP_FROM: i64 = 256 * 1024;
 
-/// The part of an output of `seen` pixels a backdrop holds for glass that takes `rooms` (output
-/// pixels), `d` of them per texel: their bounds, rounded out to sixteenths of the output on the
-/// blur's coarsest texel grid. None when the whole output costs little more.
+/// The part of an output of `seen` pixels to hold for glass that takes `rooms`, `d` output pixels
+/// per texel: their bounds, rounded out to sixteenths of the output on the blur's coarsest texel
+/// grid. None when the whole costs little more.
 fn strip(
     rooms: &[Rectangle<i32, Physical>],
     seen: Size<i32, Physical>,
@@ -306,15 +297,13 @@ fn strip(
     (whole >= STRIP_FROM * i64::from(d * d) && 2 * area(r.size) <= whole).then_some(r)
 }
 
-/// What the backdrop of an output with no glass holds: a cell of [`strip`]'s grid, or all of a small
-/// output.
+/// Held for an output with no glass: one cell of [`strip`]'s grid, or all of a small output.
 fn cell(seen: Size<i32, Physical>, d: i32) -> Rectangle<i32, Physical> {
     strip(&[Rectangle::from_size((1, 1).into())], seen, d).unwrap_or(Rectangle::from_size(seen))
 }
 
-/// What an output's backdrop that holds `held` holds next, for glass that fits in `strip` (None:
-/// only in `whole`) and has not needed all of `held` for a while (`settled`). It grows to `whole`
-/// at once, so moving glass makes its textures one time.
+/// `strip` is None when the glass fits only in `whole`; `settled` when it has not needed all of
+/// `held` for a while. Grows to `whole` at once, so moving glass makes its textures one time.
 fn next_area(
     held: Option<Rectangle<i32, Physical>>,
     strip: Option<Rectangle<i32, Physical>>,
@@ -331,14 +320,13 @@ fn next_area(
     }
 }
 
-/// A shown glass node in stacking order, with what its glass reads.
 struct Stacked {
     glass: Rc<Glass>,
     anchor: NodeId,
     reads: Reads,
-    /// Its pane's place in the layout: unlike its feed, a drag's quality leaves it alone.
+    /// In the layout: unlike its feed, a drag's quality leaves it alone.
     place: Rectangle<i32, Logical>,
-    /// What a private backdrop of it holds ([`held_feed`]).
+    /// See [`held_feed`].
     held: Option<Rectangle<i32, Physical>>,
 }
 
@@ -353,41 +341,39 @@ struct OutputBackdrop {
     drawn: bool,
     picture: Picture,
     hidden: bool,
-    /// The settings and quality of the last update that drew it.
+    /// Of the last update that drew it.
     look: Option<(Settings, Quality)>,
-    /// What its glass read at that update, output pixels: its picture holds the blur there.
+    /// Output pixels: its picture holds the blur there.
     needed: Vec<Rectangle<i32, Physical>>,
-    /// The glass nodes the output drew none of at that update or in a frame since: their
-    /// pictures may be gone or old.
+    /// Glass the output drew none of at the last update or since: its pictures may be gone or old.
     unseen: Vec<NodeId>,
-    /// A held frame left it as it was: what changed since waits for the next blur.
+    /// A held frame left a change for the next blur.
     skipped: bool,
-    /// A held frame left a window's own glass showing its program as it was: it blurs again
-    /// within a `[glass] blur_rate` interval (`reblur`).
+    /// A held frame left a window's own glass behind its program: it blurs again within a `[glass]
+    /// blur_rate` interval (`reblur`).
     owed: bool,
-    /// `GlassCtx::take_owed` asked a catch-up frame for the owed blur, and no update has drawn it
-    /// yet.
+    /// A catch-up frame was asked for the owed blur and has not drawn yet.
     catching_up: bool,
-    /// The clear colour it was last drawn on: the tracker sees a change only when it draws.
+    /// Last drawn on: the tracker sees a change only when it draws.
     clear: Option<Color32F>,
-    /// The texels an output-sized backdrop draws, disjoint: where its glass reads; None for a
-    /// backdrop that draws wherever its tracker finds a change.
+    /// The texels an output-sized backdrop draws, disjoint; None draws wherever the tracker finds a
+    /// change.
     within: Option<Vec<Rectangle<i32, Physical>>>,
-    /// The texels an output-sized backdrop drew and keeps current, disjoint: they stay where they
-    /// lie on the output, so a moving glass draws only what it newly reads.
+    /// The texels an output-sized backdrop drew and keeps current, disjoint, so a moving glass
+    /// draws only what it newly reads.
     kept: Vec<Rectangle<i32, Physical>>,
-    /// The dragged window showed on the output at its last screen frame ([`GlassCtx::trails_on`]).
+    /// At the output's last screen frame ([`GlassCtx::trails_on`]).
     dragged: bool,
     /// When glass last needed all that `area` holds, or a drag blurred.
     spread: Option<Instant>,
 }
 
-/// Whether a frame keeps the last blur (`[glass] blur_rate`'s cap is not up).
+/// Whether `[glass] blur_rate` holds the last blur.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hold {
     #[default]
     No,
-    /// It keeps it; what the frame's asks changed under glass waits for the next blur.
+    /// What the asks changed under glass waits for the next blur.
     Keep(Under),
 }
 
@@ -397,18 +383,17 @@ impl Hold {
     }
 }
 
-/// Where the asks for a frame may have changed what glass shows through it.
+/// What a frame's asks may have changed beneath glass.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Under {
     /// Only the pointer or the cursor asked.
     #[default]
     Nothing,
-    /// Only a program's pixels within a box changed.
+    /// Only a program's pixels in a box.
     Within(Drawn),
     Anywhere,
 }
 
-/// Which glass reads the backdrop where a program drew (`GlassCtx::readers`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Readers {
     Nobody,
@@ -417,8 +402,8 @@ enum Readers {
     Other,
 }
 
-/// A program's commit that changed only pixels: the box they lie in (layout) and the layer
-/// entry (window) showing them, if all of them lie in one.
+/// A commit that changed only pixels: their box (layout) and the window's layer entry, if all lie
+/// in one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drawn {
     pub r: Rectangle<i32, Logical>,
@@ -442,13 +427,12 @@ impl Under {
 pub struct Pass {
     pub settings: Settings,
     pub output: Size<i32, Physical>,
-    /// The output's name, hashed: glass keeps its damage per output ([`GlassFrame::screen`]).
+    /// The output's name, hashed: glass keeps its damage per output.
     pub screen: u64,
     pub quality: Quality,
     pub hold: Hold,
-    /// How far past what glass reads its backdrop and picture are kept, physical pixels: a
-    /// [`LATE_LEAD`] in every coarse pass, so a trailing frame's glass finds them drawn and
-    /// captures read what the screen's updates read.
+    /// How far past what glass reads its backdrop is kept, physical pixels: a [`LATE_LEAD`] in
+    /// every coarse pass, so a trailing frame's glass finds it drawn and captures read the same.
     pub lead: i32,
 }
 
@@ -457,7 +441,6 @@ impl GlassCtx {
         Rc::new(GlassCtx::default())
     }
 
-    /// How many glasses are listed and still alive.
     #[cfg(test)]
     pub fn live_glasses(&self) -> usize {
         let glasses = self.glasses.borrow();
@@ -477,7 +460,7 @@ impl GlassCtx {
             })
     }
 
-    /// Whether glass's, the 3D switcher's and the savers' shaders are compiled.
+    /// Glass's, the 3D switcher's and the savers'.
     #[cfg(test)]
     pub fn compiled(&self) -> [bool; 3] {
         [
@@ -516,8 +499,7 @@ impl GlassCtx {
         });
     }
 
-    /// Find the glass `output` draws none of: opaque content hides it on the screen, and no glass
-    /// that shows reads it. It keeps no private backdrop and nothing is blurred for it.
+    /// Glass `output` draws none of: opaque content hides it, and no glass that shows reads it.
     fn find_unseen(&self, scene: &DeskScene, output: &Output) {
         let unseen = scene.unseen_on(output);
         if let Some(b) = self.backdrops.borrow_mut().get_mut(&output.name()) {
@@ -538,14 +520,12 @@ impl GlassCtx {
         (self.nodes.borrow().iter()).any(|n| Weak::as_ptr(&n.glass) == glass && !self.sees(n))
     }
 
-    /// Whether glass that was unseen at or after the last update of `b` draws again.
     fn uncovers(&self, scene: &DeskScene, b: &OutputBackdrop) -> bool {
         let unseen = self.unseen.borrow();
         (b.unseen.iter()).any(|n| scene.is_alive(*n) && !unseen.contains(n))
     }
 
-    /// In a frame on the output named `name` that updates no backdrop: drop the private backdrops
-    /// unused for [`KEEP_IDLE`], those of unseen glass among them.
+    /// For a frame that updates no backdrop.
     fn drop_idle(&self, name: &str) {
         let now = self.now();
         self.beneath.borrow_mut().retain(|(o, glass), b| {
@@ -553,8 +533,7 @@ impl GlassCtx {
         });
     }
 
-    /// Draw what changed in `output`'s backdrop, blur what that changed, and have the frame begun
-    /// for it draw its glass from the picture. With `wanted` false every backdrop is dropped.
+    /// With `wanted` false every backdrop is dropped.
     pub fn update_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -588,8 +567,8 @@ impl GlassCtx {
             let view = View::new(area, scale / f64::from(d));
             let reads = self.reads_on(scene, area, seen, scale, &own);
             let needed: Vec<_> = reads.iter().flat_map(|r| r.needed.clone()).collect();
-            // Only the backdrop the glass reads is drawn: what changes elsewhere (the water under
-            // Rain each frame) waits until glass moves over it.
+            // Only what the glass reads is drawn: what changes elsewhere (the water under Rain each
+            // frame) waits until glass moves over it.
             let cuts = disjoint(reads.iter().flat_map(|r| &r.feeds).map(|&f| shrunk(f, d)));
             let walked: Vec<Rc<SceneElement<GlesRenderer>>> = match cuts.is_empty() {
                 true => Vec::new(),
@@ -599,8 +578,8 @@ impl GlassCtx {
             };
             // The tracker sees the scene whole, so glass moving over a still scene finds no damage
             // and `keep_within` draws only what it newly reads. A capturing element over a cut
-            // draws through the tracker, which then sees only the pieces the glass reads; one
-            // away from every cut draws nothing the glass reads and is left out.
+            // draws through the tracker, which then sees only the pieces; one away from every cut
+            // is left out.
             let capturing = |e: &Rc<SceneElement<GlesRenderer>>| e.is_framebuffer_effect();
             let in_cuts = |e: &Rc<SceneElement<GlesRenderer>>| {
                 let g = e.geometry(view.scale);
@@ -628,7 +607,7 @@ impl GlassCtx {
             } else {
                 let feeds = reads.iter().filter_map(|r| r.feed);
                 for (i, cut) in pieces(feeds.map(|f| shrunk(f, d))).into_iter().enumerate() {
-                    // The damage tracker keeps one state per id: an element in a later piece is
+                    // The tracker keeps one state per id, so an element in a later piece is
                     // namespaced by it.
                     let cut_out = walked.iter().filter_map(|e| {
                         CropRenderElement::from_element(Shared(e.clone()), view.scale, cut)
@@ -660,8 +639,8 @@ impl GlassCtx {
         }
     }
 
-    /// The backdrop of the output named `name`, `seen` pixels at `scale`, made anew when it does not
-    /// hold what it should for glass that takes `room` ([`next_area`]); None needs all of the output.
+    /// The backdrop of output `name`, made anew when it does not hold what [`next_area`] wants for
+    /// `room`; None needs all of the output.
     fn fitted<'a>(
         &self,
         renderer: &mut GlesRenderer,
@@ -709,9 +688,8 @@ impl GlassCtx {
         Some(b)
     }
 
-    /// What the glass shown on the output at `area` reads from its picture, glass drawn from its
-    /// own backdrop (`own`) aside: only changes there are drawn and blurred, the rest wait until
-    /// glass reads them.
+    /// What the glass drawn from the output's backdrop reads, so not that of `own`: only changes
+    /// there are drawn and blurred; the rest wait until glass reads them.
     fn reads_on(
         &self,
         scene: &DeskScene,
@@ -726,12 +704,10 @@ impl GlassCtx {
         reads.into_iter().map(|(_, r)| r).collect()
     }
 
-    /// Whether the output shows `n` and it draws from the output's backdrop, not one of `own`.
     fn sees_beside(&self, n: &Placed, own: &[Stacked]) -> bool {
         self.sees(n) && !(own.iter()).any(|o| Weak::as_ptr(&n.glass) == Rc::as_ptr(&o.glass))
     }
 
-    /// The [`room`] of the glass of [`GlassCtx::reads_on`].
     fn room_on(
         &self,
         scene: &DeskScene,
@@ -748,8 +724,6 @@ impl GlassCtx {
         rooms.into_iter().filter_map(|(_, r)| r).collect()
     }
 
-    /// What the glass shown on the output at `area` that `keep` picks reads from its picture in
-    /// `pass`, by glass.
     fn reads_where(
         &self,
         scene: &DeskScene,
@@ -764,7 +738,7 @@ impl GlassCtx {
         })
     }
 
-    /// `read` of each pane shown on the output at `area` that `keep` picks, and where it lies there.
+    /// `read` also gets where the pane lies on the output.
     fn panes_where<R>(
         &self,
         scene: &DeskScene,
@@ -791,9 +765,8 @@ impl GlassCtx {
             .collect()
     }
 
-    /// Which glass shown on `output` reads its backdrop where `d` drew. The drawing window's own
-    /// glass keeps its lookups clear of its client (its first hole, `keep_reach`), so it reads
-    /// what the window draws only outside that hole.
+    /// The drawing window's own glass keeps its lookups clear of its client (its first hole,
+    /// `keep_reach`), so it reads what the window draws only outside that hole.
     fn readers(&self, scene: &DeskScene, output: &Output, d: Drawn) -> Readers {
         let (Some(area), Some(mode)) = (reprisescene::output_rect(output), output.current_mode())
         else {
@@ -821,8 +794,8 @@ impl GlassCtx {
             }
             let at = (at - area.loc).to_f64().to_physical(scale);
             let own = d.window.is_some() && anchor(scene, n.node.into()) == d.window;
-            // Grown a pixel: `r` rounds out and the hole to the nearest pixel, and the lookups'
-            // push-out keeps two texels clear past the hole's edge.
+            // Grown a pixel, as `r` rounds out and the hole to the nearest pixel; the lookups keep
+            // two texels clear of the hole's edge.
             let client = (pane.holes.first()).filter(|_| own).map(|&h| {
                 let c = physical(h, at, Scale::from(scale));
                 Rectangle::new(c.loc - Point::from((1, 1)), c.size + Size::from((2, 2)))
@@ -839,8 +812,7 @@ impl GlassCtx {
         readers
     }
 
-    /// The glass shown on the output at `area` that draws from a backdrop of its own, bottom
-    /// first: glass with other glass drawn above it, or with left-out chrome beneath it.
+    /// Glass with other glass drawn above it, or with left-out chrome beneath it, bottom first.
     fn drawn_beneath(
         &self,
         scene: &DeskScene,
@@ -856,7 +828,7 @@ impl GlassCtx {
             .filter(|n| self.sees(n))
             .filter_map(|n| Some((shown.iter().position(|&l| l == n.node.into())?, n)))
             .collect();
-        // Bottom first: a lower glass's backdrop is final before glass above draws that glass.
+        // A lower glass's backdrop is final before glass above draws that glass.
         stacked.sort_by_key(|&(i, _)| std::cmp::Reverse(i));
         let stacked: Vec<Stacked> = stacked
             .into_iter()
@@ -886,8 +858,8 @@ impl GlassCtx {
             .iter()
             .enumerate()
             .map(|(i, n)| {
-                // Glass above draws this glass from this glass's own backdrop: the output's holds
-                // the clients of the windows above it.
+                // Glass above draws this glass from its own backdrop, as the output's holds the
+                // clients of the windows above it.
                 let drawn_above = stacked[i + 1..].iter().any(|u| {
                     u.anchor != n.anchor
                         && u.reads
@@ -957,7 +929,7 @@ impl GlassCtx {
                 let Some(backdrop) = OutputBackdrop::new(renderer, holds, scale, &name) else {
                     continue;
                 };
-                // A new picture: the glass draws whole from it once.
+                // The glass draws whole from a new picture once.
                 glass.refresh();
                 match beneath.get_mut(&key) {
                     Some(b) => b.backdrop = backdrop,
@@ -981,8 +953,7 @@ impl GlassCtx {
                 continue;
             };
             (b.place, b.moved) = (n.place, moved);
-            // A feed-sized backdrop of glass moved at the same size keeps its textures: the
-            // tracker sees every element move.
+            // Glass moved at the same size keeps its textures: the tracker sees every element move.
             b.backdrop.area = holds;
             let cut = shrunk(held, d);
             let view = View::new(area, scale / f64::from(d));
@@ -1029,14 +1000,12 @@ impl GlassCtx {
         Instant::now()
     }
 
-    /// Drop the private backdrops on `output` its glass did not draw from in the last update:
-    /// the output stopped rendering, so no drag resumes them soon.
+    /// An output that stopped rendering resumes no drag soon.
     pub fn output_stopped(&self, output: &Output) {
         let name = output.name();
         (self.beneath.borrow_mut()).retain(|(o, _), b| *o != name || b.reuse.in_use());
     }
 
-    /// Drop `output`'s backdrop and the private backdrops on it.
     pub fn output_removed(&self, output: &Output) {
         let name = output.name();
         self.backdrops.borrow_mut().remove(&name);
@@ -1129,9 +1098,8 @@ impl GlassCtx {
         b.picture.source()
     }
 
-    /// Update `output`'s backdrop for a screen frame whose asks changed what lies under glass at
-    /// `under`: a held blur and a frame only programs asked for, drawing where no glass reads, show
-    /// the pictures as they stand.
+    /// `under`: what the frame's asks changed beneath glass. A held blur, and a program drawing
+    /// where no glass reads, show the pictures as they stand.
     pub fn update_screen_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -1151,7 +1119,6 @@ impl GlassCtx {
             b.hidden &= !uncovers;
         }
         if uncovers {
-            // Glass that shows again shows its blur as it is now.
             let mut pass = self.pass.get();
             pass.hold = Hold::No;
             self.pass.set(pass);
@@ -1205,8 +1172,7 @@ impl GlassCtx {
         self.update_backdrop(renderer, scene, output, clear, wanted);
     }
 
-    /// Whether an update of the output named `name` (its backdrop `b`) is owed a blur: a held
-    /// frame left a change unblurred where glass reads, or a catch-up waits for it.
+    /// A held frame left a change where glass reads, or a catch-up waits for it.
     fn owes_blur(&self, name: &str, b: &OutputBackdrop) -> bool {
         b.skipped
             || b.owed
@@ -1219,8 +1185,7 @@ impl GlassCtx {
                 .any(|g| g.is_stale())
     }
 
-    /// Whether each glass shown on `output` reads, where it is now, only what the last update of
-    /// its backdrop (`b`, the output's, or its own) drew: none moved past it or is new.
+    /// False when glass moved past what the last update drew, or is new.
     fn reads_drawn(&self, scene: &DeskScene, output: &Output, b: &OutputBackdrop) -> bool {
         let beneath = self.beneath.borrow();
         (self.reads_now(scene, output, &beneath).iter()).all(|(own, reads)| {
@@ -1231,7 +1196,6 @@ impl GlassCtx {
         })
     }
 
-    /// Whether `b`, the backdrop of `output`, holds all that the glass drawing from it reads now.
     fn holds_reads(&self, scene: &DeskScene, output: &Output, b: &OutputBackdrop) -> bool {
         b.area.size == self.pass.get().output
             || (self.reads_now(scene, output, &self.beneath.borrow()).iter()).all(|(own, reads)| {
@@ -1239,9 +1203,8 @@ impl GlassCtx {
             })
     }
 
-    /// As `update_screen_backdrop`, for a frame that copies `output` (a capture, a mirror): what
-    /// the screen's glass owes its own window's program (`owes`) stays owed, as the screen
-    /// showed none of it.
+    /// For a frame that copies `output` (a capture, a mirror): what the screen's glass owes stays
+    /// owed, as the screen showed none of it.
     pub fn update_copy_backdrop(
         &self,
         renderer: &mut GlesRenderer,
@@ -1258,8 +1221,7 @@ impl GlassCtx {
         }
     }
 
-    /// Have the frame begun for the output named `name` draw its glass from `b`'s picture and the
-    /// private ones its glass drew from, as they stand.
+    /// As they stand.
     fn show_pictures(&self, name: &str, b: &OutputBackdrop) {
         self.drop_idle(name);
         *self.source.borrow_mut() = b.picture.source();
@@ -1275,9 +1237,8 @@ impl GlassCtx {
         }
     }
 
-    /// Whether the screen frame begun for `output` trails ([`trails`]): only while the dragged
-    /// window shows on it (`dragged`) or did at its last frame, so other outputs draw changes once.
-    /// Call once per screen frame: it records `dragged` for the next one.
+    /// Only while the dragged window shows on `output` or did at its last frame, so other outputs
+    /// draw changes once. Call once per screen frame: it records `dragged` for the next.
     pub fn trails_on(&self, output: &Output, dragged: bool) -> bool {
         let pass = self.pass.get();
         let mut backdrops = self.backdrops.borrow_mut();
@@ -1288,10 +1249,9 @@ impl GlassCtx {
         trails(pass.quality, pass.hold) && (dragged || was)
     }
 
-    /// Have the frame begun for `output` draw its glass from the pictures as they stand
-    /// ([`GlassCtx::trails_on`]); false when they were made for another size, scale or `[glass]`
-    /// settings, when its glass is all hidden, or when glass now reads past what the last update
-    /// drew (a window moved further than the lead, glass that is new).
+    /// Draws the frame's glass from the pictures as they stand. False when they do not fit: another
+    /// size, scale or `[glass]` settings, all glass hidden, or glass that reads past the last
+    /// update.
     pub fn show_last(&self, scene: &DeskScene, output: &Output) -> bool {
         let name = output.name();
         let pass = self.pass.get();
@@ -1313,8 +1273,8 @@ impl GlassCtx {
         fits
     }
 
-    /// After a `show_last` frame: update the pictures for the next one. True when a change lies
-    /// where glass reads now, so a frame should show it.
+    /// After a `show_last` frame: true when a change lies where glass reads now, so a frame should
+    /// show it.
     pub fn update_late(
         &self,
         renderer: &mut GlesRenderer,
@@ -1334,7 +1294,7 @@ impl GlassCtx {
         self.reads_changed(scene, output, &before)
     }
 
-    /// The pictures the frame being built draws from and how far each had changed.
+    /// Of the pictures the frame draws from.
     fn shown_versions(&self) -> HashMap<u64, CommitCounter> {
         let source = self.source.borrow();
         let own = self.own.borrow();
@@ -1343,10 +1303,9 @@ impl GlassCtx {
             .collect()
     }
 
-    /// Whether glass shown on `output` reads, where it is now, a change to its picture since
-    /// `before`; a picture `before` lacks, or a backdrop that failed to draw, counts as changed.
-    /// The retry frame then draws fresh: `show_last` needs a drawn backdrop, so a lasting GL
-    /// error asks no frame after it.
+    /// A picture `before` lacks, or a backdrop that failed to draw, counts as changed. The retry
+    /// then draws fresh, since `show_last` needs a drawn backdrop, so a lasting GL error asks no
+    /// frame after it.
     fn reads_changed(
         &self,
         scene: &DeskScene,
@@ -1376,8 +1335,8 @@ impl GlassCtx {
         })
     }
 
-    /// What each glass drawn on `output` reads where it is now, the lead aside, with the private
-    /// backdrop it draws from (`beneath`'s key); None draws from the output's.
+    /// The lead aside; with the key of the private backdrop each glass draws from, None for the
+    /// output's.
     fn reads_now(
         &self,
         scene: &DeskScene,
@@ -1405,8 +1364,8 @@ impl GlassCtx {
             .collect()
     }
 
-    /// Note whether the screen frame drawing `elements` shows any of the output's glass. True when
-    /// glass shows again after frames that hid it all; the caller then rebuilds the elements.
+    /// Call with the elements a screen frame draws. True when glass shows again after frames that
+    /// hid it all: rebuild the elements.
     pub fn settle<E: Element>(&self, output: &Output, elements: &[E], scale: Scale<f64>) -> bool {
         let mut backdrops = self.backdrops.borrow_mut();
         let Some(b) = backdrops.get_mut(&output.name()) else {
@@ -1443,8 +1402,7 @@ impl GlassCtx {
                 .any(|g| g.is_stale())
     }
 
-    /// What a capture of `output` keeps of the last blur: what its screen's last frame held,
-    /// still waiting for the next blur, it holds too.
+    /// A capture also holds what the screen's last frame held.
     pub fn capture_hold(&self, output: &Output) -> Hold {
         let held = (self.backdrops.borrow().get(&output.name())).is_some_and(|b| b.skipped);
         match held {
@@ -1453,12 +1411,12 @@ impl GlassCtx {
         }
     }
 
-    /// Whether a held frame left `output`'s glass behind its own window's program.
+    /// Whether a held frame left a window's own glass behind its program.
     pub fn owes(&self, output: &Output) -> bool {
         (self.backdrops.borrow().get(&output.name())).is_some_and(|b| !b.hidden && b.owed)
     }
 
-    /// As `owes`, settling the debt: the caller asks the frame that blurs.
+    /// The caller must ask the frame that blurs.
     pub fn take_owed(&self, output: &Output) -> bool {
         let owes = self.owes(output);
         if let Some(b) = self.backdrops.borrow_mut().get_mut(&output.name()) {
@@ -1497,8 +1455,7 @@ impl GlassCtx {
     }
 }
 
-/// Whether any of the glass elements `made` shows among `elements`; one not among them (drawn into
-/// another picture) counts as shown.
+/// One of `made` not among `elements` (drawn into another picture) counts as shown.
 fn shows_glass<E: Element>(made: &[Id], elements: &[E], scale: Scale<f64>) -> bool {
     let mut opaque: Vec<Rectangle<i32, Physical>> = Vec::new();
     let mut found = 0;
@@ -1518,15 +1475,13 @@ fn shows_glass<E: Element>(made: &[Id], elements: &[E], scale: Scale<f64>) -> bo
     found < made.len()
 }
 
-/// The per-element caches of the framebuffer effects a stream of frames draws, as the damage
-/// tracker keeps them.
+/// The caches of a stream's framebuffer effects, by element.
 pub(crate) type Effects = HashMap<Id, UserDataMap>;
 
-/// `elements` (front to back) drawn where `damage` lies into the frame's draw binding, as the
-/// damage tracker draws them: hidden parts skipped, the clear under no opaque region. With
+/// Draws as the damage tracker does: hidden parts skipped, the clear under no opaque region. With
 /// `effects`, a framebuffer effect the damage reaches captures the frame beneath it first, and no
-/// opaque region hides anything, as what lies under one may be what the effect reads; the caller
-/// has grown `damage` to cover each such effect whole.
+/// opaque region hides anything, as an effect may read what lies under it; `damage` must cover each
+/// such effect whole.
 pub(crate) fn draw_damaged<E: RenderElement<GlesRenderer>>(
     frame: &mut GlesFrame<'_, '_>,
     elements: &[E],
@@ -1596,17 +1551,15 @@ pub(crate) fn draw_damaged<E: RenderElement<GlesRenderer>>(
 }
 
 impl OutputBackdrop {
-    /// The key of a backdrop holding `size` output pixels.
     fn key(size: Size<i32, Physical>, scale: f64) -> (Size<i32, Physical>, u64) {
         (size, scale.to_bits())
     }
 
-    /// Whether no glass has needed all it holds for a while ([`SPREAD_IDLE`]).
     fn settled(&self, now: Instant) -> bool {
         (self.spread).is_none_or(|t| now.saturating_duration_since(t) > SPREAD_IDLE)
     }
 
-    /// A backdrop holding `area` of the output, output pixels.
+    /// `area` in output pixels.
     fn new(
         renderer: &mut GlesRenderer,
         area: Rectangle<i32, Physical>,
@@ -1645,8 +1598,8 @@ impl OutputBackdrop {
     }
 }
 
-/// The disjoint texels a backdrop drawn only within `cuts` draws this update: `damage` there and
-/// what of `cuts` it did not keep (all of them when not `current`). Updates `kept` to match.
+/// The disjoint texels to draw: `damage` within `cuts`, and what of `cuts` was not kept (all of
+/// them when not `current`). Updates `kept`.
 fn keep_within(
     kept: &mut Vec<Rectangle<i32, Physical>>,
     cuts: &[Rectangle<i32, Physical>],
@@ -1678,10 +1631,9 @@ fn keep_within(
 struct Reads {
     needed: Vec<Rectangle<i32, Physical>>,
     reach: Vec<Rectangle<i32, Physical>>,
-    /// Each of `reach` grown by the blur's reach again: what a backdrop must hold for the glass,
-    /// a frame's ring and not its client's middle.
+    /// Each of `reach` grown by the blur's reach again: a frame's ring, not its client's middle.
     feeds: Vec<Rectangle<i32, Physical>>,
-    /// The bounds of `feeds`; None for glass off the output.
+    /// Their bounds; None for glass off the output.
     feed: Option<Rectangle<i32, Physical>>,
 }
 
@@ -1734,8 +1686,7 @@ impl Reads {
     }
 }
 
-/// How far past what glass reads a pass of `quality` keeps its backdrop and picture
-/// ([`Pass::lead`]), physical pixels.
+/// [`Pass::lead`], physical pixels.
 fn lead(quality: Quality, scale: f64) -> i32 {
     match quality {
         Quality::Coarse => (f64::from(LATE_LEAD) * scale).ceil() as i32,
@@ -1743,8 +1694,7 @@ fn lead(quality: Quality, scale: f64) -> i32 {
     }
 }
 
-/// What a private backdrop of `pane`'s glass holds, given what it reads in `pass` (`reads`): its
-/// feed at both qualities with `fast_drag`, so a drag's start and end keep the backdrop's size and
+/// Both qualities' feed with `fast_drag`, so a drag's start and end keep the backdrop's size and
 /// textures.
 fn held_feed(
     pane: &Pane,
@@ -1770,9 +1720,8 @@ fn held_feed(
     feeds.into_iter().flatten().reduce(|a, b| a.merge(b))
 }
 
-/// What the output's backdrop keeps for `pane`'s glass, so that it holds still through what does not
-/// move the glass far: its feed at both qualities (a drag on another output is coarse here too), and
-/// for glass partly off the output (a hidden bar) also once it has slid in.
+/// The feed at both qualities (a drag on another output is coarse here too), and for glass partly
+/// off the output (a hidden bar) also once it has slid in, so the backdrop keeps its size.
 fn room(
     pane: &Pane,
     at: Point<f64, Physical>,
@@ -1791,8 +1740,8 @@ fn room(
         .reduce(|a, b| a.merge(b))
 }
 
-/// The coarsest texel, output pixels, of glass drawn with `s` at `scale` at either quality: a
-/// private backdrop's origin on it lies on the blur's texel grid at both.
+/// The coarsest texel at either quality, output pixels: a private backdrop's origin on it lies on
+/// the blur's texel grid at both.
 fn held_texel(s: &Settings, scale: f64) -> i32 {
     let at = |q| reprisefx::blur::texel(s.blur, s.material, q, scale);
     match s.fast_drag {
@@ -1801,10 +1750,9 @@ fn held_texel(s: &Settings, scale: f64) -> i32 {
     }
 }
 
-/// What `pane` reads beneath it at `scale`, pane-local and logical: each shape's part outside the
-/// holes grown by what its picture's texels read (one texel, then the blur's reach) at either
-/// quality, the lens's reach, the lookups' move out from the first hole and the pass's lead, a pixel
-/// more for rounding.
+/// Pane-local and logical: each shape outside the holes, grown by the blur's reach at either
+/// quality, the lens's, the lookups' move out from the first hole, the lead, and a pixel for
+/// rounding.
 fn reads_beneath(pane: &Pane, pass: &Pass, scale: f64) -> Vec<Rectangle<i32, Logical>> {
     let s = &pass.settings;
     let blur = [Quality::Full, Quality::Coarse]
@@ -1851,8 +1799,7 @@ fn layout(
     Rectangle::new(origin + Point::from((x0, y0)), (x1 - x0, y1 - y0).into())
 }
 
-/// The layer entry `node` belongs to: its ancestor right under a layer tree; None for a node under
-/// no layer.
+/// The ancestor of `node` right under a layer tree.
 pub fn anchor(scene: &DeskScene, node: NodeId) -> Option<NodeId> {
     let root = scene.root();
     let mut id = node;
@@ -1869,18 +1816,15 @@ pub fn wanted(config: &Config) -> bool {
     config.theme.glass().is_some() && config.glass.see_through()
 }
 
-/// Logical pixels a window may move between frames under trailing glass before the glass reads
-/// past what the last update drew (`Pass::lead`).
+/// Logical pixels a window may move between frames before trailing glass reads past the last update
+/// ([`Pass::lead`]).
 pub const LATE_LEAD: i32 = 64;
 
-/// The drag and hold half of whether a screen frame trails, which [`GlassCtx::trails_on`] applies
-/// per output: during a `fast_drag` drag, unless `blur_rate` holds the blur.
+/// Without the per-output half ([`GlassCtx::trails_on`]).
 fn trails(quality: Quality, hold: Hold) -> bool {
     quality == Quality::Coarse && hold == Hold::No
 }
 
-/// Whether the window or dialog a drag moves or sizes (its scene tree, `dragged`) shows on
-/// `output` ([`GlassCtx::trails_on`]).
 pub fn drag_shows_on(scene: &DeskScene, dragged: Option<TreeId>, output: &Output) -> bool {
     dragged.is_some_and(|t| scene.outputs_of(t).contains(output))
 }
@@ -1893,7 +1837,7 @@ pub fn quality(interaction: &Interaction, settings: &Settings) -> Quality {
     reprisefx::blur::quality(dragging, settings.fast_drag)
 }
 
-/// The scene tree of the window or dialog a drag that [`quality`] counts moves or sizes.
+/// Of a drag that [`quality`] counts.
 pub fn dragged_tree(state: &State) -> Option<TreeId> {
     match state.interaction {
         Interaction::Move { window, .. } | Interaction::Resize { window, .. } => {
@@ -1904,8 +1848,7 @@ pub fn dragged_tree(state: &State) -> Option<TreeId> {
     }
 }
 
-/// The outputs whose glass a change of blur quality redraws: those at a scale where the coarse
-/// blur differs from the full one.
+/// Those at a scale where the coarse blur differs from the full one.
 pub fn requality_outputs(scene: &DeskScene, settings: &Settings) -> Vec<Output> {
     let differs = |o: &&Output| {
         let scale = o.current_scale().fractional_scale();
@@ -1922,8 +1865,8 @@ pub fn leave_out(scene: &mut DeskScene, node: impl Into<NodeId>) {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaneShape {
     pub rect: Rect,
-    /// The style's corner table: entry `i` is how many pixels row `i` from the top or bottom loses
-    /// on each side; empty for square corners.
+    /// Entry `i` is how many pixels row `i` from the top or bottom loses on each side; empty for
+    /// square corners.
     pub corner: &'static [i32],
     pub square_bottom: bool,
     pub square_top: bool,
@@ -1933,7 +1876,7 @@ pub struct PaneShape {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pane {
-    /// The glass. Shapes must not overlap: each draws on its own.
+    /// They must not overlap: each draws on its own.
     pub shapes: Vec<PaneShape>,
     pub holes: Vec<Rect>,
 }
@@ -2001,7 +1944,7 @@ pub fn flyout_glass(config: &Config, size: (i32, i32)) -> Option<Pane> {
     ))
 }
 
-/// Show a flyout canvas with its shadow in `buffer`; only the `size` panel takes the pointer.
+/// With its shadow; only the `size` panel takes the pointer.
 pub fn place_flyout(
     scene: &mut DeskScene,
     buffer: reprisescene::BufferId,
@@ -2016,9 +1959,8 @@ pub fn place_flyout(
     );
 }
 
-/// `pane`'s shapes as drawn at `scale`, with corner radii (tl, tr, br, bl): whole and rounded under
-/// Molten or above scale 1, else cut into the table's rows. A corner on a square side stays square
-/// in both.
+/// With corner radii (tl, tr, br, bl): whole and rounded under Molten or above scale 1, else cut
+/// into the table's rows.
 pub(crate) fn drawn_shapes(pane: &Pane, material: Material, scale: f64) -> Vec<(Rect, [f32; 4])> {
     let fine = reprisekit::raster::draw_scale(scale) > 1;
     if material == Material::Molten || fine {
@@ -2028,7 +1970,7 @@ pub(crate) fn drawn_shapes(pane: &Pane, material: Material, scale: f64) -> Vec<(
         .iter()
         .flat_map(|s| {
             let r = s.rect;
-            // Square at one end: the half of a shape twice as long that lies away from that end.
+            // Square at one end: half of a shape twice as long.
             let span = |lo: bool, hi: bool, len: i32| match (lo, hi) {
                 (false, false) => Some((len, 0)),
                 (true, false) => Some((2 * len, len)),
@@ -2055,7 +1997,7 @@ pub(crate) fn drawn_shapes(pane: &Pane, material: Material, scale: f64) -> Vec<(
         .collect()
 }
 
-/// `pane`'s shapes whole, with corner radii (tl, tr, br, bl) from their tables.
+/// With corner radii (tl, tr, br, bl).
 fn round_shapes(pane: &Pane) -> Vec<(Rect, [f32; 4])> {
     pane.shapes
         .iter()
@@ -2068,8 +2010,7 @@ fn round_shapes(pane: &Pane) -> Vec<(Rect, [f32; 4])> {
         .collect()
 }
 
-/// `r` in physical pixels with each edge rounded on its own, so neighbouring rects meet without a
-/// gap.
+/// Physical pixels, each edge rounded on its own, so neighbouring rects meet without a gap.
 pub fn physical(
     r: Rect,
     location: Point<f64, Physical>,
@@ -2086,7 +2027,7 @@ pub fn physical(
 
 pub struct Backdrop {
     glass: Rc<Glass>,
-    /// The node, the tree it is in and its pane, which a new pane updates in place.
+    /// A new pane updates the one in the node in place.
     node: Option<(CustomId, TreeId, Rc<RefCell<Pane>>)>,
     pane: Option<Pane>,
     surface: Rc<Cell<Surface>>,
@@ -2104,8 +2045,7 @@ impl Backdrop {
         }
     }
 
-    /// Whose chrome lies over the glass, for the lift of its backdrop: a focused or unfocused
-    /// frame, or the taskbar. Focused until set; takes effect with the next frame drawn.
+    /// Whose chrome lies over the glass; focused until set. Takes effect with the next frame drawn.
     pub fn set_surface(&self, surface: Surface) {
         self.surface.set(surface);
     }
@@ -2136,12 +2076,12 @@ impl Backdrop {
         if let Some((node, _, _)) = self.node.take() {
             scene.destroy(node);
         }
-        // Only shown glass is listed: a hidden one kept stale would ask for frames forever.
+        // Kept stale, a hidden one would ask for frames forever.
         ctx.glasses
             .borrow_mut()
             .retain(|g| !std::ptr::eq(g.as_ptr(), Rc::as_ptr(&self.glass)));
         if let Some(p) = &pane {
-            // A glass kept from an earlier node blurs its first frame afresh rather than holding.
+            // So a kept glass blurs its first frame afresh.
             self.glass.refresh();
             ctx.glasses.borrow_mut().push(Rc::downgrade(&self.glass));
             let shared = Rc::new(RefCell::new(p.clone()));
@@ -2170,8 +2110,8 @@ impl Backdrop {
 struct GlassNode {
     ctx: Rc<GlassCtx>,
     glass: Rc<Glass>,
-    /// The glass drawn into the backdrops of glass above it: its own handle, so its damage and its
-    /// downscaled key stay apart from the screen's.
+    /// For the backdrops of glass above: apart, so its damage and downscaled key are not the
+    /// screen's.
     beneath: Glass,
     pane: Rc<RefCell<Pane>>,
     surface: Rc<Cell<Surface>>,
@@ -2215,10 +2155,10 @@ impl CustomNode<GlesRenderer> for GlassNode {
         let own = own.iter().find(|(g, _)| Rc::ptr_eq(g, &self.glass));
         let shared = self.ctx.source.borrow();
         let source = own.map(|(_, s)| s).or(shared.as_ref());
-        // In a backdrop beneath other glass the shapes are laid out on the output and drawn whole:
-        // stepped corner rows would be half a pixel tall.
+        // Beneath other glass the shapes are drawn whole: stepped corner rows would be half a pixel
+        // tall.
         let beneath = self.ctx.drawing_beneath.get();
-        // Its picture is not kept, and the glass this backdrop is for reads none of it.
+        // The glass this backdrop is for reads none of it.
         if beneath.is_some() && self.ctx.unseen_glass(Rc::as_ptr(&self.glass)) {
             return Vec::new();
         }

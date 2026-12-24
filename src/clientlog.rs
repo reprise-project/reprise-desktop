@@ -10,8 +10,7 @@ use smithay::reexports::wayland_server::backend::DisconnectReason;
 
 use crate::sandbox::ClientSandbox;
 
-/// A second handle on a client's socket, kept until the client disconnects
-/// so the line can say which end closed it.
+/// A second handle on a client's socket, so the line can say which end closed it.
 #[derive(Debug, Default)]
 pub struct ClientPeer(Mutex<Option<OwnedFd>>);
 
@@ -25,13 +24,11 @@ impl ClientPeer {
     }
 }
 
-/// The socket as the client left it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SocketEnd {
-    /// The client closed its end.
     pub hung_up: bool,
-    /// Bytes written to the client that it has not read, in kernel
-    /// accounting (`SIOCOUTQ`), against the socket's send buffer.
+    /// What the client has not read, in the kernel's accounting (`SIOCOUTQ`), against the send
+    /// buffer.
     pub queued: usize,
     pub send_buffer: usize,
 }
@@ -56,8 +53,7 @@ pub fn socket_end(fd: BorrowedFd) -> SocketEnd {
     }
 }
 
-/// The level and text of the line for a client that `reason` ended. A close
-/// while the client still held its end (a full send queue) is a warning.
+/// A close while the client still held its end (a full send queue) is a warning.
 pub fn line(
     sandbox: &ClientSandbox,
     comm: Option<&str>,
@@ -104,7 +100,6 @@ pub fn line(
     }
 }
 
-/// Logs the end of a client's connection; `peer` is its [`ClientPeer`].
 pub fn disconnected(sandbox: &ClientSandbox, peer: &ClientPeer, reason: &DisconnectReason) {
     let peer = peer.take();
     let end = peer.as_ref().map(|fd| socket_end(fd.as_fd()));

@@ -1,6 +1,5 @@
-//! Program results in the search boxes: the providers a search asks, each headed and drawn as its
-//! program's entry, asked together on a thread of their own so a slow one holds back no other
-//! section, and a picked result opened in its program off the loop.
+//! Programs' search providers behind the search boxes: asked together on a thread of their own, so
+//! a slow one holds back no other section.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,18 +15,18 @@ use super::Found;
 use crate::compositor::State;
 use crate::fsjobs::OnLoop;
 
-/// How long one provider has for its whole answer, both calls together.
+/// For one provider's whole answer, both calls together.
 const ANSWER_WITHIN: Duration = Duration::from_secs(3);
-/// The icon a result shows when neither it nor its program names one that draws.
+/// Shown when neither the result nor its program names an icon that draws.
 const PROGRAM_ICON: &str = "application-x-executable";
 
-/// GNOME Software's entry: its results are programs to install, and a result's id is AppStream's
+/// Its results are programs to install; a result's id is AppStream's
 /// `scope/bundle/origin/component/branch`.
 const SOFTWARE: &str = "org.gnome.Software.desktop";
-/// How many results per shown row GNOME Software is asked for, as installed ones are left out.
+/// Results asked per shown row, as installed ones are left out.
 const SOFTWARE_SPARE: usize = 3;
 
-/// How the program of GNOME Software's result `id` would be installed, and its component.
+/// The bundle kind and the component of a [`SOFTWARE`] result's id.
 fn offered(id: &str) -> Option<(&str, String)> {
     let mut parts = id.splitn(5, '/');
     let bundle = parts.nth(1)?;
@@ -48,8 +47,8 @@ fn origin_of(bundle: &str) -> Option<Origin> {
     }
 }
 
-/// What tells which offered programs are installed: how each was, its id's stem and, where a store
-/// has other ids than the desktop files (Snap, packages), its folded name.
+/// Per installed program: its origin, its id's stem and, where a store has other ids than the
+/// desktop files (Snap, packages), its folded name.
 #[derive(Default)]
 pub struct Installed(Vec<(Option<Origin>, String, Option<String>)>);
 
@@ -79,8 +78,8 @@ impl Installed {
             .any(|(o, stem, n)| *o == origin && (*stem == component || n.as_ref() == Some(&name)))
     }
 
-    /// The first `rows` of GNOME Software's `found` that are not installed, each name tagged with
-    /// how it would be. Results of one name stand together in one order, whichever came first.
+    /// The first `rows` of [`SOFTWARE`]'s `found` that are not installed. Results of one name stand
+    /// together in one order, whichever came first.
     fn offer(&self, found: Vec<Meta>, rows: usize) -> Vec<Meta> {
         let left: Vec<Meta> = found.into_iter().filter(|m| !self.has(m)).collect();
         let names: Vec<String> = left.iter().map(|m| fold(&m.name)).collect();
@@ -104,13 +103,12 @@ impl Installed {
     }
 }
 
-/// A provider as its section shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provider {
     pub addr: Address,
-    /// Its program's name, the section's heading.
+    /// The section's heading.
     pub name: String,
-    /// Its program's icon, for a result that names none.
+    /// For a result that names none.
     pub icon: Option<String>,
     pub app: reprisefs::apps::DesktopId,
 }
@@ -120,7 +118,7 @@ impl Provider {
         self.app.as_str() == SOFTWARE
     }
 
-    /// Result `m`'s icon at `px`: its own, else its program's.
+    /// The result's own icon, else its program's.
     pub(crate) fn result_icon(
         &self,
         m: &Meta,
@@ -135,9 +133,8 @@ impl Provider {
     }
 }
 
-/// The providers a search asks, in order ([`reprisefs::searchproviders::arrange`]): those on whose
-/// program has a shown entry in `apps`, less those that start the file indexer unless `contents`
-/// is on.
+/// In [`reprisefs::searchproviders::arrange`]'s order; those that start the file indexer only with
+/// `contents` on.
 pub fn enabled(
     found: &[reprisefs::searchproviders::Provider],
     apps: &[AppEntry],
@@ -170,8 +167,7 @@ pub fn enabled(
         .collect()
 }
 
-/// What a GIcon's string form names: a themed icon's names, or a file icon's path. Any other kind
-/// names nothing.
+/// A themed icon's names or a file icon's path; empty for any other kind.
 pub fn gicon_names(gicon: &str) -> Vec<String> {
     let gicon = gicon.trim();
     if let Some(names) = gicon.strip_prefix(". GThemedIcon ") {
@@ -188,11 +184,8 @@ pub fn gicon_names(gicon: &str) -> Vec<String> {
     }
 }
 
-/// Asks every `(section, provider, rows)` of `asked` for `query` at once, on a thread of its own.
-/// GNOME Software's rows leave out what is `installed`.
-/// Each answer goes to the loop through `sender` as `land(section, found)` the moment it comes; a
-/// provider that fails or takes past [`ANSWER_WITHIN`] lands no rows. Dropping the returned
-/// sender stops the asking; None when no thread started.
+/// Asks every `(section, provider, rows)` on a thread of its own; each answer lands as it comes,
+/// empty when it fails or is late. Dropping the returned sender stops the asking.
 pub fn ask<L>(
     asked: Vec<(usize, Arc<Provider>, usize)>,
     query: &str,
@@ -238,7 +231,6 @@ where
     }
 }
 
-/// `p`'s rows for `terms`, none when it fails or is late.
 async fn answer(
     conn: &zbus::Connection,
     p: &Provider,
@@ -269,7 +261,6 @@ async fn answer(
     }
 }
 
-/// What a picked program row opens.
 pub enum Open {
     Result(Meta),
     /// The program's own search.
@@ -277,10 +268,8 @@ pub enum Open {
 }
 
 impl State {
-    /// Opens `what` of provider `p` for `query`, off the loop. The user just picked it, so its
-    /// program may raise a window it has ([`crate::activation::Raises`]) and the provider's
-    /// process may give its next new window focus until the user turns, a running one and one the
-    /// call starts alike ([`crate::mapfocus::grant`]).
+    /// Off the loop. The user just picked it, so its program may raise a window, and the provider's
+    /// process may give its next one focus until the user turns.
     pub fn open_provider(&mut self, p: &Provider, what: Open, query: &str) {
         let stamp = self.picked_provider(p, &what);
         let (addr, terms) = (p.addr.clone(), bus::terms(query));
@@ -324,9 +313,8 @@ impl State {
         }
     }
 
-    /// The loop's part of [`State::open_provider`]: the raise grant, until the provider's owner is
-    /// known ([`State::raise_heard`]) one that follows the turns, and a result with clipboard text
-    /// puts it on the clipboard, which its program leaves to the search that shows it.
+    /// The loop's part of [`State::open_provider`]. The search that shows a result puts its
+    /// clipboard text on the clipboard, not its program.
     fn picked_provider(&mut self, p: &Provider, what: &Open) -> crate::activation::Stamp {
         let stamp = self.grant_raise(Some(p.app.clone()), None);
         if let Open::Result(m) = what
@@ -346,7 +334,7 @@ impl State {
     }
 }
 
-/// The process owning `addr`'s name, None when no one owns it.
+/// None when no one owns the name.
 async fn owner_pid(conn: &zbus::Connection, addr: &Address) -> zbus::Result<Option<i32>> {
     let dbus = zbus::fdo::DBusProxy::new(conn).await?;
     let name = zbus::names::BusName::try_from(addr.bus_name.as_str())?;
@@ -615,10 +603,8 @@ mod tests {
         );
     }
 
-    /// Picks a result of `chars()` while another program's window holds the keyboard, the bus
-    /// naming `owner` as the provider's process (None: the lookup failed); clicks into that
-    /// window when `turn`; then `c` opens a window, asking with a token of its own to raise it.
-    /// Whether it took the keyboard.
+    /// Picks a result behind another program's window; `owner` None is a failed lookup, `turn`
+    /// clicks into that window first. True when a window `c` then opens took the keyboard.
     fn opens_in_front(
         mut h: crate::harness::Harness,
         mut c: crate::harness::TestClient,

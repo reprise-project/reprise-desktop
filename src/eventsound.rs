@@ -1,5 +1,4 @@
-//! Desktop event sounds (`[sounds] events`): the shell's moments play their sound theme ids through
-//! `repriseaudio::sounds::play_event`, which keeps a burst of one event to one sound.
+//! Desktop event sounds (`[sounds] events`); `play_event` keeps a burst of one event to one sound.
 
 use repriseaudio::sounds::Event;
 use smithay::{
@@ -13,7 +12,6 @@ use smithay::{
 use crate::compositor::State;
 
 impl State {
-    /// Play `event`'s sound unless `[sounds] events` is off or this seat is away.
     pub fn event_sound(&mut self, event: Event) {
         if !self.config.sounds.events {
             return;
@@ -28,8 +26,7 @@ impl State {
     }
 }
 
-/// Watch udev for USB devices plugged in and out. Only changes sound: the devices there at start
-/// add nothing.
+/// Only for the plug sounds: the devices there at start add nothing.
 pub fn watch_usb(state: &mut State) {
     let monitor = MonitorBuilder::new()
         .and_then(|m| m.match_subsystem_devtype("usb", "usb_device"))

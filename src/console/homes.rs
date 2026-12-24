@@ -10,7 +10,7 @@ use crate::virtualout::{is_remote, remote_outputs};
 use crate::window::way::{RESTORES, Taken, Way};
 use crate::window::{Window, WindowId, keep_inside};
 
-/// A rect as fractions of an area.
+/// As fractions of an area.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RelRect {
     x: f64,
@@ -41,11 +41,11 @@ impl RelRect {
     }
 }
 
-/// How a window fills its place. A window takes its home's frame back only in the same fit.
+/// A window takes its home's frame back only in the same fit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
     Normal,
-    /// In a zone outside any snap group.
+    /// Outside any snap group.
     Snapped,
     /// Its snap group sets its zone.
     Grouped,
@@ -56,11 +56,11 @@ pub enum Fit {
 /// Where a window was on the computer's own outputs as lock mode began.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Home {
-    /// The monitor id (`outputlayouts::monitor_ids`) of the output under its frame's centre.
+    /// Of the output under its frame's centre (`outputlayouts::monitor_ids`).
     pub monitor: String,
-    /// That output's connector, for when the id changed (a twin monitor came or went).
+    /// For when the id changed (a twin monitor came or went).
     pub connector: String,
-    /// Its frame, as fractions of that output's work area; so are the other rects.
+    /// As fractions of that output's work area, like the other rects.
     pub rel: RelRect,
     pub fit: Fit,
     pub saved_rel: Option<RelRect>,
@@ -69,8 +69,8 @@ pub struct Home {
     pub snapped_rel: Option<RelRect>,
 }
 
-/// Lock mode placed the Remote outputs: each window keeps its home and takes its relative place on
-/// the client screen it left last, else its paired one ([`console_outputs`]), else the primary.
+/// The Remote outputs are placed: each window takes its relative place on the client screen it left
+/// last, else its paired one ([`console_outputs`]), else the primary.
 pub fn send_all(state: &mut State) {
     if !crate::console::remote_side(state) {
         return;
@@ -110,8 +110,8 @@ pub fn send_all(state: &mut State) {
     }
 }
 
-/// A normal window's unanswered size ask, which its home keeps ([`home_of`]), goes: the window
-/// reaches the client screen at the size it has, and the end's ask for its home size is new.
+/// Drops a normal window's unanswered size ask, which its home keeps: the window reaches the client
+/// screen at the size it has, and the end's ask for its home size is new.
 fn withdraw_ask(state: &mut State, w: WindowId) {
     let Some(win) = state.win(w) else {
         return;
@@ -122,15 +122,15 @@ fn withdraw_ask(state: &mut State, w: WindowId) {
     }
 }
 
-/// A window lock mode brought back: its Remote output's work area and its [`Home`].
+/// A window waiting for an output, with its Remote output's work area.
 pub struct Held {
     w: WindowId,
     from: Rect,
     home: Option<Home>,
 }
 
-/// Lock mode ends, before the Remote outputs go: each window goes home, else to the console
-/// primary at its relative place ([`land`]), else waits in `console.held`; the caller lays out.
+/// Runs before the Remote outputs go: each window goes home, else to the console primary at its
+/// relative place, else waits in `console.held`. The caller lays out.
 pub fn bring_back(state: &mut State) {
     let remotes = remote_outputs(state);
     let mut left = Vec::new();
@@ -153,8 +153,8 @@ pub fn bring_back(state: &mut State) {
     land(state, console_outputs(state));
 }
 
-/// At a turn's end with no scan or enable due: waiting windows go to the console outputs and are
-/// laid out. Only an active session takes the standby; an inactive one waits for a monitor.
+/// Runs at a turn's end with no scan or enable due. Only an active session takes the standby; an
+/// inactive one waits for a monitor.
 pub fn land_held(state: &mut State) {
     if state.console.held.is_empty()
         || crate::console::remote_side(state)
@@ -171,13 +171,13 @@ pub fn land_held(state: &mut State) {
     state.update_layout();
 }
 
-/// Whether `w` waits for an output; the layout leaves it where lock mode left it.
+/// The layout leaves a held window where lock mode left it.
 pub fn is_held(state: &State, w: WindowId) -> bool {
     state.console.held.iter().any(|h| h.w == w)
 }
 
-/// Each window in `console.held` goes home on `outs`, else to `outs[0]` at its relative place; a
-/// snap group follows its first homed member. With no `outs` they keep waiting.
+/// Each held window goes home on `outs`, else to `outs[0]` at its relative place; a snap group
+/// follows its first homed member.
 fn land(state: &mut State, outs: Vec<Output>) {
     if outs.is_empty() {
         return;
@@ -201,12 +201,12 @@ fn land(state: &mut State, outs: Vec<Output>) {
     }
 }
 
-/// An output and its layout box.
+/// With its layout box.
 type Placed = (Output, Rect);
 
-/// The Remote outputs went from `before` to `after` and `console.gone` left: a window keeps its
-/// relative place in the work area ([`carried`]), or goes to the remote primary when its output
-/// left; a group refits its zones; each restore rect goes with the output under its centre.
+/// The Remote outputs went from `before` to `after`: a window keeps its relative place in the work
+/// area ([`carried`]), or goes to the remote primary when its output left. Each restore rect goes
+/// with the output under its centre.
 pub fn refit_remote(state: &mut State, before: &[Placed], after: &[Placed]) {
     let gone = std::mem::take(&mut state.console.gone);
     let primary = (state.first_output()).map(|o| (o.clone(), state.layout_box(Some(&o))));
@@ -306,8 +306,8 @@ fn way_on<'a>(win: &'a mut Window, on: &str) -> Option<&'a mut Way> {
         .filter(|k| k.put.is_none_or(|(p, _)| (p.x, p.y) == (frame.x, frame.y)))
 }
 
-/// Carries `w`'s restore rect `i` ([`Window::restore_ways`]) from Remote output `on` at box `old`
-/// to `to` at `new`, and on the same output its way, as [`carry_way`] does for the frame.
+/// [`carry_way`] for restore rect `i` ([`Window::restore_ways`]): from Remote output `on` at `old`
+/// to `to` at `new`, its way only on the same output.
 fn carry_restore(state: &mut State, w: WindowId, i: usize, (on, old): Placed, (to, new): Placed) {
     let Some(was) = state.win(w).and_then(|win| win.restore(i)) else {
         return;
@@ -331,8 +331,7 @@ fn carry_restore(state: &mut State, w: WindowId, i: usize, (on, old): Placed, (t
     k.put = Some((r, area));
 }
 
-/// `win`'s way for restore rect `i`, when its home is Remote output `on` and the last pass left
-/// the rect at `was`.
+/// [`way_on`] for restore rect `i`, which the last pass left at `was`.
 fn restore_way_on<'a>(win: &'a mut Window, i: usize, on: &str, was: Rect) -> Option<&'a mut Way> {
     (win.restore_ways[i].as_mut())
         .filter(|k| k.home.as_ref().is_some_and(|s| s.connector == on))
@@ -364,8 +363,8 @@ fn carry_user_place(
     k.at = (x - new.x, y - new.y);
 }
 
-/// `r` at its [`relative_origin`] in `to`, inside `to`, and whether that pressed it against an
-/// edge or it no longer fits: then it keeps its place as a way.
+/// `r` at its [`relative_origin`] in `to`, inside `to`. True when an edge pressed it or it no
+/// longer fits: then it keeps its place as a way.
 fn pressed_carry(r: Rect, (from, to): (Rect, Rect)) -> (Rect, bool) {
     let at = relative_origin(r, from, to);
     let (x, y) = keep_inside(at, (r.width, r.height), to);
@@ -373,7 +372,7 @@ fn pressed_carry(r: Rect, (from, to): (Rect, Rect)) -> (Rect, bool) {
     (Rect::new(x, y, r.width, r.height), at != (x, y) || !fits)
 }
 
-/// The computer's own outputs in the layout: the console primary first, then left to right.
+/// The console primary first, then left to right.
 fn console_outputs(state: &State) -> Vec<Output> {
     let primary = state.console_primary();
     let mut outs: Vec<Output> = (state.scene.outputs().iter())
@@ -387,7 +386,7 @@ fn console_outputs(state: &State) -> Vec<Output> {
     outs
 }
 
-/// Every mapped window but X11 menus and tooltips, minimized and on other desktops too.
+/// All but X11 menus and tooltips, minimized and on other desktops too.
 fn movable(state: &State) -> Vec<WindowId> {
     (state.windows.iter())
         .filter(|w| w.mapped && !w.override_redirect)
@@ -446,16 +445,16 @@ fn home_of(
     })
 }
 
-/// `r` at its [`relative_origin`] in `to`, its size kept, inside `to`; where that place would
-/// push it past an edge of `to`, it keeps its gap to that edge from `from` ([`gaps_kept`]).
+/// `r` at its [`relative_origin`] in `to`, inside `to`, its size and the gaps of [`gaps_kept`]
+/// kept.
 fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
     let at = gaps_kept(r, relative_origin(r, from, to), from, to);
     let (x, y) = keep_inside(at, (r.width, r.height), to);
     Rect::new(x, y, r.width, r.height)
 }
 
-/// `at`, except on an axis where `r` placed there would stick out past an edge of `to` that it
-/// kept a gap to in `from`: there it keeps that gap.
+/// `at`, except on an axis where `r` would stick out past an edge of `to`: there it keeps the gap
+/// it had to that edge of `from`.
 fn gaps_kept(r: Rect, at: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
     let axis = |v: i32, len: i32, at: i32, (lo, end): (i32, i32), (to_lo, to_end): (i32, i32)| {
         if at + len > to_end && v + len < end {
@@ -484,14 +483,14 @@ fn gaps_kept(r: Rect, at: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
     )
 }
 
-/// `r`'s origin at the same relative place in `to` as in `from`, but for [`edges_kept`].
+/// The same relative place in `to` as in `from`, but for [`edges_kept`].
 fn relative_origin(r: Rect, from: Rect, to: Rect) -> (i32, i32) {
     let at = RelRect::of(r, from).at(to);
     edges_kept(r, (at.x, at.y), from, to)
 }
 
-/// `at`, a new origin for `r`, except on an axis where an edge of `r` lies on that edge of `from`:
-/// there it lies on that edge of `to`.
+/// `at`, except on an axis where an edge of `r` lies on that edge of `from`: there it lies on that
+/// edge of `to`.
 fn edges_kept(r: Rect, at: (i32, i32), from: Rect, to: Rect) -> (i32, i32) {
     let axis = |v: i32, len: i32, at: i32, (lo, end): (i32, i32), (to_lo, to_end): (i32, i32)| {
         if v == lo {
@@ -580,7 +579,7 @@ fn centre(state: &mut State, w: WindowId, b: Rect) {
     win.y = b.y + (b.height - f.height) / 2;
 }
 
-/// `w`'s frame to `r`, asking the client for `r`'s size when it differs.
+/// Asks the client for `r`'s size when it differs.
 fn put(state: &mut State, w: WindowId, r: Rect) {
     state.move_to(w, r.x, r.y);
     let Some(win) = state.win(w) else {

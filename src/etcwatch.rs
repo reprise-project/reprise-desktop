@@ -1,6 +1,5 @@
-//! Follows two files of `/etc`. Everything that shows the local time redraws as soon as `localtime`
-//! changes (timedated's `SetTimezone`, or the link replaced by hand), not at the clock's next
-//! minute. The user's full name is read again as soon as `passwd` changes.
+//! Redraws what shows the local time as soon as `/etc/localtime` changes, and rereads the user's
+//! full name when `/etc/passwd` does.
 
 use crate::compositor::State;
 use inotify::{EventMask, Inotify, WatchMask};
@@ -13,15 +12,14 @@ const DIR: &str = "/etc";
 const ZONE_LINK: &str = "localtime";
 const ACCOUNTS: &str = "passwd";
 
-/// What a read of the events found changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Changed {
     zone: bool,
     accounts: bool,
 }
 
-/// timedated renames a new link over the zone, `ln -sf` removes it and links again, and a `cp`
-/// over a plain file writes it in place. The account tools rename a new `passwd` over the old one.
+/// timedated renames a new link over the zone, `ln -sf` unlinks and links again, `cp` writes in
+/// place; the account tools rename a new `passwd`.
 fn watch(dir: &Path) -> std::io::Result<Inotify> {
     let ino = Inotify::init()?;
     let mask = WatchMask::CREATE | WatchMask::MOVED_TO | WatchMask::CLOSE_WRITE | WatchMask::DELETE;
@@ -29,8 +27,7 @@ fn watch(dir: &Path) -> std::io::Result<Inotify> {
     Ok(ino)
 }
 
-/// Reads every queued event for the files it names; a queue that overflowed may have dropped
-/// either.
+/// A queue that overflowed may have dropped either file.
 fn drain(ino: &mut Inotify) -> Changed {
     let mut buf = [0u8; 4096];
     let mut hit = Changed::default();
@@ -84,7 +81,6 @@ pub fn setup(state: &mut State) {
     }
 }
 
-/// Rereads the zone and redraws what shows the local time.
 pub fn zone_changed(state: &mut State) {
     reprisefs::locale::refresh_zone();
     state.redraw_taskbars();

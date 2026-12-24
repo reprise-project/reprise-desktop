@@ -1,7 +1,5 @@
-//! What an output shows, as Smithay render elements front to back: the
-//! pointer, then the scene from its top. The same list renders to the
-//! screen (`backend`) and into capture buffers (`capture`). The clear
-//! colour shows only where no wallpaper buffer covers the output.
+//! What an output shows, as Smithay render elements front to back: the pointer, then the scene from
+//! its top. The same list renders to the screen (`backend`) and into capture buffers (`capture`).
 
 use crate::mutex::lock;
 use std::sync::Mutex;
@@ -59,10 +57,8 @@ pub fn clear_color(colors: &reprisekit::theme::ColorScheme) -> Color32F {
     )
 }
 
-/// `output`'s elements, front to back, placed so that `origin` (physical
-/// pixels from the output's top-left) is at 0,0: the origin is zero for the
-/// whole output and a region's corner for a region capture. The pointer is
-/// left out unless `with_cursor`.
+/// Front to back. `origin` (physical pixels from the output's top-left) lands at 0,0: zero for the
+/// whole output, a region's corner for a region capture.
 pub fn output_elements(
     renderer: &mut GlesRenderer,
     scene: Parts<'_>,
@@ -84,7 +80,7 @@ pub fn output_elements(
     out
 }
 
-/// [`output_elements`] without `output`'s night light pass, for a copy that draws its own.
+/// Without the night light pass, for a copy that draws its own.
 pub fn untinted_elements(
     renderer: &mut GlesRenderer,
     mut scene: Parts<'_>,
@@ -192,8 +188,7 @@ fn cursor_elements(
     }
 }
 
-/// Where a cursor image starts so its hotspot lands on the device pixel under `pointer`, the one
-/// the client under it is sent.
+/// The hotspot lands on the device pixel under `pointer`, the one the client under it is sent.
 fn cursor_origin(
     pointer: Point<f64, Physical>,
     hotspot: Point<i32, Physical>,

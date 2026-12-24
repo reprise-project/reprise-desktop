@@ -12,8 +12,6 @@ use reprisekit::tr;
 use reprisescene::TreeId;
 
 impl State {
-    /// The Start button on bar `bar` was pressed: open or close the Start
-    /// menu in the configured style.
     pub fn toggle_start(&mut self, bar: TreeId) {
         match self.config.startmenu_style {
             StartMenuStyle::Classic => self.classic_toggle_start_menu(bar),
@@ -21,8 +19,7 @@ impl State {
         }
     }
 
-    /// The Start menu from the keyboard (the Super tap, `start_menu`), in
-    /// the configured style.
+    /// The keyboard way in: the Super tap and the `start_menu` action.
     pub fn toggle_start_from_keys(&mut self) {
         // Opening: an auto-hidden bar heads out first, so the menu or the
         // Start panel docks on it.
@@ -38,7 +35,6 @@ impl State {
         }
     }
 
-    /// Program `app`'s context menu ([`program_menu`]), from its pins and where its desktop file is.
     pub(crate) fn program_menu_of(
         &self,
         app: usize,
@@ -65,8 +61,7 @@ impl State {
         ))
     }
 
-    /// Close the Start menu in the configured style. `reload` calls it
-    /// before the new config is swapped in, so it closes the old style's.
+    /// `reload` calls it before the new config is swapped in, so it closes the old style's.
     pub fn close_start(&mut self) {
         match self.config.startmenu_style {
             StartMenuStyle::Classic => self.close_menu(),
@@ -75,12 +70,8 @@ impl State {
     }
 }
 
-/// The Glass Start menu's right column, top to bottom: the home folder
-/// (labelled with the user's name), the Documents, Pictures and Music
-/// folders of `dirs` (the document folders that exist), a rule, Recent Items (with `recent`, `[privacy]
-/// recent_files`), Computer, a rule, Control Panel, Printers, Run... and
-/// Help and Support. Each row has an icon and an infotip. Of the places `startmenu_places` names,
-/// only those in `shown` are listed.
+/// The Glass Start menu's right column. `dirs` are the document folders that exist, `recent` is
+/// `[privacy] recent_files`, and `shown` filters the places `startmenu_places` can name.
 pub fn places(
     recent: bool,
     dirs: &[(std::path::PathBuf, &str)],
@@ -114,9 +105,7 @@ pub fn places(
     v
 }
 
-/// The Blue Start menu's right column: Documents, Recent Items (with `recent`), Pictures, Music,
-/// Computer, a rule, Control Panel, Printers, a rule, Help and Support, Run.... Rows and `shown`
-/// as in [`places`].
+/// The Blue Start menu's right column; the parameters are as in [`places`].
 pub fn blue_places(
     recent: bool,
     dirs: &[(std::path::PathBuf, &str)],
@@ -144,7 +133,6 @@ pub fn blue_places(
     v
 }
 
-/// The row of document place `p` when `shown` holds it and its folder is one of `dirs`.
 fn document_place(
     dirs: &[(std::path::PathBuf, &str)],
     shown: &[StartPlace],
@@ -162,7 +150,6 @@ fn document_place(
     document_row(dirs, icon)
 }
 
-/// The row opening the document folder of `dirs` whose icon is `icon`, if it exists.
 fn document_row(dirs: &[(std::path::PathBuf, &str)], icon: &str) -> Option<MenuEntry> {
     let (dir, icon) = dirs.iter().find(|(_, i)| *i == icon)?;
     let (name, path) = (dir.file_name()?, dir.to_str()?);
@@ -203,7 +190,6 @@ fn control_panel_row() -> MenuEntry {
     .tipped(crate::config::CONTROL_PANEL_TIP)
 }
 
-/// The Printers row with `icon`, the picture the Printers program shows in the menu's look.
 fn printers_row(icon: &str) -> MenuEntry {
     use crate::config::{PRINTERS, PRINTERS_TIP};
     MenuEntry::spawn(&tr!("start-printers"), icon, PRINTERS).tipped(PRINTERS_TIP)
@@ -228,9 +214,8 @@ fn help_row() -> MenuEntry {
     .tipped(&tr!("start-tip-help"))
 }
 
-/// A row of a Glass Start menu popup: a program row's or a place's context menu or the
-/// Shut down options. The `String` is the program's desktop entry id, so a
-/// rescan while the menu is up leaves the row on its program.
+/// A row of a Glass Start menu popup. Programs go by desktop entry id, so a rescan while the menu
+/// is up leaves the row on its program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartRow {
     Open(String),
@@ -244,12 +229,10 @@ pub enum StartRow {
     /// A greyed Add to Desktop: the desktop holds a copy.
     OnDesktop,
     Uninstall(String),
-    /// A greyed Uninstall: its infotip says why.
     CannotUninstall,
     /// Take the entry of an AppImage out of the Start menu; the file stays.
     RemoveEntry(String),
     Properties(String),
-    /// Open or Explore on a place: what a click on it does.
     OpenPlace(MenuEntry),
     FolderProperties(std::path::PathBuf),
     /// Computer's Properties: About Reprise.
@@ -266,18 +249,16 @@ pub enum StartRow {
     Hibernate,
     /// Install the prepared offline update, then turn off or restart.
     InstallUpdates(reprisekit::controls::endsession::Goal),
-    /// A row of the menu of a file on program `String`'s jump list ([`jump_file_menu`]).
     JumpFile(
         JumpFileRow,
         String,
         std::path::PathBuf,
         Option<crate::menuview::JumpListAt>,
     ),
-    /// A row of the menu of a file on Recent Items or Documents ([`recent_file_menu`]).
     RecentFile(RecentFileRow, std::path::PathBuf),
     /// Rename on row `.1` of the Start menu's level `.0`: the row turns into a rename box.
     RenameRow(usize, usize),
-    /// Delete on a row of the Start menu, its Delete or Hide: asks first.
+    /// Asks first.
     DeleteRow(repriseconf::startmenu::RowEdit),
 }
 
@@ -306,7 +287,6 @@ pub enum RecentFileRow {
     Remove,
 }
 
-/// The menu of recent file `path`: Open (bold), Open file location, then Remove from this list.
 pub fn recent_file_menu(path: &std::path::Path) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
     use RecentFileRow::*;
     let row = |r: RecentFileRow| Some(StartRow::RecentFile(r, path.into()));
@@ -330,12 +310,9 @@ pub enum JumpFileRow {
     OpenLocation,
     Pin,
     Unpin,
-    /// Takes the file off the program's recent files.
     Remove,
 }
 
-/// The menu of file `path` on program `app`'s jump list: Open (bold), Open file location, then
-/// Unpin from this list for a `pinned` file, else Pin to this list and Remove from this list.
 /// `list` is the task button jump list the file is on, opened again after a change.
 pub fn jump_file_menu(
     app: &str,
@@ -362,7 +339,7 @@ pub fn jump_file_menu(
     v.into_iter().unzip()
 }
 
-/// The kind of a two-column Start menu place with a context menu: a folder, or Computer.
+/// A Start menu place that has a context menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaceMenu {
     Folder(std::path::PathBuf),
@@ -370,8 +347,7 @@ pub enum PlaceMenu {
 }
 
 impl PlaceMenu {
-    /// The menu of place `entry` of [`places`] or [`blue_places`], by its icon: the home folder,
-    /// the document folders of `dirs` and Computer have one.
+    /// Told by its icon, as the row carries no other mark.
     pub fn of(entry: &MenuEntry, dirs: &[(std::path::PathBuf, &str)]) -> Option<PlaceMenu> {
         let MenuEntry::Item {
             icon: Some(icon), ..
@@ -389,8 +365,6 @@ impl PlaceMenu {
     }
 }
 
-/// Place `entry`'s context menu as `kind` has it: Open (bold), Explore for a folder, and
-/// Properties, the folder's sheet or Computer's About Reprise. Rows as in [`program_menu`].
 pub fn place_menu(entry: &MenuEntry, kind: &PlaceMenu) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
     let open = StartRow::OpenPlace(entry.clone());
     let mut v = vec![(
@@ -412,7 +386,6 @@ pub fn place_menu(entry: &MenuEntry, kind: &PlaceMenu) -> (Vec<MenuItem>, Vec<Op
     v.into_iter().unzip()
 }
 
-/// Whether a program's menu offers Uninstall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Uninstall {
     Offered,
@@ -424,8 +397,8 @@ pub enum Uninstall {
     Absent,
 }
 
-/// The name Add to Desktop copies `id`'s `file` under: its file name (`kde-foo.desktop` stored as
-/// `kde/foo.desktop` is `foo.desktop`), else the id.
+/// The file name rather than the id: `kde-foo.desktop` stored as `kde/foo.desktop` copies as
+/// `foo.desktop`.
 fn copied_name(id: &reprisefs::apps::DesktopId, file: Option<&std::path::Path>) -> String {
     (file.and_then(std::path::Path::file_name))
         .map_or_else(|| id.as_str().into(), |n| n.to_string_lossy().into_owned())
@@ -440,9 +413,6 @@ pub(crate) fn no_packagekit_tip() -> String {
 }
 
 impl Uninstall {
-    /// What the menu of a program `remover` removes offers: a Flatpak app (only with
-    /// `flatpak`), a snap, a system package (greyed without `packagekit`) or a launcher an app installed
-    /// is uninstalled; the user's own entry is not.
     pub fn of(remover: reprisefs::software::Remover, packagekit: bool, flatpak: bool) -> Uninstall {
         use reprisefs::software::Remover;
         match remover {
@@ -456,8 +426,7 @@ impl Uninstall {
     }
 }
 
-/// What the menu of each program in `files` offers for Uninstall, by id, from where its desktop
-/// file is. Reads the file system: runs with the app index's scan, never from a click.
+/// Reads the file system: runs with the app index's scan, never from a click.
 pub fn uninstall_offers(
     files: &std::collections::HashMap<reprisefs::apps::DesktopId, reprisefs::apps::EntryFile>,
 ) -> std::collections::HashMap<reprisefs::apps::DesktopId, Uninstall> {
@@ -484,10 +453,7 @@ pub fn uninstall_offers(
         .collect()
 }
 
-/// The context menu of program `app`: Open (bold), Open file location, Pin to or Unpin from
-/// the taskbar and the Start menu, Add to Desktop (greyed when `on_desktop`), Remove from this
-/// list for a frequent row (`in_frequent`), Uninstall as `uninstall` has it, and Properties.
-/// Returns the rows and, parallel to them, what each does (None at a separator).
+/// The rows and, parallel to them, what each does (None at a separator).
 pub fn program_menu(
     app: &str,
     pinned_start: bool,
@@ -570,7 +536,6 @@ pub fn program_menu(
     v.into_iter().unzip()
 }
 
-/// The menu of row `row` of the Start menu's level `depth`, at `at` in the file: Rename and Delete.
 pub fn start_row_menu(
     depth: usize,
     row: usize,
@@ -589,7 +554,6 @@ pub fn start_row_menu(
     )
 }
 
-/// The menu of a Settings page row on Control Panel, which `hide` leaves out: Delete.
 pub fn start_page_row_menu(
     hide: repriseconf::startmenu::RowEdit,
 ) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
@@ -599,8 +563,7 @@ pub fn start_page_row_menu(
     )
 }
 
-/// `menu` ([`shutdown_menu`]) with a Shut down row before Restart, for a power button that does
-/// something else.
+/// For a power button that does something else than shut down.
 pub fn with_shut_down(
     menu: (Vec<MenuItem>, Vec<Option<StartRow>>),
 ) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
@@ -611,8 +574,7 @@ pub fn with_shut_down(
     (items, rows)
 }
 
-/// `menu` with Shut down after its last row, in Sleep's group when it has one, else in a group
-/// of its own: the Onyx menu's arrow, whose buttons hold no Shut down.
+/// For the Onyx menu's arrow, whose buttons hold no Shut down.
 pub fn with_shut_down_last(
     menu: (Vec<MenuItem>, Vec<Option<StartRow>>),
 ) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
@@ -626,10 +588,6 @@ pub fn with_shut_down_last(
     (items, rows)
 }
 
-/// The Shut down options: Install updates and shut down and Install updates and restart while an
-/// offline update is prepared (`updates`), Disconnect or a live Switch user (`leave`), Log off,
-/// Lock, Restart, Restart into with `restart_into`, then, unless Disconnect is offered, Sleep, and
-/// Hibernate when `hibernate` is set.
 pub fn shutdown_menu(
     hibernate: bool,
     leave: Leave,
@@ -707,9 +665,8 @@ impl State {
         }
     }
 
-    /// Start `entry` the way the Start menus and the launcher do, counting
-    /// the launch for the Glass Start menu's frequently used list. An entry of the user's own whose
-    /// program is gone offers to go from the menu ([`State::start_pin`]).
+    /// Counts the launch for the frequently used list. An own entry whose program is gone offers to
+    /// go from the menu ([`State::start_pin`]).
     pub fn launch_app(&mut self, entry: &AppEntry) {
         self.launches.record(&entry.id);
         if let Some(read) = self.state_read() {
@@ -1088,7 +1045,6 @@ mod tests {
         reprisekit::pins::check_file(&pins, &got);
     }
 
-    /// Classic's Programs and Blue's flyout draw Screenshot lit.
     #[test]
     fn the_magnifier_and_screenshot_rows_pin_in_every_look() {
         use reprisekit::interface::Interface;

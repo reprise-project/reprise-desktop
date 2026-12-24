@@ -40,15 +40,13 @@ pub struct HeadState {
     pub vrr_on: bool,
 }
 
-/// Whether a drm change uevent with this `HOTPLUG` value asks for a connector scan. The
-/// kernel's hotplug and connector property events carry `HOTPLUG=1`; the synthetic change a VT
-/// switch triggers so udev reapplies device access does not.
+/// The kernel's hotplug and connector property events carry `HOTPLUG=1`; the synthetic change a VT
+/// switch triggers, so udev reapplies device access, does not.
 pub(super) fn asks_scan(hotplug: Option<&OsStr>) -> bool {
     hotplug.is_some_and(|v| v == "1")
 }
 
-/// Scan the connectors with `probed`'s infos for the ones probed already; the rest are probed
-/// now.
+/// Connectors missing from `probed` are probed now.
 pub(super) fn scan_connectors(
     state: &mut State,
     node: DrmNode,
@@ -112,11 +110,10 @@ pub(super) fn scan_connectors(
     state.connectors_changed(changes);
 }
 
-/// The monitors on a device's connected connectors as their EDIDs name them, read at the start
-/// of a scan: an unplug in the scan sends a commit out, and an EDID read then would wait on it.
+/// The monitors as their EDIDs name them, read at the start of a scan: an unplug in the scan sends
+/// a commit out, and an EDID read then would wait on it.
 type Edids = HashMap<connector::Handle, PhysicalProperties>;
 
-/// The held connectors whose monitor `replaced_monitor` finds replaced, with their new infos.
 fn replaced(
     state: &State,
     node: DrmNode,
@@ -155,8 +152,8 @@ fn replaced(
     replaced
 }
 
-/// Whether a held output's monitor was replaced: connected, no plug or unplug of its own in the
-/// scan, and an EDID naming another monitor than `held` (any, for an output made without one).
+/// Whether a held output's connector shows another monitor than `held` (any with an EDID, for an
+/// output made without one) with no plug or unplug of its own in the scan.
 pub(super) fn replaced_monitor(
     held: &PhysicalProperties,
     connected: bool,
@@ -169,8 +166,8 @@ pub(super) fn replaced_monitor(
     connected && !plugged && edid.is_some_and(|now| id(now) != id(held))
 }
 
-/// The scan's `events` with each `replaced` connector read as an unplug and a plug in place of
-/// its `Changed`. Unplugs go first, then plugs, so no step sees one monitor on two connectors.
+/// Turns each `replaced` connector's `Changed` into an unplug and a plug. Unplugs go first, so no
+/// step sees one monitor on two connectors.
 pub(super) fn replug<T: Clone, K: PartialEq>(
     events: Vec<(Scan, T)>,
     replaced: Vec<T>,
@@ -195,7 +192,7 @@ pub(super) fn replug<T: Clone, K: PartialEq>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Scan {
     Connected,
-    /// The connector's mode list changed while it stayed connected.
+    /// Still connected, with another mode list.
     Changed,
     Disconnected,
 }
@@ -206,13 +203,12 @@ pub(super) enum ScanAction {
     Connect,
     /// A new output, parked only: the connector lists no modes yet.
     Park,
-    /// Take the connector's new mode list on the output already holding the CRTC.
+    /// Takes the connector's new mode list.
     Refresh,
     Disconnect,
     Ignore,
 }
 
-/// What a scan event with a CRTC does, given whether that CRTC is driven or parked.
 pub(super) fn scan_action(driven: bool, parked: bool, scan: Scan, modes: bool) -> ScanAction {
     let new = if modes {
         ScanAction::Connect
@@ -249,8 +245,7 @@ fn apply_scan(
     }
 }
 
-/// Connected connectors with a CRTC that no output holds: one whose CRTC another output freed
-/// after it was first seen, which brings no new scan event.
+/// Connected connectors whose CRTC another output has freed since, which brings no new scan event.
 fn unheld(state: &State, node: DrmNode) -> Vec<(connector::Info, Head)> {
     let Some(b) = state.backend.as_ref() else {
         return Vec::new();
@@ -276,7 +271,7 @@ fn unheld(state: &State, node: DrmNode) -> Vec<(connector::Info, Head)> {
         .collect()
 }
 
-/// The device, with connectors' infos from earlier probes in place of a forced probe now.
+/// Answers with the infos of earlier probes instead of a forced probe now.
 struct Probed<'a> {
     drm: &'a DrmDevice,
     infos: &'a HashMap<connector::Handle, connector::Info>,
@@ -303,7 +298,7 @@ impl smithay::reexports::drm::control::Device for Probed<'_> {
     }
 }
 
-/// A connector scan in steps: each connector's forced probe (an EDID read) on its own turn.
+/// A connector scan in steps: each forced probe (an EDID read) gets its own turn.
 pub(super) struct Probe {
     pub(super) left: Vec<connector::Handle>,
     pub(super) infos: HashMap<connector::Handle, connector::Info>,
@@ -326,7 +321,6 @@ pub(super) fn mode_infos(connector: &connector::Info) -> Vec<ModeInfo> {
         .collect()
 }
 
-/// Park a new output for `connector` on `head`, recorded to join the layout when `into_layout`.
 fn connector_connected(
     state: &mut State,
     connector: connector::Info,
@@ -372,7 +366,7 @@ fn connector_connected(
     }
 }
 
-/// The monitor on `connector` as its EDID names it; `None` when it has no EDID that parses.
+/// `None` when the monitor has no EDID that parses.
 fn edid_properties(drm: &DrmDevice, connector: &connector::Info) -> Option<PhysicalProperties> {
     let info = display_info::for_connector(drm, connector.handle())?;
     let field = |f: Option<String>| f.unwrap_or_else(|| "Unknown".into());
@@ -401,9 +395,8 @@ fn set_preferred(output: &Output, connector: &connector::Info) {
     }
 }
 
-/// Give the output holding `head` the connector's new mode list. A driven output whose mode is
-/// gone takes another (`link_mode`); a parked one that had no modes is connected afresh, which
-/// also takes the EDID its first probe lacked.
+/// Gives the output on `head` the connector's new mode list. A parked one that had no modes is
+/// connected afresh, which also takes the EDID its first probe lacked.
 fn connector_changed(
     state: &mut State,
     connector: connector::Info,
@@ -520,16 +513,15 @@ pub fn heads(state: &State) -> Vec<HeadState> {
     heads
 }
 
-/// What `enable` did with a parked output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Enable {
     Driven,
-    /// Its display is busy or its last commit is out: `Step::Reenable` drives it once free.
+    /// `Step::Reenable` drives it once its display is free.
     Queued,
     Refused,
 }
 
-/// Drive the parked `output` at its connector's mode `index`.
+/// `index` is into the connector's modes.
 pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
     let head = match screen_of(output) {
         Some(Screen::Monitor(head)) => head,
@@ -702,8 +694,8 @@ pub fn enable(state: &mut State, output: &Output, index: usize) -> Enable {
     Enable::Driven
 }
 
-/// Reset `node` when a screen the last owner left lit belongs to no output here and to none that
-/// waits to be enabled: nothing else would turn it off.
+/// Resets `node` when a screen the last owner left lit gets no output here: nothing else would turn
+/// it off.
 pub(super) fn clear_unclaimed(state: &mut State, node: DrmNode) {
     let Some(b) = state.backend.as_ref() else {
         return;
@@ -716,9 +708,8 @@ pub(super) fn clear_unclaimed(state: &mut State, node: DrmNode) {
     }
 }
 
-/// A compositor for `head` at `mode`, retried with implicit modifiers when the explicit ones
-/// leave no working primary plane, and whether it was. Its first frame commits the modeset,
-/// or is a page flip on a CRTC that runs `mode` already (`inherit`).
+/// Retried with implicit modifiers when the explicit ones leave no working primary plane; true when
+/// it was.
 fn new_compositor(
     b: &mut Backend,
     head: Head,
@@ -814,12 +805,10 @@ pub fn disable(state: &mut State, output: &Output) -> bool {
     true
 }
 
-/// How long a gone output's global keeps its name, for clients to unbind it. Longer than the portal
-/// lets a program go on with a share of the output (`LINGER` in crates/portal/src/shares.rs), which
-/// names it by this.
+/// How long a gone output's global keeps its name, for clients to unbind it. Longer than a share of
+/// the output goes on (`LINGER` in crates/portal/src/shares.rs), which names it by this.
 const GLOBAL_HELD: Duration = Duration::from_secs(10);
 
-/// Disable a gone output's `global` now and remove it [`GLOBAL_HELD`] later.
 pub(crate) fn retire_global(state: &mut State, global: GlobalId) {
     state.dh.disable_global::<State>(global.clone());
     let dh = state.dh.clone();
@@ -885,8 +874,7 @@ pub fn set_mode(state: &mut State, output: &Output, index: usize) -> bool {
     true
 }
 
-/// Try mode `index` of driven `output` again once the display is idle (`Step::Mode`), after
-/// `set_mode` refused it: backed off, given up after `MODE_TRIES`.
+/// `set_mode` refused mode `index`: tries it again once the display is idle (`Step::Mode`).
 pub fn retry_mode(state: &mut State, output: &Output, index: usize) {
     let head = match screen_of(output) {
         Some(Screen::Monitor(head)) => head,
@@ -924,11 +912,10 @@ pub fn set_vrr(state: &mut State, output: &Output, on: bool) -> bool {
     }
 }
 
-/// What [`try_vrr`] did with a VRR change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VrrSet {
     Done,
-    /// A commit held the display; the same change may take once it is quiet.
+    /// The same change may take once the display is quiet.
     Busy,
     Refused,
 }
@@ -975,7 +962,7 @@ pub fn try_vrr(state: &mut State, output: &Output, on: bool) -> VrrSet {
     }
 }
 
-/// Whether driven `output` can run VRR, and whether it does; None for one not driven.
+/// Whether driven `output` can run VRR, and whether it does.
 pub fn vrr_of(state: &State, output: &Output) -> Option<(bool, bool)> {
     let head = match screen_of(output) {
         Some(Screen::Monitor(head)) => head,
@@ -1022,8 +1009,7 @@ pub fn set_output_power(state: &mut State, output: &Output, on: bool) -> bool {
     off
 }
 
-/// Mark `head` off and, when the session is ours and no device reset is out, have its thread
-/// clear the CRTC.
+/// Marks `head` off and, when the session is ours, clears its CRTC on its thread.
 pub(super) fn power_off(state: &mut State, head: Head) -> bool {
     let Some(b) = state.backend.as_mut() else {
         return false;

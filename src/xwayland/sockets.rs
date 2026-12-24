@@ -57,13 +57,11 @@ impl Sockets {
         [self.abstract_socket.as_fd(), self.path.as_fd()]
     }
 
-    /// X11 programs cannot run: connections are refused from now on, those
-    /// already queued are closed, and the display stays held until the
+    /// Connections are refused from now on and queued ones closed; the display stays held until the
     /// session ends.
     pub fn refuse(&self) -> io::Result<()> {
         for listener in [&self.abstract_socket, &self.path] {
-            // After the shutdown no connect can queue, and accept still
-            // dequeues the ones queued before it.
+            // After the shutdown no connect can queue; accept still dequeues the earlier ones.
             rustix::net::shutdown(listener, rustix::net::Shutdown::Both)?;
             listener.set_nonblocking(true)?;
             loop {
@@ -133,8 +131,7 @@ fn lock_at(name: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The pid an existing lock file names. None, so the display counts as
-/// held, for anything but a regular file that starts with a pid.
+/// None, so the display counts as held, for anything but a regular file that starts with a pid.
 fn holder(name: &Path) -> Option<i32> {
     let file = OpenOptions::new()
         .read(true)

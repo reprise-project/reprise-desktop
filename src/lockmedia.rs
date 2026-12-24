@@ -1,10 +1,8 @@
-//! The lock screen's now-playing strip. The console's lock shows the player the media keys go to
-//! (`Players::target`) while it plays or is paused, by its title and artist alone (`[lock] media`
-//! leaves those out, or the strip), and its buttons call that player's Previous, PlayPause or Next
-//! and nothing else: no window opens or rises, and no art or other property of the player is
-//! read. A press goes to the player the strip showed, by the unique bus name it had then. The
-//! remote side's lock shows none, and neither does the console's in lock mode: the session and
-//! its player are the remote user's.
+//! The lock screen's now-playing strip: the player the media keys go to (`Players::target`), by
+//! title and artist alone, with Previous, PlayPause and Next and nothing else; no art or other
+//! property is read. A press goes to the player the strip showed, by the unique bus name it had
+//! then. The remote side's lock shows none, nor does the console's in lock mode: the player is the
+//! remote user's.
 
 use crate::config::LockMedia;
 use reprisebus::mpris::Status;
@@ -13,14 +11,14 @@ use reprisekit::media::{NowPlaying, Transport};
 use crate::compositor::State;
 use crate::console::Side;
 
-/// The player a lock's strip shows: its unique bus name and what the strip shows of it.
+/// With the player's unique bus name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub owner: String,
     pub np: NowPlaying,
 }
 
-/// What `side`'s lock shows now: the console's player outside lock mode, or none.
+/// The console's player outside lock mode, or none.
 pub fn shown(state: &State, side: Side) -> Option<Shown> {
     let media = state.config.lock.media;
     if side != Side::Console || crate::console::remote_side(state) || media == LockMedia::Off {
@@ -39,7 +37,7 @@ pub fn shown(state: &State, side: Side) -> Option<Shown> {
     })
 }
 
-/// Whether a lock's strip would show another player or other text or state than it does.
+/// Another player, or other text or state.
 pub fn moved(state: &State) -> bool {
     [Side::Console, Side::Remote].into_iter().any(|side| {
         state
@@ -49,8 +47,7 @@ pub fn moved(state: &State) -> bool {
     })
 }
 
-/// A press of `side`'s strip button `t`: the player the strip shows gets `t`'s call, if it can
-/// take it.
+/// For a button of `side`'s strip; nothing when the player cannot take the call.
 pub fn press(state: &mut State, side: Side, t: Transport) {
     if side != Side::Console || crate::console::remote_side(state) {
         return;
@@ -85,16 +82,15 @@ mod tests {
     const KEY_ENTER: u32 = 28;
     const KEY_A: u32 = 30;
 
-    /// One player, `status`, with Previous live as `previous` says, playing "Song" by "Band" from
-    /// a local file, with art on the network and an identity of its own.
+    /// Plays "Song" by "Band" from a local file, with art on the network and an identity of its
+    /// own.
     fn players(status: &str, previous: bool) -> Players {
         let mut p = Players::default();
         add(&mut p, BUS, OWNER, "Song", status, previous);
         p
     }
 
-    /// Player `bus`, owned by `owner`, `status` and playing `title` by "Band"; Previous live as
-    /// `previous` says.
+    /// `previous`: whether Previous is live.
     fn add(p: &mut Players, bus: &str, owner: &str, title: &str, status: &str, previous: bool) {
         let meta: HashMap<String, Variant<'static>> = HashMap::from([
             ("xesam:title".to_string(), Variant::from(title.to_string())),
@@ -132,7 +128,6 @@ mod tests {
         p.add(bus, &reprisebus::bounded::decode(&msg).unwrap(), about);
     }
 
-    /// Player `bus` turns `status`.
     fn turn(p: &mut Players, bus: &str, status: &str) {
         p.changed(bus, &crate::previewmedia::tests::status(status, true));
     }
@@ -141,7 +136,7 @@ mod tests {
         lock(h).view.model.media.as_ref().map(|np| np.title.clone())
     }
 
-    /// The bus a media key's PlayPause goes to.
+    /// The bus.
     fn key_target(h: &Harness) -> Option<String> {
         match h.state.player_job("PlayPause")? {
             crate::media::Job::Player { bus, .. } => Some(bus),
@@ -149,8 +144,8 @@ mod tests {
         }
     }
 
-    /// A harness locked behind its own screen over one window, the password check never passing,
-    /// and the window's client, which keeps the window while it lives.
+    /// Behind its own screen over one window, the password check never passing. The window lives as
+    /// long as the returned client.
     fn locked(with: Option<Players>) -> (Harness, TestClient) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);

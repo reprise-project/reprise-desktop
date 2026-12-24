@@ -1,13 +1,11 @@
-//! A name for the set of screens connected now, so what is kept per layout (a docked and an
-//! undocked one) is told apart.
+//! Names the set of screens connected now, so a docked and an undocked layout are told apart.
 
 use serde::{Deserialize, Serialize};
 use smithay::output::Output;
 
 use crate::compositor::State;
 
-/// A monitor's id (`displays::monitor_ids`) among the outputs in the layout: the same monitor
-/// keeps it on another connector.
+/// `displays::monitor_ids`: the same monitor keeps its id on another connector.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct MonitorId(pub String);
@@ -18,20 +16,19 @@ impl From<&str> for MonitorId {
     }
 }
 
-/// The set's name: its monitor ids (`displays::monitor_ids`) sorted, so the order they came in
-/// does not count.
+/// Sorted, so the order the monitors came in does not count.
 pub fn fingerprint(mut ids: Vec<String>) -> String {
     ids.sort();
     ids.join(" + ")
 }
 
 impl State {
-    /// The [`fingerprint`] of the outputs in the layout now.
+    /// Of the outputs in the layout now.
     pub fn output_set(&self) -> String {
         fingerprint(self.monitors().into_iter().map(|(_, id)| id.0).collect())
     }
 
-    /// The outputs in the layout with their monitor ids, the one list every id is taken from.
+    /// Those in the layout; every id is taken from this list.
     pub fn monitors(&self) -> Vec<(Output, MonitorId)> {
         let outputs: Vec<&Output> = (self.scene.outputs().iter())
             .filter(|o| self.layout_box(Some(o)).width > 0)
@@ -42,8 +39,7 @@ impl State {
             .collect()
     }
 
-    /// [`State::monitors`] with the ids a desktop icon or widget is saved under
-    /// (`displays::saved_id`).
+    /// With the ids a desktop icon or widget is saved under (`displays::saved_id`).
     pub fn saved_monitors(&self) -> Vec<(Output, MonitorId)> {
         (self.monitors().into_iter())
             .map(|(o, id)| {
@@ -53,12 +49,12 @@ impl State {
             .collect()
     }
 
-    /// `out`'s monitor id; None when it is not in the layout.
+    /// None when it is not in the layout.
     pub fn monitor_id(&self, out: &Output) -> Option<MonitorId> {
         (self.monitors().into_iter()).find_map(|(o, id)| (o == *out).then_some(id))
     }
 
-    /// The output in the layout that saved monitor id `id` names ([`find_monitor`]).
+    /// By a saved id ([`find_monitor`]), in the layout.
     pub fn output_of_monitor(&self, id: &MonitorId) -> Option<Output> {
         let monitors = self.monitors();
         let k = find_monitor(&id.0, monitors.iter().map(|(o, m)| (o, m.0.as_str())))?;
@@ -66,7 +62,7 @@ impl State {
     }
 }
 
-/// The index among `monitors` of the one saved id `saved` names (`displays::find_saved`).
+/// `displays::find_saved` for `saved`: an index into `monitors`.
 pub fn find_monitor<'a>(
     saved: &str,
     monitors: impl IntoIterator<Item = (&'a Output, &'a str)>,

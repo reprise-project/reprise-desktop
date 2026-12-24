@@ -1,9 +1,6 @@
-//! What the compositor writes back into `config.toml`: switches the desktop
-//! flips (StickyKeys), the system icons after one is removed, the tray icons
-//! turned off, the taskbar's edge and width after a drag, Always Open Here's window rules, and the Start menu's
-//! rows edited in place, as Settings writes them. The rest of the file stays
-//! byte-identical (`toml_edit` via `repriseconf`). The config watch reloads
-//! the write; for a setting already live it finds nothing to apply.
+//! What the compositor writes back into `config.toml`, as Settings writes it: the rest of the file
+//! stays byte-identical (`toml_edit` via `repriseconf`). The config watch reloads the write; for a
+//! setting already live it finds nothing to apply.
 
 use reprisekit::trayart::SystemIcon;
 use reprisexdg::worker::Queue;
@@ -11,7 +8,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Value, value};
 
-/// `text` with `[table] key = v`, the rest untouched. Err when `text` is not TOML or `table` is not a table.
+/// Err when `text` is not TOML or `table` is not a table.
 pub fn set_value(text: &str, key: repriseconf::Key, v: Value) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     repriseconf::set(&mut doc, &key, v).map_err(|e| e.to_string())?;
@@ -25,13 +22,12 @@ pub fn set_flag(text: &str, key: repriseconf::Key, on: bool) -> Result<String, S
 
 type Save = Box<dyn FnOnce() + Send>;
 
-/// Writes saves in the order they came. With no thread to be had, [`queue`]'s caller writes.
+/// Saves in the order they came. Without a thread [`queue`]'s caller writes.
 static WRITER: LazyLock<Queue<Save>> =
     LazyLock::new(|| Queue::new("configwrite", |save: Save| save()));
 
-/// Queue `set_value` on `path` for the writer thread, under `repriseconf::edit`'s lock
-/// (an absent file is an empty one). The lock and the fsync block, so not on the event loop.
-/// Failures are logged; the live config already has the setting.
+/// Queued for the writer thread: `repriseconf::edit`'s lock and the fsync block. Failures are
+/// logged; the live config already has the setting. An absent file is an empty one.
 pub fn save_value(path: &Path, key: repriseconf::Key, v: Value) {
     let path = path.to_path_buf();
     queue(Box::new(move || {
@@ -51,7 +47,7 @@ pub fn save_flag(path: &Path, key: repriseconf::Key, on: bool) {
     save_value(path, key, Value::from(on));
 }
 
-/// `text` with each key set to its value, or taken out for None. Err as [`set_value`].
+/// None takes the key out. Err as [`set_value`].
 pub fn set_values(
     text: &str,
     edits: &[(repriseconf::Key, Option<Value>)],
@@ -66,8 +62,7 @@ pub fn set_values(
     Ok(doc.to_string())
 }
 
-/// [`set_values`] on `path` in one write, queued as [`save_value`] queues, so the config watch
-/// reads every key changed together.
+/// One write, so the config watch reads every key changed together.
 pub fn save_values(path: &Path, edits: Vec<(repriseconf::Key, Option<Value>)>) {
     let path = path.to_path_buf();
     queue(Box::new(move || {
@@ -91,8 +86,8 @@ pub fn save_values(path: &Path, edits: Vec<(repriseconf::Key, Option<Value>)>) {
     }));
 }
 
-/// `text` with `[taskbar] icons_off` naming `off`, then the names of the old array this build
-/// does not know, so a later build's choices survive an OK here. Err when `text` is not TOML.
+/// Keeps the old array's names this build does not know, so a later build's choices survive an OK
+/// here.
 pub fn set_icons_off(text: &str, off: &[SystemIcon]) -> Result<String, String> {
     let doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     let old = (doc.get("taskbar").and_then(|t| t.get("icons_off"))).and_then(Item::as_array);
@@ -110,7 +105,6 @@ pub fn set_icons_off(text: &str, off: &[SystemIcon]) -> Result<String, String> {
     )
 }
 
-/// [`set_icons_off`] on `path`, queued as [`save_value`] queues.
 pub fn save_icons_off(path: &Path, off: Vec<SystemIcon>) {
     let path = path.to_path_buf();
     queue(Box::new(move || {
@@ -130,7 +124,7 @@ pub fn save_icons_off(path: &Path, off: Vec<SystemIcon>) {
     }));
 }
 
-/// `text` with the top-level `system_icons` set to `icons`, placed before the first table. Err when `text` is not TOML.
+/// Placed before the first table. Err when `text` is not TOML.
 pub fn set_system_icons(text: &str, icons: &[String]) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     let mut new = value(icons.iter().map(String::as_str).collect::<Array>());
@@ -158,7 +152,6 @@ pub fn save_system_icons(path: &Path, icons: Vec<String>) {
     }));
 }
 
-/// Queue `edit` to the Start menu in `path` ([`repriseconf::startmenu::edit_text`]).
 pub fn save_start_edit(path: &Path, edit: repriseconf::startmenu::RowEdit) {
     let path = path.to_path_buf();
     queue(Box::new(move || {
@@ -172,7 +165,7 @@ pub fn save_start_edit(path: &Path, edit: repriseconf::startmenu::RowEdit) {
     }));
 }
 
-/// `text` with `[recycle_bin]` set to `policy` when it has no such table yet.
+/// Only when `text` has no `[recycle_bin]` yet.
 pub fn set_recycle_bin(text: &str, policy: &reprisefs::bincap::Policy) -> Result<String, String> {
     let has = text
         .parse::<DocumentMut>()
@@ -183,7 +176,7 @@ pub fn set_recycle_bin(text: &str, policy: &reprisefs::bincap::Policy) -> Result
     }
 }
 
-/// Queue `set_recycle_bin` on `path`: an older session's setting moves out of the state file.
+/// An older session's setting moves out of the state file.
 pub fn save_recycle_bin(path: &Path, policy: reprisefs::bincap::Policy) {
     let path = path.to_path_buf();
     queue(Box::new(move || {
@@ -197,9 +190,8 @@ pub fn save_recycle_bin(path: &Path, policy: reprisefs::bincap::Policy) {
     }));
 }
 
-/// `text` with Always Open Here's rule for `app_id` dropped and `rule` appended as the last
-/// `[[window_rules]]`; hand-written rules stay. Err when `text` is not TOML or `window_rules` is
-/// not an array of tables.
+/// Drops Always Open Here's rule for `app_id` and appends `rule`; hand-written rules stay. Err when
+/// `text` is not TOML or `window_rules` is not an array of tables.
 pub fn set_open_here(
     text: &str,
     app_id: &str,
@@ -227,7 +219,7 @@ pub fn set_open_here(
     Ok(doc.to_string())
 }
 
-/// Queue `set_open_here` on `path`: Always Open Here ticked (`Some`) or unticked.
+/// Always Open Here ticked (`Some`) or unticked.
 pub fn save_open_here(path: &Path, app_id: String, rule: Option<crate::windowrules::WindowRule>) {
     let path = path.to_path_buf();
     queue(Box::new(move || {
@@ -247,7 +239,7 @@ pub fn save_open_here(path: &Path, app_id: String, rule: Option<crate::windowrul
     }));
 }
 
-/// Waits until every save queued before the call is written.
+/// Waits until every save queued before is written.
 #[cfg(test)]
 pub fn flush() {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -295,7 +287,6 @@ mod tests {
         );
     }
 
-    /// An older session's setting moves into `[recycle_bin]` only while the table is absent.
     #[test]
     fn the_recycle_bin_table_is_written_once_and_parses() {
         use reprisefs::bincap::Policy;

@@ -1,7 +1,5 @@
-//! Window icons: the client's own (an xdg-toplevel-icon name or pixels, or an X11 window's
-//! `_NET_WM_ICON` via `xwayland::helper`), else the app id's from the icon theme
-//! or its `.desktop` entry (`taskbarview::app_icon`). Formats, resampling and the
-//! fallback glyph are `reprisekit::icon`.
+//! Window icons: the client's own (xdg-toplevel-icon, or `_NET_WM_ICON`), else the app id's from
+//! the icon theme or its `.desktop` entry.
 
 use std::sync::Arc;
 
@@ -24,15 +22,14 @@ use crate::compositor::State;
 use crate::raster::Canvas;
 use crate::window::{Window, WindowId};
 
-/// The xdg-toplevel-icon global, asking for the caption's size at scales 1 to 3.
+/// Asks for the caption's size at scales 1 to 3.
 pub fn manager(dh: &DisplayHandle) -> XdgToplevelIconManager {
     let mut m = XdgToplevelIconManager::new::<State>(dh);
     m.replace_icon_sizes([ICON_SIZE, 2 * ICON_SIZE, 3 * ICON_SIZE]);
     m
 }
 
-/// The icon `win` shows at `px`; None draws the fallback glyph. Shared with the
-/// caches, so a redraw copies no pixels.
+/// None draws the fallback glyph. Shared with the caches, so a redraw copies no pixels.
 pub fn window_icon(
     icons: &mut IconCache,
     index: &[reprisefs::apps::AppEntry],
@@ -42,7 +39,7 @@ pub fn window_icon(
     window_icon_waiting(icons, index, win, px).0
 }
 
-/// [`window_icon`], with the icon file or theme name it waits on when that is not ready at `px`.
+/// With the icon file or theme name it waits on when that is not ready at `px`.
 pub fn window_icon_waiting(
     icons: &mut IconCache,
     index: &[reprisefs::apps::AppEntry],
@@ -62,8 +59,8 @@ pub fn window_icon_waiting(
     crate::taskbarview::app_icon_waiting(icons, index, &win.entry_app(index), px)
 }
 
-/// Theme icon `name` at `px` as [`IconCache::get_unread`] answers it, for a name a client set. A
-/// name with a path separator would be taken for a file path, so it never resolves.
+/// For a name a client set: one with a path separator would be taken for a file path, so it never
+/// resolves.
 fn named(icons: &mut IconCache, name: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
     if name.contains('/') {
         return Some(None);
@@ -71,14 +68,14 @@ fn named(icons: &mut IconCache, name: &str, px: i32) -> Option<Option<Arc<Canvas
     icons.get_unread(name, px)
 }
 
-/// Read a wl_shm icon buffer's pixels at their native size. None for an
-/// unsupported format or a buffer that does not hold what it claims.
+/// At its native size. None for an unsupported format or a buffer that does not hold what it
+/// claims.
 fn from_shm(buffer: &WlBuffer) -> Option<IconSource> {
     with_buffer_contents(buffer, |ptr, len, d| {
         let format = match d.format {
             wl_shm::Format::Argb8888 => DRM_FORMAT_ARGB8888,
             wl_shm::Format::Xrgb8888 => DRM_FORMAT_XRGB8888,
-            // Every other wl_shm format code is its DRM fourcc.
+            // Any other code is its DRM fourcc.
             f => f as u32,
         };
         // SAFETY: `with_buffer_contents` hands over the pool's mapping,
@@ -96,19 +93,18 @@ fn width_of(buffer: &WlBuffer) -> i32 {
     with_buffer_contents(buffer, |_, _, d| d.width).unwrap_or(0)
 }
 
-/// What an icon whose file is not decoded yet shows meanwhile.
+/// Shown for an icon whose file is not decoded yet.
 pub const STAND_IN: &str = "application-x-executable";
 
-/// Icon `name` at `px` for a surface on the loop ([`IconCache::get_unread`]): one not ready yet
-/// shows [`stand_in`] until [`State::decode_wanted_icons`] lands it and the surface draws again.
+/// An icon not ready yet shows [`stand_in`] until [`State::decode_wanted_icons`] lands it and the
+/// surface draws again.
 pub fn unread(icons: &mut IconCache, name: &str, px: i32) -> Option<Arc<Canvas>> {
     icons
         .get_unread(name, px)
         .unwrap_or_else(|| stand_in(icons, name, px))
 }
 
-/// The first of `names` that draws at `px`, as [`unread`] shows it: a name still decoding shows
-/// its stand-in, and one that decodes at no size gives way to the next.
+/// A name still decoding shows its stand-in, and one that decodes at no size gives way to the next.
 pub fn unread_first<'a>(
     icons: &mut IconCache,
     names: impl IntoIterator<Item = &'a str>,
@@ -124,8 +120,8 @@ pub fn unread_first<'a>(
     None
 }
 
-/// What `name` shows at `px` while its image is not ready: an icon file, which may sit on a mount
-/// that never answers, [`STAND_IN`]; a theme icon, due within frames, nothing.
+/// While `name` is not ready: [`STAND_IN`] for an icon file, which may sit on a mount that never
+/// answers; nothing for a theme icon, due within frames.
 pub fn stand_in(icons: &mut IconCache, name: &str, px: i32) -> Option<Arc<Canvas>> {
     let blank = || Some(Arc::new(Canvas::new(px.max(1) as u32, px.max(1) as u32)));
     if !name.starts_with('/') {
@@ -134,8 +130,7 @@ pub fn stand_in(icons: &mut IconCache, name: &str, px: i32) -> Option<Arc<Canvas
     icons.get_unread(STAND_IN, px).unwrap_or_else(blank)
 }
 
-/// Whether app `app_id`'s icon, as [`crate::taskbarview::app_icon`] finds it, is `key` (an icon
-/// file or a theme name).
+/// As [`crate::taskbarview::app_icon`] finds it; `key` is an icon file or a theme name.
 fn app_wears(index: &[reprisefs::apps::AppEntry], app_id: &str, key: &str) -> bool {
     app_id == key
         || reprisefs::apps::AppId::new(app_id)
@@ -143,16 +138,14 @@ fn app_wears(index: &[reprisefs::apps::AppEntry], app_id: &str, key: &str) -> bo
             == Some(key)
 }
 
-/// Whether a Quick Launch item or taskbar pin wears icon file `file`.
 fn quick_wears(items: &[crate::quicklaunch::QuickItem], file: &str) -> bool {
     items.iter().any(|q| q.entry.icon.as_deref() == Some(file))
 }
 
-/// Icon files and theme names a job is decoding, each with the px asked for since its job
-/// started.
+/// By icon file or theme name, each px asked for since the job started.
 pub type Decoding = std::collections::HashMap<String, Vec<i32>>;
 
-/// A surface that drew a stand-in in an icon's place, to draw again once icons land.
+/// Drew a stand-in, so it draws again once icons land.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum IconWaiter {
     Bar(reprisescene::TreeId),
@@ -167,19 +160,17 @@ pub enum IconWaiter {
     Drag,
 }
 
-/// Icon decodes off the loop: what is decoding, what landed since the turn's end, and who waits.
 #[derive(Default)]
 pub struct IconJobs {
     pub decoding: Decoding,
-    /// (icon file or theme name, px, image) landed, for the turn's end to hand out at once.
+    /// (icon file or theme name, px, image), handed out at once at the turn's end.
     landed: Vec<(String, i32, Option<Canvas>)>,
     waiters: Vec<IconWaiter>,
 }
 
-/// How a theme decode job loads one icon: [`reprisekit::icontheme::load_icon`]'s signature.
+/// [`reprisekit::icontheme::load_icon`]'s signature.
 type LoadIcon = fn(&reprisekit::icontheme::IconTheme, &str, i32, i32) -> Option<Canvas>;
 
-/// Theme icons `names` at each of their sizes from `theme`, each loaded by `load` ([`guarded`]).
 fn load_theme_icons(
     theme: &reprisekit::icontheme::IconTheme,
     names: Vec<(String, Vec<i32>)>,
@@ -196,8 +187,8 @@ fn load_theme_icons(
         .collect()
 }
 
-/// `decode` run for icon `what` at `px`; a decode that panics comes back as one that failed, so
-/// the icon lands as broken and its lookup moves on instead of waiting on it for good.
+/// A decode that panics counts as failed, so the lookup moves on instead of waiting on the icon for
+/// good.
 fn guarded(what: &str, px: i32, decode: impl FnOnce() -> Option<Canvas>) -> Option<Canvas> {
     crate::crash::guarded(decode).unwrap_or_else(|_| {
         log::error!("icons: decoding {what} at {px} px panicked");
@@ -205,12 +196,11 @@ fn guarded(what: &str, px: i32, decode: impl FnOnce() -> Option<Canvas>) -> Opti
     })
 }
 
-/// Theme names one decode job takes: a cold menu's icons land in a few batches, each one redraw.
+/// Theme names per decode job: a cold menu's icons land in a few batches, each one redraw.
 const THEME_JOB: usize = 16;
 
-/// The jobs to start for `wanted` (path, px): one per file not decoding yet, with all its sizes.
-/// A file already decoding only notes the sizes, for a job of its own once the first lands: a
-/// file on a dead mount holds one job whatever surfaces and sizes ask for it.
+/// One job per file with all its sizes. A file already decoding only notes the sizes, for a job
+/// once the first lands: a file on a dead mount holds one job whatever asks for it.
 fn plan_decodes(decoding: &mut Decoding, wanted: Vec<(String, i32)>) -> Vec<(String, Vec<i32>)> {
     let mut start: Vec<(String, Vec<i32>)> = Vec::new();
     for (file, px) in wanted {
@@ -233,11 +223,10 @@ fn plan_decodes(decoding: &mut Decoding, wanted: Vec<(String, i32)>) -> Vec<(Str
 }
 
 impl State {
-    /// Hands the icons landed since the last turn to the surfaces showing them, then decodes what
-    /// the loop asked [`IconCache::get_unread`] for off the loop (`plan_decodes`). Runs at each
-    /// turn's end.
+    /// Runs at each turn's end: hands out the icons that landed, then decodes off the loop what
+    /// [`IconCache::get_unread`] was asked for.
     pub fn decode_wanted_icons(&mut self) {
-        // Without the jobs' channel a job lands inline, so its icons go out in the next round.
+        // Without the jobs' channel a job lands inline, so its icons go out next round.
         for _ in 0..3 {
             self.land_icons();
             let wanted = self.icons.take_wanted();
@@ -256,15 +245,14 @@ impl State {
         }
     }
 
-    /// Notes `who` to draw again once icons land if [`IconCache::get_unread`] answered None since
-    /// it read `waits` ([`IconCache::waits`]).
+    /// If [`IconCache::get_unread`] answered None since `waits` was read.
     pub fn note_icon_waits(&mut self, waits: u64, who: IconWaiter) {
         if self.icons.waits() != waits {
             self.wait_for_icons(who);
         }
     }
 
-    /// Notes `who` to draw again once icons land.
+    /// `who` draws again once icons land.
     pub fn wait_for_icons(&mut self, who: IconWaiter) {
         if !self.icon_jobs.waiters.contains(&who) {
             self.icon_jobs.waiters.push(who);
@@ -286,8 +274,8 @@ impl State {
                 .collect();
             Box::new(move |state: &mut State| state.icon_decoded(file, art, scale))
         });
-        // The file may sit on a mount that never answers, so it is not read here: the next draw
-        // that wants it asks again.
+        // Not read here, as the file may sit on a mount that never answers: the next draw asks
+        // again.
         if !spawned {
             self.icon_jobs.decoding.remove(&key);
         }
@@ -308,9 +296,8 @@ impl State {
         }
     }
 
-    /// Loads theme icons `names` at their sizes on a thread of its own: the theme's files are the
-    /// ones its lookups list, so no mount a file job waits on holds them up. With no thread they
-    /// load here.
+    /// On a thread of its own: the theme's files are the ones its lookups list, so no mount a file
+    /// job waits on holds them up.
     fn spawn_theme_decode(&mut self, names: Vec<(String, Vec<i32>)>) {
         self.spawn_theme_decode_with(names, reprisekit::icontheme::load_icon);
     }
@@ -335,7 +322,7 @@ impl State {
         theme: &Arc<reprisekit::icontheme::IconTheme>,
         art: Vec<(String, i32, Option<Canvas>)>,
     ) {
-        // From a theme replaced since: every size asked goes again, in the new theme.
+        // The theme was replaced since: every size asked goes again.
         let stale = !Arc::ptr_eq(theme, &self.icons.theme());
         let mut again: Vec<(String, Vec<i32>)> = Vec::new();
         for (name, _, _) in &art {
@@ -361,7 +348,7 @@ impl State {
         }
     }
 
-    /// The icons landed since the last turn: every surface showing one draws again, once.
+    /// Every surface showing a landed icon draws again, once.
     fn land_icons(&mut self) {
         let landed = std::mem::take(&mut self.icon_jobs.landed);
         let refused = self.icons.take_refused();
@@ -394,8 +381,8 @@ impl State {
         }
     }
 
-    /// Icons `keys` landed: the windows wearing one redraw their caption and task button, and an
-    /// open switcher, overview, snap picker or task preview draws again.
+    /// Windows wearing one redraw their caption and task button; an open switcher, overview, snap
+    /// picker or task preview draws again.
     fn window_icon_landed(&mut self, keys: &[&str]) {
         let wears = |w: &Window| {
             let named = w.icon_name.as_deref();
@@ -420,9 +407,8 @@ impl State {
         crate::taskpreview::icons_landed(self);
     }
 
-    /// A commit of `w`'s surface applies a newly set icon: its name, and the buffer
-    /// whose width is closest to 32 px at native size. A name the theme has wins over
-    /// the buffer; with neither the app id's icon draws.
+    /// For a commit that applies a newly set icon. A name the theme has wins over the buffer
+    /// closest to 32 px; with neither the app id's icon draws.
     pub fn apply_icon(&mut self, w: WindowId) {
         let Some(win) = self.win_mut(w) else {
             return;
@@ -446,8 +432,7 @@ impl State {
     }
 }
 
-/// xdg-toplevel-icon is double-buffered on the surface, so the commit applies
-/// it (`apply_icon`).
+/// Double-buffered on the surface, so the commit applies it (`apply_icon`).
 impl XdgToplevelIconHandler for State {
     fn set_icon(&mut self, _toplevel: XdgToplevel, wl_surface: WlSurface) {
         if let Some(w) = self.window_for_surface(&wl_surface)
@@ -458,8 +443,8 @@ impl XdgToplevelIconHandler for State {
     }
 }
 
-/// An icon root whose theme "test" draws each of `names` from a red SVG and holds each of
-/// `broken` as an SVG that does not parse.
+/// Theme "test" draws each of `names` from a red SVG and holds each of `broken` as an SVG that does
+/// not parse.
 #[cfg(test)]
 pub(crate) fn svg_theme(names: &[&str], broken: &[&str]) -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -483,7 +468,7 @@ pub(crate) fn svg_theme(names: &[&str], broken: &[&str]) -> std::path::PathBuf {
     root
 }
 
-/// Two outputs, Start menu `style`, theme icons from `root`, and file jobs on threads.
+/// Theme icons come from `root`, and file jobs run on threads.
 #[cfg(test)]
 pub(crate) fn two_outputs(style: &str, root: &std::path::Path) -> crate::harness::Harness {
     use reprisekit::icontheme::IconTheme;
@@ -497,13 +482,12 @@ pub(crate) fn two_outputs(style: &str, root: &std::path::Path) -> crate::harness
     h
 }
 
-/// Turns the loop until no icon decodes.
+/// Until no icon decodes.
 #[cfg(test)]
 pub(crate) fn land(h: &mut crate::harness::Harness) {
     land_until(h, |h| h.state.icon_jobs.decoding.is_empty());
 }
 
-/// Turns the loop until `done`.
 #[cfg(test)]
 pub(crate) fn land_until(
     h: &mut crate::harness::Harness,
@@ -517,13 +501,12 @@ pub(crate) fn land_until(
     }
 }
 
-/// Whether `who` is noted to draw again once icons land.
 #[cfg(test)]
 pub(crate) fn waits_on(h: &crate::harness::Harness, who: IconWaiter) -> bool {
     h.state.icon_jobs.waiters.contains(&who)
 }
 
-/// Whether `c` is [`svg_theme`]'s red at its middle.
+/// [`svg_theme`]'s red, at its middle.
 #[cfg(test)]
 pub(crate) fn red(c: &Canvas) -> bool {
     c.get(c.width as i32 / 2, c.height as i32 / 2) == 0xFFFF_0000

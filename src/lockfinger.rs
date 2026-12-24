@@ -20,10 +20,10 @@ pub const FLAG: &str = "--fingerprint-conversation";
 pub const PASSWORD_FLAG: &str = "--password-conversation";
 pub const RDP_PASSWORD_FLAG: &str = "--rdp-password-conversation";
 pub const RDP_SERVICE: &str = "reprise-rdp";
-/// Time an ended conversation gets to release the reader after SIGINT before it is killed.
+/// To release the reader after SIGINT, before the child is killed.
 pub const RELEASE_GRACE: Duration = Duration::from_millis(500);
 
-/// Ended conversations still running, unreaped so their pids stay theirs, and when each is killed.
+/// Still running and unreaped, so their pids stay theirs, and when each is killed.
 type Ending = Vec<(libc::pid_t, Instant)>;
 
 #[cfg(not(test))]
@@ -87,7 +87,7 @@ pub fn parse(line: &str) -> Option<Line> {
     }
 }
 
-/// The fingerprint conversation's command for `user`; None when its PAM service is not installed.
+/// None when the fingerprint's PAM service is not installed.
 pub fn finger_command(user: &str) -> Option<Command> {
     if !service_installed() {
         return None;
@@ -107,14 +107,14 @@ pub fn password_command(user: &str, purpose: PasswordFor) -> Command {
     c
 }
 
-/// Folds the password conversation's lines into its verdict: the text lines are the notices of a rejection.
+/// The text lines are the notices of a rejection.
 #[derive(Default)]
 pub struct PasswordAnswer {
     notices: Vec<String>,
 }
 
 impl PasswordAnswer {
-    /// The verdict, once the result line arrives.
+    /// None until the result line arrives.
     pub fn line(&mut self, line: Line) -> Option<Verdict> {
         match line {
             Line::Info(t) | Line::Error(t) => {
@@ -128,7 +128,7 @@ impl PasswordAnswer {
         }
     }
 
-    /// The notices so far, for the screen to show with a further prompt.
+    /// For the screen to show with a further prompt.
     pub fn take_notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.notices)
     }
@@ -146,7 +146,7 @@ impl Conversation {
         Conversation::spawn(c, false)
     }
 
-    /// Start `c` and hand it `password` as the first line of stdin, never in argv or the environment.
+    /// `password` is the first line of stdin, never in argv or the environment.
     pub fn start_password(c: Command, password: &[u8]) -> std::io::Result<Conversation> {
         let mut c = Conversation::spawn(c, true)?;
         if let Err(e) = c.answer(password) {
@@ -155,8 +155,8 @@ impl Conversation {
         Ok(c)
     }
 
-    /// Write `line` and a newline to the child's stdin. Cannot block: the lock's field stops at
-    /// `lock::INPUT_CAPACITY`, under a pipe's one page, and the child reads each line before it asks.
+    /// Cannot block: the lock's field stops at `lock::INPUT_CAPACITY`, under a pipe's one page, and
+    /// the child reads each line before it asks.
     pub fn answer(&mut self, line: &[u8]) -> std::io::Result<()> {
         let stdin = self.stdin.as_mut().ok_or(std::io::ErrorKind::BrokenPipe)?;
         stdin.write_all(line)?;
@@ -167,9 +167,8 @@ impl Conversation {
     fn spawn(mut c: Command, input: bool) -> std::io::Result<Conversation> {
         c.stdin(if input { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped());
-        // SAFETY: the closure runs between fork and exec; sigemptyset,
-        // pthread_sigmask, signal and prctl are async-signal-safe and
-        // nothing allocates.
+        // SAFETY: runs between fork and exec; sigemptyset, pthread_sigmask, signal and prctl are
+        // async-signal-safe and nothing allocates.
         unsafe {
             c.pre_exec(|| {
                 let mut set: libc::sigset_t = std::mem::zeroed();
@@ -202,7 +201,7 @@ impl Conversation {
         })
     }
 
-    /// SIGKILL the child, for a conversation that hangs; dropping it reaps it.
+    /// For a conversation that hangs; dropping it reaps the child.
     pub fn kill(&mut self) {
         let _ = self.child.kill();
     }
@@ -245,9 +244,8 @@ impl Conversation {
     }
 }
 
-/// SIGINT and no wait: the fingerprint child blocks it, so pam_fprintd's own signal watch stops
-/// verifying and releases the reader before PAM returns. A child still running goes on `ENDING` for
-/// `reap_ended`.
+/// SIGINT and no wait: the fingerprint child blocks it, so pam_fprintd's own signal watch releases
+/// the reader before PAM returns. A child still running goes on `ENDING`.
 impl Drop for Conversation {
     fn drop(&mut self) {
         let pid = self.child.id() as libc::pid_t;
@@ -259,8 +257,8 @@ impl Drop for Conversation {
     }
 }
 
-/// Reap the ended conversations that are gone and kill those still running past their grace at `now`,
-/// leaving them to `spawn::reap_children`. Returns when the next one is due.
+/// Kills those past their grace at `now` and leaves them to `spawn::reap_children`. Returns when
+/// the next one is due.
 pub fn reap_ended(now: Instant) -> Option<Instant> {
     ending(|e| reap(e, now))
 }
@@ -284,8 +282,7 @@ fn reap(ending: &mut Ending, now: Instant) -> Option<Instant> {
     ending.iter().map(|&(_, d)| d).min()
 }
 
-/// Who a password conversation checks the password for: the console's lock, or a Remote Desktop
-/// login and lock mode's remote lock screen.
+/// `RemoteDesktop` is a Remote Desktop login or lock mode's remote lock screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PasswordFor {
     Unlock,
@@ -293,7 +290,7 @@ pub enum PasswordFor {
 }
 
 impl PasswordFor {
-    /// The PAM service; Remote Desktop's never falls back to the lock screen's stack.
+    /// Remote Desktop's never falls back to the lock screen's stack.
     fn service(self) -> &'static str {
         match self {
             PasswordFor::Unlock => lock::PamVerifier::lock_service(),
@@ -301,8 +298,8 @@ impl PasswordFor {
         }
     }
 
-    /// A remote login also passes the account stack, so an expired or locked account is refused; a
-    /// password that must be changed still reaches the running session it serves.
+    /// A remote login passes the account stack too, so an expired or locked account is refused; a
+    /// password that must be changed still reaches the running session.
     fn verifier(self) -> lock::PamVerifier {
         lock::PamVerifier {
             service: self.service(),
@@ -311,11 +308,11 @@ impl PasswordFor {
     }
 }
 
-/// The password conversation's child: the password and further answers from stdin, `lock::PamVerifier`, and its prompts and verdict as lines on stdout.
+/// In the child: answers come from stdin, prompts and the verdict go out as lines on stdout.
 pub fn password_main(user: &str, purpose: PasswordFor) -> i32 {
     log::set_max_level(log::LevelFilter::Warn);
     // SAFETY: no other thread exists yet; the sigset is a zeroed local. `main` blocked SIGINT,
-    // which here is to end the conversation at once.
+    // which here ends the conversation at once.
     unsafe {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
         let mut set: libc::sigset_t = std::mem::zeroed();
@@ -331,8 +328,7 @@ pub fn password_main(user: &str, purpose: PasswordFor) -> i32 {
     0
 }
 
-/// A copy of stdout for a child's lines, with fd 1 pointed at /dev/null so nothing a PAM module
-/// prints can pass for a line.
+/// Points fd 1 at /dev/null, so nothing a PAM module prints can pass for a line.
 fn lines_out() -> Option<std::fs::File> {
     let out = std::io::stdout().as_fd().try_clone_to_owned().ok()?;
     let null = std::fs::File::options()
@@ -346,8 +342,8 @@ fn lines_out() -> Option<std::fs::File> {
     Some(out.into())
 }
 
-/// Read the password, verify it with `v` and write the verdict's lines to `out`. A further prompt goes
-/// out as a `?` or `??` line and its answer is the next line of `input`; at EOF the prompt has none.
+/// The verdict goes out as lines. A further prompt is a `?` or `??` line, its answer the next line
+/// of `input`; at EOF it has none.
 fn password_conversation(v: &dyn Verifier, user: &str, mut input: impl Read, mut out: impl Write) {
     let verdict = match read_answer(&mut input) {
         Some(password) => {
@@ -377,9 +373,9 @@ fn password_conversation(v: &dyn Verifier, user: &str, mut input: impl Read, mut
     let _ = out.flush();
 }
 
-/// One line of `input` (up to a newline or EOF), read a byte at a time so nothing past it is taken,
-/// into a string zeroed on drop. None at EOF before any byte, for a line that is not UTF-8, or for one
-/// longer than `lock::INPUT_CAPACITY`, which is still read to its end.
+/// Read a byte at a time so nothing past the line is taken. None at EOF before any byte, for a line
+/// that is not UTF-8, or for one longer than `lock::INPUT_CAPACITY`, which is still read to its
+/// end.
 fn read_answer(input: &mut impl Read) -> Option<zeroize::Zeroizing<String>> {
     let mut buf = zeroize::Zeroizing::new([0u8; lock::INPUT_CAPACITY + 1]);
     let mut n = 0;
@@ -432,8 +428,7 @@ pub fn child_main(user: &str) -> i32 {
     0
 }
 
-/// `pam_authenticate` on `SERVICE` for `user`, its messages written to `out`; a prompt fails it, as
-/// there is no password in this conversation.
+/// A prompt fails it: there is no password in this conversation.
 fn authenticate(user: &str, out: std::fs::File) -> c_int {
     let mut pam = match Pam::start(SERVICE, user, Box::new(FingerLines(out))) {
         Ok(pam) => pam,
@@ -453,7 +448,7 @@ fn authenticate(user: &str, out: std::fs::File) -> c_int {
         .map_or(ffi::PAM_SUCCESS, |e| e.code)
 }
 
-/// The child's conversation: text lines go out as `I` or `E` lines; a prompt ends the conversation, since there is nothing to answer it with.
+/// A prompt ends the conversation: there is nothing to answer it with.
 struct FingerLines(std::fs::File);
 
 impl Converse for FingerLines {
@@ -560,7 +555,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Asks the password, then two prompts, and accepts only "hunter2", "123456" and "4321".
+    /// Accepts only "hunter2", "123456" and "4321".
     struct TwoPrompts;
     impl Verifier for TwoPrompts {
         fn verify(&self, user: &str, password: &str, ask: &mut lock::Ask<'_>) -> Verdict {
@@ -720,7 +715,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// Whether `pid` is gone or a zombie: no longer running.
+    /// Gone or a zombie.
     pub(crate) fn ended(pid: libc::pid_t) -> bool {
         match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
             Ok(stat) => stat

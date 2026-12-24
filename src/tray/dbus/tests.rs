@@ -31,7 +31,6 @@ fn child(id: i32, props: Vec<(&str, Variant<'static>)>) -> Variant<'static> {
         .into()
 }
 
-/// A `GetLayout` reply's rows, parsed from a message carrying `children`.
 fn parse(children: &[Variant<'static>]) -> Vec<MenuNode> {
     let props = HashMap::<&str, Variant>::new();
     let msg = zbus::Message::signal("/menu", "com.canonical.dbusmenu", "Reply")
@@ -522,7 +521,7 @@ fn an_item_name_is_decoded_here_at_the_drawn_sizes() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A `side` px square pixmap entry of one ARGB colour, as `IconPixmap` sends it.
+/// One ARGB colour, as `IconPixmap` sends it.
 fn solid(side: i32, argb: u32) -> Vec<u8> {
     argb.to_be_bytes().repeat((side * side) as usize)
 }
@@ -582,7 +581,7 @@ fn parse_layout_skips_malformed_children() {
     assert!(parse(&[Variant::from(42i32), Variant::from("row")]).is_empty());
 }
 
-/// The rows `get_layout` reads from a menu that answers `GetLayout` with `children`.
+/// From a menu that answers `GetLayout` with `children`.
 fn layout_served(children: Vec<Variant<'static>>) -> Option<Vec<MenuNode>> {
     zbus::block_on(async {
         let (ours, theirs) = peers(Duration::from_secs(10)).await;
@@ -630,8 +629,7 @@ fn a_menu_reply_over_the_body_cap_is_refused() {
     assert_eq!(layout_served(vec![small(1), big]), None);
 }
 
-/// The member and destination of each signal the loop sends for `cmd`, notification 5 having come
-/// from `:1.1`.
+/// The member and destination of each signal sent for `cmd`, notification 5 being `:1.1`'s.
 fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
     let (tx, _events) = std::sync::mpsc::channel();
     // SAFETY: eventfd takes no pointers; the result is checked below.
@@ -658,7 +656,7 @@ fn notification_signals(cmd: TrayCommand) -> Vec<(String, Option<String>)> {
             .insert(5, (":1.1".into(), "mail".into(), None));
         let mut signals = zbus::MessageStream::from(&theirs);
         lp.handle_command(cmd).await;
-        // The command's signals are out once it returns; the end marker follows them.
+        // The end marker follows the command's signals.
         (ours.emit_signal(None::<()>, "/end", "org.reprise.Test", "End", &()))
             .await
             .unwrap();
@@ -808,15 +806,13 @@ async fn peers(timeout: Duration) -> (Connection, Connection) {
     (our_side.unwrap(), item_side.unwrap())
 }
 
-/// A method call an item served by [`serve_items`] heard: its name and its arguments.
+/// A method call's name and arguments, from [`serve_items`].
 type Heard = Mutex<Vec<(String, String)>>;
 
-/// Serve items on `conn` from `calls`, its message stream: a `Title` read on `/answering` or
-/// `/changing` gets "B" and counts in `titles`, any other property read there an error, any other
-/// method call there an empty reply, noted in `heard`, and calls on any other path no reply at
-/// all. `/changing` sends `NewTitle` right after its first `Title` read; `/menu_only` answers as
-/// `/answering` does, but has a `Menu` and no `Activate`. The stream must exist before the calls
-/// arrive, or it never sees them.
+/// Items on `conn`: a `Title` read on `/answering` or `/changing` gets "B" and counts in `titles`,
+/// any other property there an error, any other call an empty reply noted in `heard`; other paths
+/// never answer. `/changing` sends `NewTitle` after its first `Title` read; `/menu_only` has a
+/// `Menu` and no `Activate`. `calls` must exist before the calls arrive.
 async fn serve_items(
     conn: Connection,
     mut calls: zbus::MessageStream,
@@ -930,10 +926,8 @@ async fn register(wakes: &async_channel::Sender<Wake>, path: &str) {
     wakes.send(Wake::Registered { bus, path }).await.unwrap();
 }
 
-/// The longest a test waits for something the loop or a peer does.
 const CEILING: Duration = Duration::from_secs(10);
 
-/// Polls `done` every 10 ms until it holds, at most [`CEILING`].
 async fn until(what: &str, done: impl Fn() -> bool) {
     let end = Instant::now() + CEILING;
     while !done() {
@@ -942,7 +936,7 @@ async fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-/// The `Title` reads once `n` have reached the item and 300 ms passed for any extra one.
+/// Waits 300 ms more for any extra read.
 async fn reads_after(h: &Harness, n: usize) -> usize {
     until(&format!("{n} Title reads"), || {
         h.titles.load(Ordering::Relaxed) >= n
@@ -963,8 +957,6 @@ async fn next_event(events: &Receiver<TrayEvent>, within: Duration) -> Option<Tr
     None
 }
 
-/// An item that never answers holds up only its own read: one registered after it is added
-/// within 2 s, while calls may take 10 s.
 #[test]
 fn a_silent_item_does_not_hold_up_the_next() {
     let added = drive(async |h| {
@@ -978,8 +970,7 @@ fn a_silent_item_does_not_hold_up_the_next() {
     assert_eq!(added.as_deref(), Some(":1.1/answering"));
 }
 
-/// A click by key hands the item its token, then the by-key mark with the token, then the click,
-/// so the item holds both by the time the click opens a window.
+/// The item holds both by the time the click opens a window.
 #[test]
 fn a_click_by_key_hands_the_token_then_the_by_key_mark_then_activates() {
     let heard = drive(async |h| {
@@ -1040,8 +1031,8 @@ fn an_item_with_a_menu_and_no_activate_says_so_on_a_click() {
     assert!(!told("/answering", ClickKind::Activate));
 }
 
-/// zbus stops reading the socket while any match queue (64 deep) is full, and `add_match`
-/// waits on the reader's lock: a queue the loop has not drained must not stall the next watch.
+/// zbus stops reading the socket while any match queue (64 deep) is full, and `add_match` waits on
+/// the reader's lock.
 #[test]
 fn a_signal_flood_before_the_loop_drains_it_does_not_stall_the_connection() {
     let (tx, events) = std::sync::mpsc::channel();
@@ -1091,8 +1082,8 @@ fn a_signal_flood_before_the_loop_drains_it_does_not_stall_the_connection() {
     assert_eq!(added.as_deref(), Some(":1.1/answering"));
 }
 
-/// A bus call holds zbus's write lock until its message is out, so a read the loop started
-/// must run while the loop awaits a call of its own, not only when the loop polls its streams.
+/// A bus call holds zbus's write lock until its message is out, so a read must run while the loop
+/// awaits a call of its own.
 #[test]
 fn an_item_read_reaches_the_item_while_the_loop_is_busy() {
     let (tx, _events) = std::sync::mpsc::channel();
@@ -1531,7 +1522,7 @@ fn a_session_deferring_to_another_takes_only_free_names_and_replaces_none() {
     assert_eq!(name_flags(false), RequestNameFlags::default());
 }
 
-/// A loop on a private bus hosting the screensaver as the compositor does, and its connection.
+/// On a private bus, hosted as the compositor does.
 async fn screensaver_on(bus: &str) -> (Loop, Connection, OwnedFd) {
     let (tx, _events) = std::sync::mpsc::channel();
     // SAFETY: eventfd takes no pointers; the result is checked below.
@@ -1550,7 +1541,7 @@ async fn screensaver_on(bus: &str) -> (Loop, Connection, OwnedFd) {
     (lp, conn, fd)
 }
 
-/// Whether `conn` sees `org.freedesktop.ScreenSaver` owned by `want` within 5 s.
+/// Within 5 s.
 async fn screensaver_owned_by(conn: &Connection, want: &Connection) -> bool {
     let want = want.unique_name().unwrap().to_string();
     for _ in 0..100 {
@@ -1984,7 +1975,7 @@ fn a_sandboxed_app_registers_at_most_its_cap_across_connections() {
     );
 }
 
-/// A `proc` folder in which this process shows Flatpak's `/.flatpak-info` for `app_id`.
+/// A `proc` folder where this process has Flatpak's `/.flatpak-info` for `app_id`.
 fn flatpak_proc(name: &str, app_id: &str) -> std::path::PathBuf {
     let proc = crate::harness::scratch().join(format!("proc-{name}"));
     let dir = proc.join(std::process::id().to_string());
@@ -2026,7 +2017,7 @@ fn notified(
     notified_with_body(bus, proc, app_name, entry, "").0
 }
 
-/// `notified` with a body, plus the senders the server recorded.
+/// With a body, and the senders the server recorded.
 fn notified_with_body(
     bus: &reprisebus::testbus::Bus,
     proc: Option<&std::path::Path>,
@@ -2130,8 +2121,6 @@ fn a_host_senders_notification_keeps_the_app_it_names() {
     assert_eq!(n.key, "org.example.Chat");
 }
 
-/// A notification naming its desktop entry shows while the applications folder is on a mount
-/// that stopped answering.
 #[test]
 fn a_notifications_desktop_entry_never_waits_on_a_stopped_applications_folder() {
     use crate::harness::{StoppedMount, in_child_with_mounts};
@@ -2153,7 +2142,7 @@ fn a_notifications_desktop_entry_never_waits_on_a_stopped_applications_folder() 
     drop(stopped);
 }
 
-/// A tray item claiming to be another app's.
+/// Claims to be another app's.
 struct Spoofing;
 
 #[zbus::interface(name = "org.kde.StatusNotifierItem")]
@@ -2169,14 +2158,13 @@ impl Spoofing {
     }
 }
 
-/// [`Spoofing`] served by a peer on `bus`, as read by a host reading its owner from `proc`
-/// (`/proc` when None).
+/// Read by a host looking its owner up in `proc` (`/proc` when None).
 fn spoofing_item(bus: &reprisebus::testbus::Bus, proc: Option<&std::path::Path>) -> TrayItem {
     let identities = proc.map_or_else(Identities::default, Identities::under);
     served_item(bus, identities, Spoofing)
 }
 
-/// `item` served by a peer on `bus`, as read by a host placing its owner through `identities`.
+/// As read by a host placing its owner through `identities`.
 fn served_item(
     bus: &reprisebus::testbus::Bus,
     identities: Identities,
@@ -2184,8 +2172,7 @@ fn served_item(
 ) -> TrayItem {
     zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
-        // Served from the start: an object added once the connection runs may miss a call that
-        // arrives first.
+        // Served from the start: an object added once the connection runs may miss a call.
         let theirs = connect().serve_at("/item", item).build().await.unwrap();
         let ours = connect()
             .method_timeout(METHOD_TIMEOUT)
@@ -2257,7 +2244,7 @@ fn a_sandboxed_or_unknown_sender_names_no_file_to_read() {
     );
 }
 
-/// A tray item naming its icon by `icon` (a path or a name) under `theme_path`.
+/// Names its icon by `icon` (a path or a name) under `theme_path`.
 struct Naming {
     icon: String,
     theme_path: String,
@@ -2281,7 +2268,7 @@ impl Naming {
     }
 }
 
-/// An 8 px square SVG of one colour, `#rrggbb`.
+/// 8 px square, one colour.
 fn write_svg(path: &std::path::Path, fill: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let svg = format!(
@@ -2290,8 +2277,7 @@ fn write_svg(path: &std::path::Path, fill: &str) {
     std::fs::write(path, svg).unwrap();
 }
 
-/// `icon` under `theme_path` as read from a peer placed through `identities`, at 16 px: the
-/// colour at its centre, None when nothing decoded.
+/// At 16 px, the colour at the icon's centre; None when nothing decoded.
 fn named_colour(
     bus: &reprisebus::testbus::Bus,
     identities: Identities,
@@ -2438,8 +2424,7 @@ fn hung_icon_reads_hand_their_threads_to_spares_and_past_the_spares_decodes_give
         });
         zbus::block_on(futures_util::future::join_all(runs))
     };
-    // Only the timeouts the test waits out are short: the decodes that must reach a thread get
-    // the ceiling to do so.
+    // Only the timeouts the test waits out are short.
     decoders.limits.wait = CEILING;
     let hung = hang(0..2, &decoders);
     assert!(hung.iter().all(Option::is_none), "the hung reads time out");
@@ -2688,7 +2673,7 @@ fn an_svg_app_icon_and_a_png_picture_by_path_decode_at_every_size() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A tray item with an icon name, for reads that need only some answer.
+/// For reads that need only some answer.
 struct Answering;
 
 #[zbus::interface(name = "org.kde.StatusNotifierItem")]
@@ -2699,7 +2684,7 @@ impl Answering {
     }
 }
 
-/// How many match rules the bus daemon at `conn` holds for `name`.
+/// As the bus daemon at `conn` counts them.
 async fn match_rules(conn: &Connection, name: &str) -> u32 {
     let reply = conn
         .call_method(
@@ -2719,7 +2704,6 @@ async fn match_rules(conn: &Connection, name: &str) -> u32 {
     }
 }
 
-/// Polls `f` every 20 ms for up to 5 s: whether it came true.
 async fn becomes(mut f: impl AsyncFnMut() -> bool) -> bool {
     for _ in 0..250 {
         if f().await {
@@ -2901,8 +2885,8 @@ struct Relay {
 /// Each link's socket to its client, and whether the link is cut.
 type Links = Arc<Mutex<Vec<(std::os::unix::net::UnixStream, Arc<AtomicBool>)>>>;
 
-/// Copies `from` to `to` with the fds that come along (the daemon hands out pidfds), until
-/// `from` ends or `to` fails; bytes read once `cut` is set are dropped.
+/// With the fds that come along (the daemon hands out pidfds); drops what it reads once `cut` is
+/// set.
 fn forward(
     from: &std::os::unix::net::UnixStream,
     to: &std::os::unix::net::UnixStream,
@@ -2993,7 +2977,7 @@ impl Relay {
     }
 }
 
-/// A tray serving on `bus` through a [`Relay`], on a thread of its own, once its setup is done.
+/// A tray serving on `bus` through a [`Relay`], its setup done.
 struct Relayed {
     relay: Relay,
     commands: async_channel::Sender<TrayCommand>,
@@ -3061,7 +3045,7 @@ impl Relayed {
         }
     }
 
-    /// Stops the tray; whether it was still serving.
+    /// Whether the tray was still serving.
     fn stop(self) -> bool {
         let serving = self.commands.send_blocking(TrayCommand::Shutdown).is_ok();
         self.tray.join().unwrap();
@@ -3076,7 +3060,7 @@ async fn observer(bus: &reprisebus::testbus::Bus) -> Connection {
         .unwrap()
 }
 
-/// The owner of `name` once there is one other than `not`.
+/// Waits for an owner other than `not`.
 async fn new_owner(observer: &Connection, name: &str, not: Option<&str>) -> Option<String> {
     let mut owner = None;
     becomes(async || {
@@ -3275,8 +3259,7 @@ fn an_item_registered_once_comes_back_after_the_tray_connects_again() {
     assert_eq!(added, 2, "shown, then shown again on the new connection");
 }
 
-/// A tray shell sending its events to `events`, reading processes under `proc`, and the eventfd
-/// it wakes.
+/// Reads processes under `proc`; with the eventfd it wakes.
 fn test_shell(events: Sender<TrayEvent>, proc: &std::path::Path) -> (Shell, OwnedFd) {
     // SAFETY: eventfd takes no pointers; the result is checked below.
     let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
@@ -3294,8 +3277,7 @@ fn test_shell(events: Sender<TrayEvent>, proc: &std::path::Path) -> (Shell, Owne
     (shell, fd)
 }
 
-/// What `members` called on `shell` from another peer on `bus` answer: the reply, or the error
-/// name. A member paired with a string takes it as its one argument.
+/// Each reply, or its error name. A member paired with a string takes it as its one argument.
 fn call_shell(
     bus: &reprisebus::testbus::Bus,
     shell: Shell,
@@ -3303,8 +3285,8 @@ fn call_shell(
 ) -> Vec<Result<zbus::Message, String>> {
     zbus::block_on(async {
         let connect = || zbus::connection::Builder::address(bus.1.as_str());
-        // Served from the builder: `ObjectServer::at` on a live connection starts taking calls
-        // only once a task has run, and drops a call that comes in before that unanswered.
+        // `ObjectServer::at` on a live connection drops a call that comes in before its first task
+        // has run.
         let tray = (connect().serve_at(reprisebus::tray::PATH, shell).build())
             .await
             .unwrap();
@@ -3330,10 +3312,8 @@ fn call_shell(
     })
 }
 
-/// The error names `CriticalTurnOff`, `Restart`, `ShowRun`, `ToggleScreenRecording`,
-/// `ToggleMagnifier`, `ShowScreenshotPicker`, `LogOff` and `Disconnect` from another peer on
-/// `bus` answer (None for a reply), and how many tray events they sent, with the tray reading
-/// processes under `proc`.
+/// Each session call's error name (None for a reply), and how many tray events they sent, with the
+/// tray reading processes under `proc`.
 fn shell_calls(
     bus: &reprisebus::testbus::Bus,
     proc: &std::path::Path,
@@ -3342,8 +3322,8 @@ fn shell_calls(
     let (shell, _fd) = test_shell(events, proc);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stopped = stop.clone();
-    // Answers the events that wait for the compositor; each is sent before its call returns, so
-    // once the calls are done an empty channel holds none.
+    // Each event is sent before its call returns, so once the calls are done an empty channel holds
+    // none.
     let counter = std::thread::spawn(move || {
         let mut n = 0;
         loop {
@@ -3414,8 +3394,7 @@ fn a_sandboxed_peer_cannot_turn_the_computer_off_restart_it_open_run_record_zoom
     let _ = std::fs::remove_dir_all(&proc);
 }
 
-/// What `TaskWindows` from a host peer on `bus` answers while the compositor answers `windows`,
-/// or (None) has stopped taking events.
+/// While the compositor answers `windows`, or (None) has stopped taking events.
 fn task_windows_call(
     bus: &reprisebus::testbus::Bus,
     proc: &std::path::Path,

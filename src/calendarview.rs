@@ -1,37 +1,17 @@
-//! The taskbar clock's month popup on the scene graph: one
-//! `reprisekit::controls::calendar` popup panel on the menu layer, its
-//! edge against the taskbar's on the screen side of it: its right edge on
-//! the clock's along the bottom or top, its foot level with the clock's
-//! beside a side bar. A left click on the clock opens it; a second click
-//! there closes it. Its arrows step the month.
+//! The taskbar clock's month popup: a `reprisekit::controls::calendar` panel on the menu layer,
+//! standing against the bar on the clock.
 //!
-//! While open it owns the keyboard and the reader's focus over a window, a
-//! dialog or the taskbar (`keyroute::route`, `access::focus_of`), and withholds
-//! the seat's keyboard from a focused window as a menu does
-//! (`State::follow_client_keyboard`), giving it back as it closes. The arrow keys
-//! move a focused day, PageUp and PageDown step the month, Home or
-//! a click on the date line goes back to today, and Escape closes it; it
-//! swallows every other press. A bind, a global shortcut or the Super tap
-//! closes it and then runs, so opening any other panel or flyout from the
-//! keyboard closes it, and a press anywhere off it closes it as it closes
-//! every popup. Only a screenshot bind leaves it open, for the picture.
+//! While open it owns the keyboard and the reader's focus (`keyroute::route`, `access::focus_of`)
+//! and withholds the seat's keyboard from a focused window as a menu does
+//! (`State::follow_client_keyboard`). A bind, a global shortcut or the Super tap closes it and then
+//! runs; only a screenshot bind leaves it open, for the picture.
 //!
-//! With evolution-data-server installed and `[taskbar] calendar_events` on, it
-//! lists a day's events under the month, today's until a click on a day or
-//! the focused day picks another; read off the loop, a late answer dropped,
-//! and read again every [`REFRESH`] while the popup stays open. A click on an
-//! event opens the calendar program. Otherwise the days are read-only. Today's
-//! long date heads the popup; its Date and Time settings... link, or a
-//! double click on the clock, closes it and opens Date and Time Properties.
-//! Under a look that frames its flyouts as windows the arrow under the
-//! pointer lights, and the border has the blurred backdrop under it. A look
-//! with an analog clock beside the month ticks it each second while the popup
-//! is open, and redraws the time line under it when the minute turns. On the
-//! bar clock's minute an open popup follows a new day: the date line, today's
-//! mark, the month when it showed today's, and the list when it listed today's.
+//! With evolution-data-server installed and `[taskbar] calendar_events` on, it lists a day's events
+//! under the month: read off the loop, a late answer dropped, and read again every [`REFRESH`]. A
+//! look with an analog clock ticks it each second. On the bar clock's minute an open popup follows
+//! a new day.
 //!
-//! The lock closes it as it engages; an output going away closes the one
-//! it opened.
+//! The lock closes it as it engages; an output going away closes the one it opened.
 
 use crate::compositor::{SceneOwner, State};
 use crate::glass::{self, Backdrop};
@@ -52,24 +32,21 @@ use smithay::utils::{Buffer as BufferCoords, Rectangle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const PROPERTIES: &str = "reprise-datetime";
-/// The most characters of an event's summary kept.
+/// In characters.
 const SUMMARY_MAX: usize = 256;
-/// The program a click on an event opens when no calendar type has a default.
+/// Opens an event when no calendar type has a default program.
 const GNOME_CALENDAR: &str = "org.gnome.Calendar.desktop";
-/// How often the open popup reads its day's events again.
 const REFRESH: Duration = Duration::from_secs(60);
 
-/// `State::calendar`: the open popup and the last clock click.
 #[derive(Default)]
 pub struct CalendarState {
     view: Option<CalendarView>,
-    /// Left presses on a bar's clock, paired into its double click.
     clicks: DoubleClick<TreeId>,
     /// Whether evolution-data-server is installed, as last read; None before.
     eds: Option<bool>,
-    /// Counts the reads of a day's events; an answer to an older one is dropped.
+    /// Counts the reads; an answer to an older one is dropped.
     asked: u64,
-    /// The last read whose answer came back: one is still out while it trails `asked`.
+    /// The last read answered: one is still out while this trails `asked`.
     answered: u64,
     /// `asked` as the refresh timer last found it out: a read still out a whole refresh later
     /// is taken as lost (a panicked or hung job) and asked again.
@@ -78,29 +55,26 @@ pub struct CalendarState {
 
 struct CalendarView {
     model: Calendar,
-    /// The bar whose clock opened it, to stand against when it grows.
+    /// Whose clock opened it.
     bar: TreeId,
-    /// What a click on an event opens, picked as the popup opens.
+    /// What a click on an event opens.
     program: Option<reprisefs::apps::AppEntry>,
-    /// In `layers.menu`, tagged `SceneOwner::Calendar`: the glass tree,
-    /// then the buffer.
+    /// In `layers.menu`, tagged `SceneOwner::Calendar`.
     tree: TreeId,
-    /// Holds the border's blurred glass, under the buffer.
+    /// The border's blurred glass, under the buffer.
     glass_tree: TreeId,
     glass: Backdrop,
     buffer: BufferId,
-    /// The arrow, day or event row under the pointer, or `Panel`.
     hot: PopupHit,
     /// Top-left in layout coordinates.
     at: (i32, i32),
-    /// The output whose clock opened it, for its scale.
     output: Output,
-    /// Moves the analog clock on each second; none in a look without one.
+    /// None in a look without an analog clock.
     tick: Option<RegistrationToken>,
-    /// Reads the day's events again every [`REFRESH`]; none without the list.
+    /// None without the event list.
     refresh: Option<RegistrationToken>,
-    /// What the buffer shows, and the popup without the clock beneath it, at `scale`: a tick
-    /// redraws only the clock's square from them.
+    /// What the buffer shows, and the popup without the clock beneath it: a tick redraws only the
+    /// clock's square from them.
     drawn: Option<Drawn>,
 }
 
@@ -121,7 +95,7 @@ fn today() -> (i32, u32, u32) {
     (tm.tm_year + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32)
 }
 
-/// The local time of day: hour 0..23, minute, second.
+/// Local hour, minute, second.
 fn now() -> (u32, u32, u32) {
     let tm = reprisefs::locale::localtime(since_epoch().as_secs() as i64);
     let field = |v: i32| v.max(0) as u32;
@@ -132,8 +106,7 @@ fn now() -> (u32, u32, u32) {
     )
 }
 
-/// The date line's wordings over the month: today's long date, then the locale's short one for a
-/// popup too narrow for it.
+/// Today's long date, then the locale's short one for a popup too narrow for it.
 fn date_line() -> Vec<String> {
     let tm = reprisefs::locale::localtime(since_epoch().as_secs() as i64);
     vec![
@@ -142,7 +115,6 @@ fn date_line() -> Vec<String> {
     ]
 }
 
-/// The time line under the analog clock: hours and minutes as the bar's clock words them.
 fn time_line() -> String {
     crate::taskbar::time_text(since_epoch().as_secs() as i64)
 }
@@ -161,10 +133,8 @@ pub fn open_on(state: &State) -> Option<Output> {
     state.calendar.view.as_ref().map(|v| v.output.clone())
 }
 
-/// A left press on bar `bar`'s clock at layout `at`, `time` (ms): the second of a
-/// double click opens Date and Time Properties; otherwise the popup
-/// opens, or stays closed when it was open before the press (`was_open`,
-/// read before the press closed anything).
+/// `at` is in layout coordinates, `time` in ms. `was_open` is read before the press closed
+/// anything: the popup then stays closed. A double click opens Date and Time Properties.
 pub fn clock_press(state: &mut State, bar: TreeId, at: (i32, i32), time: u32, was_open: bool) {
     let click = state.config.theme.metrics.click(at.0, at.1, time);
     if state.calendar.clicks.press(bar, click) {
@@ -179,10 +149,8 @@ pub fn clock_press(state: &mut State, bar: TreeId, at: (i32, i32), time: u32, wa
     }
 }
 
-/// The rect the calendar, `size` big, opens from off the clock at
-/// `clock` (layout coordinates) on bar `p`: right-aligned to the clock
-/// along the bottom or top; beside a side bar, where the clock ends the
-/// column, its foot level with the clock's.
+/// Right-aligned to the clock along the bottom or top; beside a side bar, where the clock ends the
+/// column, its foot level with the clock's. In layout coordinates.
 fn calendar_anchor(
     p: &crate::barplace::BarPlacement,
     clock: crate::raster::Rect,
@@ -195,7 +163,7 @@ fn calendar_anchor(
     }
 }
 
-/// Where a popup `size` big stands off bar `bar`'s clock, in layout coordinates.
+/// The popup's top-left in layout coordinates.
 fn place(state: &State, bar: TreeId, size: (i32, i32)) -> Option<(Output, (i32, i32))> {
     let (output, clock) = state.bar(bar).map(|b| (b.output.clone(), b.layout.clock))?;
     let b = state.layout_box(Some(&output));
@@ -211,8 +179,8 @@ fn place(state: &State, bar: TreeId, size: (i32, i32)) -> Option<(Output, (i32, 
     Some((output, at))
 }
 
-/// Whether the popup with its event list fits in what bar `bar`'s output leaves windows. On a
-/// shorter one the popup opens without the list, so its settings link stays on screen.
+/// On an output too short for the event list the popup opens without it, so its settings link stays
+/// on screen.
 fn agenda_fits(state: &State, bar: TreeId) -> bool {
     let h = calendar::popup_size(&state.config.theme.controls(), true).1;
     (state.bar(bar)).is_some_and(|b| h <= state.usable_area(Some(&b.output)).height)
@@ -291,8 +259,7 @@ fn arm_refresh(state: &mut State) {
     }
 }
 
-/// The refresh timer's turn: the open popup's day is read again unless a read asked since the
-/// last turn is still out. A popup without a list, or none, stops it.
+/// Reads the open popup's day again, unless a read asked since the last turn is still out.
 fn refresh(state: &mut State) -> TimeoutAction {
     let Some(v) = state.calendar.view.as_mut() else {
         return TimeoutAction::Drop;
@@ -325,7 +292,6 @@ pub fn setup(state: &mut State) {
     });
 }
 
-/// Reads day `day`'s events off the loop for the open popup.
 fn read_day(state: &mut State, day: (i32, u32, u32)) {
     state.calendar.asked += 1;
     let asked = state.calendar.asked;
@@ -341,7 +307,7 @@ fn read_events(day: (i32, u32, u32)) -> Result<Option<reprisebus::eds::Day>, Str
     reprisebus::wait(reprisebus::eds::day(&conn, day))
 }
 
-/// Tests read no session bus: every day is empty.
+/// Tests read no session bus.
 #[cfg(test)]
 fn read_events(_day: (i32, u32, u32)) -> Result<Option<reprisebus::eds::Day>, String> {
     Ok(Some(reprisebus::eds::Day {
@@ -351,8 +317,7 @@ fn read_events(_day: (i32, u32, u32)) -> Result<Option<reprisebus::eds::Day>, St
     }))
 }
 
-/// The program a click on an event opens: the default in `lists` for calendar files, else for
-/// webcal links, else GNOME Calendar.
+/// The default in `lists` for calendar files, else for webcal links, else GNOME Calendar.
 fn calendar_program<'a>(
     lists: &reprisefs::props::Defaults,
     apps: &'a [reprisefs::apps::AppEntry],
@@ -364,8 +329,8 @@ fn calendar_program<'a>(
         .or_else(|| apps.iter().find(|a| a.id == GNOME_CALENDAR))
 }
 
-/// Read `asked` came back: the popup lists `read`'s events, or drops its list when
-/// evolution-data-server is not installed. A failed read leaves the rows blank.
+/// Read `asked` came back: the list goes when evolution-data-server is not installed. A failed read
+/// leaves the rows blank.
 fn landed(
     state: &mut State,
     asked: u64,
@@ -404,8 +369,8 @@ fn landed(
     redraw(state);
 }
 
-/// Occurrence `o` as a row of the day `from..to` (seconds): all day when it covers the day, else at
-/// its start, or until its end when it began the day before. `time` words a time of day.
+/// `from..to` is the day, in seconds. An event that began the day before shows its end. `time`
+/// words a time of day.
 fn day_event(
     o: &reprisebus::eds::Occurrence,
     (from, to): (i64, i64),
@@ -458,7 +423,7 @@ fn arm_tick(state: &mut State) {
     }
 }
 
-/// On the bar clock's minute: an open popup whose today has passed takes the new one.
+/// Runs on the bar clock's minute.
 pub fn clock_ticked(state: &mut State) {
     let Some(v) = state.calendar.view.as_mut() else {
         return;
@@ -474,8 +439,8 @@ pub fn clock_ticked(state: &mut State) {
     redraw(state);
 }
 
-/// `model` takes the new `today`; with no day focused, the month and list showing the old one
-/// follow. `None` when today is unchanged, else whether the list should list the new today.
+/// With no day focused, the month and list showing the old today follow. `None` when today is
+/// unchanged, else whether the list should list the new one.
 fn turn_day(model: &mut Calendar, today: (i32, u32, u32)) -> Option<bool> {
     let old = model.today.replace(today).filter(|&old| old != today)?;
     if model.day.is_some() {
@@ -500,7 +465,6 @@ pub fn close(state: &mut State) {
     crate::autohideview::poke(state);
 }
 
-/// The popup's key for keysym `sym`: the arrows, PageUp, PageDown, Home and Tab.
 fn popup_key(sym: u32) -> Option<PopupKey> {
     use crate::keys;
     Some(match sym {
@@ -517,9 +481,6 @@ fn popup_key(sym: u32) -> Option<PopupKey> {
     })
 }
 
-/// A press the popup took: Escape closes it, a [`popup_key`] moves its focused day, its month
-/// or the keyboard, and the event list follows the focused day; Enter or Space clicks the month
-/// button or the link with the keyboard. Any other press does nothing.
 pub fn key(state: &mut State, sym: u32) {
     use crate::keys;
     if sym == keys::KEY_Escape {
@@ -554,7 +515,6 @@ pub fn key(state: &mut State, sym: u32) {
     redraw(state);
 }
 
-/// Lists `day`'s events, when the popup has the list and it lists another day.
 fn list(state: &mut State, day: (i32, u32, u32)) {
     let Some(v) = state.calendar.view.as_mut() else {
         return;
@@ -567,9 +527,6 @@ fn list(state: &mut State, day: (i32, u32, u32)) {
     read_day(state, day);
 }
 
-/// A press on the popup: the arrows step the month, the date line shows today, a day lists its
-/// events (nothing without a list), an event opens the calendar program and the link Date and
-/// Time Properties, each closing the popup.
 pub fn clicked(state: &mut State, hit: PopupHit) {
     let Some(v) = state.calendar.view.as_mut() else {
         return;
@@ -616,7 +573,6 @@ pub fn clicked(state: &mut State, hit: PopupHit) {
     redraw(state);
 }
 
-/// Where layout point (`lx`, `ly`) lands on the open popup.
 pub fn hit(state: &State, lx: f64, ly: f64) -> PopupHit {
     match state.calendar.view.as_ref() {
         Some(v) => calendar::popup_hit(
@@ -629,8 +585,7 @@ pub fn hit(state: &State, lx: f64, ly: f64) -> PopupHit {
     }
 }
 
-/// The pointer moved over the open popup onto `hit`, or off it (None):
-/// it redraws when the lit arrow, event row or day (in a look that lights days) changes.
+/// `hit` is None when the pointer left.
 pub fn hover(state: &mut State, hit: Option<PopupHit>) {
     let days = reprisekit::look::widgets::calendar_lights_days(&state.config.theme.paint());
     let Some(v) = state.calendar.view.as_mut() else {
@@ -685,7 +640,7 @@ pub(crate) fn redraw(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// The clock moved on a second: only its square is drawn, compared and uploaded.
+/// Draws, compares and uploads only the clock's square.
 fn tick(state: &mut State) {
     let Some(v) = state.calendar.view.as_ref() else {
         return;
@@ -711,13 +666,12 @@ fn tick(state: &mut State) {
     crate::backend::schedule(state, &output);
 }
 
-/// `r` (canvas px) as a scene buffer box.
+/// `r` is in canvas px.
 fn buffer_box(r: Rect) -> Rectangle<i32, BufferCoords> {
     Rectangle::new((r.x, r.y).into(), (r.width, r.height).into())
 }
 
-/// The popup's tree for a screen reader: the month buttons and the grid,
-/// which reads today's date and has the focus.
+/// The popup's tree for a screen reader; the grid has the focus.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     let v = state.calendar.view.as_ref()?;
     let px = state.config.theme.fonts.size_px;
@@ -725,7 +679,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     Some(popup_tree(&v.model, &cm, v.at, &state.text, px))
 }
 
-/// The tree of a popup showing `model` with its top-left at `at`.
+/// `at` is the popup's top-left.
 fn popup_tree(
     model: &Calendar,
     cm: &ControlMetrics,
@@ -741,7 +695,6 @@ fn popup_tree(
     tree
 }
 
-/// The layout changed: a popup whose output went away goes with it.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -798,8 +751,6 @@ mod tests {
         assert_eq!(row(spoof).summary, "Paygpj.exe", "no bidi controls");
     }
 
-    /// A font landing loads the fonts again on the loop, and the open popup is drawn in them in
-    /// that turn.
     #[test]
     fn a_font_landing_draws_the_open_popup_again_in_the_fonts_loaded_again() {
         let mut h = crate::harness::Harness::new();
@@ -932,7 +883,7 @@ mod tests {
         assert_eq!(pixels(&h.state), idle, "the light goes with the pointer");
     }
 
-    /// Opens the popup in `interface` and moves the pointer over day 12; what `hover` kept.
+    /// What `hover` kept with the pointer over day 12.
     fn over_day_12(interface: &str) -> (crate::harness::Harness, PopupHit) {
         let config = format!("[appearance]\ninterface = \"{interface}\"\n");
         let mut h =
@@ -1077,7 +1028,7 @@ mod tests {
         let other = h.map_toplevel(&mut other, "other", 300, 150);
         assert_eq!(h.state.focused, Some(editor.id), "it mapped behind");
         assert!(is_open(&h.state));
-        // As a trusted activation raises it.
+        // A trusted activation.
         h.state.focus_window(other.id);
         assert!(!is_open(&h.state), "taking the keyboard closed the popup");
     }
@@ -1152,8 +1103,6 @@ mod tests {
         assert!(opens, "its events open the program");
     }
 
-    /// `~/.config` lies on a mount that stopped answering: each open picks the program that
-    /// declares calendar files at once, and leaves the file jobs' threads free.
     #[test]
     fn the_popup_opens_at_once_on_a_stopped_config_home_and_holds_no_file_job() {
         if !crate::harness::in_child_with_mounts(

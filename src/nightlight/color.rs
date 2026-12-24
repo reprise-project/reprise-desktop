@@ -1,6 +1,6 @@
-//! The white point of a colour temperature and the gamma ramp that shifts the
-//! screen to it, on top of a profile's calibration curves. The curve: illuminant D from 4000 K up, the Planckian locus
-//! below 2500 K, a cosine blend between, and 6500 K exactly white.
+//! The white point of a colour temperature and the gamma ramp that shifts the screen to it, on top
+//! of a profile's calibration curves: illuminant D from 4000 K up, the Planckian locus below 2500
+//! K, a cosine blend between, and 6500 K exactly white.
 
 use std::f64::consts::PI;
 
@@ -37,7 +37,7 @@ fn planckian(t: f64) -> (f64, f64) {
     }
 }
 
-/// The relative red, green and blue gains that make `kelvin` the white point, the largest being 1.
+/// Relative red, green and blue, the largest being 1.
 pub fn whitepoint(kelvin: u32) -> [f64; 3] {
     if kelvin == NEUTRAL {
         return [1.0; 3];
@@ -67,8 +67,8 @@ pub fn whitepoint(kelvin: u32) -> [f64; 3] {
     rgb.map(|v| v / max)
 }
 
-/// A gamma table of `size` entries per channel (red, green, blue): each channel's calibration curve
-/// (`curves`, else a straight line) scaled by `kelvin`'s gain. None when neither changes anything.
+/// `size` entries per channel (red, green, blue): each channel's calibration curve (`curves`, else
+/// a straight line) scaled by `kelvin`'s gain. None when neither changes anything.
 pub fn ramp(size: usize, kelvin: Option<u32>, curves: Option<&Vcgt>) -> Option<Vec<u16>> {
     if kelvin.is_none() && curves.is_none() {
         return None;
@@ -105,7 +105,6 @@ mod tests {
         assert_eq!((r[0], r[255], r[511], r[767]), (0, 65535, 65535, 65535));
     }
 
-    /// The expected gains, to four places.
     #[test]
     fn warm_temperatures_keep_red_and_cut_blue() {
         for (k, want) in [
@@ -151,7 +150,6 @@ mod tests {
         assert_eq!(&r[6..9], &[0, 16383, 32767], "blue 0 to 0.5");
     }
 
-    /// Night light scales the calibrated value, so a warm night keeps the profile's curve shape.
     #[test]
     fn night_light_scales_each_calibrated_channel_by_its_gain() {
         let k = 3400;

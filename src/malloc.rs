@@ -1,11 +1,9 @@
-//! glibc malloc tuning for a long-running process that decodes pictures on short-lived threads.
-
-/// Blocks of this size and up get their own mapping, unmapped on free.
+/// This size and up get their own mapping, unmapped on free.
 #[cfg(target_env = "gnu")]
 const MMAP_THRESHOLD: usize = 1 << 20;
 
-/// Pin glibc's mmap threshold. Left adaptive, it rises to the largest block freed, so later
-/// picture buffers land in per-thread arenas whose free tops glibc never returns.
+/// Left adaptive, glibc's threshold rises to the largest block freed, so later picture buffers land
+/// in per-thread arenas whose free tops it never returns.
 pub fn pin_mmap_threshold() {
     #[cfg(target_env = "gnu")]
     // SAFETY: mallopt only sets an allocator parameter, under glibc's own lock.
@@ -14,7 +12,7 @@ pub fn pin_mmap_threshold() {
     }
 }
 
-/// Give the heap's free pages back to the system: worth its few milliseconds after a large free.
+/// Worth its few milliseconds after a large free.
 pub fn trim() {
     #[cfg(target_env = "gnu")]
     // SAFETY: malloc_trim only returns free memory, under glibc's own locks.

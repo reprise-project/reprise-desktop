@@ -39,8 +39,8 @@ pub(super) fn default_quicklaunch() -> Vec<QuickLaunchEntry> {
 pub enum MenuTarget {
     Action(Action),
     Programs,
-    /// Control Panel: the settings programs and the Settings pages with these row ids
-    /// (`repriseconf::config::page_row_id`), every page for None (a `[[startmenu]]` row's).
+    /// Control Panel, with the Settings pages of these row ids
+    /// (`repriseconf::config::page_row_id`); None is every page, for a `[[startmenu]]` row.
     Settings(Option<Vec<String>>),
     Documents,
     Submenu(Vec<MenuEntry>),
@@ -95,7 +95,7 @@ impl MenuEntry {
         }
     }
 
-    /// Log Off, Turn Off, Lock or Exit: a row that ends or locks the session.
+    /// Log Off, Turn Off, Lock or Exit.
     pub fn ends_session(&self) -> bool {
         matches!(
             self,
@@ -120,7 +120,6 @@ impl MenuEntry {
     }
 }
 
-/// The default Start menu, [`repriseconf::config::default_startmenu_entries`] converted.
 pub(super) fn default_startmenu() -> Vec<MenuEntry> {
     (repriseconf::config::default_startmenu_entries().iter())
         .map(super::parse::menu_entry)

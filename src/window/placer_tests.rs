@@ -120,7 +120,6 @@ fn buttons(h: &Harness, t: impl Into<WindowId>) -> (i32, i32) {
     )
 }
 
-/// A `w`x`h` window framed at `at`.
 fn open(h: &mut Harness, c: &mut TestClient, w: i32, hh: i32, at: (i32, i32)) -> Toplevel {
     let t = h.map_toplevel(c, "test.app", w, hh);
     h.roundtrip(c);
@@ -811,7 +810,6 @@ fn a_window_a_larger_text_size_cut_takes_the_users_size_back_when_the_text_size_
     assert_eq!(frame(&h, t), before, "back at text 100%: place and size");
 }
 
-/// Where `t`'s title bar takes a press.
 fn title(h: &Harness, t: Toplevel) -> (f64, f64) {
     let w = h.state.win(t.id).unwrap();
     let cap = w.geom.caption;
@@ -1169,7 +1167,6 @@ fn a_snapped_window_whose_restore_a_larger_scale_cut_regrows_once_unsnapped() {
     assert_eq!(frame(&h, t), before, "back at 100%: place and size");
 }
 
-/// The left half of `name`'s work area.
 fn left_half(h: &Harness, name: &str) -> Rect {
     let area = h.state.usable_area(Some(&output(h, name)));
     Rect::new(area.x, area.y, area.width / 2, area.height)

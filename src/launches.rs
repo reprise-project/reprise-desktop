@@ -10,14 +10,14 @@ pub const HISTORY: usize = 100;
 pub struct Launches {
     pub pins: Vec<DesktopId>,
     pub recent: Vec<DesktopId>,
-    /// The default web browser, which the host sets before it lists the pins.
+    /// The host sets it before it lists the pins.
     pub browser: Option<DesktopId>,
-    /// The user unpinned the default browser: it shows only as one of `pins`.
+    /// The browser then shows only as one of `pins`.
     pub browser_unpinned: bool,
 }
 
 impl Launches {
-    /// The lists `state.toml` holds; a name no desktop file can have is dropped.
+    /// A name no desktop file can have is dropped.
     pub fn from_saved(pins: &[String], recent: &[String], browser_unpinned: bool) -> Launches {
         let ids = |v: &[String]| {
             v.iter()
@@ -32,7 +32,7 @@ impl Launches {
         }
     }
 
-    /// The pins in their order: the default browser first, unless unpinned or among `pins`.
+    /// The default browser first, unless unpinned or among `pins`.
     fn shown_pins(&self) -> impl Iterator<Item = &DesktopId> {
         let browser =
             (self.browser.as_ref()).filter(|b| !self.browser_unpinned && !self.pins.contains(b));
@@ -44,10 +44,9 @@ impl Launches {
         self.recent.truncate(HISTORY);
     }
 
-    /// Indices into `apps` of the `n` most launched shown programs that are not pinned: most
-    /// launches first, ties to the newest. Programs sharing a name are one row, as in the menus:
-    /// their launches add up, the row is the one launched most (ties to the newest), and a pin on
-    /// any of them keeps the name out.
+    /// Indices into `apps`, most launches first, ties to the newest, pinned ones left out. Programs
+    /// sharing a name are one row, as in the menus: their launches add up, the row is the one
+    /// launched most, and a pin on any of them keeps the name out.
     pub fn frequent(&self, apps: &[AppEntry], n: usize) -> Vec<usize> {
         let mut launched: HashMap<usize, (usize, usize)> = HashMap::new();
         for (age, id) in self.recent.iter().enumerate() {
@@ -96,8 +95,8 @@ impl Launches {
         }
     }
 
-    /// Drops the launches of `id` and of every program in `apps` sharing its name, which
-    /// [`Launches::frequent`] counts as one.
+    /// Also those of every program in `apps` sharing its name, which [`Launches::frequent`] counts
+    /// as one.
     pub fn forget(&mut self, apps: &[AppEntry], id: &DesktopId) {
         let name = |id: &DesktopId| apps.iter().find(|a| a.id == *id).map(|a| &a.name);
         let gone = name(id);
@@ -117,11 +116,10 @@ struct Named {
     row: (usize, (usize, usize)),
 }
 
-/// The Start panel's first-run rows: Reprise's own programs, then the terminal `terminal` (the
-/// config's command) starts, or the first terminal emulator when no shown entry runs it. An entry
-/// runs it when the command's non-option words, after a leading `env` and its settings, appear in
-/// order in the entry's `Exec=` (field codes dropped, programs compared by file name); failing
-/// that, when the entry's program is the command's.
+/// The Start panel's first-run rows: Reprise's own programs, then the terminal the config's command
+/// starts, else the first terminal emulator. An entry runs `terminal` when the command's non-option
+/// words appear in order in its `Exec=` (programs compared by file name); failing that, when the
+/// programs are the same.
 pub fn starters(apps: &[AppEntry], terminal: &str) -> Vec<usize> {
     let mut out: Vec<usize> = [
         "reprise-explorer.desktop",
@@ -154,8 +152,7 @@ pub fn starters(apps: &[AppEntry], terminal: &str) -> Vec<usize> {
     out
 }
 
-/// `exec`'s arguments past a leading `env` with its options and `NAME=VALUE` settings, the
-/// program by its file name.
+/// Past a leading `env` with its options and settings, the program by its file name.
 fn command_words(exec: &str) -> Vec<String> {
     let name = |w: &str| w.rsplit('/').next().unwrap_or_default().to_owned();
     let mut argv = reprisefs::apps::exec_argv(exec);

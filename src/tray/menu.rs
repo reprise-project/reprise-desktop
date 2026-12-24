@@ -20,8 +20,8 @@ pub struct MenuNode {
 
 pub const DEFAULT_PROP: &str = "x-reprise-default";
 
-/// A DBusMenu label as its text and access key (a char index): the first single `_` marks the
-/// next character, later ones are dropped, and `__` is a literal `_`.
+/// The access key is a char index: the first single `_` marks the next character, later ones are
+/// dropped, and `__` is a literal `_`.
 pub fn split_mnemonic(label: &str) -> (String, Option<usize>) {
     let mut out = String::with_capacity(label.len());
     let mut mnemonic = None;
@@ -39,12 +39,9 @@ pub fn split_mnemonic(label: &str) -> (String, Option<usize>) {
     (out, mnemonic)
 }
 
-/// Map DBusMenu nodes to menu items, skipping invisible ones and a
-/// separator at either end or right after another. The second
-/// vector runs parallel to the first and carries the node id to send back
-/// on click (`None` for separators). An unmarked row (a VPN or device name)
-/// whose first letter a marked row holds takes no access key, so the key runs
-/// the marked row.
+/// With each row's node id to send back on a click (None for separators). An unmarked row (a VPN or
+/// device name) whose first letter a marked row holds takes no access key, so the key runs the
+/// marked row.
 pub fn menu_items(nodes: &[MenuNode]) -> (Vec<MenuItem>, Vec<Option<i32>>) {
     let mut items = Vec::with_capacity(nodes.len());
     let mut ids = Vec::with_capacity(nodes.len());
@@ -102,10 +99,9 @@ pub struct SubmenuRequest {
     pub row: usize,
 }
 
-/// Tray submenu bookkeeping: the request in flight, and the parent row every
-/// open submenu hangs off (`open_rows[d]` is the row of the menu at depth `d`
-/// that opened the menu at `d + 1`). Pure because the cases are races: a reply
-/// landing after the menu was dismissed or the pointer moved on.
+/// The request in flight, and the parent row each open submenu hangs off: `open_rows[d]` is the row
+/// of the menu at depth `d` that opened the one at `d + 1`. A reply may land after the menu was
+/// dismissed or the pointer moved on.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Submenus {
     pub pending: Option<SubmenuRequest>,
@@ -124,10 +120,8 @@ impl Submenus {
         self.pending = Some(req);
     }
 
-    /// Match a `MenuLayout` reply against the request in flight and consume
-    /// it: `Some((depth, row))` for the reply we asked for. A reply for
-    /// another item, another node (the pointer moved on) or a menu that has
-    /// since closed is dropped.
+    /// Consumes the request in flight and returns its (depth, row). None for a reply nobody waits
+    /// for now.
     pub fn accept(&mut self, id: &str, parent: i32) -> Option<(usize, usize)> {
         let p = self.pending.as_ref()?;
         if p.id != id || p.node != parent {
@@ -186,9 +180,8 @@ pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec
         if !state.scene.outputs().contains(&output) || state.layout_box(Some(&output)).width <= 0 {
             return;
         }
-        // The D-Bus side answers an unreadable menu with no rows: the
-        // item gets `ContextMenu`, as one without a menu does. No menu
-        // follows, so the bar the request held may hide again.
+        // An unreadable menu comes with no rows: the item gets `ContextMenu`, as one without a menu
+        // does, and the bar the request held may hide again.
         if items.is_empty() {
             let kind = ClickKind::ContextMenu;
             let token = None;
@@ -287,7 +280,6 @@ pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec
     state.redraw_menu(depth + 1);
 }
 
-/// Whether the open root menu is item `id`'s.
 pub(super) fn menu_open_for(state: &State, id: &str) -> bool {
     matches!(
         state.menus.first().map(|m| &m.kind),
@@ -344,8 +336,7 @@ pub fn forget_output(state: &mut State) {
     }
 }
 
-/// Every menu closed: nothing in flight can still be wanted. A dropped
-/// root request no longer holds its bar, so the bars hear of it.
+/// A dropped root request no longer holds its bar, so the bars hear of it.
 pub fn menus_closed(state: &mut State) {
     let Some(tray) = state.tray.as_mut() else {
         return;

@@ -1,12 +1,10 @@
 //! The test thread's own monotonic clock. The test binary defines `clock_gettime`, so every
-//! `Instant::now()` in it, calloop's timer wheel included, reads the machine's clock plus how far
-//! the calling thread has moved its own ahead. [`Harness::run_for`](super::Harness::run_for)
-//! moves it instead of sleeping.
+//! `Instant::now()` in it, calloop's timers included, reads the machine's clock plus how far
+//! [`advance`] moved the calling thread ahead.
 //!
-//! Only the thread that calls [`advance`] is ahead. A thread the state starts reads the
-//! machine's clock, so an `Instant` taken on one side and compared on the other is off by the
-//! time passed so far. smithay's `Clock` reads the machine's clock past libc, so `State::now` adds
-//! [`ahead`] itself.
+//! Other threads read the machine's clock, so an `Instant` taken on one side and compared on the
+//! other is off by the time passed so far. smithay's `Clock` reads the machine's past libc, so
+//! `State::now` adds [`ahead`] itself.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -17,18 +15,17 @@ thread_local! {
     static HELD: Cell<usize> = const { Cell::new(0) };
 }
 
-/// How far this thread's clock is ahead of the machine's.
+/// Of the machine's clock, on this thread.
 pub fn ahead() -> Duration {
     AHEAD.get()
 }
 
-/// Moves this thread's clock `by` ahead.
 pub fn advance(by: Duration) {
     AHEAD.set(AHEAD.get() + by);
 }
 
-/// Held by each harness. The thread's clock goes back to the machine's when its last one drops,
-/// so libtest times the test on the machine's clock.
+/// One per harness. The thread's clock goes back to the machine's when the last drops, so libtest
+/// times the test right.
 pub struct Held(());
 
 impl Held {
@@ -49,7 +46,6 @@ impl Drop for Held {
 
 type ClockGettime = unsafe extern "C" fn(libc::clockid_t, *mut libc::timespec) -> libc::c_int;
 
-/// libc's own `clock_gettime`, behind this binary's.
 fn machine() -> ClockGettime {
     static REAL: AtomicPtr<libc::c_void> = AtomicPtr::new(std::ptr::null_mut());
     let mut p = REAL.load(Ordering::Relaxed);

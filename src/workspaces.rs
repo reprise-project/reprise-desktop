@@ -45,11 +45,9 @@ struct Bound {
 /// The manager global's data; also each manager's and group's.
 pub struct WorkspaceGlobal;
 
-/// A workspace handle's data: its desktop.
 pub struct WorkspaceData(usize);
 
 impl Workspaces {
-    /// The global, when there is more than one desktop.
     pub fn new(dh: &DisplayHandle, desktops: crate::desktops::Desktops) -> Workspaces {
         Workspaces {
             global: desktops.enabled().then(|| {
@@ -163,8 +161,7 @@ impl State {
         }
     }
 
-    /// Send each manager the states that changed and the outputs its client bound since; once per
-    /// loop iteration.
+    /// The states that changed and the outputs its client bound since; once per loop iteration.
     pub fn refresh_workspaces(&mut self) {
         if self.workspaces.bound.is_empty() {
             return;

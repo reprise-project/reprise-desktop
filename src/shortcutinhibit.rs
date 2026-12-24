@@ -1,14 +1,7 @@
-//! keyboard-shortcuts-inhibit-unstable-v1 and xwayland-keyboard-grab-unstable-v1:
-//! while a surface holds the seat's keyboard and has an inhibitor or an X11
-//! keyboard grab, `keyroute` skips the binds and the Super tap. Power, sleep
-//! and media keys, VT switching, the binds a dialog lets through (the lock,
-//! the magnifier, screenshots) and open menus still work. Super+Shift+Escape
-//! suspends every inhibitor and grab until the user presses or types into the
-//! window with the keyboard, and it belongs to a program other than the
-//! suspended one or one it started. From then on only that program's stay off,
-//! until a press or key lands on its window with the keyboard. Input is weighed
-//! once it has moved the keyboard, never while the desktop is locked; their new
-//! windows, input to Reprise and a window the keyboard only falls to end nothing.
+//! keyboard-shortcuts-inhibit-unstable-v1 and xwayland-keyboard-grab-unstable-v1: while a surface
+//! holds the keyboard and has an inhibitor or an X11 grab, `keyroute` skips the binds and the Super
+//! tap. docs/security.md "Keyboard shortcuts" has what still works, and how Super+Shift+Escape
+//! suspends them and what ends that.
 
 use smithay::{
     reexports::wayland_server::{
@@ -31,58 +24,56 @@ use std::time::{Duration, Instant};
 
 use crate::compositor::State;
 
-/// How long X11 grabs hold the keyboard before a balloon shows, while the holder has no menu
-/// open. A break shorter than this does not start the wait over.
+/// From a grab's start to its balloon while the holder has no menu open. A shorter break does not
+/// start the wait over.
 const X11_GRAB_TOLD_AFTER: Duration = Duration::from_secs(2);
-/// How long X11 grabs hold the keyboard before a balloon shows with a menu open.
+/// The same with a menu open.
 const X11_GRAB_TOLD_CAP: Duration = Duration::from_secs(30);
 
 #[derive(Debug)]
 pub struct Inhibit {
     pub state: KeyboardShortcutsInhibitState,
     tracked: Vec<KeyboardShortcutsInhibitor>,
-    /// Xwayland's keyboard grabs, each on the surface of the X11 window XGrabKeyboard named
-    /// ([`State::grab_holder`]), and that window's program. Seat focus still moves freely.
+    /// With the surface that holds the keyboard by each ([`State::grab_holder`]). Seat focus still
+    /// moves freely.
     grabs: Vec<(ZwpXwaylandKeyboardGrabV1, WlSurface, Option<Taker>)>,
-    /// Since when X11 grabs, of any program, have held the keyboard.
+    /// Grabs of any program count together.
     x11_holding: Option<X11Holding>,
-    /// The surface with the keyboard, as of the last `refresh_inhibitors`. Weak: a client that
-    /// hangs up clears the seat's focus with no focus change, so nothing would refresh it.
+    /// The surface with the keyboard. Weak: a client that hangs up clears the seat's focus with no
+    /// focus change, so nothing would refresh it.
     focus: Option<Weak<WlSurface>>,
     suspended: Option<Suspended>,
-    /// `focus`'s inhibitor and grab stay off ([`State::refresh_inhibitors`]).
+    /// `focus`'s inhibitor and grab stay off.
     off: bool,
-    /// A press went in during this turn of the loop, weighed at its end
-    /// ([`State::recheck_after_press`]).
+    /// A press came during this turn of the loop; it is weighed at the turn's end.
     pressed: bool,
-    /// Programs told by a balloon that they took the shortcuts.
+    /// Had their balloon.
     told: Vec<Taker>,
 }
 
-/// A program that may take the shortcuts: a connection, and for Xwayland's an X11 window's
-/// process by pid and pidfd inode (0 without a pidfd).
+/// A program that may take the shortcuts; `x11` is an X11 window's process by pid and pidfd inode
+/// (0 without a pidfd).
 #[derive(Debug, Clone, PartialEq)]
 struct Taker {
     client: ClientId,
     x11: Option<(i32, u64)>,
 }
 
-/// X11 grabs have held the keyboard `since`, with none holding it from `none_since`.
+/// `none_since`: no grab holds the keyboard from then on.
 #[derive(Debug)]
 struct X11Holding {
     since: Instant,
     none_since: Option<Instant>,
 }
 
-/// Super+Shift+Escape turned off the inhibitor or grab of `program`, with the user's input at
-/// `at`. `judged` caches [`State::released`] per program, as it reads `/proc`.
+/// By Super+Shift+Escape, with the user's input at `at`. `judged` caches [`State::released`], which
+/// reads `/proc`.
 #[derive(Debug)]
 struct Suspended {
     program: Option<crate::activation::Minter>,
     at: crate::activation::Mark,
     judged: Vec<(crate::activation::Minter, bool)>,
-    /// The user's input went to another program's window with the keyboard since: only
-    /// `program`'s stay off.
+    /// The user's input went to another program since: only `program`'s stay off.
     turned: bool,
 }
 
@@ -115,8 +106,6 @@ impl Inhibit {
     }
 }
 
-/// Whether one of the `grabbed` surfaces holds the keyboard: it has the
-/// focus and Super+Shift+Escape does not hold its grab `off`.
 fn grab_holds<'a, S: PartialEq + 'a>(
     mut grabbed: impl Iterator<Item = &'a S>,
     focus: Option<&S>,
@@ -138,8 +127,7 @@ impl XWaylandKeyboardGrabHandler for State {
         Some(surface.clone())
     }
 
-    /// Records the grab instead of installing a seat grab, so the focus
-    /// still moves on a click or Alt+Tab once suspended.
+    /// No seat grab, so the focus still moves on a click or Alt+Tab once suspended.
     fn grab(&mut self, surface: WlSurface, _seat: Seat<Self>, grab: XWaylandKeyboardGrab<Self>) {
         log::debug!("xwayland keyboard grab on {surface:?}");
         let taker = self.taker_of(&surface);
@@ -170,9 +158,7 @@ impl KeyboardShortcutsInhibitHandler for State {
 }
 
 impl State {
-    /// Activate the inhibitor on `focus`, the surface with the seat's keyboard,
-    /// and deactivate the rest. Takes `focus` as an argument because
-    /// `SeatHandler::focus_changed` runs before the seat holds it.
+    /// `focus` is an argument because `SeatHandler::focus_changed` runs before the seat holds it.
     pub fn refresh_inhibitors(&mut self, focus: Option<&WlSurface>) {
         self.key_input.inhibit.focus = focus.map(Resource::downgrade);
         let mut off = false;
@@ -204,14 +190,13 @@ impl State {
                 i.inactivate();
             }
         }
-        // Shown outside the seat's locks: this runs inside a focus change.
+        // Later: this runs inside a focus change, under the seat's locks.
         for surface in taken {
             self.insert_idle_woken(move |state| state.tell_shortcuts_taken(&surface));
         }
     }
 
-    /// Whether `focus`'s program (Reprise for None) is the released program or one it started
-    /// ([`State::program_or_child`]), an X11 window's by its own process.
+    /// Whether `focus`'s program (Reprise for None) is the released one or one it started.
     fn released(&self, s: &mut Suspended, focus: Option<&WlSurface>) -> bool {
         let other = focus.and_then(|f| self.program_of_surface(f));
         let (Some(program), Some(other)) = (&s.program, &other) else {
@@ -226,9 +211,8 @@ impl State {
         kin
     }
 
-    /// Weigh a suspension after the user's key, or a press once it has moved the keyboard: input
-    /// into another program's window with the keyboard turns from the released program, and
-    /// input into one of its own after that ends the suspension.
+    /// Call after the user's key, or once a press has moved the keyboard: input into another
+    /// program turns from the released one, and input into its own after that ends the suspension.
     pub fn recheck_suspended_inhibitors(&mut self) {
         let Some(mut s) = self.key_input.inhibit.suspended.take() else {
             return;
@@ -250,21 +234,20 @@ impl State {
         self.refresh_inhibitors(focus.as_ref());
     }
 
-    /// The user pressed into a client or Reprise: weighed at the loop turn's end, once the press
-    /// has moved the keyboard, so a later fall of the keyboard to that client weighs nothing.
+    /// Weighed at the loop turn's end, once the press has moved the keyboard, so a later fall of
+    /// the keyboard to that client weighs nothing.
     pub fn pressed_for_inhibitors(&mut self) {
         self.key_input.inhibit.pressed = true;
     }
 
-    /// Weighs this loop turn's press ([`State::recheck_suspended_inhibitors`]).
     pub fn recheck_after_press(&mut self) {
         if std::mem::take(&mut self.key_input.inhibit.pressed) {
             self.recheck_suspended_inhibitors();
         }
     }
 
-    /// The surface a grab on `surface` holds the keyboard by, where it is another: an
-    /// override-redirect window of the program in front leaves the keyboard on the focused window.
+    /// Where the grab's surface is not the one with the keyboard: an override-redirect window of
+    /// the program in front leaves it on the focused window.
     fn grab_holder(&self, surface: &WlSurface) -> Option<WlSurface> {
         let w = self.window_for_surface(surface)?;
         let win = (self.win(w)).filter(|x| x.override_redirect && x.wants_focus())?;
@@ -284,8 +267,7 @@ impl State {
         ))
     }
 
-    /// Forgets the told programs that are gone: a connection that closed, an X11 program with no
-    /// window left.
+    /// Gone: a closed connection, or an X11 program with no window left.
     fn prune_told(&mut self) {
         let mut told = std::mem::take(&mut self.key_input.inhibit.told);
         told.retain(|t| {
@@ -302,8 +284,7 @@ impl State {
         self.key_input.inhibit.told = told;
     }
 
-    /// Run at each loop turn's end: times the X11 grabs holding the keyboard and tells the holder
-    /// once due, by the rule in docs/security.md "Keyboard shortcuts".
+    /// Runs at each loop turn's end; docs/security.md "Keyboard shortcuts" has the rule.
     pub fn weigh_x11_grabs(&mut self) {
         let inhibit = &mut self.key_input.inhibit;
         (inhibit.grabs).retain(|(g, s, _)| g.is_alive() && s.is_alive());
@@ -324,7 +305,7 @@ impl State {
             return;
         };
         let (surface, taker) = (surface.clone(), taker.clone());
-        // A break seen only now, with no turn in it to end the holding, still ends it.
+        // No turn may have come during the break to end the holding.
         let ended = |h: &X11Holding| (h.none_since).is_some_and(|t| now - t >= X11_GRAB_TOLD_AFTER);
         let since = match &mut self.key_input.inhibit.x11_holding {
             Some(h) if !ended(h) => {
@@ -348,8 +329,7 @@ impl State {
         self.tell_shortcuts_taken(&surface);
     }
 
-    /// X11 grabs started holding the keyboard at `now`: a timer wakes the loop when the wait and
-    /// the cap end.
+    /// The timer wakes the loop when the wait and the cap end.
     fn x11_holding_started(&mut self, now: Instant) {
         self.key_input.inhibit.x11_holding = Some(X11Holding {
             since: now,
@@ -387,9 +367,7 @@ impl State {
         );
     }
 
-    /// Turn off the active inhibitor or X11 grab, and every other, until the user's input goes
-    /// into another program's window with the keyboard, and the program's own until input
-    /// lands on it after that ([`State::recheck_suspended_inhibitors`]).
+    /// Turns off every inhibitor and grab; [`State::recheck_suspended_inhibitors`] ends it.
     pub fn suspend_inhibitors(&mut self) {
         let at = self.turns.mark();
         let inhibit = &mut self.key_input.inhibit;
@@ -410,7 +388,6 @@ impl State {
         }
     }
 
-    /// Holds every inhibitor and grab off for `surface`'s program, from the user's input at `at`.
     fn suspend_on(&mut self, surface: &WlSurface, at: crate::activation::Mark) {
         let program = self.program_of_surface(surface);
         let inhibit = &mut self.key_input.inhibit;
@@ -446,8 +423,8 @@ mod tests {
         }
     }
 
-    /// A click near `t`'s top-left corner (`first`), clear of the windows cascaded after it, or
-    /// near its bottom-right one, clear of those before it.
+    /// Near `t`'s top-left corner (`first`), clear of the windows cascaded after it, or its
+    /// bottom-right one, clear of those before it.
     fn click_corner(h: &mut Harness, c: &mut TestClient, t: Toplevel, first: bool) {
         let w = h.state.win(t.id).expect("the window");
         let r = w.geom.client;
@@ -460,8 +437,8 @@ mod tests {
         assert_eq!(h.state.focused, Some(t.id), "the click lands on {t:?}");
     }
 
-    /// Program `a`'s `game`, whose shortcuts Super+Shift+Escape took back, after which the user
-    /// typed on into it; and program `b`'s window under it.
+    /// Super+Shift+Escape took the shortcuts back from program `a`'s `game`, and the user typed on
+    /// into it; program `b`'s window is under it.
     struct Released {
         h: Harness,
         a: TestClient,
@@ -641,7 +618,7 @@ mod tests {
         assert!(r.h.state.key_input.inhibit.active());
     }
 
-    /// A process killed and reaped when the test ends, also on a panic.
+    /// Killed and reaped on drop, also on a panic.
     struct Started(std::process::Child);
 
     impl Drop for Started {
@@ -655,7 +632,7 @@ mod tests {
         h.state.win(w).expect("the window").wl_surface().clone()
     }
 
-    /// Whether Super+Shift+Escape on `held` counts `focus`'s program as the released one.
+    /// After Super+Shift+Escape on `held`.
     fn counts_as_released(h: &mut Harness, held: &WlSurface, focus: &WlSurface) -> bool {
         let at = h.state.turns.mark();
         h.state.suspend_on(held, at);
@@ -695,7 +672,7 @@ mod tests {
         let Some(x) = h.connect_x11() else {
             return;
         };
-        // The X11 window is this test process's, a child of the program's process.
+        // The X11 window is this test process's, a child of `parent`.
         let parent = i32::try_from(std::os::unix::process::parent_id()).expect("a pid");
         let mut a = h.connect_as(parent);
         let game = h.map_toplevel(&mut a, "test.game", 300, 200);
@@ -708,7 +685,7 @@ mod tests {
         );
     }
 
-    /// An X11 program's window with the keyboard, and the X window it grabs the keyboard on.
+    /// Also the X window it grabs the keyboard on.
     fn x11_window_with_keyboard(h: &mut Harness) -> Option<(crate::harness::x11::X11Client, u32)> {
         h.output("TEST-1", 1024, 768);
         let x = h.connect_x11()?;
@@ -759,8 +736,8 @@ mod tests {
         crate::notifyview::balloon_up(&h.state)
     }
 
-    /// A program maps a 1x1 override-redirect window of `kind`, not a menu, and grabs the keyboard
-    /// on it (`grab_on_it`) or its main window.
+    /// The program maps a 1x1 override-redirect window of `kind` and grabs the keyboard on it
+    /// (`grab_on_it`) or on its main window.
     fn a_grab_beside_a_non_menu_shows_the_balloon(kind: Option<&str>, grab_on_it: bool) {
         let mut h = Harness::new();
         let Some((x, xid)) = x11_window_with_keyboard(&mut h) else {

@@ -1,10 +1,9 @@
 //! A client's blur region (ext-background-effect-v1) under Glass: the window's frame glass runs
-//! down under it, blurred and tinted as the frame is, and the client draws over it. A region
-//! across the client's whole top opens the frame's client edges along it (`glass_top`).
+//! down under it and the client draws over it. A region across the client's whole top opens the
+//! frame's client edges along it (`glass_top`).
 //!
-//! On a layer surface the region becomes a plain pane of its own (`layer_pane`): one shape on the
-//! region's bounding box, holed where the region is not, with the look's corners rounded except
-//! where it lies along an output edge as a bar does, or as a full-screen region does.
+//! On a layer surface the region becomes a plain pane of its own (`layer_pane`), with the look's
+//! corners rounded except along an output edge.
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Rectangle};
@@ -33,8 +32,7 @@ const MAX_OPS: usize = 64;
 
 type Op = (RectangleKind, Rectangle<i32, Logical>);
 
-/// A window's last committed blur region ops and their `disjoint` rects, redone only when the
-/// ops change.
+/// The `disjoint` rects of the last committed ops, redone only when those change.
 #[derive(Default)]
 pub struct BlurOps {
     ops: Vec<Op>,
@@ -58,8 +56,8 @@ fn same_ops(a: &[Op], b: &[Op]) -> bool {
             .all(|((ka, ra), (kb, rb))| ra == rb && kind(ka) == kind(kb))
 }
 
-/// `surface`'s committed blur region as disjoint rects in client coordinates (the surface's
-/// minus its window geometry's `origin`), cut to the `client` size.
+/// Disjoint rects in client coordinates (the surface's minus its window geometry's `origin`), cut
+/// to the `client` size.
 pub fn region(
     surface: &WlSurface,
     cache: &mut BlurOps,
@@ -80,15 +78,15 @@ pub fn region(
         .collect()
 }
 
-/// The part of a layer surface of `size`, placed at `at`, that may hold glass, in surface
-/// coordinates: the surface cut to `full`, its output's box.
+/// The part of a layer surface that may hold glass, in surface coordinates. `full` is its output's
+/// box.
 pub fn layer_area(size: (i32, i32), at: (i32, i32), full: Rect) -> Rect {
     let local = Rect::new(full.x - at.0, full.y - at.1, full.width, full.height);
     Rect::new(0, 0, size.0, size.1).intersect(&local)
 }
 
-/// The glass under the blur region `rects` (disjoint, surface coordinates) of a layer surface at
-/// `at` on the output box `full`: one shape on their bounding box, holed where they are not.
+/// One shape on the bounding box of `rects` (disjoint, surface coordinates), holed where they are
+/// not. `at` is the surface's place on the output box `full`.
 pub fn layer_pane(
     rects: &[Rect],
     at: (i32, i32),
@@ -135,7 +133,7 @@ pub fn layer_pane(
     })
 }
 
-/// A wl_region's adds and subtracts, applied in order, as rects that do not overlap.
+/// A wl_region's ops, applied in order, as rects that do not overlap.
 fn disjoint(ops: &[Op]) -> Vec<Rectangle<i32, Logical>> {
     if ops.len() > MAX_OPS {
         return ops
@@ -163,7 +161,7 @@ fn disjoint(ops: &[Op]) -> Vec<Rectangle<i32, Logical>> {
     out
 }
 
-/// How many of a `width` wide client's top rows `rects` cover from edge to edge, unbroken.
+/// How many of the client's top rows `rects` cover from edge to edge, unbroken.
 pub fn glass_top(rects: &[Rect], width: i32) -> i32 {
     let mut y = 0;
     loop {
@@ -269,7 +267,7 @@ mod tests {
         assert_eq!(pane.holes, vec![panel.inset(8)]);
     }
 
-    /// The corner radii (tl, tr, br, bl) the pane draws with, under Molten.
+    /// (tl, tr, br, bl), under Molten.
     fn radii(pane: &Pane) -> [f32; 4] {
         let shapes = crate::glass::drawn_shapes(pane, reprisekit::glass::Material::Molten, 1.0);
         assert_eq!(shapes.len(), 1);

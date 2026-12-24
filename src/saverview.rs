@@ -109,13 +109,13 @@ struct Decoded {
     round: Round,
 }
 
-/// One decode round of [`decode_next`].
+/// Of [`decode_next`].
 struct Round {
-    /// The folder listed: the one set, or Pictures.
+    /// The one set, or Pictures.
     folder: Option<PathBuf>,
     /// There was no picture to try, as opposed to none that decoded in time.
     empty: bool,
-    /// The folder's HEICs were left out for want of their decoder.
+    /// For want of their decoder.
     heic_left_out: bool,
     path: Option<PathBuf>,
     picture: Option<Canvas>,
@@ -143,7 +143,7 @@ pub fn start(state: &mut State, kind: Kind) {
     begin(state, saver, false);
 }
 
-/// Settings' Preview: `saver` as its page holds it, until the next input after a moment.
+/// Settings' Preview, with `saver` as its page holds it.
 pub fn preview(state: &mut State, saver: ScreensaverConfig) {
     begin(state, saver, true);
 }
@@ -234,7 +234,7 @@ fn begin(state: &mut State, saver: ScreensaverConfig, preview: bool) {
     state.widgets_cover_changed();
 }
 
-/// The desktop locked: running Photos turns Blank.
+/// Running Photos turns Blank.
 pub fn locked(state: &mut State) {
     if state
         .saver
@@ -270,7 +270,7 @@ pub fn running(state: &State) -> bool {
 
 static HIDDEN: CursorImageStatus = CursorImageStatus::Hidden;
 
-/// The pointer an output draws: none while a saver covers the screen; the first input that stops it brings it back.
+/// None while a saver covers the screen.
 pub fn cursor<'a>(saver: &SaverState, cursor: &'a CursorImageStatus) -> &'a CursorImageStatus {
     if saver.run.is_some() { &HIDDEN } else { cursor }
 }
@@ -301,12 +301,12 @@ pub fn activity(state: &mut State) {
     }
 }
 
-/// Whether the key being handled met a Preview, which keeps it from the focused program.
+/// A key that met a Preview is kept from the focused program.
 pub fn holds_keys(state: &State) -> bool {
     state.saver.holds_keys
 }
 
-/// What an input at `now` does to `run`: whether it ends it, and whether its keys are held back.
+/// (the input ends the run, its keys are held back).
 fn meets(run: Option<&Run>, now: Instant) -> (bool, bool) {
     let Some(run) = run else {
         return (false, false);
@@ -406,7 +406,7 @@ fn show(state: &mut State) {
 
 type SharedMarks = Rc<RefCell<Vec<Mark>>>;
 
-/// Starfield's or Mystify's marks over one output, in logical units from the tree's corner.
+/// Over one output, in logical units from the tree's corner.
 struct MarksNode {
     ctx: Rc<GlassCtx>,
     marks: SharedMarks,
@@ -589,10 +589,9 @@ fn request_photos(state: &mut State) {
     }
 }
 
-/// On a thread: pick the picture after `current` under `folder` (Pictures when None) in `album`'s
-/// random order and decode it fitted to `w` x `h`. A file that does not decode is skipped, up to 8
-/// tries within one [`DECODE_DEADLINE`](reprisekit::wallpaper::DECODE_DEADLINE), and every HEIC
-/// once one finds its decoder missing.
+/// Off the loop: the picture after `current` under `folder` (Pictures when None) in `album`'s
+/// random order, fitted to `w` x `h`. Tries share one
+/// [`DECODE_DEADLINE`](reprisekit::wallpaper::DECODE_DEADLINE).
 fn decode_next(
     album: &Listed,
     folder: Option<&Path>,
@@ -623,10 +622,9 @@ fn decode_next(
     }
 }
 
-/// The first of up to 8 picks of `album`'s order from `list` after `current` that `load` decodes,
-/// given what is left of `budget` as its deadline and the run's end as its stop; no try starts with
-/// under a second left or after that end. The HEICs leave `list` and `album` once their decoder is
-/// missing.
+/// The first of up to 8 picks after `current` that `load` decodes, given what is left of `budget`
+/// as its deadline and the run's end as its stop; no try starts with under a second left. The HEICs
+/// leave `list` and `album` once their decoder is missing.
 fn pick_fitted(
     list: &mut Arc<Vec<PathBuf>>,
     album: &Listed,

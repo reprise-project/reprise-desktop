@@ -1,16 +1,15 @@
 //! The census that may take the sandbox mark off an X11 file copy or drag (docs/security.md,
-//! "X11"). It runs on a connection and thread of its own, so the event loop never waits for it:
-//! each ask parks what it was taken for, and its verdict comes back through `answer`.
+//! "X11"), on a connection and thread of its own, so the event loop never waits for it.
 //!
 //! A census lists every X client's pid (X-Resource `LOCAL_CLIENT_PID`) and the pid of the client
 //! that created the window owning the asked-for selection, and places each process
 //! ([`crate::sandbox::x11_census_clears`]). Asks that come while one is taken wait for the next,
 //! which answers all of them, so no verdict predates its ask. While the connection is down every
-//! ask is answered "marked" at once, and it is made again on the next ask after a backoff.
+//! ask is answered "marked" at once, and the next ask after a backoff makes it again.
 //!
 //! An ask is dropped unanswered past [`Limits::wait`], or when [`Limits::parked`] asks already
 //! wait: every ask fails safe dropped (a claim stays marked, a read's pipe closes), so a stalled
-//! server holds no more than that many readers' pipes, for no longer than that.
+//! server holds a bounded number of readers' pipes.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -51,7 +50,6 @@ pub trait Server {
 const RETRY_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(10);
 
-/// How many asks may wait, and for how long.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub parked: usize,
@@ -120,8 +118,7 @@ impl<T> Drop for Handles<T> {
 }
 
 impl<T: Send + 'static> Census<T> {
-    /// The census thread, reaching its server through `connect` and placing pids with `place`,
-    /// and the thread dropping asks past their wait.
+    /// Starts the census thread, and the one dropping asks past their wait.
     pub fn spawn<S, C, P, A>(
         limits: Limits,
         connect: C,
@@ -157,8 +154,7 @@ impl<T: Send + 'static> Census<T> {
         Ok(census)
     }
 
-    /// Ask whether a copy or drag of `owner` may go unmarked; `then` comes back with the verdict,
-    /// or is dropped unanswered (see the module). Never blocks on the server.
+    /// `then` comes back with the verdict, or is dropped unanswered. Never blocks on the server.
     pub fn ask(&self, owner: Owner, then: T) {
         let mut q = self.shared.queue();
         if q.parked.len() >= self.shared.limits.parked {
@@ -235,7 +231,6 @@ fn serve<T, S: Server>(
     }
 }
 
-/// Drop each ask still parked past its wait.
 fn expire<T>(shared: &Shared<T>) {
     let mut q = shared.queue();
     loop {
@@ -277,8 +272,8 @@ struct Link<S, C> {
 }
 
 impl<S: Server, C: FnMut() -> Result<S, Error>> Link<S, C> {
-    /// Whether each of `owners` clears, None while no census can be taken. A connection that
-    /// fails is made again at once for one more try, and after a backoff once that fails too.
+    /// None while no census can be taken. A connection that fails is made again at once for one
+    /// more try, and after a backoff once that fails too.
     fn census(
         &mut self,
         owners: &[Owner],
@@ -333,7 +328,6 @@ fn take(
         .collect()
 }
 
-/// The census's own connection to the X server.
 pub struct Xserver {
     conn: RustConnection,
     /// `CLIPBOARD`, `PRIMARY` and `XdndSelection`, as [`Owner`] orders them.

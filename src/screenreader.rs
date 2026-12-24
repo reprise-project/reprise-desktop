@@ -50,7 +50,7 @@ pub enum Switched {
     Off,
     /// Orca is not installed, or would not start.
     Missing,
-    /// Orca started but did not show running within [`SETTLE`].
+    /// Not running within [`SETTLE`].
     Failed,
 }
 
@@ -74,7 +74,7 @@ impl Switched {
     }
 }
 
-/// What the action does: stop the running readers `running`, else start one when `installed`.
+/// Stop the readers running, else start one when installed.
 #[derive(Debug, PartialEq, Eq)]
 enum Step {
     Stop(Vec<i32>),
@@ -151,9 +151,8 @@ impl State {
         self.show_osd(&Report::ScreenReader(switched));
     }
 
-    /// At the login screen: stop the reader it started, else start `program` when installed.
-    /// Without one nothing happens. The switch shows its OSD line and plays no sound, which
-    /// would start a player.
+    /// Stops the reader the login screen started, else starts `program` when installed. Plays no
+    /// sound, which would start a player.
     fn toggle_greeter_reader(&mut self, program: &Path) {
         if self.stop_greeter_reader() {
             log::info!("screen reader: {}", Switched::Off.title());
@@ -219,7 +218,7 @@ impl State {
         spawned
     }
 
-    /// Reap the login screen's reader once it exited on its own.
+    /// Once it exited on its own.
     pub fn reap_greeter_reader(&mut self) {
         let Some(child) = self.greeter.reader.as_mut() else {
             return;
@@ -237,7 +236,7 @@ impl State {
         }
     }
 
-    /// Ask the reader the login screen started to quit; false when none runs.
+    /// False when none runs.
     pub fn stop_greeter_reader(&mut self) -> bool {
         let Some(mut child) = self.greeter.reader.take() else {
             return false;

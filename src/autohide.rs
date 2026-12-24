@@ -1,6 +1,6 @@
-//! Auto-hide for one taskbar (`[taskbar] auto_hide`), with no clock or scene of its own: the host hands it `Signals`, `Rules` and the time.
-//! A bar goes `Shown -> Hiding -> Hidden -> Revealing -> Shown`. A hold keeps a shown bar shown but never brings a hidden one back;
-//! over a fullscreen window that keeps its screen only the Start key does. A slide turns back from wherever it is.
+//! Auto-hide for one taskbar (`[taskbar] auto_hide`), pure: the host hands it `Signals`, `Rules`
+//! and the time. A hold keeps a shown bar shown but never brings a hidden one back; over a
+//! fullscreen window only the Start key does. A slide turns back from wherever it is.
 
 use std::time::{Duration, Instant};
 
@@ -25,18 +25,14 @@ pub struct Rules {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Signals {
-    /// The pointer, a client drag's too, is on the bar's reveal line.
+    /// The pointer or a client drag is on the bar's reveal line.
     pub on_line: bool,
     pub over_bar: bool,
-    /// A surface the bar owns is open: the Start menu, a tray or SNI menu,
-    /// the calendar, a preview, a jump list or group list, the hidden
-    /// icons' flyout, the notification history, a context menu, or a
-    /// client popup a press on its tray opened.
+    /// A surface the bar owns is open (`autohideview::owned_open`).
     pub owned_open: bool,
     pub dragging: bool,
     pub switcher: bool,
-    /// A window on the current desktop asks for attention on this output,
-    /// or a balloon is up there.
+    /// A window or a balloon on this output asks for attention.
     pub attention: bool,
     pub fullscreen: bool,
 }
@@ -90,26 +86,21 @@ impl AutoHide {
         self.slide_end().is_some_and(|end| now < end)
     }
 
-    /// A pointer button went down on the reveal line: with `reveal_on_edge`
-    /// on and no fullscreen window over the bar, it shows. The host steps
-    /// `update` right after.
+    /// A press on the reveal line. The host steps `update` right after.
     pub fn pressed(&mut self, r: Rules, fullscreen: bool, now: Instant) {
         if r.edge && !fullscreen {
             self.reveal(r, now);
         }
     }
 
-    /// The Start key, Ctrl+Esc (`start`) or Alt+Tab acted on this bar's
-    /// output: with `reveal_on_keys` on it shows, over a fullscreen window
-    /// only for the Start key. The host steps `update` right after.
+    /// The Start key, Ctrl+Esc (`start`) or Alt+Tab. The host steps `update` right after.
     pub fn keyed(&mut self, r: Rules, start: bool, fullscreen: bool, now: Instant) {
         if r.keys && (start || !fullscreen) {
             self.reveal(r, now);
         }
     }
 
-    /// A bar sliding in lands shown at once, for a key that acts on where it
-    /// is headed. Any other phase stays.
+    /// Ends a slide in at once, for a key that acts on where the bar is headed.
     pub fn land(&mut self, now: Instant) {
         if self.phase == Phase::Revealing {
             self.settle(Phase::Shown, now);

@@ -11,7 +11,7 @@ use smithay::output::Output;
 
 use crate::{animclock::Anim, compositor::State, config::MenuAnimation, glass::Backdrop};
 
-/// Which popup a fading tree showed: the one [`reclaim`] hands back.
+/// What [`reclaim`] finds a fading tree by.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PopupKey {
     /// A menu at `depth` of the stack, with its rect in layout coordinates.
@@ -55,7 +55,7 @@ pub fn open_ms(state: &State) -> f32 {
     state.config.theme.metrics.menu_fade_ms.max(1) as f32
 }
 
-/// When a fade in that is at `at` now would have started.
+/// For a fade in that is at `at` now.
 pub fn opened_at(state: &State, at: f32) -> Instant {
     let now = crate::animclock::now();
     let back = Duration::from_secs_f32(at * open_ms(state) / 1000.0);
@@ -67,7 +67,7 @@ fn close_ms(state: &State) -> f32 {
     (state.config.theme.metrics.menu_fade_ms * 2 / 3).max(1) as f32
 }
 
-/// How far, 0 to 1, a run of `ms` from `since` has got at `now`.
+/// From 0 to 1.
 pub fn progress(since: Instant, now: Instant, ms: f32) -> f32 {
     (now.saturating_duration_since(since).as_secs_f32() * 1000.0 / ms).min(1.0)
 }
@@ -120,8 +120,7 @@ pub fn reclaim(state: &mut State, key: &PopupKey) -> Option<f32> {
     Some(at)
 }
 
-/// Drops `tree`, which its owner destroys for a redrawn one, from the fades in; the opacity it had
-/// reached.
+/// The owner destroys `tree` for a redrawn one. Returns the opacity it had reached.
 pub fn replaced(state: &mut State, tree: TreeId) -> f32 {
     state.popup_fades.arriving.retain(|a| a.tree != tree);
     state.scene.opacity(tree).unwrap_or(1.0)
@@ -163,14 +162,14 @@ pub fn output_gone(state: &mut State, output: &Output) {
     }
 }
 
-/// Ends every fade out at once: a still of the screen taken next shows none of the closed popups.
+/// So a still of the screen taken next shows none of the closed popups.
 pub fn end_leaving(state: &mut State) {
     for l in std::mem::take(&mut state.popup_fades.leaving) {
         finish(state, l);
     }
 }
 
-/// Ends every fade at once: a reload may have turned fades off or changed the look.
+/// A reload may have turned fades off or changed the look.
 pub fn end_all(state: &mut State) {
     end_leaving(state);
     for a in std::mem::take(&mut state.popup_fades.arriving) {
@@ -189,7 +188,7 @@ fn finish(state: &mut State, l: Leaving) {
     state.destroy_redrawn(l.tree);
 }
 
-/// One frame of every popup fading in or out; whether one still fades.
+/// Whether one still fades.
 pub fn step(state: &mut State, now: Instant) -> bool {
     let (open, close) = (open_ms(state), close_ms(state));
     let fades = &state.popup_fades;

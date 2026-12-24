@@ -1,5 +1,3 @@
-//! The open-file limit of the compositor process.
-
 /// The `RLIMIT_NOFILE` the compositor started with, before [`raise`].
 static ORIGINAL: std::sync::OnceLock<libc::rlimit> = std::sync::OnceLock::new();
 
@@ -30,12 +28,11 @@ pub fn raise() -> std::io::Result<libc::rlim_t> {
     Ok(limit.rlim_cur)
 }
 
-/// The limit [`raise`] found, None before it ran.
+/// None before [`raise`] ran.
 pub fn original() -> Option<libc::rlimit> {
     ORIGINAL.get().copied()
 }
 
-/// Give process `pid`, just started, the limit the compositor started with.
 pub fn restore(pid: u32) {
     let Some(limit) = original() else { return };
     // SAFETY: `limit` is a valid rlimit and the old-limit out-param may be null.
@@ -55,8 +52,7 @@ pub fn restore(pid: u32) {
     }
 }
 
-/// Put the compositor's own limit back to the original, before it execs itself again so the new
-/// image's [`raise`] finds the same original.
+/// Before the compositor execs itself again, so the new image's [`raise`] finds the same original.
 pub fn lower() {
     if let Some(limit) = original() {
         // SAFETY: `limit` is a valid rlimit.

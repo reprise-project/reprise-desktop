@@ -55,7 +55,8 @@ pub struct Display {
     retry: Option<Retry>,
 }
 
-/// When a display that is not adjustable was last read, and how long the timer waits before the next read; None once it gave up.
+/// For a display that is not adjustable: its last read, and the wait before the next; None once it
+/// gave up.
 #[derive(Clone, Copy)]
 struct Retry {
     last: Instant,
@@ -64,10 +65,11 @@ struct Retry {
 
 /// The least time between two reads of a display that is not adjustable, and the timer's first wait.
 pub const RETRY: Duration = Duration::from_secs(10);
-/// The timer's wait doubles after each read that leaves the display not adjustable, up to this. After one wait this long only a key, the wheel, a resume or a replug reads the display again.
+/// The wait doubles after each read that leaves the display not adjustable, up to this. After one
+/// wait this long only a key, the wheel, a resume or a replug reads it again.
 pub const RETRY_MAX: Duration = Duration::from_secs(300);
 
-/// One value's cached level; `last_set` is the seq of the last set sent, which decides which replies still apply.
+/// `last_set` is the seq of the last set sent, which decides which replies still apply.
 struct Slot {
     level: Level,
     floor: u8,
@@ -110,8 +112,9 @@ impl Displays {
             .collect()
     }
 
-    /// Follow `heads` (in layout order): known displays keep their levels, gone ones drop, new ones start unread with a read each.
-    /// Each is labelled among `connected`, the connected heads with off ones, as Display settings labels it.
+    /// Follows `heads` in layout order: known displays keep their levels, new ones start with a
+    /// read each. Each is labelled among `connected`, which holds the off heads too, as Display
+    /// settings labels it.
     pub fn sync(&mut self, heads: &[Head], connected: &[Head]) -> Vec<DisplayJob> {
         let mut old = std::mem::take(&mut self.list);
         let mut jobs = Vec::new();
@@ -140,13 +143,14 @@ impl Displays {
         jobs
     }
 
-    /// A read of every value on every display.
     pub fn reread(&mut self) -> Vec<DisplayJob> {
         let connectors: Vec<String> = self.list.iter().map(|d| d.connector.clone()).collect();
         connectors.iter().flat_map(|c| self.read(c)).collect()
     }
 
-    /// Reads of the displays that are not adjustable and due one at `now`: `eager` (a key or the wheel) reads one last read at least [`RETRY`] ago, else (the timer) one whose wait is over, and only it lengthens the wait. A display that just became not adjustable starts its clock without a read; one that is adjustable again drops it.
+    /// The displays that are not adjustable and due a read at `now`: `eager` (a key or the wheel)
+    /// reads one last read at least [`RETRY`] ago, the timer one whose wait is over, lengthening
+    /// it. A display that just became not adjustable starts its clock without a read.
     pub fn retry(&mut self, now: Instant, eager: bool) -> Vec<DisplayJob> {
         let mut due = Vec::new();
         for d in &mut self.list {
@@ -182,7 +186,7 @@ impl Displays {
             .min()
     }
 
-    /// Move `value` on `connector`'s display (every display for None) by `steps` from its own level; unread and fixed displays stay.
+    /// From each display's own level, every display for None; unread and fixed displays stay.
     pub fn step(&mut self, connector: Option<&str>, value: Value, steps: i32) -> Vec<DisplayJob> {
         let mut jobs = Vec::new();
         for i in 0..self.list.len() {
@@ -201,7 +205,8 @@ impl Displays {
         jobs
     }
 
-    /// Put `value` on `connector`'s display at `level` (kept within its floor and 100); None when it is not adjustable or already there.
+    /// `level` is kept within the display's floor and 100; None when not adjustable or already
+    /// there.
     pub fn set(&mut self, connector: &str, value: Value, level: u8) -> Option<DisplayJob> {
         let i = self.list.iter().position(|d| d.connector == connector)?;
         let slot = self.list[i].slots.get(&value)?;
@@ -240,7 +245,8 @@ impl Displays {
         })
     }
 
-    /// Apply a worker reply: a read newer than the last set, or the failure of the last set; true when the shown level changed.
+    /// Takes a read newer than the last set, or the last set's failure; true when the shown level
+    /// changed.
     pub fn report(&mut self, r: &DisplayReport) -> bool {
         let Some(d) = self.list.iter_mut().find(|d| d.connector == r.display) else {
             return false;
@@ -266,7 +272,6 @@ impl Displays {
         slot.level != before
     }
 
-    /// Whether any display's `value` can be changed.
     pub fn adjustable(&self, value: Value) -> bool {
         self.list
             .iter()
@@ -308,12 +313,10 @@ impl Displays {
     }
 }
 
-/// Whether the displays cell shows: a display can be dimmed, or night light is on in the config.
 pub fn cell_shown(state: &State) -> bool {
     state.displays.adjustable(Value::Brightness) || crate::nightlight::enabled(&state.night)
 }
 
-/// The displays cell's tooltip: each display's brightness, then night light's line while it is enabled.
 pub fn tip(state: &State) -> String {
     let night =
         crate::nightlight::enabled(&state.night).then(|| crate::nightlight::tip(&state.night));
@@ -328,7 +331,7 @@ fn tip_text(lines: Vec<String>, night: Option<String>) -> String {
         .join("\n")
 }
 
-/// The outputs changed: follow them in layout order (left to right, then top to bottom) and read the new ones.
+/// Follows the outputs in layout order (left to right, then top to bottom) and reads the new ones.
 pub fn outputs_changed(state: &mut State) {
     let before = state.displays.adjustable(Value::Brightness);
     let mut placed: Vec<((i32, i32), Head)> = state
@@ -351,7 +354,7 @@ pub fn outputs_changed(state: &mut State) {
     changed(state, before);
 }
 
-/// The machine woke up: read every display, and try one that is not adjustable as if it just became so.
+/// After a resume. A display that is not adjustable is tried as if it just became so.
 pub fn reread(state: &mut State) {
     for d in &mut state.displays.list {
         d.retry = None;
@@ -360,7 +363,8 @@ pub fn reread(state: &mut State) {
     send(state, jobs);
 }
 
-/// Step `value` (see [`Displays::step`]) and read again the displays that are not adjustable, so a key or the wheel brings back one that failed a while ago.
+/// Also reads the displays that are not adjustable, so a key or the wheel brings back one that
+/// failed.
 pub fn step(state: &mut State, connector: Option<&str>, value: Value, steps: i32) {
     let before = state.displays.adjustable(Value::Brightness);
     let mut jobs = state.displays.step(connector, value, steps);
@@ -432,7 +436,7 @@ fn send(state: &mut State, jobs: Vec<DisplayJob>) {
     }
 }
 
-/// A level changed: redraw the OSD if it shows and the open panel, and the taskbars when the displays cell may come or go.
+/// The taskbars redraw when the displays cell may come or go.
 fn changed(state: &mut State, adjustable_before: bool) {
     state.update_display_osd();
     crate::displaysview::refresh(state);
@@ -468,7 +472,6 @@ mod tests {
         assert_eq!(d.list[0].label, "QEMU Monitor (Virtual-1)");
     }
 
-    /// Answer a fresh read of `connector` with `level` (None: no answer).
     fn read(d: &mut Displays, connector: &str, level: Option<u8>, floor: u8) {
         let seq = d
             .reread()

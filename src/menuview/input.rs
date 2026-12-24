@@ -16,14 +16,13 @@ use crate::{
 
 use super::*;
 
-/// The letters Start took as access keys since it opened, in order: a key that then searches
-/// hands them to the launcher ahead of itself, so the whole word typed reaches the search.
+/// The letters Start took as access keys since it opened: a key that then searches hands them to
+/// the launcher ahead of itself, so the whole word typed reaches the search.
 #[derive(Debug, Default)]
 pub struct StartWord(String);
 
 impl StartWord {
-    /// Notes a key Start kept: a letter or digit joins the word, a menu key (an arrow, Enter,
-    /// Escape) ends it, and any other key (a modifier) leaves it.
+    /// A letter or digit joins the word, a menu key ends it, any other key (a modifier) leaves it.
     pub fn kept(&mut self, key: Option<MenuKey>) {
         match key {
             Some(MenuKey::Char(c)) => self.0.push(c),
@@ -54,8 +53,7 @@ impl State {
         self.light_first_row(depth + 1);
     }
 
-    /// Lights the first row of menu `depth` the arrows stop on, as a menu opened from the keyboard
-    /// shows.
+    /// As a menu opened from the keyboard shows.
     pub(crate) fn light_first_row(&mut self, depth: usize) {
         let Some(items) = self.menus.get(depth).map(|m| &m.items) else {
             return;
@@ -64,9 +62,8 @@ impl State {
         self.set_menu_hover(depth, first);
     }
 
-    /// Lights the row a menu the Menu key opened starts on: its bold default (a tray icon's
-    /// Status), else its first. A window menu's bold row is what a double click does, so it
-    /// starts on its first row, as Alt+Space opens it.
+    /// For the Menu key: the bold default (a tray icon's Status), else the first. A window menu's
+    /// bold row is what a double click does, so it starts on its first row, as Alt+Space opens it.
     pub(crate) fn light_default_row(&mut self, depth: usize) {
         let Some(m) = self.menus.get(depth) else {
             return;
@@ -112,10 +109,9 @@ impl State {
         self.apply_menu_key(depth, act);
     }
 
-    /// Whether `sym`, pressed with Alt, Ctrl and Super up and no drag while Classic or Blue Start
-    /// is on top, searches: a letter or digit no row there takes as its access key, or a dead or
-    /// Compose key. Under a submenu or Blue flyout opened by hover with no lit row, a letter its
-    /// parent menu or the Blue panel takes stays with them.
+    /// A letter or digit no row takes as its access key, or a dead or Compose key, with Alt, Ctrl
+    /// and Super up. Under a submenu opened by hover with no lit row, a letter its parent menu or
+    /// the Blue panel takes stays with them.
     pub fn start_key_searches(&self, sym: u32) -> bool {
         let held = (self.seat.get_keyboard()).is_some_and(|k| {
             let m = k.modifier_state();
@@ -153,9 +149,8 @@ impl State {
         !takes(depth) && !(hover_opened && parent_takes)
     }
 
-    /// Closes Start and opens the launcher for a key [`Self::start_key_searches`] picked, with the
-    /// letters Start took before it ([`StartWord`]) in the field. The key then takes the
-    /// launcher's own route, the input method's grab included.
+    /// The letters Start took before the key ([`StartWord`]) go into the field. The key then takes
+    /// the launcher's own route, the input method's grab included.
     pub fn search_from_start(&mut self) {
         let word = self.key_input.start_word.take();
         self.close_menu();
@@ -170,8 +165,8 @@ impl State {
         self.ime_field_sync();
     }
 
-    /// Notes `sym`, a key Start kept rather than searched with, in [`StartWord`]. A key with Alt,
-    /// Ctrl or Super held, or one a menu outside Start's lists took (a row's menu), ends the word.
+    /// For [`StartWord`]. A key with Alt, Ctrl or Super held, or one a menu outside Start's lists
+    /// took (a row's menu), ends the word.
     pub fn start_key_kept(&mut self, sym: u32) {
         let held = (self.seat.get_keyboard()).is_some_and(|k| {
             let m = k.modifier_state();
@@ -185,8 +180,8 @@ impl State {
         self.key_input.start_word.kept(key);
     }
 
-    /// Whether the keys reach Start's own rows: the top menu lists them, or no menu is open over
-    /// the Blue panel.
+    /// The keys reach Start's own rows: the top menu lists them, or no menu is open over the Blue
+    /// panel.
     fn start_on_top(&self) -> bool {
         match self.menus.len().checked_sub(1) {
             Some(d) => self.lists_start(d),
@@ -194,8 +189,8 @@ impl State {
         }
     }
 
-    /// Whether menu `depth` lists Start's own rows: in Classic the Start menu, Programs and its
-    /// folders, Documents or Control Panel; in Blue All Programs and its folders or Recent Items.
+    /// In Classic the Start menu, Programs and its folders, Documents or Control Panel; in Blue All
+    /// Programs and its folders or Recent Items.
     fn lists_start(&self, depth: usize) -> bool {
         let root = self.menus.first().is_some_and(|m| match m.from {
             MenuFrom::Bar => {
@@ -226,7 +221,7 @@ impl State {
             .is_some_and(|v| v.model.shape == reprisekit::startpanel::Shape::Blue)
     }
 
-    /// Menu `depth`'s lit row and the middle of it on screen, where the Menu key opens its menu.
+    /// On screen, where the Menu key opens the row's menu.
     fn lit_row_centre(&self, depth: usize) -> Option<(usize, (i32, i32))> {
         let m = self.menus.get(depth)?;
         let row = m.hovered?;
@@ -256,8 +251,8 @@ impl State {
         }
     }
 
-    /// The pointer rests on row `idx` of menu `depth`: the row lights and its infotip comes up,
-    /// and the menus under it light the rows their open submenus hang off.
+    /// For the pointer: the infotip comes up too, and the menus under `depth` light the rows their
+    /// open submenus hang off.
     pub fn menu_hover(&mut self, depth: usize, idx: Option<usize>) {
         self.light_cascade_leads(depth);
         if self.is_tray_menu(depth) {
@@ -328,8 +323,8 @@ impl State {
         }
     }
 
-    /// The pointer left the menus: only the rows open submenus hang off stay lit, except those
-    /// whose submenus a pending close is about to shut.
+    /// Rows open submenus hang off stay lit, except those whose submenus a pending close is about
+    /// to shut.
     pub fn clear_menu_hover(&mut self) {
         let top = self.menus.len().saturating_sub(1);
         let kept = match self.menu_pending {
@@ -345,7 +340,7 @@ impl State {
         }
     }
 
-    /// The row each menu's submenu hangs off ([`cascade_leads`]).
+    /// See [`cascade_leads`].
     fn menu_leads(&self) -> Vec<Option<usize>> {
         self.menus.iter().skip(1).map(|m| m.parent_row).collect()
     }
@@ -356,8 +351,7 @@ impl State {
         }
     }
 
-    /// Lights row `idx` of menu `depth`. A tip shows only for the pointer (`menu_hover`), so a
-    /// move here takes down the menu's tip.
+    /// A tip shows only for the pointer (`menu_hover`), so this takes the menu's tip down.
     pub(crate) fn set_menu_hover(&mut self, depth: usize, idx: Option<usize>) {
         let changed = match self.menus.get_mut(depth) {
             Some(m) if m.hovered != idx => {
@@ -381,8 +375,7 @@ impl State {
             .arrow_at(x as i32 - m.x - m.shift.0, y as i32 - m.y - m.shift.1)
     }
 
-    /// Scrolls menu `depth` `rows` rows, closing the menus it had open; true when it moved. A
-    /// menu under a rename box stays put.
+    /// Closes the menus it had open; true when it moved. A menu under a rename box stays put.
     fn scroll_menu(&mut self, depth: usize, rows: i32) -> bool {
         if self.start_renaming().is_some_and(|d| d > depth) {
             return false;
@@ -398,8 +391,7 @@ impl State {
         true
     }
 
-    /// The pointer at (x, y) over menu `depth`: resting on a scroll arrow scrolls the menu a row
-    /// at once and every [`SCROLL_REPEAT`] while it stays there.
+    /// Resting on a scroll arrow scrolls a row at once and every [`SCROLL_REPEAT`].
     pub fn menu_arrow_hover(&mut self, depth: usize, x: f64, y: f64) {
         let on = self.menu_arrow_at(depth, x, y).map(|a| (depth, a));
         if on == self.menu_scrolling {
@@ -434,8 +426,8 @@ impl State {
         }
     }
 
-    /// The wheel turned over menu `depth` (`v120` notches, `travel` px): a menu that scrolls
-    /// takes it, and the row under the pointer lights. True when the menu scrolls at all.
+    /// By `v120` notches or `travel` px; the row under the pointer lights. True when the menu
+    /// scrolls at all.
     pub fn menu_wheel(&mut self, depth: usize, v120: i32, travel: f64) -> bool {
         if !self
             .menus

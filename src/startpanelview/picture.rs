@@ -17,7 +17,7 @@ pub(super) fn picture_paths(home: Option<&Path>, user: &str) -> Vec<PathBuf> {
     v
 }
 
-/// `picture_paths` of the session's user; in tests none, so no test shows the user's picture.
+/// None in tests, so no test shows the user's picture.
 fn user_picture_paths() -> Vec<PathBuf> {
     #[cfg(test)]
     return Vec::new();
@@ -28,8 +28,7 @@ fn user_picture_paths() -> Vec<PathBuf> {
     )
 }
 
-/// The bytes of the picture file at `path`, None past 4 MiB. The picture files carry no
-/// extension, so the icon cache does not take them.
+/// The icon cache takes no file without an extension, which the picture files are.
 pub(crate) fn read_picture(path: &Path) -> Option<Vec<u8>> {
     const MAX_BYTES: u64 = 4 << 20;
     let meta = std::fs::metadata(path).ok()?;
@@ -39,8 +38,8 @@ pub(crate) fn read_picture(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
-/// The picture in `bytes` at `w` x `h`. A shrink decodes row by row into the small size; a
-/// grow, or an interlaced picture the row decoder refuses, decodes whole and is resampled.
+/// A shrink decodes row by row into the small size; a grow, or an interlaced picture the row
+/// decoder refuses, decodes whole and is resampled.
 pub(crate) fn picture_at(bytes: &[u8], w: u32, h: u32) -> Result<Canvas, String> {
     use reprisekit::icontheme::{png_to_canvas, png_to_canvas_resampled};
     match png_to_canvas_resampled(bytes, 4096, |_, _| (w, h)) {
@@ -49,8 +48,8 @@ pub(crate) fn picture_at(bytes: &[u8], w: u32, h: u32) -> Result<Canvas, String>
     }
 }
 
-/// `decode` with a panic counted as a failed decode: any local user sets the picture the login
-/// screen decodes, and a bad one leaves the stock picture instead of ending the screen.
+/// Any local user sets the picture the login screen decodes, so a panic counts as a failed
+/// decode and leaves the stock picture.
 pub(crate) fn decode_picture(
     bytes: &[u8],
     decode: impl FnOnce(&[u8]) -> Result<Canvas, String>,
@@ -58,7 +57,6 @@ pub(crate) fn decode_picture(
     crate::crash::guarded(|| decode(bytes)).unwrap_or_else(|_| Err("the decoder panicked".into()))
 }
 
-/// The first of `paths` that decodes, at each of `sizes` device pixels.
 pub(super) fn read_pictures(paths: &[PathBuf], sizes: &[i32]) -> Vec<(i32, Option<Canvas>)> {
     let found = paths.iter().find_map(|p| {
         let bytes = read_picture(p)?;
@@ -78,23 +76,22 @@ pub(super) fn read_pictures(paths: &[PathBuf], sizes: &[i32]) -> Vec<(i32, Optio
     }
 }
 
-/// The user picture at each size Start shows it, read on a file job: `~/.face` lives in the
-/// home folder, which may be a mount that never answers.
+/// Read on a file job: `~/.face` lives in home, which may be a mount that never answers.
 #[derive(Default)]
 pub struct UserPictures {
-    /// What the last read found at each device-pixel size, None where it found no picture.
+    /// By device pixels; None where the read found no picture.
     read: HashMap<i32, Option<Canvas>>,
     reads: crate::fsjobs::Reads,
 }
 
 impl UserPictures {
-    /// The picture the last read found at `px`; None before any read at that size.
+    /// None before any read at that size.
     pub(super) fn at(&self, px: i32) -> Option<Option<&Canvas>> {
         self.read.get(&px).map(Option::as_ref)
     }
 
-    /// The picture to show at `px`: the read at `px`, else the largest picture read at another
-    /// size resampled while `px` is still being read. None shows avatar-default.
+    /// While `px` is still unread, the largest picture read at another size, resampled. None shows
+    /// avatar-default.
     pub(super) fn shown(&self, px: i32) -> Option<Canvas> {
         match self.at(px) {
             Some(found) => found.cloned(),
@@ -104,14 +101,13 @@ impl UserPictures {
         }
     }
 
-    /// The largest picture read at any size.
     pub(crate) fn largest(&self) -> Option<Canvas> {
         (self.read.values().flatten())
             .max_by_key(|c| c.width)
             .cloned()
     }
 
-    /// The read's id and the sizes it takes, or None while one runs and is not stuck.
+    /// None while a read runs and is not stuck.
     pub(super) fn start(&mut self, mut sizes: Vec<i32>, now: Instant) -> Option<(u64, Vec<i32>)> {
         let id = self.reads.start(now, ())?;
         sizes.sort_unstable();
@@ -119,7 +115,7 @@ impl UserPictures {
         Some((id, sizes))
     }
 
-    /// Keeps what read `id` found, unless a newer read landed first.
+    /// False when a newer read landed first.
     pub(super) fn land(&mut self, id: u64, found: Vec<(i32, Option<Canvas>)>) -> bool {
         let current = self.reads.land(id);
         if current {
@@ -130,8 +126,7 @@ impl UserPictures {
 }
 
 impl State {
-    /// Reads the user picture at `sizes` device pixels, and the user's full name, on a file job;
-    /// an open panel and the lock show what it finds. Each Start open and each lock reads again.
+    /// At `sizes` device pixels, with the user's full name. Each Start open and lock reads again.
     pub fn read_user_pictures(&mut self, sizes: Vec<i32>) {
         let Some((id, sizes)) = self.start_pictures.start(sizes, Instant::now()) else {
             return;
@@ -153,7 +148,7 @@ impl State {
         });
     }
 
-    /// Reads the user's full name again on a file job, as an account changed.
+    /// After an account changed.
     pub fn read_user_name(&mut self) {
         self.spawn_fs_job(|| {
             let renamed = reprisefs::sysinfo::reread_own_name();
@@ -165,8 +160,7 @@ impl State {
         });
     }
 
-    /// The user has another full name: an open panel, the lock and the desktop's home icon show
-    /// it. A Start menu writes its rows anew at each open.
+    /// A Start menu needs no call: it writes its rows anew at each open.
     pub(crate) fn show_user_name(&mut self) {
         if let Some(p) = self.start_panel.as_mut() {
             p.model.user = crate::lock::shown_name();
@@ -177,7 +171,6 @@ impl State {
         self.rescan_desktop();
     }
 
-    /// An open panel shows [`State::start_user_picture`] as it stands now.
     pub(crate) fn show_start_picture(&mut self) {
         let Some(p) = self.start_panel.as_ref() else {
             return;
@@ -192,8 +185,7 @@ impl State {
         }
     }
 
-    /// The user picture at `px` device pixels. Without one, Blue shows the stock picture its
-    /// lock and login screen give the user (`lock::stock_pictures`), the others avatar-default.
+    /// Without one, Blue shows the stock picture its lock and login screen give the user.
     pub(super) fn start_user_picture(&mut self, px: i32) -> Option<Canvas> {
         if let Some(p) = self.start_pictures.shown(px) {
             return Some(p);

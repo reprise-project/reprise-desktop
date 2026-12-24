@@ -1,8 +1,7 @@
-//! The default sound devices as the PipeWire watch thread reports them: their names
-//! on the volume and mic panels, and the volume panel when the default output moves to another
-//! device. The first default seen and a default announced again show nothing; neither does a new
-//! default input, a switch to or from the remote client's sink, or a default taken within
-//! [`SETTLE`] of PipeWire starting or going empty, while WirePlumber may pick a stand-in before the
+//! The default sound devices as the PipeWire watch thread reports them: their names on the volume
+//! and mic panels, and the volume panel when the default output moves to another device. No panel
+//! for the first default seen, a new default input, or the remote client's sink, nor within
+//! [`SETTLE`] of PipeWire starting or going empty: WirePlumber may pick a stand-in before the
 //! configured device is back.
 
 use std::collections::BTreeMap;
@@ -19,29 +18,27 @@ use crate::media::Report;
 
 const SETTLE: Duration = Duration::from_secs(5);
 
-/// The default devices' names as the sound programs show them, and the output last taken as the default.
 #[derive(Debug, Default)]
 pub struct SoundDevices {
-    /// The default output's `node.name`, once one was seen.
+    /// `node.name`, once one was seen.
     output: Option<String>,
     output_label: Option<String>,
     input_label: Option<String>,
-    /// The default input's [`repriseaudio::monitor_id`], while it is a sink's monitor.
+    /// [`repriseaudio::monitor_id`] of a default input that is a sink's monitor.
     input_monitor: Option<u32>,
-    /// The PipeWire connection the last snapshot came from.
+    /// The connection the last snapshot came from.
     run: Option<u32>,
-    /// Until when a new default output shows no panel.
+    /// No panel for a new default output until then.
     quiet_until: Option<Instant>,
 }
 
-/// The device `name` names; none when it names no listed one.
 fn by_name<'a>(list: &'a [Device], name: Option<&str>) -> Option<&'a Device> {
     name.and_then(|n| list.iter().find(|d| d.name == n))
 }
 
 impl SoundDevices {
-    /// Take `snap`, from PipeWire connection `run`, at `now`; the volume report to show when its
-    /// default output is another device than the last one seen.
+    /// `run` numbers the PipeWire connection. Returns the volume report to show when the default
+    /// output changed.
     pub fn take(&mut self, snap: &Snapshot, run: u32, now: Instant) -> Option<Report> {
         let sink = by_name(&snap.sinks, snap.default_sink.as_deref());
         self.output_label = sink.map(|d| d.label.clone());
@@ -55,7 +52,7 @@ impl SoundDevices {
             self.run = Some(run);
             self.quiet_until = Some(now + SETTLE);
         }
-        // A default naming a sink not reported yet waits for it.
+        // The default may name a sink not reported yet.
         let sink = sink?;
         let last = self.output.replace(sink.name.clone())?;
         let quiet = self.quiet_until.is_some_and(|t| now < t);
@@ -67,13 +64,13 @@ impl SoundDevices {
         })
     }
 
-    /// The default input's monitor id while it is a sink's monitor, whose mute the mic mute key
-    /// flips instead of the sink's own.
+    /// Set while the default input is a sink's monitor: the mic mute key flips this mute, not the
+    /// sink's.
     pub fn input_monitor(&self) -> Option<u32> {
         self.input_monitor
     }
 
-    /// `r` naming the device it is about, when it names none yet.
+    /// Adds the default device's name when `r` has none.
     pub fn named(&self, r: Report) -> Report {
         match r {
             Report::Volume {
@@ -97,10 +94,10 @@ impl SoundDevices {
     }
 }
 
-/// A snapshot of the sound devices and the PipeWire connection it came from.
+/// The PipeWire connection's number first.
 pub(crate) type Sent = (u32, Snapshot);
 
-/// The sender a PipeWire watch thread reports the sound devices on; the event loop takes each.
+/// For a PipeWire watch thread's reports.
 pub(crate) fn on_loop(handle: &LoopHandle<'static, State>) -> Option<Sender<Sent>> {
     let (tx, rx) = channel::channel::<Sent>();
     let added = handle.insert_source(rx, |event, _, state| {
@@ -119,8 +116,7 @@ pub(crate) fn on_loop(handle: &LoopHandle<'static, State>) -> Option<Sender<Sent
         .map(|_| tx)
 }
 
-/// One PipeWire connection's sinks and sources, as their node globals, info and `Props` report
-/// them, and the `default` metadata's picks.
+/// Of one PipeWire connection.
 #[derive(Default)]
 pub(crate) struct Nodes {
     nodes: BTreeMap<u32, Node>,
@@ -130,20 +126,20 @@ pub(crate) struct Nodes {
 }
 
 struct Node {
-    /// The lists it is shown in: both for a duplex node.
+    /// Both for a duplex node.
     directions: &'static [Direction],
     name: String,
     label: String,
-    /// The shown volume and mute, once the node's `Props` arrived.
+    /// Shown volume and mute, once `Props` arrived.
     level: Option<(f64, bool)>,
-    /// A sink's monitor volume and mute, from the same `Props`.
+    /// As `level`, for a sink's monitor.
     monitor: Option<(f64, bool)>,
-    /// Whether everything the node sends on subscribing arrived, so one without `Props` is listed.
+    /// All it sends on subscribing arrived, so it is listed even without `Props`.
     settled: bool,
 }
 
 impl Nodes {
-    /// Node `id`, listed in `directions`, with props `get`, from its global or its info.
+    /// From the node's global or its info.
     pub fn node<'a>(
         &mut self,
         id: u32,
@@ -162,7 +158,7 @@ impl Nodes {
         node.label = repriseaudio::node_label(get);
     }
 
-    /// Node `id`'s `Props` param; one without a volume or mute is skipped.
+    /// Skips one without a volume or mute.
     pub fn props(&mut self, id: u32, props: &Value) {
         let Some(n) = self.nodes.get_mut(&id) else {
             return;
@@ -176,8 +172,7 @@ impl Nodes {
         }
     }
 
-    /// Node `id` sent all it sends on subscribing; without `Props` it is listed at volume 0, as the
-    /// sound programs list it.
+    /// Without `Props` the node is listed at volume 0, as the sound programs list it.
     pub fn settled(&mut self, id: u32) {
         if let Some(n) = self.nodes.get_mut(&id) {
             n.settled = true;
@@ -188,7 +183,7 @@ impl Nodes {
         self.nodes.remove(&id);
     }
 
-    /// A `default` metadata property on subject 0; no `key` clears them all.
+    /// Of the `default` metadata, on subject 0; no `key` clears them all.
     pub fn metadata(&mut self, key: Option<&str>, value: Option<&str>) {
         let name = value.and_then(repriseaudio::metadata_name);
         match key {
@@ -199,7 +194,7 @@ impl Nodes {
         }
     }
 
-    /// The snapshot to send when it differs from the last one sent.
+    /// None while it equals the last one sent.
     pub fn changed(&mut self) -> Option<Snapshot> {
         let now = self.snapshot();
         (self.last.as_ref() != Some(&now)).then(|| {
@@ -208,8 +203,7 @@ impl Nodes {
         })
     }
 
-    /// The nodes whose `Props` arrived or that settled without, so a default naming one still
-    /// without a volume waits for it.
+    /// Leaves out nodes whose `Props` may still come, so a default naming one waits for its volume.
     fn snapshot(&self) -> Snapshot {
         let mut snap = Snapshot {
             default_sink: self.default_sink.clone(),
@@ -247,11 +241,10 @@ impl Nodes {
     }
 }
 
-/// A shown volume and mute.
+/// Volume and mute.
 type Level = (f64, bool);
 
-/// The shown volume and mute in a node's `Props` param, and its monitor's, as `repriseaudio`
-/// reads them off `pw-dump`.
+/// The node's own and its monitor's, as `repriseaudio` reads them off `pw-dump`.
 fn levels_of(props: &Value) -> (Option<Level>, Option<Level>) {
     let Value::Object(o) = props else {
         return (None, None);
@@ -320,7 +313,7 @@ mod tests {
         }
     }
 
-    /// [`SoundDevices`] fed snapshots of one PipeWire connection at times counted from its start.
+    /// Snapshots of one PipeWire connection at times counted from its start.
     struct Feed {
         devices: SoundDevices,
         start: Instant,
@@ -336,7 +329,7 @@ mod tests {
             }
         }
 
-        /// Speakers as the default, taken past the start-up window.
+        /// Speakers are the default, past the start-up window.
         fn settled() -> Feed {
             let mut f = Feed::new();
             f.take(0, &snap("speakers", "mic"));
@@ -509,7 +502,7 @@ mod tests {
         })
     }
 
-    /// `props` as a `pw-dump` node of `class`, with `Props` of channel volumes `channels`.
+    /// As `pw-dump` prints a node of `class`.
     fn dumped(
         id: u32,
         class: &str,

@@ -24,12 +24,10 @@ pub enum Popup {
     Security,
 }
 
-/// What a press's `Hit` alone does not say, read before the press closes anything.
+/// Read before the press closes anything.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PressAt {
-    /// The press is on a field's edit menu.
     pub edit_menu: bool,
-    /// The press is on the tray's displays cell.
     pub displays_cell: bool,
 }
 
@@ -53,7 +51,6 @@ impl Popup {
         Popup::Security,
     ];
 
-    /// The popups up now.
     pub fn open(state: &State) -> impl Iterator<Item = Popup> + '_ {
         Self::ALL.into_iter().filter(|p| p.is_open(state))
     }
@@ -78,8 +75,7 @@ impl Popup {
         }
     }
 
-    /// The output the popup is kept on; None while it is down, and always for the overview, which
-    /// covers every output.
+    /// None while the popup is down, and always for the overview, which covers every output.
     pub fn output(self, state: &State) -> Option<Output> {
         match self {
             Popup::TrayFlyout => crate::trayflyout::open_on(state),
@@ -100,8 +96,7 @@ impl Popup {
         }
     }
 
-    /// Close every popup kept on an output the scene no longer has, in `ALL`'s order: it would
-    /// stay at stale coordinates, taking the keys.
+    /// Left up on a gone output, a popup would stay at stale coordinates, taking the keys.
     pub fn close_off_scene(state: &mut State) {
         for p in Self::ALL {
             if p.output(state)
@@ -112,13 +107,11 @@ impl Popup {
         }
     }
 
-    /// Whether the popup takes every press and motion while it is up, so the
-    /// pointer reaches nothing around it.
+    /// While up it takes every press and motion, so the pointer reaches nothing around it.
     pub fn owns_pointer(self) -> bool {
         matches!(self, Popup::Switcher | Popup::Overview | Popup::Security)
     }
 
-    /// Whether `hit` lies on this popup.
     pub fn hit_is(self, hit: &Hit) -> bool {
         match self {
             Popup::TrayFlyout => matches!(hit, Hit::TrayFlyout { .. }),
@@ -199,8 +192,7 @@ impl Popup {
         }
     }
 
-    /// Whether a motion onto `hit`, off the popup, keeps its hover: the
-    /// button that opened it, which the pointer crosses on the way over.
+    /// The button that opened the popup keeps its hover, as the pointer crosses it on the way over.
     pub fn hover_keeps_on(self, hit: &Hit) -> bool {
         match self {
             Popup::SnapPicker => matches!(hit, Hit::Frame { .. }),
@@ -209,8 +201,8 @@ impl Popup {
         }
     }
 
-    /// The pointer left the popup: its pointer highlight goes (a menu cascade keeps its lead
-    /// rows lit). Called whether or not it is up, since some disarm a popup still waiting to show.
+    /// A menu cascade keeps its lead rows lit. Called whether or not the popup is up, since some
+    /// disarm one still waiting to show.
     pub fn unhover(self, state: &mut State) {
         match self {
             Popup::TrayFlyout => crate::trayflyout::hover(state, None),
@@ -235,8 +227,7 @@ mod tests {
     use super::*;
     use crate::compositor::SceneOwner;
 
-    /// The popup a scene tree tagged `owner` belongs to; exhaustive so a new
-    /// owner must be placed here.
+    /// Exhaustive, so a new owner must be placed here.
     fn of(owner: SceneOwner) -> Option<Popup> {
         match owner {
             SceneOwner::Menu(_) => Some(Popup::Menu),
@@ -254,8 +245,7 @@ mod tests {
             SceneOwner::EmojiView => Some(Popup::EmojiView),
             SceneOwner::Calendar => Some(Popup::Calendar),
             SceneOwner::Displays => Some(Popup::Displays),
-            // Shown beside the pointer's work, never closed by a press
-            // elsewhere: the balloons, the OSD, the debug panel, the shortcut sheet.
+            // Shown beside the pointer's work: a press elsewhere never closes them.
             SceneOwner::Notification
             | SceneOwner::Osd
             | SceneOwner::Debug
@@ -460,8 +450,7 @@ mod tests {
         }
     }
 
-    /// Two windows on TEST-1 from the returned client, the last one active, and the pointer
-    /// resting on TEST-2.
+    /// Two windows on TEST-1, the last one active, and the pointer resting on TEST-2.
     fn keys_on_one_pointer_on_two(
         config: &str,
     ) -> (

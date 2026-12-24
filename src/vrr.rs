@@ -8,8 +8,7 @@ use crate::backend::VrrSet;
 use crate::compositor::State;
 use crate::config::VrrPolicy;
 
-/// Whether an output under `policy` runs VRR; `fullscreen` says the focused window is fullscreen
-/// on it.
+/// `fullscreen`: the focused window is fullscreen on the output.
 pub fn wanted(policy: VrrPolicy, fullscreen: bool) -> bool {
     match policy {
         VrrPolicy::Off => false,
@@ -31,8 +30,7 @@ impl State {
         wanted(self.vrr_policy(&output.name()), fullscreen)
     }
 
-    /// Turn VRR on or off on every driven output that can run it, as [`wanted`] says. A change
-    /// the busy display refuses sets `vrr_stale`, and `backend::on_quiet` runs this again.
+    /// A change the busy display refuses sets `vrr_stale`, and `backend::on_quiet` runs this again.
     pub fn sync_vrr(&mut self) {
         self.vrr_stale = false;
         let outputs = self.scene.outputs().to_vec();

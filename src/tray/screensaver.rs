@@ -1,5 +1,5 @@
-//! `org.freedesktop.ScreenSaver` on the compositor's bus connection: a cookie pauses the idle timer until `UnInhibit`
-//! from its peer or that peer leaving the bus; `GetActive` and `ActiveChanged` follow the desktop's lock.
+//! `org.freedesktop.ScreenSaver`: a cookie pauses the idle timer until its peer's `UnInhibit` or
+//! that peer leaves the bus; `GetActive` and `ActiveChanged` follow the desktop's lock.
 
 use super::TrayEvent;
 use crate::mutex::lock;
@@ -15,13 +15,9 @@ pub const SCREENSAVER_PATHS: [&str; 2] = ["/org/freedesktop/ScreenSaver", "/Scre
 /// An application name or reason is cut to this before it is kept or logged.
 const TEXT_CHARS: usize = 63;
 
-/// Cookies held at most, in total and by one peer: each costs a little
-/// memory and a log line, and one peer needs only a few.
 const MAX_HELD: usize = 64;
 const MAX_HELD_PER_SENDER: usize = 8;
 
-/// One cookie: the unique bus name that took it and the application name
-/// it gave, for the log.
 struct Held {
     cookie: u32,
     sender: String,
@@ -41,8 +37,7 @@ pub enum Refusal {
 }
 
 impl Inhibits {
-    /// Take a cookie for `sender`. A cookie is never 0 and never one that
-    /// is still held.
+    /// A cookie is never 0, nor one still held.
     pub fn add(&mut self, sender: &str, app: &str) -> Result<u32, Refusal> {
         if self.held.len() >= MAX_HELD {
             return Err(Refusal::TotalFull);
@@ -64,8 +59,7 @@ impl Inhibits {
         Ok(cookie)
     }
 
-    /// Release `cookie` if `sender` holds it; the application name it was
-    /// taken under, or None when `sender` holds no such cookie.
+    /// The application name `cookie` was taken under; None when `sender` holds no such cookie.
     pub fn remove(&mut self, sender: &str, cookie: u32) -> Option<String> {
         let i = self
             .held
@@ -74,8 +68,7 @@ impl Inhibits {
         Some(self.held.remove(i).app)
     }
 
-    /// Drop every cookie `sender` holds, because it left the bus. Returns
-    /// how many went.
+    /// Drops every cookie `sender` holds and returns how many went.
     pub fn forget(&mut self, sender: &str) -> usize {
         let before = self.held.len();
         self.held.retain(|h| h.sender != sender);
@@ -87,8 +80,7 @@ impl Inhibits {
     }
 }
 
-/// The cookies, shared by the interface (one instance per path) and the
-/// tray loop, which forgets a peer that leaves the bus.
+/// Shared by each path's interface and the tray loop, which forgets a peer that leaves the bus.
 #[derive(Clone)]
 pub struct Shared {
     inhibits: Arc<Mutex<Inhibits>>,
@@ -108,7 +100,6 @@ impl Shared {
         }
     }
 
-    /// The peers holding a cookie.
     pub fn holders(&self) -> Vec<String> {
         let held = lock(&self.inhibits);
         held.held.iter().map(|h| h.sender.clone()).collect()
@@ -118,10 +109,8 @@ impl Shared {
         self.active.store(locked, Ordering::Release);
     }
 
-    /// Run `f` on the cookies, and tell the main loop when that took the
-    /// set from empty to held or back. The event goes out under the lock,
-    /// so two calls on different executor threads cannot report out of
-    /// order.
+    /// Tells the main loop when `f` took the set from empty to held or back. The event goes out
+    /// under the lock, so two executor threads cannot report out of order.
     pub fn update<R>(&self, f: impl FnOnce(&mut Inhibits) -> R) -> R {
         let mut held = lock(&self.inhibits);
         let was = !held.is_empty();
@@ -138,10 +127,8 @@ impl Shared {
     }
 }
 
-/// Whether the bus's answer to GetNameOwner says the peer has left. Only
-/// the bus's own NameHasNoOwner does: a timeout or a broken connection
-/// says nothing about the peer, and dropping a live peer's cookie would
-/// let the screen go dark under it.
+/// A timeout or a broken connection says nothing about the peer, and dropping a live peer's cookie
+/// would let the screen go dark under it.
 fn has_left(answer: &zbus::fdo::Result<()>) -> bool {
     matches!(answer, Err(zbus::fdo::Error::NameHasNoOwner(_)))
 }
@@ -169,9 +156,8 @@ impl ScreenSaver {
             "screensaver: {app:?} ({sender}) inhibits: {:?}, cookie {cookie}",
             super::clip(reason_for_inhibit, TEXT_CHARS)
         );
-        // The peer may have left the bus after sending this call, and the
-        // loop may already have handled its NameOwnerChanged. Then nothing
-        // would ever drop the cookie.
+        // The peer may have left since this call, its NameOwnerChanged already handled: nothing
+        // else would drop the cookie.
         let answer = conn
             .call_method(
                 Some("org.freedesktop.DBus"),

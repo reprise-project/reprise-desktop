@@ -7,8 +7,7 @@ use zbus::{Connection, Message, Signature, Type, Variant};
 
 const MENU_IFACE: &str = "com.canonical.dbusmenu";
 
-/// A peer's menu is cut to these as it is decoded, so label widths and the menu canvas stay
-/// bounded. Only the first level is read, as `GetLayout` asks for; deeper rows are skipped unread.
+/// Caps on a peer's menu as it is decoded. Only the first level is read, as `GetLayout` asks for.
 pub(super) const LABEL_CHARS: usize = 255;
 pub(super) const MENU_ROWS: usize = 256;
 
@@ -75,7 +74,7 @@ impl<'de> Deserialize<'de> for Row {
     }
 }
 
-/// A child of the reply: a variant holding a [`Row`], else nothing.
+/// None for a variant that holds no [`Row`].
 struct Child(Option<MenuNode>);
 
 impl<'de> Deserialize<'de> for Child {
@@ -104,7 +103,7 @@ impl<'de> Deserialize<'de> for Child {
     }
 }
 
-/// The first [`MENU_ROWS`] well-formed children, in order; the rest are skipped unread.
+/// The first [`MENU_ROWS`] well-formed ones; the rest are skipped unread.
 struct Children(Vec<MenuNode>);
 
 impl Type for Children {
@@ -140,8 +139,7 @@ impl<'de> Deserialize<'de> for Children {
     }
 }
 
-/// The rows of a `GetLayout` reply, `(u(ia{sv}av))`; None for a reply over
-/// [`bounded::MAX_BODY`] or of another type.
+/// `(u(ia{sv}av))`; None for a reply over [`bounded::MAX_BODY`] or of another type.
 pub(super) fn parse_layout(reply: &Message) -> Option<Vec<MenuNode>> {
     let (_, (_, _, children)) = bounded::decode::<(u32, (i32, Dict, Children))>(reply).ok()?;
     Some(children.0)
@@ -156,8 +154,7 @@ pub(super) async fn get_layout(
     let proxy = uncached_proxy(conn, &item.service, menu_path, MENU_IFACE)
         .await
         .ok()?;
-    // Lets the app refresh the menu; its answer (whether it changed) is moot
-    // since we fetch the layout right after either way.
+    // Lets the app refresh the menu; whether it did is moot, as we fetch the layout either way.
     let _ = proxy.call_method("AboutToShow", &(parent,)).await;
     let props = [
         "label",

@@ -18,23 +18,20 @@ impl State {
         }
     }
 
-    /// Redraw every dialog, for a keyboard or theme change.
     pub fn redraw_dialogs(&mut self) {
         for i in 0..self.dialogs.views.len() {
             self.redraw_dialog(i);
         }
     }
 
-    /// The caret timer fired: the top dialog's raster again, its glass, list and reader tree
-    /// left as they are.
+    /// The top dialog's raster alone: its glass, list and reader tree stay.
     pub fn blink_dialog(&mut self) {
         if let Some(i) = self.dialogs.views.len().checked_sub(1) {
             self.draw_dialog(i, true);
         }
     }
 
-    /// Fit dialog `index` to the theme and its output's usable area and scale and lay it out again,
-    /// a prompt's picture too ([`State::fit_prompt_icon`]); one whose new size runs past the
+    /// For the theme and its output's usable area and scale. One whose new size runs past the
     /// area's edge moves back inside.
     pub fn refit_dialog(&mut self, index: usize) {
         let Some(output) = self.dialogs.views.get(index).map(|v| v.output.clone()) else {
@@ -62,9 +59,8 @@ impl State {
         self.fit_prompt_icon(index);
     }
 
-    /// Look the picture of dialog `index` up again at its output's draw scale, when it is the
-    /// session end's or a location prompt; true when the picture changed. A theme icon still
-    /// decoding shows the picture shown before, at the new size, until it lands.
+    /// For the session end's and a location prompt; true when the picture changed. A theme icon
+    /// still decoding shows the picture before, at the new size, until it lands.
     pub(crate) fn fit_prompt_icon(&mut self, index: usize) -> bool {
         let Some(v) = self.dialogs.views.get(index) else {
             return false;
@@ -122,15 +118,12 @@ impl State {
         }
     }
 
-    /// Draw dialog `index` again: raster, caret on the blink's shown half while typing reaches it,
-    /// glass, and its drop list as it opens.
     pub fn redraw_dialog(&mut self, index: usize) {
         self.draw_dialog(index, false);
     }
 
-    /// [`State::redraw_dialog`]; `raster_only`, for a moving frame of the dialog's moving parts
-    /// ([`Canvas::ask_frame`]) or a caret blink, draws its raster again and leaves its glass, list
-    /// and reader tree as they are.
+    /// `raster_only` is for a frame of the moving parts ([`Canvas::ask_frame`]) or a caret blink:
+    /// the glass, list and reader tree stay.
     fn draw_dialog(&mut self, index: usize, raster_only: bool) {
         self.place_dialog_list(index);
         let top = index + 1 == self.dialogs.views.len();
@@ -291,9 +284,8 @@ impl State {
         }
     }
 
-    /// Dialog `id`'s moving parts asked to be drawn again `after` (only the dialog with the
-    /// keyboard draws with a clock, so asks): one timer draws it then. A draw that asks nothing
-    /// ends its own timer.
+    /// `after` is when dialog `id`'s moving parts asked to be drawn again; one timer draws it then.
+    /// A draw that asks nothing ends its own timer.
     fn follow_dialog_ask(&mut self, id: u64, after: Option<std::time::Duration>) {
         let ends = after.is_some() || self.dialogs.motion.is_some_and(|(_, owner)| owner == id);
         if let Some((token, _)) = self.dialogs.motion.take_if(|_| ends) {
@@ -338,7 +330,6 @@ impl State {
         });
     }
 
-    /// Takes icon files job `read` decoded for dialog `id`, and draws the dialog with them.
     fn dialog_icons_decoded(
         &mut self,
         id: u64,
@@ -387,7 +378,6 @@ impl State {
         }
     }
 
-    /// Dialog `id`'s tree, placed where it stands.
     pub fn dialog_access(&self, id: u64) -> Option<reprisekit::access::Tree> {
         use reprisekit::access::{ROOT, accesskit::Role};
         let v = self.dialogs.views.iter().find(|v| v.id == id)?;

@@ -1,10 +1,8 @@
-//! Where an item sits: on the bar, behind the ^ cell with tray overflow on, or nowhere while it
-//! is a system icon turned off.
+//! Where an item sits: on the bar, behind the ^ cell, or nowhere (a system icon turned off).
 //!
-//! The row's order ([`Order`]) is kept as two lists in the state file: `tray_row`, the keys left
-//! to right, and `tray_order`, the same keys in the order the tray first saw them, which picks the
-//! key the cap drops. Both item lists sort by the row, so an item's cell does not depend on which
-//! program registered first at login, and a program that comes back takes its place.
+//! The state file keeps [`Order`] as `tray_row`, the keys left to right, and `tray_order`, the same
+//! keys as first seen, which picks the one the cap drops. So an item's cell does not depend on
+//! which program registered first at login.
 
 use super::{Notification, Remembered, TrayItem};
 use crate::compositor::State;
@@ -28,8 +26,6 @@ pub const REPRISE_ITEMS: [&str; 8] = [
     "reprise-drives",
 ];
 
-/// The tray's item order across sessions: the row and the first-seen order. A drag along the row
-/// moves a key ([`Order::move_key`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Order {
     row: Vec<String>,
@@ -37,7 +33,6 @@ pub struct Order {
 }
 
 impl Order {
-    /// An order whose row is `keys`, seen in that order.
     #[cfg(test)]
     pub fn new(keys: Vec<String>) -> Self {
         Order {
@@ -70,17 +65,14 @@ impl Order {
         Order { row, seen }
     }
 
-    /// The row's keys, left to right.
     pub fn keys(&self) -> &[String] {
         &self.row
     }
 
-    /// The row's keys, in the order the tray first saw them.
     pub fn seen(&self) -> &[String] {
         &self.seen
     }
 
-    /// Where `key` sorts; an unknown key sorts last.
     pub fn rank(&self, key: &str) -> usize {
         self.row
             .iter()
@@ -88,9 +80,8 @@ impl Order {
             .unwrap_or(self.row.len())
     }
 
-    /// Adds `key` if new: last when `ours` (a Reprise item), else in front of the run of Reprise
-    /// item ids that ends the row. Over [`ORDER_KEYS`] the oldest other key `registered` says no
-    /// item has goes. True if the order changed.
+    /// Adds `key` if new: last when `ours`, else in front of the Reprise items that end the row.
+    /// True if the order changed.
     pub fn note(&mut self, key: &str, ours: bool, registered: impl Fn(&str) -> bool) -> bool {
         if self.row.iter().any(|k| k == key) {
             return false;
@@ -112,8 +103,7 @@ impl Order {
         true
     }
 
-    /// Moves `key` in front of `before`, else just after `after`, the keys either side of the
-    /// gap it was dropped into. True if the order changed.
+    /// Moves `key` in front of `before`, else just after `after`. True if the order changed.
     pub fn move_key(&mut self, key: &str, before: Option<&str>, after: Option<&str>) -> bool {
         let was = self.row.clone();
         self.row.retain(|k| k != key);
@@ -137,8 +127,6 @@ fn is_reprise(key: &str) -> bool {
     REPRISE_ITEMS.contains(&key)
 }
 
-/// Tray overflow is on: `[taskbar] tray_overflow`, on by default under
-/// Glass. Off, every item sits on the bar.
 pub fn overflow_enabled(config: &crate::config::Config) -> bool {
     config.taskbar.tray_overflow
 }
@@ -168,15 +156,10 @@ pub fn behaviour_of(choices: &BTreeMap<String, Remembered>, item: &TrayItem) -> 
         .map_or(Behaviour::Auto, |r| r.behaviour)
 }
 
-/// Whether `item` needs attention and isn't muted.
 pub(super) fn calls(item: &TrayItem, behaviour: Behaviour) -> bool {
     item.needs_attention && behaviour.balloons()
 }
 
-/// Where `item` goes with `behaviour`: with overflow on, behind the ^ cell
-/// when the behaviour hides it (its status decides when left Auto) and,
-/// unless muted, it does not need attention; with overflow off every item
-/// is on the bar.
 pub(super) fn placement(item: &TrayItem, behaviour: Behaviour, overflow: bool) -> Place {
     if overflow && behaviour.hidden(item.passive) && !calls(item, behaviour) {
         Place::Hidden
@@ -223,9 +206,8 @@ fn change(old: &TrayItem, new: &TrayItem) -> Change {
     }
 }
 
-/// Put a fresh copy of an item at `place`, taking it out of the other list when it moved. A
-/// known item keeps its cell; one entering a list goes after every item `order` ranks with or
-/// before it.
+/// Puts a fresh copy of an item at `place`. A known item keeps its cell; one entering a list goes
+/// after every item `order` ranks with or before it.
 pub(super) fn merge_item(
     [items, hidden, off]: [&mut Vec<TrayItem>; 3],
     order: &Order,
@@ -254,9 +236,7 @@ pub(super) fn merge_item(
     changed
 }
 
-/// Put every item back where its behaviour, tray overflow and the system icons turned off put
-/// it, after the choices, `[taskbar] tray_overflow` or `icons_off` changed, each list in
-/// the tray's [`Order`].
+/// Places every item again, after the choices, `[taskbar] tray_overflow` or `icons_off` changed.
 pub fn replace_all(state: &mut State) {
     let overflow = overflow_enabled(&state.config);
     let off = &state.config.taskbar.icons_off;
@@ -288,7 +268,6 @@ pub(super) fn arrange(
     order.sort(hidden);
 }
 
-/// Whether balloon `n` is held back: tray overflow is on and a Mute choice is for its program.
 pub fn mutes(state: &State, n: &Notification) -> bool {
     let Some(tray) = state.tray.as_ref() else {
         return false;

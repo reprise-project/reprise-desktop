@@ -31,7 +31,6 @@ fn near(a: (f64, f64), b: (f64, f64), area: Rect) {
     assert!(px <= 1.0 && py <= 1.0, "{a:?} is {b:?} of {area:?}");
 }
 
-/// The point at fractions `f` of `area`.
 fn at(area: Rect, f: (f64, f64)) -> (i32, i32) {
     (
         area.x + (f.0 * f64::from(area.width)) as i32,
@@ -403,7 +402,6 @@ fn a_window_on_a_remote_screen_moves_below_a_panel_that_reserves_its_top() {
     assert_eq!(frame(&h, t.id).y, a.y, "the window moved below it");
 }
 
-/// The client resizes the one Remote output to `w`x`h`.
 fn resize_remote(h: &mut Harness, s: &mut Session, c: &mut TestClient, (w, ht): (i32, i32)) {
     s.lock.set_layout(&[(0, 0, w, ht, 100)]);
     h.roundtrip(&mut s.portal);
@@ -684,8 +682,8 @@ fn a_resize_moves_a_hidden_tab_with_its_shown_tab_once() {
     );
 }
 
-/// Tabs `a` and `b` on the one 1920x1080 Remote output, `a` shown 100 px above the taskbar at
-/// the frame returned.
+/// Tabs on the one 1920x1080 Remote output, `a` shown 100 px above the taskbar at the frame
+/// returned.
 fn group_above_the_taskbar(h: &mut Harness) -> (TestClient, Session, Output, [Toplevel; 2], Rect) {
     h.output("eDP-1", 1920, 1080);
     let mut c = h.connect();
@@ -828,8 +826,8 @@ fn a_window_a_shrink_pressed_that_fits_again_at_a_middle_size_goes_back_to_its_e
     assert_eq!(frame(&h, t.id), put, "back at y 601");
 }
 
-/// `t` on the one 1920x1080 Remote output 100 px above the taskbar, pressed onto it by a shrink
-/// to 1280x720 and back at its place after a grow, still keeping the shrink's way.
+/// `t` was 100 px above the taskbar on 1920x1080, pressed onto it by a shrink to 1280x720 and is
+/// back after a grow, still keeping the shrink's way.
 fn pressed_and_back(h: &mut Harness, c: &mut TestClient, t: Toplevel) -> (Session, Output) {
     let mut s = begin(h, &[(0, 0, 1920, 1080, 100)]);
     let r = remotes(h)[0].clone();
@@ -914,8 +912,8 @@ fn a_window_sized_by_hand_after_a_shrink_and_a_grow_comes_back_at_its_new_size()
     );
 }
 
-/// Remote screen sizes at which a 400x300 window at 701,397 on 1920x1080 still fits above the
-/// taskbar, their ratios uneven so each carry rounds.
+/// Sizes at which a 400x300 window at 701,397 on 1920x1080 still fits above the taskbar, their
+/// ratios uneven so each carry rounds.
 const UNPRESSED_SIZES: [(i32, i32); 7] = [
     (1366, 768),
     (1024, 700),
@@ -1303,8 +1301,7 @@ fn a_window_a_remote_panel_pushed_down_goes_back_up_when_the_panel_goes_after_a_
     );
 }
 
-/// Lock mode on one 1920x1080 Remote output with a 40 px top panel, and `t` put by hand just
-/// below the panel.
+/// One 1920x1080 Remote output with a 40 px top panel, and `t` put by hand just below the panel.
 fn below_a_panel(
     h: &mut Harness,
     c: &mut TestClient,
@@ -1520,8 +1517,8 @@ fn a_session_with_no_monitor_yet_takes_its_windows_to_the_first_monitor_at_their
     assert_eq!(frame(&h, t.id).width, width, "the size stays");
 }
 
-/// A session with no monitor whose window `t` lock mode left on a 1024x768 client screen at
-/// (0.25, 0.25) of its work area; that place, as `rel` gives it.
+/// No monitor; lock mode left `t` on a 1024x768 client screen at (0.25, 0.25) of its work area.
+/// Returns that place as `rel` gives it.
 fn held_window(h: &mut Harness, c: &mut TestClient) -> (Toplevel, (f64, f64)) {
     let s = begin(h, &[(0, 0, 1024, 768, 100)]);
     h.roundtrip(c);
@@ -1601,7 +1598,6 @@ fn a_waiting_window_takes_its_relative_place_on_a_monitor_placed_off_the_origin(
     );
 }
 
-/// `[[outputs]]` making `name` the primary.
 fn primary(name: &str) -> crate::config::OutputConfig {
     crate::config::OutputConfig {
         name: name.into(),
@@ -1836,7 +1832,6 @@ fn a_window_waiting_for_a_monitor_takes_its_relative_place_on_the_next_remote_sc
     near(rel(frame(&h, t.id), area(&h, &r)), from, area(&h, &r));
 }
 
-/// Two client screens side by side: 1280x720, then 1024x768.
 const TWO: [(i32, i32, i32, i32, u32); 2] = [(0, 0, 1280, 720, 100), (1280, 0, 1024, 768, 100)];
 
 #[test]

@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 
-/// `service` as RegisterStatusNotifierItem passes it: an object path on the caller's bus name, a
-/// bus name at the well-known path, or a bus name followed by the path. `None` for one the bus
-/// cannot address or whose path is over [`MAX_ITEM_PATH`] bytes.
+/// `service` is an object path on the caller's bus name, a bus name at the well-known path, or a
+/// bus name followed by the path. None for one the bus cannot address or a path over
+/// [`MAX_ITEM_PATH`].
 pub(super) fn resolve_registration(
     service: &str,
     sender: Option<&str>,
@@ -38,15 +38,15 @@ pub(super) fn split_service(service: &str) -> (String, String) {
     }
 }
 
-/// Each item costs property round-trips and a match rule per [`super::ITEM_SIGNALS`] entry, and
-/// the bus daemon caps rules per connection.
+/// Each item costs a match rule per [`super::ITEM_SIGNALS`] entry, and the bus daemon caps rules
+/// per connection.
 pub(super) const MAX_REGISTRATIONS: usize = 64;
 /// Per app: a sandboxed app counts as one however many connections it opens.
 pub(super) const MAX_REGISTRATIONS_PER_APP: usize = 8;
 
 pub(super) struct Published {
     pub(super) key: String,
-    /// Who the per-app cap counts it under: a sandboxed registrant's app id, else its unique name.
+    /// A sandboxed registrant's app id, else its unique name.
     pub(super) app: String,
 }
 

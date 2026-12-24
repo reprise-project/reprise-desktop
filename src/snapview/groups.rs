@@ -1,5 +1,3 @@
-//! Snap groups: forming, joining and leaving them, and sizing their members together.
-
 use reprisekit::classic::frame::Edges;
 
 use crate::raster::Rect;
@@ -14,10 +12,10 @@ impl Group {
     }
 }
 
-/// A follower, the frame it started from and the (dragged side, own side) pairs it rides.
+/// With the frame it started from and the (dragged side, own side) pairs it rides.
 type Follower = (WindowId, Rect, Vec<(Edges, Edges)>);
 
-/// Each follower once; its frame is its first entry's.
+/// Each follower once.
 pub(super) fn partner_sides(partners: &[Partner]) -> Vec<Follower> {
     let mut out: Vec<Follower> = Vec::new();
     for p in partners {
@@ -29,8 +27,8 @@ pub(super) fn partner_sides(partners: &[Partner]) -> Vec<Follower> {
     out
 }
 
-/// A follower that started at `start`, its sides moved onto the lines of `r` it rides
-/// (`sides`, as `partner_sides` gives them), and the edges of its own that moved.
+/// Moves a follower's sides onto the lines of `r` it rides; also returns which edges of its own
+/// moved.
 pub(super) fn followed(start: Rect, sides: &[(Edges, Edges)], r: Rect) -> (Rect, Edges) {
     let mut next = start;
     let mut edges = Edges::NONE;
@@ -42,7 +40,7 @@ pub(super) fn followed(start: Rect, sides: &[(Edges, Edges)], r: Rect) -> (Rect,
 }
 
 impl Snapping {
-    /// `w` starts its own group in zone `zone`, leaving any other.
+    /// Leaves any other group.
     pub fn new_group(
         &mut self,
         w: WindowId,
@@ -70,9 +68,8 @@ impl Snapping {
         id
     }
 
-    /// `w` back into zone `zone` of a restored group: `with`'s group when it has that layout on
-    /// `output` and `desktop`, else a new one there, which sets the active layout there unless
-    /// one is set. The group's zones over `work`.
+    /// Puts `w` back into a restored group: `with`'s when it has that layout there, else a new one,
+    /// which sets the active layout unless one is set. Returns the group's zones over `work`.
     #[allow(clippy::too_many_arguments)]
     pub fn rejoin(
         &mut self,
@@ -119,17 +116,17 @@ impl Snapping {
         self.groups[i].splits.zones(work).to_vec()
     }
 
-    /// Every snap group as (output, desktop, layout, (zone, window) members).
+    /// As (output, desktop, layout, (zone, window) members).
     pub fn arrangements(
         &self,
     ) -> impl Iterator<Item = (&str, usize, &ZoneLayout, &[(usize, WindowId)])> {
         (self.groups.iter()).map(|g| (g.output.as_str(), g.desktop, &g.layout, &g.members[..]))
     }
 
-    /// `w` joins `leader`'s group in zone `zone`, leaving any other.
+    /// Leaves any other group.
     pub fn join_group(&mut self, leader: WindowId, w: WindowId, zone: usize) {
         let left = if w != leader { self.remove(w) } else { None };
-        // Looked up after the removal, which may drop an emptied group.
+        // After the removal, which may drop an emptied group.
         let i = self.group_index(leader);
         if let Some(o) = left
             && i.is_none_or(|i| (self.groups[i].output.clone(), self.groups[i].desktop) != o)
@@ -146,14 +143,13 @@ impl Snapping {
         self.record(id);
     }
 
-    /// `output`'s active layout while a group there has a member on screen (`live`).
+    /// Only while a group there has a member on screen (`live`).
     fn active_on(&self, output: &str, live: &dyn Fn(WindowId) -> bool) -> Option<&ActiveLayout> {
         let held = (self.groups.iter()).any(|g| self.here(g, output) && g.has_live(live));
         self.active.get(&self.key(output)).filter(|_| held)
     }
 
-    /// Where `w` snapped into `layout` on `output` lands: the group it joins (if `join`) and
-    /// its zones.
+    /// The group `w` would join (if `join`) and its zones.
     pub fn landing(
         &self,
         output: &str,
@@ -177,8 +173,7 @@ impl Snapping {
         }
     }
 
-    /// `output`'s active layout over `work` (halves while none is), whether a pick set it, and
-    /// the landing zones.
+    /// Halves while none is set. Also whether a pick set it, and the landing zones over `work`.
     pub fn active_target(
         &self,
         output: &str,
@@ -193,12 +188,10 @@ impl Snapping {
         (layout, explicit, zones)
     }
 
-    /// Whether a corner drop set `output`'s active layout ([`ActiveLayout::by_corner`]).
     pub fn by_corner(&self, output: &str, live: &dyn Fn(WindowId) -> bool) -> bool {
         self.active_on(output, live).is_some_and(|a| a.by_corner)
     }
 
-    /// Marks `output`'s active layout as set by a corner drop or not.
     pub fn set_by_corner(&mut self, output: &str, by_corner: bool) {
         let key = self.key(output);
         if let Some(a) = self.active.get_mut(&key) {
@@ -206,7 +199,7 @@ impl Snapping {
         }
     }
 
-    /// Whether `layout` is `output`'s active layout, held by a live group.
+    /// Held by a live group.
     pub fn holds(
         &self,
         output: &str,
@@ -217,8 +210,8 @@ impl Snapping {
             .is_some_and(|a| a.layout == *layout)
     }
 
-    /// Makes the newest live group of `layout` on `output`, if any, the active layout at its
-    /// splits, so a window snapped into `layout` joins it.
+    /// Makes the newest live group of `layout` there, if any, the active layout, so a window
+    /// snapped into it joins that group.
     pub fn reactivate(
         &mut self,
         output: &str,
@@ -241,8 +234,7 @@ impl Snapping {
         self.active.insert(key, a);
     }
 
-    /// The drop a release at (`x`, `y`) makes with edge bands `band` px deep, and the rect its
-    /// outline shows (the zone, or `work` to maximize).
+    /// The drop a release at (`x`, `y`) makes, and the rect its outline shows (`work` to maximize).
     #[allow(clippy::too_many_arguments)]
     pub fn outlined_target(
         &self,
@@ -262,7 +254,7 @@ impl Snapping {
         let target = crate::snap::armed_target(
             arming, grabbed, work, &zones, band, explicit, shift, bar, outer, x, y,
         )?;
-        // As `target_layout` picks the layout, worked out once per motion.
+        // The layout `target_layout` picks, worked out once per motion.
         let rect = match target {
             Target::Maximize => work,
             Target::Zone { zone } => *zones.get(zone)?,
@@ -274,7 +266,7 @@ impl Snapping {
         Some((target, rect))
     }
 
-    /// The edge band's drop at (`x`, `y`) on `output`, against its active zones.
+    /// Against `output`'s active zones.
     #[allow(clippy::too_many_arguments)]
     pub fn band_drop(
         &self,
@@ -309,8 +301,7 @@ impl Snapping {
         }
     }
 
-    /// `layout` becomes `output`'s active layout and `w` goes into zone `zone`. Returns the
-    /// zones `w` lies on, or None for a missing zone.
+    /// Makes `layout` the active one and puts `w` into its zone. Returns the zones `w` lies on.
     #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &mut self,
@@ -345,8 +336,7 @@ impl Snapping {
         }
     }
 
-    /// `w` into zone `zone` of suggestion `s` in a group of its own, and the suggestion's other
-    /// members that `fills` into theirs.
+    /// Puts `w` and the suggestion's members that `fills` into a group of their own.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_suggestion(
         &mut self,
@@ -376,8 +366,8 @@ impl Snapping {
         Some(SuggestionPick { zones, members })
     }
 
-    /// `w` into zone `zone` of the active layout: swaps with the member holding it if `w` steps
-    /// out of a zone in that group, else covers it.
+    /// Puts `w` into a zone of the active layout. It swaps with the member there when it steps out
+    /// of a zone of that group, else covers it.
     pub fn key_zone(
         &mut self,
         w: WindowId,
@@ -392,8 +382,8 @@ impl Snapping {
             .then(|| self.member_zone(w, output, &live))
             .flatten()
             .filter(|&f| f != zone);
-        // A window alone in its group starts its splits over when it changes zone, and the
-        // active layout's too unless another group here still shows a member.
+        // Alone in its group, `w` starts the splits over as it changes zone, the active layout's
+        // too unless another group here shows a member.
         if from.is_some()
             && let Some(i) = self.group_index(w)
             && (self.groups[i].members.iter()).all(|&(_, m)| m == w || !live(m))
@@ -436,7 +426,7 @@ impl Snapping {
         })
     }
 
-    /// `w` into zone `zone` of group `id`; an on-screen member holding it is covered and leaves.
+    /// An on-screen member holding the zone is covered and leaves.
     fn join_zone(
         &mut self,
         id: u64,
@@ -461,7 +451,7 @@ impl Snapping {
         zones
     }
 
-    /// Zones no on-screen member of `w`'s group holds.
+    /// Held by no on-screen member of `w`'s group.
     pub fn free_zones(
         &self,
         w: WindowId,
@@ -480,7 +470,7 @@ impl Snapping {
             .collect()
     }
 
-    /// A move of `w` begins: what Escape puts back.
+    /// Remembers what Escape puts back.
     pub fn begin_move(&mut self, w: WindowId) {
         self.move_undo = self.group_index(w).and_then(|i| {
             let group = self.groups[i].clone();
@@ -495,7 +485,7 @@ impl Snapping {
         });
     }
 
-    /// Escape cancelled the move: `w`, its group and the active layout come back.
+    /// Escape: `w`, its group and the active layout come back.
     pub fn cancel_move(&mut self, w: WindowId) {
         let Some(u) = self.move_undo.take().filter(|u| u.window == w) else {
             return;
@@ -521,7 +511,7 @@ impl Snapping {
         self.record(id);
     }
 
-    /// `ws` leave their groups; what they left, for `put_back`.
+    /// Returns what they left, for [`Self::put_back`].
     pub fn take_out(&mut self, ws: &[WindowId]) -> LeftGroups {
         let mut left = LeftGroups::default();
         for g in (self.groups.iter()).filter(|g| g.members.iter().any(|m| ws.contains(&m.1))) {
@@ -537,8 +527,7 @@ impl Snapping {
         left
     }
 
-    /// The windows `take_out` took rejoin their groups at their zones, and the active layouts
-    /// come back where none took their place.
+    /// Undoes [`Self::take_out`]. Active layouts come back only where none took their place.
     pub fn put_back(&mut self, left: LeftGroups, ws: &[WindowId]) {
         for saved in left.groups {
             let back: Vec<(usize, WindowId)> = (saved.members.iter())
@@ -581,7 +570,7 @@ impl Snapping {
         self.group_index(w).map(|i| self.groups[i].id)
     }
 
-    /// The zone `w` holds in its group when that group is on `output`'s active layout.
+    /// None unless `w`'s group is on `output`'s active layout.
     pub fn member_zone(
         &self,
         w: WindowId,
@@ -600,16 +589,15 @@ impl Snapping {
         self.partners.iter().any(|p| p.window == w)
     }
 
-    /// `w` left its zone: keep the output's active layout while a grouped window remains.
+    /// The output keeps its active layout while a grouped window remains.
     pub fn leave_group(&mut self, w: WindowId) {
         if let Some(output) = self.remove(w) {
             self.drop_unheld_layout(&output);
         }
     }
 
-    /// Members `desktop_of` puts on another desktop than their group's leave it; None (a window
-    /// on every desktop, or gone) stays. A group with every member on every desktop moves to the
-    /// desktop shown, its layout with it unless that desktop has one of its own there.
+    /// Members on another desktop than their group's leave it. `desktop_of` is None for a window on
+    /// every desktop; a group of only those moves to the desktop shown.
     pub fn settle_desktops(&mut self, desktop_of: impl Fn(WindowId) -> Option<usize>) {
         let moved: Vec<WindowId> = (self.groups.iter())
             .flat_map(|g| {
@@ -647,8 +635,8 @@ impl Snapping {
         }
     }
 
-    /// The size ends: the followers it brought along, and what it did if it moved its window.
-    /// An open side moves its split as a followed one does.
+    /// The followers, and what the size did if it moved its window. An open side moves its split as
+    /// a followed one does.
     pub(super) fn end_resize(&mut self) -> (Vec<WindowId>, Option<SizeEnd>) {
         let partners = std::mem::take(&mut self.partners);
         let followers = partner_sides(&partners).into_iter().map(|f| f.0).collect();
@@ -696,13 +684,11 @@ impl Snapping {
         self.move_undo = self.move_undo.take().filter(|u| u.window != w);
     }
 
-    /// The output `w`'s group is on.
     pub fn group_output(&self, w: WindowId) -> Option<&str> {
         self.group_index(w).map(|i| self.groups[i].output.as_str())
     }
 
-    /// `w`'s group moves to `output` with its zones and the active layout it holds there;
-    /// `refit` lays its zones out on `output`'s area.
+    /// Takes the zones and the active layout it holds along; `refit` lays them out on the new area.
     pub fn move_group(&mut self, w: WindowId, output: &str) {
         let Some(i) = self.group_index(w) else {
             return;
@@ -725,7 +711,7 @@ impl Snapping {
         self.active.retain(|(o, _), _| live.contains(o));
     }
 
-    /// `output`'s usable area is `work` now: the rects each grouped window's zone takes over it.
+    /// The usable area is `work` now. Returns the rects the grouped windows take over it.
     pub fn refit(&mut self, output: &str, work: Rect) -> Vec<(WindowId, Rect)> {
         if work.width <= 0 || work.height <= 0 {
             return Vec::new();
@@ -748,22 +734,21 @@ impl Snapping {
         out
     }
 
-    /// The rect `w`'s zone in its group takes over `work`, its group's own resizes kept. The
-    /// group keeps its stored area, so a later refit still sees a changed one.
+    /// Over `work`, the group's own resizes kept. The group keeps its stored area, so a later refit
+    /// still sees a changed one.
     pub fn member_rect(&self, w: WindowId, work: Rect) -> Option<Rect> {
         let g = &self.groups[self.group_index(w)?];
         let zone = g.members.iter().find(|m| m.1 == w)?.0;
         g.splits.clone().zones(work).get(zone).copied()
     }
 
-    /// A drag sizing `w` moved the splits `moves` (vertical, from, to): the group's zones and
-    /// the active layout's follow.
+    /// `moves` are (vertical, from, to); the group's zones and the active layout's follow.
     pub fn move_splits(&mut self, w: WindowId, work: Rect, moves: &[(bool, i32, i32)]) {
         let Some(i) = self.group_index(w) else {
             return;
         };
         let g = &mut self.groups[i];
-        // Laid on the area now first: `move_split` keeps the area's own edges.
+        // First, as `move_split` keeps the area's own edges.
         g.splits.zones(work);
         for &(vertical, from, to) in moves {
             g.splits.move_split(vertical, from, to);
@@ -778,8 +763,8 @@ impl Snapping {
         }
     }
 
-    /// The zones past `w`'s side `side` at split `line`, with their members; None unless the
-    /// split is off the area edge and bounds no zone of a member `live` holds but `w`.
+    /// The zones past `w`'s side at split `line`, with their members. None at the area's edge, or
+    /// when the split bounds the zone of another member `live` holds.
     pub fn open_past(
         &self,
         w: WindowId,
@@ -819,8 +804,7 @@ impl Snapping {
         (!past.is_empty()).then_some(past)
     }
 
-    /// The tiled sides of `w`'s zone: on its group's area edge or facing the zone of a member
-    /// `live` holds. None out of every group.
+    /// On the group's area edge, or facing the zone of a member `live` holds.
     pub fn tiled_sides(&self, w: WindowId, live: &dyn Fn(WindowId) -> bool) -> Option<Edges> {
         let g = &self.groups[self.group_index(w)?];
         let zones = g.splits.current();
@@ -840,8 +824,8 @@ impl Snapping {
         (self.groups.iter()).position(|g| g.members.iter().any(|&(_, m)| m == w))
     }
 
-    /// `w` out of its group; an emptied group goes. The active layout stays: a caller snapping
-    /// `w` anew may have just set it.
+    /// An emptied group goes. The active layout stays, as a caller snapping `w` anew may have just
+    /// set it.
     fn remove(&mut self, w: WindowId) -> Option<(String, usize)> {
         let i = self.group_index(w)?;
         self.groups[i].members.retain(|&(_, m)| m != w);

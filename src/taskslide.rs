@@ -1,10 +1,6 @@
-//! Task buttons in motion. While a drag reorders the row the dragged button floats under the
-//! pointer (`Bar::task_float`) with the rest of its unit (`taskbar::row_units`); with `[effects]
-//! taskbar_slide` on, moved buttons slide to their new x (`Bar::task_slides`) and the dropped button
-//! glides into its slot. With `task_button_slide` on, a button that comes or goes as windows open,
-//! close, group or split fades in or out (`Bar::task_fades`, `Bar::task_ghosts`) while the others
-//! slide; a row that wraps or refits, a resized bar and a new [`RowSource`] snap. They step on the frame clock (`animclock`) while
-//! anything moves.
+//! Task buttons in motion: the dragged button floats under the pointer (`Bar::task_float`), moved
+//! ones slide to their new x (`Bar::task_slides`), and one that comes or goes fades
+//! (`Bar::task_fades`, `Bar::task_ghosts`). They step on the frame clock (`animclock`).
 
 use std::{sync::Arc, time::Instant};
 
@@ -25,12 +21,11 @@ use crate::{
 };
 const SLIDE_MS: u32 = 150;
 const GLIDE_MS: u32 = 200;
-/// A button coming or going fades over this.
 const FADE_MS: u32 = 150;
 
 pub type Key = TaskKey<WindowId>;
 
-/// Each of `bar`'s task buttons by key, with its x in the last layout.
+/// By key, with the x in the last layout.
 pub fn row(bar: &Bar) -> Vec<(Key, i32)> {
     (0..bar.layout.tasks.len())
         .filter_map(|i| {
@@ -40,7 +35,7 @@ pub fn row(bar: &Bar) -> Vec<(Key, i32)> {
         .collect()
 }
 
-/// The buttons of `bar` that move with button `i` in a drag (its unit).
+/// The buttons that move with button `i` in a drag.
 fn unit_mates(bar: &Bar, i: usize) -> impl Iterator<Item = usize> {
     crate::taskbar::row_units(&bar.slots)
         .into_iter()
@@ -58,18 +53,16 @@ pub struct Ghost {
     fade: Tween,
 }
 
-/// What a bar's task row was laid out from besides its windows. A change snaps the row: a
-/// desktop switch swaps every button, and pins renumbered by an unpin or reorder would pair the
-/// wrong buttons.
+/// What the row was laid out from besides its windows. A change snaps it: a desktop switch swaps
+/// every button, and renumbered pins would pair the wrong ones.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RowSource {
     pub desktop: usize,
-    /// The pins' files, in order, while pins sit on the task row.
+    /// Their files, while pins sit on the task row.
     pub pins: Vec<String>,
 }
 
-/// A bar's task row before it is laid out again: its shown slots, their rects in along/across
-/// form, the bar's size and what the row came from.
+/// A bar's task row before it is laid out again; rects in along/across form.
 pub struct Before {
     slots: Vec<Slot<WindowId>>,
     rects: Vec<Rect>,
@@ -89,11 +82,9 @@ impl Before {
     }
 }
 
-/// After `bar`'s row was laid out again from `old`, with `animate` (the flag on and no drag): the
-/// buttons that stay slide from where they are drawn to their new x, a new button fades in and a
-/// gone one fades out from its picture in the last draw at `scale`. A resized bar, a new
-/// [`RowSource`], a refit row or a button changing rows snaps, dropping the running fades and
-/// ghosts, as does `animate` off. Whether anything started.
+/// After the row was laid out again from `old`. A resized bar, a new [`RowSource`], a refit row, a
+/// button changing rows and `animate` off snap, dropping the running fades and ghosts. Whether
+/// anything started.
 pub fn row_changed(
     bar: &mut Bar,
     scene: &DeskScene,
@@ -125,8 +116,7 @@ pub fn row_changed(
     moves.unwrap_or(false)
 }
 
-/// Starts the moves from `old` to the row as laid out now; None when the row snaps
-/// ([`crate::taskbar::row_change`] gives none), else whether anything started.
+/// None when the row snaps, else whether anything started.
 fn start_moves(
     bar: &mut Bar,
     scene: &DeskScene,
@@ -196,15 +186,14 @@ fn start_moves(
     Some(started)
 }
 
-/// Forget the float of button `key` on `bar`; its window is gone. A running slide stays, so a
-/// group that loses its first window slides on from where it is drawn.
+/// Its window is gone. A running slide stays, so a group that loses its first window slides on from
+/// where it is drawn.
 pub fn forget(bar: &mut Bar, key: Key) {
     if bar.task_float.is_some_and(|(k, _)| k == key) {
         bar.task_float = None;
     }
 }
 
-/// What `bar`'s next draw shows at `now`, at `scale`.
 pub struct Motion {
     /// Each task button's offset off its slot.
     pub shift: Vec<i32>,
@@ -215,7 +204,7 @@ pub struct Motion {
     pub ghosts: Vec<TaskGhost>,
 }
 
-/// What `bar`'s next draw shows at `now` and `scale`. Notes the float's x as drawn.
+/// Notes the float's x as drawn.
 pub fn draw_state(bar: &mut Bar, now: Instant, scale: i32) -> Motion {
     let (shift, float) = slide_state(bar, now);
     let fade = if bar.task_fades.is_empty() {
@@ -281,10 +270,9 @@ fn slide_state(bar: &mut Bar, now: Instant) -> (Vec<i32>, Option<(usize, i32)>) 
 }
 
 impl State {
-    /// After a drag moved the row of bar `tree` from `old` (see [`row`]), with the
-    /// pins taking `order` (old indices in new order): every button outside the
-    /// `dragged` unit whose x changed slides from where it is drawn. Running slides
-    /// keep going (`pins_reordered` renamed their pins).
+    /// `old` is the row before the drag moved it ([`row`]), and `order` the pins' old indices in
+    /// new order. Each button outside the `dragged` unit whose x changed slides from where it is
+    /// drawn.
     pub fn slide_row_moved(
         &mut self,
         tree: TreeId,
@@ -330,8 +318,7 @@ impl State {
         }
     }
 
-    /// The pointer moved while task button `key` on bar `tree` is dragged, grabbed
-    /// `grab` px into it: it floats under the pointer.
+    /// The dragged button, grabbed `grab` px in, floats under the pointer.
     pub fn slide_follow(&mut self, tree: TreeId, key: Key, grab: i32) {
         let p = self.pointer_location();
         let Some(bar) = self.bar(tree) else {
@@ -358,8 +345,7 @@ impl State {
         }
     }
 
-    /// The drag on bar `tree` ended with a release: the floated button glides into
-    /// its slot, or lands at once with `taskbar_slide` off.
+    /// The floated button glides into its slot, or lands at once with `taskbar_slide` off.
     pub fn slide_release(&mut self, tree: TreeId) {
         let slide = self.config.effects.taskbar_slide;
         let Some(bar) = self.bar_mut(tree) else {
@@ -371,8 +357,7 @@ impl State {
         let slot = crate::taskbar::find_task(&bar.slots, &key)
             .and_then(|i| bar.layout.tasks.get(i))
             .map(|r| bar.layout.to_along(*r).x);
-        // From where the float is on screen; a motion since the last frame has not
-        // moved it yet.
+        // A motion since the last frame has not moved it on screen yet.
         let now = crate::animclock::now();
         let from = bar.task_float_drawn.unwrap_or(at.x(now));
         match slot.filter(|&to| slide && to != from) {
@@ -387,7 +372,6 @@ impl State {
         }
     }
 
-    /// A task button on bar `tree` is being dragged.
     pub fn task_dragging(&self, tree: TreeId) -> bool {
         matches!(
             self.interaction,
@@ -395,8 +379,8 @@ impl State {
         )
     }
 
-    /// Settle bar `tree` at `now`: drop arrived slides and a landed float. Returns
-    /// whether it wants a redraw, and whether it still moves.
+    /// Drops arrived slides and a landed float. Returns whether the bar wants a redraw, and whether
+    /// it still moves.
     fn settle_slides(&mut self, tree: TreeId, now: Instant) -> (bool, bool) {
         let held = self.task_dragging(tree);
         let Some(bar) = self.bar_mut(tree) else {
@@ -420,7 +404,7 @@ impl State {
         (redraw, after > 0 || gliding)
     }
 
-    /// One frame of every bar in motion; whether anything still moves.
+    /// Whether anything still moves.
     pub(crate) fn slide_step(&mut self, now: Instant) -> bool {
         let trees: Vec<TreeId> = self.bars.iter().map(|b| b.tree).collect();
         let mut moving = false;
@@ -505,8 +489,8 @@ mod tests {
         assert!(bar.task_float.is_none(), "its float is dropped");
     }
 
-    /// Three windows' buttons on a bar at rest under a held animation clock; the harness, its
-    /// output's name and the toplevels.
+    /// Three windows' buttons at rest under a held clock; the harness, its output's name and the
+    /// toplevels.
     fn three_at_rest(
         config: crate::config::Config,
     ) -> (
@@ -595,7 +579,7 @@ mod tests {
         crate::config::Config::parse(toml).unwrap()
     }
 
-    /// Moves the held clock well past every animation's end and steps them there.
+    /// Moves the held clock past every animation's end.
     fn settle(h: &mut crate::harness::Harness) {
         crate::animclock::pass(1000);
         crate::animclock::step(&mut h.state, crate::animclock::now());
@@ -609,7 +593,7 @@ mod tests {
         (h.state.bars[0].picture(&h.state.scene)).expect("the bar's picture")
     }
 
-    /// The first bar's picture drawn whole from what the one shown was drawn from.
+    /// What the shown picture must equal, drawn whole.
     fn drawn_whole(h: &crate::harness::Harness) -> Canvas {
         let d = h.state.bars[0].drawn.as_ref().expect("drawn");
         let mut want = Canvas::new(d.layout.width as u32, d.layout.height as u32);

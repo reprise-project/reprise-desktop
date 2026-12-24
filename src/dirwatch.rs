@@ -13,9 +13,8 @@ use std::path::{Path, PathBuf};
 pub struct Want {
     pub dir: PathBuf,
     pub mask: WatchMask,
-    /// Only events naming one of these entries count, so watching `$HOME`
-    /// for the desktop directory does not wake on every file written there.
-    /// Empty: every event counts.
+    /// Only events naming one of these entries count, so watching `$HOME` for the desktop directory
+    /// does not wake on every file written there. Empty, every event counts.
     pub only: Vec<OsString>,
 }
 
@@ -43,7 +42,6 @@ pub struct DirWatch {
     adding: HashSet<PathBuf>,
 }
 
-/// What a [`DirWatch::land`] found.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Landed {
     /// The add newly watched its folder or widened its watch, as [`DirWatch::adopt`].
@@ -52,7 +50,6 @@ pub struct Landed {
     pub hit: bool,
 }
 
-/// An event as read, for [`DirWatch::replay`].
 struct Event {
     wd: WatchDescriptor,
     mask: EventMask,
@@ -81,9 +78,9 @@ pub struct Adder {
 const LOOKS: usize = 8;
 
 impl Adder {
-    /// [`Adder::run`] on the folders of a tree `find` lists, listed again until no more come: one
-    /// made in a folder after `find` read that folder, but before its watch was in place, is
-    /// reported by no event. Returns the last list too.
+    /// [`Adder::run`] on the folders `find` lists, listed again until no more come: one made after
+    /// `find` read its parent, but before the watch was in place, is reported by no event. Returns
+    /// the last list too.
     pub fn run_tree(mut self, find: impl Fn() -> Vec<Want>) -> (Vec<Want>, Added) {
         let mut all = Vec::new();
         let mut want = find();
@@ -99,9 +96,8 @@ impl Adder {
         (want, Added(all))
     }
 
-    /// Watches each directory of `want` that exists and was not watched for its mask when the
-    /// adder was made. The loop's next [`DirWatch::plan`] of a want holding these, then
-    /// [`DirWatch::adopt`], takes them.
+    /// Watches what was not watched for its mask when the adder was made. The loop's next
+    /// [`DirWatch::plan`] of a want holding these, then [`DirWatch::adopt`], takes them.
     pub fn run(self, want: &[Want]) -> Added {
         self.add(want)
     }
@@ -232,11 +228,8 @@ impl DirWatch {
         self.ino.as_raw_fd()
     }
 
-    /// Make the watched set `want`: drop directories no longer in it, take
-    /// each kept one's `only`, and watch every wanted directory that exists
-    /// and is not watched yet or for less than its mask. Wants naming the same path are merged;
-    /// two paths naming one directory share its watch. `DELETE_SELF | MOVE_SELF` is added to
-    /// each mask so the watch notices its directory leaving.
+    /// Makes the watched set `want` at once. Wants naming the same path are merged; two paths
+    /// naming one directory share its watch.
     #[cfg(test)]
     pub fn sync(&mut self, want: &[Want]) {
         let adds = self.plan(want);
@@ -244,15 +237,13 @@ impl DirWatch {
         self.adopt(added);
     }
 
-    /// The merged want of the last [`DirWatch::plan`].
     #[cfg(test)]
     pub fn wants(&self) -> &[Want] {
         &self.want
     }
 
-    /// A sync without looking up a path: drops and updates the watches, and returns
-    /// the directories still to watch or to watch for a wider mask, for [`Adds::run`] on a thread (a directory on a mount
-    /// that stopped answering blocks it) and [`DirWatch::adopt`] after.
+    /// A sync without looking up a path: returns the directories still to watch, for [`Adds::run`]
+    /// on a thread (one on a mount that stopped answering blocks it) and [`DirWatch::adopt`] after.
     pub fn plan(&mut self, want: &[Want]) -> Adds {
         self.want = merged(want);
         let want = &self.want;
@@ -292,10 +283,9 @@ impl DirWatch {
         }
     }
 
-    /// Takes the watches an [`Adds::run`] made, as wanted by the last [`DirWatch::plan`]: one
-    /// whose directory left the want meanwhile, or is watched already, is dropped; one that
-    /// widened a watch's mask updates it; one landing on a watched inode under another path
-    /// records that path too. True when a wanted directory was newly watched or widened.
+    /// Takes the watches an [`Adds::run`] made: one whose directory left the want meanwhile, or is
+    /// watched already, is dropped; one landing on a watched inode under another path records that
+    /// path too. True when a wanted directory was newly watched or widened.
     pub fn adopt(&mut self, added: Added) -> bool {
         let mut grew = false;
         for (dir, wd, mask) in added.0 {
@@ -326,17 +316,15 @@ impl DirWatch {
         grew
     }
 
-    /// Until its [`DirWatch::replay`], keeps the events [`DirWatch::drain`] reads on descriptors
-    /// it does not know, so watches added on a thread lose nothing before [`DirWatch::adopt`]
-    /// takes them. Call once per add sent out.
+    /// Until its [`DirWatch::replay`], keeps events on descriptors not known yet, so watches added
+    /// on a thread lose nothing before [`DirWatch::adopt`]. Call once per add sent out.
     pub fn hold(&mut self) {
         self.holds += 1;
         self.held.get_or_insert_with(Vec::new);
     }
 
-    /// Counts the events kept so far against the watches adopted since. Events on descriptors
-    /// still unknown stay kept while another hold is out, and are dropped with the last. True
-    /// when any calls for a rescan, as in [`DirWatch::drain`].
+    /// Counts the kept events against the watches adopted since; those on unknown descriptors stay
+    /// kept while another hold is out. True when any calls for a rescan, as in [`DirWatch::drain`].
     pub fn replay(&mut self) -> bool {
         self.holds = self.holds.saturating_sub(1);
         let held = self.held.take().unwrap_or_default();
@@ -382,10 +370,8 @@ impl DirWatch {
         }
     }
 
-    /// Read every pending event. True when any calls for a rescan: a change
-    /// inside a watched directory, a watched directory going away (its
-    /// watch is dropped, for `sync` to add again), or a queue overflow
-    /// (every watch is dropped).
+    /// Reads every pending event. True when any calls for a rescan: a change, a watched directory
+    /// going away or a queue overflow; the last two drop watches for the next sync to add again.
     pub fn drain(&mut self) -> bool {
         let mut buf = [0u8; 4096];
         let mut changed = false;
@@ -457,7 +443,6 @@ impl DirWatch {
         Some(paths.any(|w| w.only.is_empty() || w.only.iter().any(|n| ev.name.as_ref() == Some(n))))
     }
 
-    /// The watches on `dirs` and on every folder below them.
     fn at_or_below(&self, dirs: &[PathBuf]) -> impl Iterator<Item = WatchDescriptor> {
         (self.watched.iter())
             .filter(|w| dirs.iter().any(|d| w.dir.starts_with(d)))
@@ -490,9 +475,8 @@ impl DirWatch {
 }
 
 impl State {
-    /// Runs each add [`DirWatch::send`] sent out on a file job of its own, as a folder may sit on
-    /// a drive that stopped answering, then lands it in the watch `at` finds and passes what the
-    /// landing found to `landed`.
+    /// Runs each add on a file job of its own, as a folder may sit on a drive that stopped
+    /// answering, then lands it in the watch `at` finds and tells `landed`.
     pub fn spawn_watch_adds(
         &mut self,
         adds: Vec<(PathBuf, Adds)>,
@@ -512,7 +496,6 @@ impl State {
     }
 }
 
-/// Whether `dir` is in `watched` for every event of `mask`.
 fn covered(watched: &[(PathBuf, WatchMask)], dir: &PathBuf, mask: WatchMask) -> bool {
     (watched.iter()).any(|(d, m)| d == dir && m.contains(mask))
 }
@@ -564,10 +547,6 @@ mod tests {
         ]
     }
 
-    /// A desktop directory made after the watch started is picked up
-    /// through its parent, a chmod inside it counts, and after it is
-    /// deleted and made again the watch comes back. Files written in the
-    /// parent do not count.
     #[test]
     fn the_desktop_watch_follows_its_directory() {
         let home = std::env::temp_dir().join(format!("reprise-dirwatch-{}", std::process::id()));
@@ -602,8 +581,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// A desktop directory moved away drops its watch, so a new one at the
-    /// same path is watched instead of the moved one.
     #[test]
     fn a_moved_desktop_directory_is_no_longer_watched() {
         let home = std::env::temp_dir().join(format!("reprise-dirwatch-mv-{}", std::process::id()));
@@ -628,7 +605,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// A want that asks a watched directory for more events widens its watch.
     #[test]
     fn a_wider_want_on_a_watched_directory_widens_its_mask() {
         let home =
@@ -650,8 +626,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// Two wants on one directory (the home folder, for the desktop folder
-    /// and for `.local` on the way to the trash) both count.
     #[test]
     fn wants_on_one_directory_are_merged() {
         let home =
@@ -675,9 +649,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// A full event queue loses events, so an overflow counts as a change
-    /// even when none of the events that did arrive named a wanted entry,
-    /// and the watch still works after `sync`.
+    /// A full queue loses events, so an overflow counts even when none that arrived named a wanted
+    /// entry.
     #[test]
     fn a_queue_overflow_calls_for_a_rescan() {
         let dir = std::env::temp_dir().join(format!("reprise-dirwatch-ovf-{}", std::process::id()));
@@ -694,10 +667,9 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        // Two names in turn, since the kernel merges an event identical to
-        // the one queued before it. Twice the queue, because a child forked
-        // by a concurrent test can hold a close back past the next close of
-        // the same name, and the two merge.
+        // Two names in turn, since the kernel merges an event identical to the one queued before
+        // it. Twice the queue, as a concurrent test's child can hold a close back until two of one
+        // name merge.
         for i in 0..2 * max {
             std::fs::File::create(dir.join(if i % 2 == 0 { "a" } else { "b" })).unwrap();
         }

@@ -1,7 +1,6 @@
-//! Waiting for the GPU to finish a render without blocking the loop: a capture's buffer or a
-//! picture read back waits for its fence on the loop, or for a bounded time. A fence that never
-//! signals (a GPU lost across a suspend) costs that one result, and the renders after it are
-//! refused (`lost`) rather than stalling in the driver on textures the lost one still reads.
+//! Waiting for the GPU to finish a render without blocking the loop. A fence that never signals (a
+//! GPU lost across a suspend) costs that one result, and the renders after it are refused rather
+//! than stalling in the driver on textures the lost one still reads.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -20,19 +19,18 @@ use smithay::{
     },
 };
 
-/// How long a capture waits for its render before it fails.
 pub const CAPTURE_DEADLINE: Duration = Duration::from_secs(2);
 
 /// How long a picture read back on the loop may hold it.
 pub const READ_DEADLINE: Duration = Duration::from_millis(500);
 
-/// A render the GPU has not finished this long after it was issued counts as lost.
+/// A render unfinished this long after it was issued counts as lost.
 pub const STUCK: Duration = Duration::from_millis(500);
 
 /// How many unfinished renders are remembered; past it the newer ones make way.
 const KEPT: usize = 16;
 
-/// How often a fence that has no fd is checked.
+/// For a fence that has no fd.
 const POLL: Duration = Duration::from_millis(1);
 
 type Then<D> = Box<dyn FnOnce(&mut D, bool)>;
@@ -43,8 +41,8 @@ struct Wait<D> {
     timer: Option<RegistrationToken>,
 }
 
-/// Runs `then` on the loop with `true` once `sync` is reached, or with `false` once `deadline`
-/// passes first. Never waits on the fence: its sync_file is watched, or without one it is polled.
+/// Runs `then` with whether `sync` was reached before `deadline`. Never waits on the fence: its
+/// sync_file is watched, or without one it is polled.
 pub fn when_reached<D: 'static>(
     handle: &LoopHandle<'static, D>,
     sync: SyncPoint,
@@ -117,7 +115,7 @@ fn finish<D>(
         };
         (w.then.take(), other)
     };
-    // The source that fired removes itself by what it returns.
+    // The source that fired removes itself.
     if let Some(t) = other {
         handle.remove(t);
     }
@@ -126,7 +124,6 @@ fn finish<D>(
     }
 }
 
-/// A fence after every command the renderer has issued so far, such as a `copy_framebuffer`.
 pub fn fence_now(renderer: &mut GlesRenderer) -> Result<EGLFence, String> {
     let display = renderer.egl_context().display().clone();
     renderer
@@ -140,18 +137,16 @@ pub fn fence_now(renderer: &mut GlesRenderer) -> Result<EGLFence, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Waits at most `deadline` for `fence`; whether it was reached.
 pub fn reached_within(fence: &EGLFence, deadline: Duration) -> bool {
     fence.client_wait(Some(deadline), false).unwrap_or(false)
 }
 
-/// A fence after the renderer's last command, as a capture waits for it.
 pub fn sync_now(renderer: &mut GlesRenderer) -> Result<SyncPoint, String> {
     fence_now(renderer).map(SyncPoint::from)
 }
 
-/// The renders main issued that the GPU has not reached yet, oldest first. One GL context
-/// reaches its fences in order, so the oldest tells how far behind the GPU is.
+/// The renders the GPU has not reached yet, oldest first. One GL context reaches its fences in
+/// order, so the oldest tells how far behind the GPU is.
 #[derive(Default)]
 pub struct Renders {
     pending: VecDeque<(SyncPoint, Instant)>,
@@ -176,7 +171,7 @@ impl Renders {
         }
     }
 
-    /// Whether the oldest render not reached was issued over `STUCK` before `now`. Never waits.
+    /// Whether the oldest unfinished render was issued over [`STUCK`] ago. Never waits.
     pub fn lost(&mut self, now: Instant) -> bool {
         self.forget_reached();
         let lost = (self.pending.front())
@@ -202,22 +197,20 @@ fn renders(renderer: &GlesRenderer) -> &RefCell<Renders> {
     data.get().expect("inserted above")
 }
 
-/// Remembers a render `renderer` issued, finished once `sync` is reached.
 pub fn issued(renderer: &GlesRenderer, sync: &SyncPoint) {
     renders(renderer)
         .borrow_mut()
         .issued(sync.clone(), Instant::now());
 }
 
-/// How many renders `renderer` issued are held: none is forgotten until the next `ready`.
+/// None is forgotten until the next `ready`.
 #[cfg(test)]
 pub fn held(renderer: &GlesRenderer) -> usize {
     renders(renderer).borrow().pending.len()
 }
 
-/// Err while a render `renderer` issued is lost (`Renders::lost`). A render off the screen's
-/// pace gives up then: building its elements writes textures the lost render reads, and the
-/// driver waits for that render first.
+/// Err while a render is lost. A render off the screen's pace gives up then: building its elements
+/// writes textures the lost render reads, and the driver waits for that render first.
 pub fn ready(renderer: &GlesRenderer) -> Result<(), String> {
     match renders(renderer).borrow_mut().lost(Instant::now()) {
         true => Err(format!("an earlier render is unfinished after {STUCK:?}")),
@@ -236,8 +229,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    /// A fence a test signals by hand. Its fd turns readable when `signal` writes to the other
-    /// end, as a sync_file turns readable when its fence signals.
+    /// A fence a test signals by hand; its fd turns readable then, as a sync_file does.
     #[derive(Debug)]
     struct HeldFence {
         fd: Option<OwnedFd>,
@@ -290,7 +282,7 @@ mod tests {
         }
     }
 
-    /// Dispatches until `got` is set or `limit` passes; each dispatch must return promptly.
+    /// Until `got` is set or `limit` passes; each dispatch must return promptly.
     fn run(lp: &mut EventLoop<'static, Option<bool>>, got: &mut Option<bool>, limit: Duration) {
         let start = Instant::now();
         while got.is_none() && start.elapsed() < limit {
@@ -343,7 +335,6 @@ mod tests {
             h.signal();
             run(&mut lp, &mut got, Duration::from_secs(5));
             assert_eq!(got, Some(true), "exported {exported}");
-            // Past the deadline nothing runs it a second time.
             let after = Instant::now();
             while after.elapsed() < Duration::from_millis(300) {
                 lp.dispatch(Some(Duration::from_millis(20)), &mut got)

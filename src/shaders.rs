@@ -1,14 +1,9 @@
-//! The effect shaders compile on the first frame that draws with them, so a session holds
-//! programs only for the effects it has drawn with or its config draws with. A few seconds after
-//! the first frame is on screen, and after a config change, the effects the config draws with
-//! compile ahead of use, one at a time, so a switcher or saver opening later and a
-//! compositor-driven fade do not stall. A compile waits until every output has been quiet for
-//! `QUIET` with no frame due within it; an output that never goes quiet (a water desktop, a
-//! video, a stream) gets one only between frames once the warm-up has waited `PATIENCE`.
+//! Effect shaders compile when first drawn with, so a session holds only the programs it uses. A
+//! warm-up after the first frame and after a config change compiles the ones the config draws with,
+//! one at a time while every output is quiet, so a switcher or saver opening later does not stall.
 //!
-//! Mesa keeps 5.7 MB of compiler tables from the first compile until it is told to let go of them,
-//! and builds them again for the next. Making an effect lets go of them, and so does the end of
-//! the warm-up, for the shaders the renderer itself was made with.
+//! Mesa keeps 5.7 MB of compiler tables from the first compile until told to let go of them, which
+//! each made effect and the end of the warm-up do.
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -20,20 +15,18 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use crate::compositor::State;
 use crate::config::Config;
 
-/// How long after the first frame or a config change the warm-up starts.
+/// From the first frame or a config change to the warm-up.
 const WARM_AFTER: Duration = Duration::from_secs(3);
-/// How long a warm-up step waits while an output draws, and between two steps.
+/// Between two warm-up steps, and while an output draws.
 const NEXT_TRY: Duration = Duration::from_millis(250);
-/// How long every output must have shown no frame, and have none due, before a compile: a video
-/// or a timed animation leaves shorter gaps between its frames.
+/// Every output must have been without a frame, and have none due, this long before a compile: a
+/// video leaves shorter gaps.
 const QUIET: Duration = Duration::from_millis(500);
-/// How long one compile waits for `QUIET` before it takes any gap with no frame asked or in
-/// flight.
+/// After this long a compile takes any gap between frames: a video is never quiet.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// An effect's shaders, made on the renderer's context the first time something asks for them. A
-/// failed compile or link is kept, so it is tried and logged once; a context that does not
-/// activate leaves nothing kept, so the next ask tries again.
+/// Made on the first [`Self::get`]. A failed compile is kept, so it is tried and logged once; a
+/// context that does not activate is tried again.
 pub struct OnNeed<T>(RefCell<Option<Made<T>>>);
 
 struct Made<T> {
@@ -48,8 +41,7 @@ impl<T> Default for OnNeed<T> {
 }
 
 impl<T: Clone> OnNeed<T> {
-    /// The shaders on `renderer`'s context, made by `make` on the first call; `what` names them in
-    /// the log and `failed` reports a make that failed.
+    /// `what` names the shaders in the log; `failed` hears of a `make` that failed.
     pub fn get(
         &self,
         renderer: &mut GlesRenderer,
@@ -98,13 +90,13 @@ impl<T: Clone> OnNeed<T> {
         fx
     }
 
-    /// The shaders if they were made, without making them.
+    /// Makes nothing.
     pub fn made(&self) -> Option<T> {
         self.0.borrow().as_ref().and_then(|m| m.fx.clone())
     }
 }
 
-/// Free the shader compiler's tables; the next compile builds them again.
+/// Frees the compiler's tables; the next compile builds them again.
 pub fn release_compiler(renderer: &mut GlesRenderer) {
     // SAFETY: the context is current in `with_context`, and linked programs outlive the compiler.
     let released = renderer.with_context(|gl| unsafe { gl.ReleaseShaderCompiler() });
@@ -122,7 +114,7 @@ pub enum Effect {
     Fluid,
 }
 
-/// The effects `config` draws with, in the order they are warmed.
+/// In the order they are warmed.
 pub fn wanted(config: &Config) -> Vec<Effect> {
     use reprisekit::saver::Kind;
     let water = config.wallpaper.water;
@@ -144,21 +136,20 @@ pub fn wanted(config: &Config) -> Vec<Effect> {
     .collect()
 }
 
-/// The warm-up last scheduled: the effects it compiles, and its generation, which a later
-/// warm-up's replaces so the earlier one stops.
+/// The warm-up last scheduled; one of an older generation stops.
 pub struct Warm {
     wanted: Vec<Effect>,
     generation: u64,
 }
 
-/// After a frame was drawn: the first one schedules the warm-up.
+/// The first drawn frame schedules the warm-up.
 pub fn rendered(state: &mut State) {
     if state.backend.as_ref().is_some_and(|b| b.warm.is_none()) {
         schedule(state);
     }
 }
 
-/// After a config reload: once a frame was drawn, warm what the new config draws with.
+/// Before a first frame there is nothing to do.
 pub fn config_changed(state: &mut State) {
     let wanted = wanted(&state.config);
     let warm = state.backend.as_ref().and_then(|b| b.warm.as_ref());
@@ -188,8 +179,8 @@ fn schedule(state: &mut State) {
     }
 }
 
-/// Compile the next of `left`, or after the last let go of the compiler, unless a later warm-up
-/// replaced this one or an output is drawing; `since` is when the step began waiting.
+/// Compiles the next of `left`, or after the last lets go of the compiler; `since` is when the step
+/// began waiting.
 fn step(
     state: &mut State,
     generation: u64,
@@ -224,7 +215,6 @@ fn step(
     TimeoutAction::ToDuration(NEXT_TRY)
 }
 
-/// The quiet a compile that has waited `waited` asks of every output: none after `PATIENCE`.
 fn quiet_for(waited: Duration) -> Duration {
     if waited < PATIENCE {
         QUIET
@@ -233,9 +223,7 @@ fn quiet_for(waited: Duration) -> Duration {
     }
 }
 
-/// Whether an output counts as drawing for a compile that asks `quiet` of it: a frame `asked`
-/// for or in flight, one due at `next` within `quiet` of `now`, or one shown at `last` within
-/// `quiet` before it.
+/// `asked`: a frame is asked for or in flight; `next`: one is due then; `last`: one was shown then.
 pub fn busy(
     asked: bool,
     next: Option<Instant>,
@@ -248,7 +236,7 @@ pub fn busy(
         || last.is_some_and(|t| now.saturating_duration_since(t) < quiet)
 }
 
-/// Compile `effect`'s shaders on `renderer` unless they were already made or tried.
+/// Does nothing when they were already made or tried.
 pub fn make(
     glass: &crate::glass::GlassCtx,
     water: &crate::waterview::WaterCtx,
@@ -420,7 +408,6 @@ mod tests {
         );
     }
 
-    /// Bytes the process has allocated from its heap.
     #[cfg(target_env = "gnu")]
     fn heap_in_use() -> usize {
         // SAFETY: mallinfo2 only reads the allocator's counters, under its own locks.
@@ -430,7 +417,7 @@ mod tests {
     #[cfg(target_env = "gnu")]
     #[test]
     fn a_made_effect_leaves_no_compiler_tables_in_the_heap() {
-        // The heap's size is the process's: run alone.
+        // The heap's size is the whole process's.
         const ALONE: &str = "REPRISE_COMPILER_TEST_ALONE";
         if std::env::var_os(ALONE).is_none() {
             let name = "shaders::tests::a_made_effect_leaves_no_compiler_tables_in_the_heap";

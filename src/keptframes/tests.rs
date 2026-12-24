@@ -133,13 +133,12 @@ fn close(h: &mut Harness, c: &mut TestClient, t: Toplevel) {
     assert!(h.state.win(t.id).is_none(), "the window went");
 }
 
-/// The user sizes `t`'s client to `(w, hh)`.
 fn resize(h: &mut Harness, c: &mut TestClient, t: Toplevel, w: i32, hh: i32) {
     h.state.request_size(t.id, w, hh);
     h.roundtrip(c);
 }
 
-/// Opens `APP`, gives it frame `(x, y, w, h)` and closes it.
+/// Opens `APP`, gives it this frame and closes it.
 fn leave_at(h: &mut Harness, c: &mut TestClient, (x, y): (i32, i32), (w, hh): (i32, i32)) {
     let t = h.map_toplevel(c, APP, 300, 200);
     resize(h, c, t, w, hh);
@@ -160,7 +159,6 @@ fn asked(h: &Harness, t: Toplevel) -> (i32, i32) {
     reprisekit::classic::frame::FrameGeometry::layout(m, cw, ch, false, win.chrome()).total
 }
 
-/// `APP` asking to open maximized, mapped at the size its first configure asked for.
 fn open_maximized(h: &mut Harness, c: &mut TestClient) -> Toplevel {
     let t = h.open_toplevel(c, APP, |t| t.set_maximized());
     let size = c.side.shells[t.shell].asked();
@@ -752,12 +750,10 @@ fn twin_monitors_have_one_id_wherever_it_is_asked() {
     assert_eq!(h.state.output_set(), crate::outputset::fingerprint(set));
 }
 
-/// Keeps a frame for `APP` at (`x`, `y`) on the monitor on connector `output`.
 fn keep(h: &mut Harness, output: &str, x: i32, y: i32) {
     keep_for(h, APP, output, x, y);
 }
 
-/// [`keep`] for `app`.
 fn keep_for(h: &mut Harness, app: &str, output: &str, x: i32, y: i32) {
     let set = h.state.output_set();
     let monitor = (h.state.monitors().into_iter())
@@ -813,7 +809,7 @@ fn a_kept_place_with_its_title_bar_on_screen_moves_inside_the_work_area() {
     assert_eq!((r.x, r.y), (area.right() - 500, area.bottom() - 400));
 }
 
-/// `APP` started from a click on `output`'s screen as process `pid`, its first window mapped.
+/// `APP` started from a click on `output`'s screen, its first window mapped.
 fn launch_on(
     h: &mut Harness,
     output: &smithay::output::Output,
@@ -1091,7 +1087,6 @@ fn switch_to(h: &mut Harness, i: reprisekit::interface::Interface) {
     crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
 }
 
-/// The client size the compositor last asked of `t`.
 fn asked_client(h: &Harness, t: Toplevel) -> (i32, i32) {
     let win = h.state.win(t.id).unwrap();
     let size = win.xdg().and_then(|x| x.with_pending_state(|s| s.size));
@@ -1171,7 +1166,6 @@ fn text_size(h: &mut Harness, size: u32) {
     crate::configwatch::reload(&mut h.state, crate::config::Config::parse(&text).unwrap());
 }
 
-/// The client size and text size `APP`'s kept frame holds.
 fn kept_size(h: &Harness) -> (i32, i32, u32) {
     let f = h.state.wm.kept.get(&h.state.output_set(), APP).unwrap();
     (f.width, f.height, f.text_size)

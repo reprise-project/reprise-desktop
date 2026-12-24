@@ -1,5 +1,3 @@
-//! Context menus: window, taskbar, desktop, icon, drop and Quick Launch menus.
-
 use smithay::output::Output;
 
 use crate::{
@@ -42,7 +40,6 @@ impl State {
         self.push_context_menu_looked(at, items, kind, from, place, Skin::Theme);
     }
 
-    /// [`State::push_context_menu_placed`] in `skin`.
     pub(crate) fn push_context_menu_looked(
         &mut self,
         at: (i32, i32),
@@ -55,7 +52,7 @@ impl State {
         self.push_context_menu_at(0, at, items, kind, from, place, skin);
     }
 
-    /// [`State::push_context_menu_looked`] as menu `depth`, over the menus below it.
+    /// As menu `depth`, over the menus below it.
     #[allow(clippy::too_many_arguments)]
     fn push_context_menu_at(
         &mut self,
@@ -94,10 +91,8 @@ impl State {
         self.redraw_menu(depth);
     }
 
-    /// The menu of row `row` of the menu at `depth`, at `at` over that menu, which stays open
-    /// under it: a recent file's on Documents, so a removed file leaves the rest listed, a
-    /// program's on a program list, or a Start menu row's own. False when the row has neither or
-    /// no menu opened.
+    /// At `at` over the menu at `depth`, which stays open under it, so a removed file leaves the
+    /// rest listed. False when the row has no menu or none opened.
     pub(crate) fn open_row_menu(&mut self, depth: usize, row: usize, at: (i32, i32)) -> bool {
         let Some(m) = self.menus.get(depth) else {
             return false;
@@ -257,7 +252,7 @@ impl State {
         }
     }
 
-    /// The taskbar's menu at `at`; over the pager's desktop `pager` it offers to rename it.
+    /// Over the pager's desktop `pager` it offers to rename it.
     pub fn open_taskbar_menu(&mut self, at: (i32, i32), pager: Option<usize>) {
         self.close_menu();
         let has_windows = !self.task_windows().is_empty();
@@ -268,7 +263,6 @@ impl State {
         self.push_context_menu(at, items, MenuKind::Taskbar { commands }, MenuFrom::Bar);
     }
 
-    /// The Start button's menu at `at`.
     pub fn open_start_button_menu(&mut self, at: (i32, i32)) {
         self.close_menu();
         let (items, commands) = crate::taskbar::start_button_menu();

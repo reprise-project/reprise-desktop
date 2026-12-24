@@ -1,7 +1,7 @@
-//! Displays that copy another (Duplicate): an output placed at another's top-left shows that
-//! one's box, the primary's when it is among them. Its layout box becomes the copied one's
-//! (`reprisescene::set_copied`), so windows, the pointer and the shell see a single display; when
-//! its frame differs in size it draws the copied output's frame fitted and letterboxed.
+//! Displays that copy another (Duplicate): an output placed at another's top-left. Its layout box
+//! becomes the copied one's (`reprisescene::set_copied`), so windows, the pointer and the shell see
+//! a single display; when its frame differs in size it draws the copied output's frame fitted and
+//! letterboxed.
 
 use std::collections::HashMap;
 
@@ -20,8 +20,8 @@ use crate::compositor::State;
 use crate::offscreen::{Target, physical_size};
 use crate::render::{OutputElement, Parts};
 
-/// For outputs whose top-lefts are `places` (in the scene's order), the index of the one each
-/// copies: outputs sharing a top-left copy the `primary` one when it is there, else the first.
+/// `places` are the outputs' top-lefts, in the scene's order. Outputs sharing one copy the
+/// `primary` when it is there, else the first.
 pub fn sources(places: &[(i32, i32)], primary: Option<usize>) -> Vec<Option<usize>> {
     (0..places.len())
         .map(|i| {
@@ -34,8 +34,7 @@ pub fn sources(places: &[(i32, i32)], primary: Option<usize>) -> Vec<Option<usiz
         .collect()
 }
 
-/// Where a `source` frame lands on a `target` frame, both physical: as large as fits with its
-/// shape kept, centred.
+/// Both physical: as large as fits with its shape kept, centred.
 pub fn fit(source: Size<i32, Physical>, target: Size<i32, Physical>) -> Rectangle<i32, Physical> {
     if source.w <= 0 || source.h <= 0 {
         return Rectangle::from_size(target);
@@ -50,13 +49,13 @@ pub fn fit(source: Size<i32, Physical>, target: Size<i32, Physical>) -> Rectangl
     )
 }
 
-/// `output`'s frame in physical pixels, turned as it is laid out.
+/// In physical pixels, turned as the output is laid out.
 fn frame_size(output: &Output) -> Option<Size<i32, Physical>> {
     let mode = output.current_mode()?;
     Some(output.current_transform().transform_size(mode.size))
 }
 
-/// The copies drawn fitted, by the copying output's name: the copied frame, kept for its damage.
+/// By the copying output's name: the copied frame, kept for its damage.
 #[derive(Default)]
 pub struct CopyFrames(HashMap<String, CopyFrame>);
 
@@ -71,8 +70,7 @@ struct CopyFrame {
 const DAMAGE_KEPT: usize = 8;
 
 impl State {
-    /// After the outputs are placed: mark each one at another's top-left as copying it, and the
-    /// rest as showing their own box. Remote screens never copy.
+    /// After the outputs are placed. Remote screens never copy.
     pub(crate) fn sync_copies(&mut self) {
         let outputs: Vec<Output> = (self.scene.outputs().iter())
             .filter(|o| !crate::virtualout::is_remote(o))
@@ -106,7 +104,7 @@ impl State {
         self.copies = copies;
     }
 
-    /// The outputs in the layout with a desktop of their own: those that copy none.
+    /// Those that copy none.
     pub fn own_outputs(&self) -> Vec<Output> {
         (self.scene.outputs().iter())
             .filter(|o| reprisescene::copied(o).is_none())
@@ -114,15 +112,14 @@ impl State {
             .collect()
     }
 
-    /// The output `output` copies.
     pub fn copy_source(&self, output: &Output) -> Option<&Output> {
         (self.copies.iter())
             .find(|(c, _)| c == output)
             .map(|(_, s)| s)
     }
 
-    /// The output `output` copies when its frame is not the copied box at its own scale, so it
-    /// draws that output's frame fitted ([`elements`]).
+    /// When `output`'s frame is not the copied box at its own scale, so it draws the source's frame
+    /// fitted ([`elements`]).
     pub fn fitted_source(&self, output: &Output) -> Option<Output> {
         let (_, src) = self.copies.iter().find(|(c, _)| c == output)?;
         let own = frame_size(output)?;
@@ -132,9 +129,9 @@ impl State {
     }
 }
 
-/// What a copy of a different size shows: `source`'s frame (its scene, and its pointer when
-/// `with_cursor`, drawn into a texture at its own size and scale without its night light) fitted
-/// onto `target`'s from `origin` under `target`'s night light, the bands left to the clear colour.
+/// `source`'s frame, with its pointer when `with_cursor`, drawn into a texture at its own size and
+/// scale without its night light, then fitted onto `target`'s from `origin` under `target`'s night
+/// light.
 pub fn elements(
     renderer: &mut GlesRenderer,
     frames: &mut CopyFrames,
@@ -227,7 +224,7 @@ mod tests {
         h.dispatch();
     }
 
-    /// DP-1 at 1920x1080 and DP-2 of `size` both placed at 0,0, as an output tool would.
+    /// DP-2 has `size`; both are placed at 0,0, as an output tool would.
     fn copied(size: (i32, i32)) -> (Harness, Output, Output) {
         let mut h = Harness::new();
         let a = h.head("DP-1", 1920, 1080);

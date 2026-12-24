@@ -1,4 +1,4 @@
-//! The tray cells the compositor draws itself: the StickyKeys, key delay (SlowKeys and BounceKeys), MouseKeys and keyboard layout indicators before the StatusNotifier items, and after them the displays cell, the notification bell, the screen recording's stop button, a delayed screenshot's countdown and the privacy indicators nearest the clock. A new indicator is one more variant here.
+//! The tray cells the compositor draws itself, before and after the StatusNotifier items.
 
 use crate::compositor::State;
 use crate::input::{BTN_LEFT, BTN_RIGHT};
@@ -15,16 +15,15 @@ use smithay::output::Output;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
     StickyKeys,
-    /// SlowKeys or BounceKeys, while either is on: one cell for both.
+    /// SlowKeys or BounceKeys: one cell for both.
     KeyDelay,
-    /// MouseKeys, while it is on: which button the keys click, whether it is held, or paused while
-    /// Num Lock is off.
+    /// Which button the keys click, whether it is held, or paused while Num Lock is off.
     MouseKeys,
     Layout,
     /// Every display's brightness and night light: the sun, warm while night light is warming.
     Displays,
     Notifications,
-    /// A screen recording runs: a click stops it.
+    /// A click stops it.
     Recording,
     /// A delayed screenshot waits: the seconds left; a click cancels it.
     Countdown,
@@ -35,7 +34,7 @@ pub enum Builtin {
 }
 
 impl Builtin {
-    /// Whether the cell sits before the StatusNotifier items rather than after them.
+    /// Before the StatusNotifier items rather than after them.
     pub fn leads(self) -> bool {
         matches!(
             self,
@@ -43,8 +42,7 @@ impl Builtin {
         )
     }
 
-    /// Whether the cell says that something is shared, recorded or captured: a
-    /// bar short of room keeps it longest.
+    /// Something is shared, recorded or captured: a bar short of room keeps the cell longest.
     pub fn live(self) -> bool {
         matches!(
             self,
@@ -94,7 +92,7 @@ pub fn shown(state: &State) -> Vec<Builtin> {
     .collect()
 }
 
-/// What cell `b` draws, `px` square, in the interface's style; None while its state is not here.
+/// None while the cell's state is not here.
 pub fn icon(state: &mut State, b: Builtin, px: i32) -> Option<Canvas> {
     match b {
         Builtin::Layout => {
@@ -113,7 +111,7 @@ pub fn icon(state: &mut State, b: Builtin, px: i32) -> Option<Canvas> {
     }
 }
 
-/// What cell `b` shows, for the cells that show a picture.
+/// None for the cells that show text.
 fn art(state: &State, b: Builtin) -> Option<TrayArt> {
     Some(match b {
         Builtin::StickyKeys => {
@@ -156,7 +154,6 @@ fn art(state: &State, b: Builtin) -> Option<TrayArt> {
     })
 }
 
-/// A `px` square cell with `text` in it, as the layout indicator draws its language.
 fn text_cell(state: &State, text: &str, px: i32) -> Canvas {
     let theme = &state.config.theme;
     let size = theme.text.base_px(theme.fonts.size_px) * px as u32 / ICON_SIZE as u32;
@@ -217,7 +214,7 @@ fn bell_tip(unseen: usize, quiet: Suppress, until: Option<&str>) -> String {
     format!("{count}\n{}", tr!("bar-bell-dnd", why = why))
 }
 
-/// A pointer button on cell `b`, which sits at `cell` (layout coordinates) on `output`'s taskbar.
+/// `cell` is in layout coordinates.
 pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button: u32) {
     match b {
         Builtin::Layout if button == BTN_LEFT || button == BTN_RIGHT => {
@@ -251,7 +248,7 @@ pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button:
         Builtin::Sharing if button == BTN_LEFT || button == BTN_RIGHT => {
             crate::sharingmenu::open(state, output, cell)
         }
-        // The other indicators only tell; a click on them does nothing.
+        // These only tell.
         Builtin::StickyKeys
         | Builtin::KeyDelay
         | Builtin::MouseKeys
@@ -267,7 +264,7 @@ pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button:
     }
 }
 
-/// A wheel step on cell `b`, with the axis event's `discrete` and `continuous` (see [`reprisekit::pointer::WheelCarry::notches`]): the displays cell steps every display's brightness up or down.
+/// `discrete` and `continuous` as [`reprisekit::pointer::WheelCarry::notches`] takes them.
 pub fn scroll(state: &mut State, b: Builtin, horizontal: bool, discrete: i32, continuous: f64) {
     if b != Builtin::Displays || horizontal {
         return;
@@ -279,7 +276,7 @@ pub fn scroll(state: &mut State, b: Builtin, horizontal: bool, discrete: i32, co
     }
 }
 
-/// Whether the open menu is cell `b`'s own, so a click on the cell closes it.
+/// A click on the cell then closes it.
 pub fn menu_open(state: &State, b: Builtin) -> bool {
     use crate::menuview::MenuKind;
     matches!(

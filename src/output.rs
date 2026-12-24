@@ -1,14 +1,10 @@
-//! Outputs: which mode, scale and transform a connector runs, whether it
-//! is in the layout, where it sits, and what the shell redoes when that
-//! changes (`State::update_layout`). `backend` drives the connectors; this
-//! module decides what they run.
+//! Which mode, scale and transform a connector runs, where its output sits, and what the shell
+//! redoes when that changes (`State::update_layout`). `backend` drives the connectors.
 //!
-//! Outputs line up left to right in the order they came, at y 0, unless
-//! a saved layout (`outputlayouts`), `[[outputs]] position` or output
-//! management placed them: placed outputs
-//! keep their position and the others follow right of the rightmost placed
-//! one (`place`). An output that leaves and comes back without a configured
-//! position returns to where it was placed (`Places`).
+//! Outputs line up left to right in the order they came, at y 0, unless a saved layout
+//! (`outputlayouts`), `[[outputs]] position` or output management placed them: placed ones keep
+//! their position and the others follow right of the rightmost (`place`). An output that comes back
+//! without a configured position returns to where it was (`Places`).
 
 use std::cell::Cell;
 
@@ -31,8 +27,7 @@ use crate::{
     window::WindowId,
 };
 
-/// The connector's own subpixel order, in an output's user data; wl_output carries the order
-/// [`published`] makes of it.
+/// The connector's own subpixel order; wl_output carries the order [`published`] makes of it.
 struct PanelOrder(Order);
 
 /// Record `drm`, the connector's subpixel order, on a new monitor's `output`.
@@ -40,7 +35,7 @@ pub(crate) fn set_panel_order(output: &Output, drm: Order) {
     output.user_data().insert_if_missing(|| PanelOrder(drm));
 }
 
-/// `output`'s connector order: recorded at connect, else what wl_output carries.
+/// Recorded at connect, else what wl_output carries.
 fn panel_order(output: &Output) -> Order {
     match output.user_data().get::<PanelOrder>() {
         Some(PanelOrder(o)) => *o,
@@ -48,16 +43,13 @@ fn panel_order(output: &Output) -> Order {
     }
 }
 
-/// The order `setting` publishes on monitor `output`'s wl_output, when it differs from what
-/// wl_output carries; None for an output without a recorded connector order.
+/// None when wl_output already carries it, or for an output without a recorded connector order.
 fn republished(setting: SubpixelSetting, output: &Output) -> Option<Subpixel> {
     let PanelOrder(drm) = output.user_data().get::<PanelOrder>()?;
     let want = subpixel(published(setting, *drm, false));
     (output.physical_properties().subpixel != want).then_some(want)
 }
 
-/// `[fonts] subpixel` changed: each monitor whose published order moved sends it to its
-/// clients.
 pub(crate) fn republish_subpixel(state: &State) {
     let mut outputs = state.scene.outputs().to_vec();
     outputs.extend(crate::backend::parked_outputs(state));
@@ -104,13 +96,12 @@ pub(crate) fn turn(t: Transform) -> Turn {
     }
 }
 
-/// Keep popup `tree` inside `output`: its shadow stops at the output's edge instead of drawing,
-/// and asking for frames, on a neighbour.
+/// Its shadow stops at the output's edge instead of drawing, and asking for frames, on a neighbour.
 pub fn keep_on(scene: &mut DeskScene, tree: TreeId, output: &Output) {
     scene.set_kept_on(tree, Some(output));
 }
 
-/// Show `canvas` in `sb` at `scale`; whether any of its pixels differ from those shown before.
+/// Returns whether any pixel differs from those shown before.
 pub fn upload_scaled(scene: &mut DeskScene, sb: BufferId, canvas: &Canvas, scale: i32) -> bool {
     let scale = scale.max(1);
     let (w, h) = (canvas.width as i32, canvas.height as i32);
@@ -119,7 +110,7 @@ pub fn upload_scaled(scene: &mut DeskScene, sb: BufferId, canvas: &Canvas, scale
     !changed.is_empty()
 }
 
-/// Where output management placed an output, in its user data; None when automatic.
+/// Set by output management; None when automatic.
 struct Placement(Cell<Option<Point<i32, Logical>>>);
 
 /// A built-in panel's transform before auto-rotation turned it, and the turn, in its user data.
@@ -132,7 +123,7 @@ fn turned(output: &Output) -> &Turned {
     output.user_data().get::<Turned>().expect("inserted above")
 }
 
-/// `output`'s transform without auto-rotation's turn: what saved layouts keep.
+/// Without auto-rotation's turn: what saved layouts keep.
 pub fn chosen_transform(output: &Output) -> Transform {
     match turned(output).0.get() {
         Some((base, turn)) if output.current_transform() == turn => base,
@@ -140,8 +131,8 @@ pub fn chosen_transform(output: &Output) -> Transform {
     }
 }
 
-/// The transform `output` runs when `asked` is set on it: a panel's turn, which output management
-/// publishes, keeps the turn; any other forgets it.
+/// `asked` equal to a panel's turn, which output management publishes, keeps the turn; any other
+/// forgets it.
 fn asked_transform(output: &Output, asked: Transform) -> Transform {
     let now = output.current_transform();
     if let Some((_, turn)) = turned(output).0.get()
@@ -154,7 +145,7 @@ fn asked_transform(output: &Output, asked: Transform) -> Transform {
     asked
 }
 
-/// Make `output`'s current transform its chosen one; true when a turn was forgotten.
+/// True when a turn was forgotten.
 pub fn forget_turn(output: &Output) -> bool {
     turned(output).0.take().is_some()
 }
@@ -169,8 +160,7 @@ fn placement(output: &Output) -> &Placement {
         .expect("inserted above")
 }
 
-/// The box an output was last laid out at, in its user data; None before its first layout
-/// and once it leaves.
+/// None before the output's first layout and once it leaves.
 struct LaidOut(Cell<Option<Rect>>);
 
 fn laid_out(output: &Output) -> &LaidOut {
@@ -180,13 +170,11 @@ fn laid_out(output: &Output) -> &LaidOut {
     output.user_data().get::<LaidOut>().expect("inserted above")
 }
 
-/// Give `to` the box `from` was last laid out at; the caller hands `from`'s windows to `to`
-/// (`State::inherit_homes`).
+/// The box `from` was last laid out at; the caller hands its windows over (`State::inherit_homes`).
 pub fn inherit_box(to: &Output, from: &Output) {
     laid_out(to).0.set(laid_out(from).0.get());
 }
 
-/// Each output's box as an arrangement tile, in `outputs`' order.
 fn tiles(outputs: &[Output]) -> Vec<arrange::Tile> {
     (outputs.iter().zip(1..))
         .map(|(o, number)| {
@@ -201,9 +189,8 @@ fn tiles(outputs: &[Output]) -> Vec<arrange::Tile> {
         .collect()
 }
 
-/// Where each of `outputs` sits with its panels at their chosen transforms, by name: a turned
-/// panel takes its upright size, and a whole layout that parts or overlaps closes up around the
-/// first turned one ([`arrange::resize`]).
+/// By name, with panels at their chosen transforms: a turned panel takes its upright size, and a
+/// whole layout that parts or overlaps closes up around the first turned one ([`arrange::resize`]).
 pub fn chosen_places(outputs: &[Output]) -> Vec<(String, (i32, i32))> {
     let sideways = |t: Transform| t.transform_size(Size::<i32, Logical>::from((0, 1))).w == 1;
     let mut t = tiles(outputs);
@@ -227,14 +214,12 @@ pub fn chosen_places(outputs: &[Output]) -> Vec<(String, (i32, i32))> {
     t.into_iter().map(|t| (t.name, t.pos)).collect()
 }
 
-/// Put `output` at layout `pos` for good, or back to automatic placement with None.
+/// None goes back to automatic placement.
 pub fn set_placement(output: &Output, pos: Option<Point<i32, Logical>>) {
     placement(output).0.set(pos);
 }
 
-/// Where each connector was placed when it left the layout, for the session: an output turned
-/// off and on, or unplugged and plugged in, comes back there unless `[[outputs]] position` says,
-/// or another output now covers part of that spot.
+/// Where each connector was placed when it left the layout, for the session.
 #[derive(Default)]
 pub struct Places(std::collections::HashMap<String, Rectangle<i32, Logical>>);
 
@@ -247,8 +232,7 @@ impl Places {
         };
     }
 
-    /// Where `name` goes as it comes back: `configured` if set, else where it left unless one of
-    /// `others` (the outputs in the layout) overlaps that box, else automatic.
+    /// `configured` if set, else where it left unless one of `others` overlaps that box.
     pub fn back(
         &self,
         name: &str,
@@ -265,12 +249,11 @@ impl Places {
     }
 }
 
-/// One output as `place` sees it: its fixed position (None for automatic) and logical size.
+/// An output's fixed position (None for automatic) and logical size.
 pub type Slot = (Option<(i32, i32)>, (i32, i32));
 
-/// The layout position of each output, in the order they came: fixed ones
-/// where they asked, the automatic ones left to right from the right edge
-/// of the rightmost fixed one at its y ((0, 0) when none is fixed).
+/// Fixed outputs where they asked, the automatic ones left to right from the right edge of the
+/// rightmost fixed one at its y ((0, 0) when none is fixed).
 pub fn place(outputs: &[Slot]) -> Vec<(i32, i32)> {
     let mut right: Option<(i32, i32)> = None;
     for &(fixed, (w, _)) in outputs {
@@ -293,8 +276,7 @@ pub fn place(outputs: &[Slot]) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// Where the remote screens go: their asked positions shifted as a block, its top-left corner
-/// at `origin`.
+/// The asked positions shifted as a block, its top-left corner at `origin`.
 pub fn place_block(origin: (i32, i32), asked: &[(i32, i32)]) -> Vec<(i32, i32)> {
     let left = asked.iter().map(|p| p.0).min().unwrap_or(0);
     let top = asked.iter().map(|p| p.1).min().unwrap_or(0);
@@ -312,8 +294,8 @@ fn move_output(output: &Output, (x, y): (i32, i32)) {
     }
 }
 
-/// `pos` on an output that went from box `was` to `now`: at the same share of its width and
-/// height, so a scale change leaves the pointer over what it was over rather than in a corner.
+/// At the same share of the box's width and height, so a scale change leaves the pointer over what
+/// it was over rather than in a corner.
 pub fn kept_on(pos: (f64, f64), was: Rect, now: Rect) -> (f64, f64) {
     if was == now || was.width <= 0 || was.height <= 0 || now.width <= 0 || now.height <= 0 {
         return pos;
@@ -327,8 +309,7 @@ pub fn kept_on(pos: (f64, f64), was: Rect, now: Rect) -> (f64, f64) {
     )
 }
 
-/// The point of `rects` nearest to `pos`: `pos` itself inside one, else
-/// the closest point on an edge (right and bottom excluded). None without a rect.
+/// `pos` itself inside a rect, else the closest point on an edge (right and bottom excluded).
 pub fn closest_point(rects: &[Rect], pos: (f64, f64)) -> Option<(f64, f64)> {
     rects
         .iter()
@@ -361,7 +342,6 @@ pub fn transform(t: crate::config::Transform) -> Transform {
     }
 }
 
-/// The config transform naming `t`.
 pub fn config_transform(t: Transform) -> crate::config::Transform {
     use crate::config::Transform as T;
     (T::ALL.into_iter())
@@ -373,8 +353,7 @@ pub fn config_transform(t: Transform) -> crate::config::Transform {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeadRequest {
     pub enabled: bool,
-    /// The connector's mode to run; None keeps the current one (or picks
-    /// the configured one for an output coming back).
+    /// None keeps the current one, or picks the configured one for an output coming back.
     pub mode: Option<usize>,
     /// None places it automatically.
     pub position: Option<(i32, i32)>,
@@ -405,7 +384,7 @@ impl State {
         crate::notifyview::output_removed(self);
     }
 
-    /// Drop what the shell keeps of `output`, gone from the scene; the caller lays out.
+    /// `output` is gone from the scene; the caller lays out.
     pub fn forget_output(&mut self, output: &Output) {
         self.cancel_switch_anim();
         self.close_overview();
@@ -443,8 +422,7 @@ impl State {
         }
     }
 
-    /// Put `output` in the layout with its `[[outputs]]` settings, or take
-    /// it out. Each way ends in `output_added` or `output_removed`.
+    /// With its `[[outputs]]` settings. Ends in `output_added` or `output_removed`.
     pub fn set_in_layout(&mut self, output: &Output, on: bool) {
         let name = output.name();
         if !on {
@@ -477,8 +455,7 @@ impl State {
         self.output_added(output);
     }
 
-    /// Where `output` goes as it comes back into the layout: the saved layout's place, else
-    /// `Places::back`.
+    /// The saved layout's place, else `Places::back`.
     fn back_place(&self, output: &Output) -> Option<(i32, i32)> {
         if let Some(m) = self.saved_layout_of(output) {
             return Some(m.position);
@@ -580,14 +557,12 @@ impl State {
         enabled
     }
 
-    /// Run one head of an output-management configuration. Returns whether
-    /// it took; the caller lays out once at the end.
+    /// Returns whether it took; the caller lays out once at the end.
     pub fn apply_head(&mut self, output: &Output, req: &HeadRequest) -> bool {
         self.try_head(output, req) == Enable::Driven
     }
 
-    /// [`State::apply_head`], telling a refused head from one whose enable waits for its
-    /// display; `Enable::Driven` when the head took.
+    /// [`State::apply_head`], telling a refused head from one whose enable waits for its display.
     pub(crate) fn try_head(&mut self, output: &Output, req: &HeadRequest) -> Enable {
         let name = output.name();
         let driven = self.scene.outputs().contains(output);
@@ -692,16 +667,12 @@ impl State {
         self.update_layout();
     }
 
-    /// Commit, on each driven output, the config keys that differ from
-    /// `old`'s and from what it runs; runs when the config file changes. An
-    /// unchanged key is left alone, so what output management set stays. A
-    /// missing mode keeps the current one, and turning adaptive sync off is
-    /// always accepted. While the display is busy or the session is off its
-    /// seat it all waits for `backend::on_quiet`. A scale no output draws at
-    /// yet waits while a job paints its art. A refused mode saves no layout and
-    /// is tried again at each later `[[outputs]]` change until it runs,
-    /// `[[outputs]]` drops it or output management sets the connector's mode.
-    /// Returns whether any output's geometry changed.
+    /// Commits, on each driven output, the config keys that differ from `old`'s and from what it
+    /// runs, so what output management set stays under an unchanged key. While the display is busy
+    /// or the session is off its seat it all waits for `backend::on_quiet`, and a scale no output
+    /// draws at yet waits while a job paints its art. A refused mode saves no layout and is tried
+    /// again at each later `[[outputs]]` change until it runs, `[[outputs]]` drops it or output
+    /// management sets the connector's mode. Returns whether any output's geometry changed.
     pub fn apply_output_config(&mut self, old: &crate::config::Config) -> bool {
         self.apply_outputs(old, true)
     }
@@ -798,9 +769,8 @@ impl State {
         geometry_changed
     }
 
-    /// Paints, on a job, the art of the draw scales among output `scales` that no output runs at,
-    /// and loads the desktop's theme icons at them; meanwhile `scale_warm` holds the output
-    /// changes, which its end applies. Else nothing.
+    /// Paints, on a job, the art of the scales no output runs at and loads the desktop's theme
+    /// icons at them. Meanwhile `scale_warm` holds the output changes.
     pub fn start_scale_warm(&mut self, scales: Vec<f32>) {
         let reprisekit::look::Look::Styled(style) = &self.config.theme.look else {
             return;
@@ -866,8 +836,6 @@ impl State {
         }
     }
 
-    /// The layout changed: place the outputs, then refit windows, taskbars, menus, wallpaper,
-    /// icons, the login screen, output management clients and the pointer to them.
     pub fn update_layout(&mut self) {
         let pos = self.pointer_location();
         let pointed = (self.scene.outputs().iter()).find_map(|o| {
@@ -1026,7 +994,7 @@ impl State {
             .collect()
     }
 
-    /// Box of one output in layout coordinates, or of the whole layout for None.
+    /// In layout coordinates; the whole layout for None.
     pub fn layout_box(&self, output: Option<&Output>) -> Rect {
         let rect = match output {
             Some(o) => reprisescene::output_rect(o),
@@ -1071,8 +1039,7 @@ impl State {
         )
     }
 
-    /// Output under a layout point, one that copies none before its copies, falling back to the
-    /// first output.
+    /// One that copies none before its copies, falling back to the first output.
     pub fn output_at(&self, lx: f64, ly: f64) -> Option<Output> {
         let outputs = self.scene.outputs();
         let under = |o: &&Output| {
@@ -1086,9 +1053,8 @@ impl State {
             .cloned()
     }
 
-    /// What an output leaves ordinary windows: `layer::arrange`'s last record, else its box less
-    /// its taskbar, if it has one, and its panels' zones (all of it on the login screen). Empty is
-    /// real: a full-height zone is honoured.
+    /// `layer::arrange`'s last record, else the output's box less its taskbar and its panels' zones
+    /// (all of it on the login screen). Empty is real: a full-height zone is honoured.
     pub fn usable_area(&self, output: Option<&Output>) -> Rect {
         self.usable_area_at(output, self.layout_box(output))
     }
@@ -1124,7 +1090,6 @@ impl State {
             })
     }
 
-    /// Lets the look forget the art it drew for scales no output runs at any more.
     fn drop_unused_scales(&self) {
         let used: Vec<i32> = self
             .scene
@@ -1194,8 +1159,8 @@ impl State {
         })
     }
 
-    /// What a surface sized for `kept`'s scale draws for on `output` now: [`State::target_at`]
-    /// while the scales agree, so its text follows a turn, a zoom or a stream; else `kept`.
+    /// [`State::target_at`] while its scale is still `kept`'s, so text follows a turn, a zoom or a
+    /// stream; else `kept`.
     pub fn target_keeping(&self, output: Option<&Output>, kept: Target) -> Target {
         let now = self.target_at(output);
         if now.scale() == kept.scale() {
@@ -1206,8 +1171,7 @@ impl State {
     }
 
     /// Text on an output the magnifier zooms or the remote desktop server streams draws grey, as
-    /// its fringes enlarge or halo there. Called as either starts or stops; redraws once if a
-    /// target moved.
+    /// its fringes enlarge or halo there. Called as either starts or stops.
     pub fn sync_grey_text(&mut self) {
         let grey: Vec<Output> = (self.scene.outputs().iter())
             .filter(|o| self.magnifier.zooms(o) || self.captures.streams_remotely(o))
@@ -1233,7 +1197,7 @@ impl State {
         crate::tooltip::refont(self);
     }
 
-    /// [`State::target_at`]'s scale, for sizes and art.
+    /// For sizes and art.
     pub fn draw_scale_at(&self, output: Option<&Output>) -> i32 {
         self.target_at(output).scale()
     }
@@ -1284,13 +1248,12 @@ pub struct ScaleWarm {
 }
 
 impl ScaleWarm {
-    /// Holds an output management apply until the job ends.
     pub fn wait(&mut self, p: crate::outputmgmt::Pending) {
         self.heads.push(p);
     }
 }
 
-/// A scale warm's end: applies what waited, with the art of the new scales painted.
+/// Applies what waited.
 fn finish_scale_warm(state: &mut State) {
     let Some(w) = state.scale_warm.take() else {
         return;
@@ -1308,7 +1271,6 @@ fn finish_scale_warm(state: &mut State) {
     }
 }
 
-/// The draw scales of output `scales` that are not in `used`, each once.
 fn new_draw_scales(used: &[i32], scales: impl IntoIterator<Item = f32>) -> Vec<i32> {
     let mut out = Vec::new();
     for s in scales {
@@ -1322,7 +1284,7 @@ fn new_draw_scales(used: &[i32], scales: impl IntoIterator<Item = f32>) -> Vec<i
 
 pub(crate) use repriseconf::config::quarter_scale;
 
-/// A connector mode as `pick_mode` weighs it: size, refresh in mHz, preferred.
+/// Refresh is in mHz.
 pub type ModeInfo = crate::config::OfferedMode;
 
 /// The scale `output` starts `mode` at while nothing sets one.
@@ -1331,14 +1293,12 @@ fn start_scale(output: &Output, mode: (i32, i32)) -> f32 {
     repriseconf::displays::default_scale(mode, (mm.w, mm.h))
 }
 
-/// Whether `mode` is the size `want` asks for.
 fn want_matches(mode: &ModeInfo, want: &OutputMode) -> bool {
     mode.width == want.width && mode.height == want.height
 }
 
-/// The index of the mode to run among `modes`: the `[[outputs]]` mode when
-/// the connector has it (`OutputMode::pick`), else the preferred mode,
-/// else the first. None for an empty list.
+/// The `[[outputs]]` mode when the connector has it (`OutputMode::pick`), else the preferred mode,
+/// else the first.
 pub fn pick_mode(modes: &[ModeInfo], want: Option<&OutputMode>) -> Option<usize> {
     if let Some(i) = want.and_then(|w| w.pick(modes)) {
         return Some(i);

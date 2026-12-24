@@ -148,9 +148,8 @@ pub fn setup(state: &mut State) {
     state.dialogs.pins = Some(reprisefs::pins::Pins::start(|| {}));
 }
 
-/// The Run history from the state file, written back when an older build left a password in it.
-/// Recycle Bin settings an older state file held move into `config.toml`'s `[recycle_bin]` unless
-/// already set there.
+/// The Run history is written back when an older build left a password in it. Recycle Bin settings
+/// of an older state file move into `config.toml`'s `[recycle_bin]` unless already set there.
 pub fn take_saved(state: &mut State, p: &crate::state::Persisted) {
     let mut history = Vec::new();
     for cmd in p.run_history.iter().rev() {
@@ -168,8 +167,8 @@ pub fn take_saved(state: &mut State, p: &crate::state::Persisted) {
     }
 }
 
-/// Hide the underlines of every dialog but the one at stack index `keyboard`, which has the keyboard.
-/// Whether any were out.
+/// Hides the underlines of every dialog but the one at stack index `keyboard`; whether any were
+/// out.
 fn blur_cues_without_keyboard<'a>(
     cues: impl Iterator<Item = &'a mut Cues>,
     keyboard: Option<usize>,
@@ -235,8 +234,7 @@ fn to_local(lx: f64, ly: f64, origin: (i32, i32)) -> (i32, i32) {
     (lx.floor() as i32 - origin.0, ly.floor() as i32 - origin.1)
 }
 
-/// What the dialog has at a layout point (`DialogLayout::hit`). The renderer is needed to measure
-/// text for a byte index in an edit field.
+/// The renderer measures text for a byte index in an edit field.
 pub fn hit(
     v: &DialogView,
     lx: f64,
@@ -279,9 +277,8 @@ struct DialogIcons {
     caption: Option<Canvas>,
 }
 
-/// Icon `name` at `px` from `cache`. An icon file is never read here: one not decoded at `px` yet
-/// goes on `undecoded` for a job and shows nothing meanwhile. A theme icon still decoding shows
-/// nothing until it lands ([`crate::icon::IconWaiter::Dialog`]).
+/// An icon file is never read here: one not decoded at `px` yet goes on `undecoded` for a job. It
+/// and a theme icon still decoding ([`crate::icon::IconWaiter::Dialog`]) show nothing meanwhile.
 fn cached(
     cache: &mut reprisekit::icontheme::IconCache,
     name: &str,
@@ -313,9 +310,8 @@ enum Decode {
     Wait,
 }
 
-/// What a draw does with the icon files it found `undecoded`. A job hands each file to the loop
-/// as it decodes it: a file a job has yet to reach is left to it, and of a stuck job only the
-/// file it is blocked on, so a file on a dead mount holds one job, not one per draw.
+/// A job hands each file to the loop as it decodes it: one it has yet to reach is left to it, and
+/// of a stuck job only the file it is blocked on, so a dead mount holds one job, not one per draw.
 fn next_decode(
     decodes: &mut crate::fsjobs::Reads<IconFiles>,
     mut undecoded: IconFiles,
@@ -336,7 +332,6 @@ fn next_decode(
     decodes.retry_in(now).map_or(Decode::Wait, Decode::Retry)
 }
 
-/// The names `redraw_dialog` resolves for `d`.
 fn icon_key(d: &Dialog, scale: i32) -> IconKey {
     IconKey {
         scale,

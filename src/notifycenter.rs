@@ -106,8 +106,8 @@ pub fn toggle_answering(state: &mut State) {
     redraw(state);
 }
 
-/// Opens the history over the bell of the output under the pointer's bar ([`State::bar_for`]),
-/// as the launcher picks its output, or that bar's corner without one.
+/// Over the bell of the bar for the pointer's output ([`State::bar_for`]), or that bar's corner
+/// without one.
 fn open_at_bell(state: &mut State) {
     if is_open(state) {
         return;
@@ -199,11 +199,11 @@ pub fn refresh(state: &mut State) {
     redraw(state);
 }
 
-/// How many characters of a body a row keeps; the row shows far fewer.
+/// More than a row shows.
 const BODY_CHARS: usize = 256;
 
-/// A history row's message and the grey text after it: the summary and the body on one line, or
-/// with no summary the body's first line and the rest of it.
+/// The summary and the body on one line, or with no summary the body's first line and the rest of
+/// it.
 fn row_text(summary: &str, body: &str) -> (String, String) {
     let (message, rest) = match summary {
         "" => body.split_once('\n').unwrap_or((body, "")),
@@ -251,7 +251,6 @@ pub(crate) fn redraw(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// The open history's tree, the selected row focused.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let v = state.notify.center.as_ref()?;
@@ -264,8 +263,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     Some(tree)
 }
 
-/// A reader focused the row at layout point (`x`, `y`): select it without the click that would
-/// fold a header.
+/// For a screen reader: selects without the click that would fold a header.
 pub fn select_at(state: &mut State, x: f64, y: f64) {
     let cm = state.config.theme.controls();
     let Some(v) = state.notify.center.as_mut() else {
@@ -305,7 +303,6 @@ pub(crate) fn row_spot(state: &State, id: u32) -> Option<(f64, f64)> {
     ))
 }
 
-/// Layout point inside notification `id`'s action button `k` while its row shows it.
 #[cfg(test)]
 pub(crate) fn action_spot(state: &State, id: u32, k: usize) -> Option<(f64, f64)> {
     let cm = state.config.theme.controls();
@@ -323,9 +320,7 @@ fn hit(v: &CenterView, x: f64, y: f64, cm: &ControlMetrics) -> Hit {
     notifyhistory::hit(&v.model, lx, ly, cm)
 }
 
-/// A press at layout point (`x`, `y`); a left press on a notification with a default action runs
-/// it and closes the history, as does a release on one of its action buttons. True while the
-/// press holds a part that repeats.
+/// At layout point (`x`, `y`). True while the press holds a part that repeats.
 pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     let cm = state.config.theme.controls();
     let Some(v) = state.notify.center.as_mut() else {
@@ -509,14 +504,13 @@ fn light_keyed_menu(state: &mut State) {
     }
 }
 
-/// Where the Menu key opens the selected row's menu, layout px.
+/// Layout px.
 fn menu_point(state: &State) -> Option<(i32, i32)> {
     let v = state.notify.center.as_ref()?;
     let (x, y) = v.model.menu_point(&state.config.theme.controls())?;
     Some((v.at.0 + x, v.at.1 + y))
 }
 
-/// A row of a program's menu in the history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProgramRow {
     Balloons,
@@ -533,7 +527,7 @@ const PROGRAM_ROWS: [Option<ProgramRow>; 4] = [
     Some(ProgramRow::Clear),
 ];
 
-/// Program `key`'s menu: each switch checked while it is off for the program, and Clear.
+/// Each switch is checked while it is off for the program.
 fn program_items(cfg: &crate::config::NotificationsConfig, key: &str) -> Vec<MenuItem> {
     PROGRAM_ROWS
         .iter()
@@ -552,8 +546,7 @@ fn program_items(cfg: &crate::config::NotificationsConfig, key: &str) -> Vec<Men
         .collect()
 }
 
-/// The menu of the group heading `key`, at layout point `at`: a right click on its header or the
-/// Menu key there.
+/// `at` in layout coordinates.
 fn open_program_menu(state: &mut State, key: String, at: (i32, i32)) {
     state.close_menu();
     let items = program_items(&state.config.notifications, &key);
@@ -570,12 +563,10 @@ fn open_program_menu(state: &mut State, key: String, at: (i32, i32)) {
     state.redraw_menu(0);
 }
 
-/// The program menu's row `idx`.
 pub fn program_row(idx: usize) -> Option<ProgramRow> {
     PROGRAM_ROWS.get(idx).copied().flatten()
 }
 
-/// Clear program `key`'s notifications, or flip its switch `row` at once and in `config.toml`.
 pub fn pick_program(state: &mut State, key: &str, row: ProgramRow) {
     let n = &mut state.config.notifications;
     let (list, name) = match row {
@@ -657,7 +648,6 @@ mod tests {
         h
     }
 
-    /// The open center's first group header icon.
     fn header(h: &crate::harness::Harness) -> Rc<crate::raster::Canvas> {
         let v = h.state.notify.center.as_ref().expect("the center");
         v.model.icons()[0].clone().expect("the group's icon")
@@ -1032,7 +1022,6 @@ mod tests {
         assert_ne!(drawn(&h), rgb, "drawn again in BGR");
     }
 
-    /// A Backup notification from `sender` with Open and Remind me later.
     fn backup(id: u32, sender: &str) -> crate::tray::Notification {
         let mut n = mail(id);
         n.app = "Backup".into();

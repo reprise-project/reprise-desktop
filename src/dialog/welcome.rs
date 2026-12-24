@@ -30,9 +30,8 @@ impl DialogLayout {
         }
     }
 
-    /// The Welcome panel as a framed dialog (`GLASS_WELCOME_W` on):
-    /// the icon buttons in a centred row, the rest (Cancel, Restart Into...) from the right of the
-    /// row under them, the Install updates check box from its left up to them.
+    /// The framed panel: the icon buttons in a centred row, the rest from the right of the row
+    /// under them, the Install updates check box from its left.
     pub(super) fn compute_welcome_glass(d: &Dialog) -> DialogLayout {
         let (x0, y0) = (DIALOG_FRAME, DIALOG_FRAME + CAPTION_H);
         let (cw, ch) = GLASS_WELCOME_CELL;
@@ -96,10 +95,7 @@ pub(super) const WELCOME_ICON_Y: i32 = 8;
 
 const WELCOME_LABEL_Y: i32 = 44;
 
-/// The framed Welcome panel, a dialog like any other in its frame: a 312 px wide client, the
-/// icon buttons 80x64 push buttons 12 px apart, centred, 14 px under the client's top, each
-/// with its icon 8 px and its label 44 px into it; Cancel a standard button 11 px in from the
-/// client's right and bottom edges, 14 px under them.
+/// The framed Welcome panel's client width; the constants below lay out its buttons, at 100%.
 pub(super) const GLASS_WELCOME_W: i32 = 312;
 
 pub(super) const GLASS_WELCOME_TOP: i32 = 14;
@@ -132,9 +128,8 @@ fn index_of(w: &Welcome, part: Part) -> usize {
     }
 }
 
-/// What a big button does with the Install updates check box shown: Turn Off and Restart install
-/// the update, or take back one set elsewhere, as the box says
-/// ([`Panel::updates`](powerpanel::Panel::updates)).
+/// With the Install updates check box shown, Turn Off and Restart install the update or take back
+/// one set elsewhere, as the box says ([`Panel::updates`](powerpanel::Panel::updates)).
 fn with_updates(action: DialogAction, updates: Updates) -> DialogAction {
     match (action, updates) {
         (a, Updates::Leave) => a,
@@ -145,9 +140,8 @@ fn with_updates(action: DialogAction, updates: Updates) -> DialogAction {
     }
 }
 
-/// The buttons `w`'s panel shows: each big button as it shows now, Cancel, Restart Into... when
-/// offered, greyed while the box is checked, then the Install updates check box while it shows.
-/// The focused one is the default.
+/// Restart Into... is greyed while the Install updates box is checked; the focused button is the
+/// default.
 fn buttons_of(w: &Welcome) -> Vec<DialogButton> {
     let p = &w.panel;
     let mut out: Vec<DialogButton> = (0..p.bigs.len())
@@ -241,9 +235,8 @@ impl PowerBox {
 }
 
 impl Welcome {
-    /// Build the Classic box again for `theme` under Classic, keeping what its controls hold, or
-    /// drop it under any other look or for a panel that is always Blue, on an output at `scale`.
-    /// Returns the title.
+    /// Builds the Classic box again under Classic, keeping what its controls hold, or drops it for
+    /// another look or an always-Blue panel. Returns the title.
     pub(super) fn fit(&mut self, theme: &Theme, text: &TextRenderer, scale: i32) -> String {
         self.settle();
         if !matches!(theme.look, reprisekit::paint::Look::Classic) || self.always_blue {
@@ -312,7 +305,6 @@ impl Dialog {
         }
     }
 
-    /// A key for a Welcome panel, which its model answers.
     pub(super) fn welcome_key(&mut self, key: &Key) -> Outcome {
         use crate::textedit::EditKey;
         let Style::Welcome(w) = &mut self.style else {
@@ -354,7 +346,6 @@ impl Dialog {
         }
     }
 
-    /// Button `i` of a Welcome panel takes the focus.
     pub(super) fn welcome_focus(&mut self, i: usize) -> Outcome {
         let Style::Welcome(w) = &mut self.style else {
             return Outcome::Nothing;
@@ -367,8 +358,7 @@ impl Dialog {
         Outcome::Redraw
     }
 
-    /// Show or drop a Turn Off Computer panel's Restart Into... (`on`); true when it changed. Its
-    /// focus moves to Cancel when it goes.
+    /// True when it changed; the focus moves to Cancel when the button goes.
     pub fn offer_restart_into(&mut self, on: bool) -> bool {
         let Style::Welcome(w) = &mut self.style else {
             return false;
@@ -388,7 +378,6 @@ impl Dialog {
         true
     }
 
-    /// Where a Turn Off Computer panel's Restart Into... sits on the dialog laid out as `layout`.
     pub fn restart_into_at(&self, layout: &DialogLayout) -> Option<Rect> {
         if let Style::Welcome(w) = &self.style
             && let Some(f) = &w.classic
@@ -399,9 +388,8 @@ impl Dialog {
         layout.buttons.get(i).copied()
     }
 
-    /// Whether an offline update is `prepared` changed what a Turn Off Computer panel shows: the
-    /// Install updates check box came or went, checked only when it shows from the panel's first
-    /// frame (`late` false). The dialog then wants laying out again.
+    /// The check box is checked only when it shows from the panel's first frame (`late` false).
+    /// True when the dialog wants laying out again.
     pub fn offer_updates(&mut self, prepared: bool, late: bool) -> bool {
         let Style::Welcome(w) = &mut self.style else {
             return false;
@@ -414,8 +402,6 @@ impl Dialog {
         true
     }
 
-    /// What the Install updates check box of a Turn Off Computer panel says to do; Leave for any
-    /// other dialog.
     pub fn updates(&self) -> Updates {
         match &self.style {
             Style::Welcome(w) => w.updates(),
@@ -423,7 +409,6 @@ impl Dialog {
         }
     }
 
-    /// The Install updates check box was clicked.
     pub(super) fn welcome_toggle_updates(&mut self) -> Outcome {
         let Style::Welcome(w) = &mut self.style else {
             return Outcome::Nothing;
@@ -435,8 +420,7 @@ impl Dialog {
         Outcome::Redraw
     }
 
-    /// Shift went down or up while a Welcome panel is open: Stand By turns into Hibernate and back,
-    /// except in the Classic box, which lists Hibernate on its own.
+    /// Shift turns Stand By into Hibernate and back, except in the Classic box, which lists both.
     pub fn welcome_shift(&mut self, on: bool) -> Outcome {
         let Style::Welcome(w) = &mut self.style else {
             return Outcome::Nothing;
@@ -482,10 +466,9 @@ pub(super) fn draw_welcome(
     c
 }
 
-/// A Welcome icon cell `r` (scaled) laid out `cell_h` tall at 100% with a `label_h` label line
-/// `WELCOME_LABEL_Y` down: the icon's top and the label's box at the text size `u`. The label
-/// keeps its 100% gap to the cell's bottom, grown; the icon keeps its px and moves down half
-/// as far as the label did.
+/// The icon's top and the label's box in a Welcome icon cell `r` (scaled) at the text size `u`. The
+/// label keeps its 100% gap to the cell's bottom, grown; the icon moves down half as far as the
+/// label did.
 fn welcome_cell(r: Rect, cell_h: i32, label_h: i32, u: TextUnits, s: i32) -> (i32, Rect) {
     let h = r.height / s;
     let label_y = (h - u.len(cell_h - WELCOME_LABEL_Y)).max(WELCOME_LABEL_Y);
@@ -494,8 +477,6 @@ fn welcome_cell(r: Rect, cell_h: i32, label_h: i32, u: TextUnits, s: i32) -> (i3
     (r.y + icon_y * s, label)
 }
 
-/// How a framed Welcome panel's icon button shows: wearing the default
-/// ring, what the pointer does to it, and the dotted focus rectangle.
 #[derive(Clone, Copy)]
 pub(super) struct IconButton {
     pub(super) default: bool,
@@ -503,9 +484,7 @@ pub(super) struct IconButton {
     pub(super) focus: bool,
 }
 
-/// A framed Welcome panel's icon button `b` across `r` (scaled): a push
-/// button with its choice's tile `WELCOME_ICON_Y` into it, faded when greyed, and the label `WELCOME_LABEL_Y` in,
-/// centred, its access key underlined while `cues` shows the keys.
+/// `r` is scaled; the label's access key is underlined while `cues` shows the keys.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_icon_button(
     c: &mut Canvas,

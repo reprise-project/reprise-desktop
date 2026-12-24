@@ -1,7 +1,6 @@
-//! MouseKeys (`[accessibility] mouse_keys`): the numeric keypad drives the
-//! pointer. [`MouseKeys`] is the pure model (keys and ticks in, moves and
-//! presses out); the host below it runs it and ticks it while a direction key is down.
-//! Ctrl held speeds the glide up and Shift slows it to a crawl.
+//! MouseKeys (`[accessibility] mouse_keys`): the numeric keypad drives the pointer. [`MouseKeys`]
+//! is the pure model (keys and ticks in, moves and presses out); the host below it runs it and
+//! ticks it while a direction key is down.
 
 use std::time::Duration;
 
@@ -42,12 +41,12 @@ pub mod code {
 const GLIDE_AFTER_MS: u64 = 300;
 const START_SPEED: f64 = 30.0;
 const TICK_MS: u64 = 10;
-/// Ctrl multiplies the top speed by this, with no acceleration.
+/// Of the top speed, with no acceleration.
 const FAST_FACTOR: f64 = 2.0;
-/// Shift's glide in pixels a second: one pixel every 50 ms.
+/// In pixels a second.
 const CRAWL_SPEED: f64 = 20.0;
 
-/// How fast a held direction key glides, from the modifiers held.
+/// From the modifiers held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pace {
     Normal,
@@ -142,15 +141,14 @@ impl MouseKeys {
         self.on
     }
 
-    /// Let go of every key and the held button, sending no release: the seat lets go of the
-    /// button itself.
+    /// Sends no release: the seat lets go of the button itself.
     pub fn forget(&mut self) {
         self.dirs.clear();
         self.taken.clear();
         self.held = None;
     }
 
-    /// The seat let go of every button: none stays held. Returns whether one was.
+    /// By the seat. Returns whether one was held.
     pub fn buttons_released(&mut self) -> bool {
         self.held.take().is_some()
     }
@@ -163,14 +161,12 @@ impl MouseKeys {
         self.held
     }
 
-    /// Whether the keypad drives the pointer: on, Num Lock as asked, and
-    /// neither Alt nor Super held (`alt_or_super`), which pass the keypad
-    /// through. Ctrl and Shift set the [`Pace`] instead.
+    /// Alt or Super held passes the keypad through; Ctrl and Shift set the [`Pace`] instead.
     pub fn active(&self, num_lock: bool, alt_or_super: bool) -> bool {
         self.on && (num_lock || !self.num_lock) && !alt_or_super
     }
 
-    /// Whether MouseKeys is on but waits for Num Lock, which is off.
+    /// On, but Num Lock is off.
     pub fn paused(&self, num_lock: bool) -> bool {
         self.on && self.num_lock && !num_lock
     }
@@ -300,7 +296,7 @@ impl State {
         }
     }
 
-    /// Num Lock turned: the cell shows whether the keypad drives the pointer or waits.
+    /// The tray cell shows whether the keypad drives the pointer or waits.
     pub fn mousekeys_num_lock(&mut self, before: &ModifiersState, after: &ModifiersState) {
         let mk = &self.key_input.mouse_keys.model;
         if mk.paused(before.num_lock) != mk.paused(after.num_lock) {
@@ -345,14 +341,12 @@ impl State {
         }
     }
 
-    /// The keypad stops driving the pointer: no direction moves it, no button stays held.
     pub fn mousekeys_forget(&mut self) {
         self.key_input.mouse_keys.model.forget();
         self.arm_mousekeys();
         self.redraw_taskbars();
     }
 
-    /// The seat let go of every button, the one the keypad held among them.
     pub fn mousekeys_buttons_released(&mut self) {
         if self.key_input.mouse_keys.model.buttons_released() {
             self.redraw_taskbars();
@@ -401,7 +395,6 @@ pub fn shown(mk: &MouseKeysHost) -> bool {
     mk.model.on()
 }
 
-/// Whether the seat's keyboard has Num Lock on.
 pub fn num_lock(state: &State) -> bool {
     (state.seat.get_keyboard()).is_some_and(|k| k.modifier_state().num_lock)
 }

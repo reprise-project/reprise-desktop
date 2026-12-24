@@ -1,5 +1,3 @@
-//! Pointer hits, hover, presses and releases on balloons and the chip.
-
 use reprisekit::controls::notifysheet::{opening_shows_close, sheet_click};
 use reprisekit::controls::tooltip::{NOTIFY_BUTTONS, NotifyHit, ReplyField};
 use std::time::Instant;
@@ -17,8 +15,7 @@ use super::reply::{reply_touched, send_reply};
 use super::stack::{Item, display_next};
 use super::{Balloon, NotifyView, REASON_DISMISSED, close, invoke, replying, sheets};
 
-/// The balloon under layout point (`x`, `y`) where it is drawn now: its index, layout, the part
-/// hit and its device x in the canvas.
+/// At a layout point: the balloon's index, its layout, the part hit and its device x in the canvas.
 fn stack_hit(state: &State, x: f64, y: f64) -> Option<(usize, Drawn, NotifyHit, i32)> {
     let now = Instant::now();
     hit_in(&state.notify, x, y, |b| b.hit_at(now))
@@ -46,17 +43,16 @@ fn hit_in(
     })
 }
 
-/// The chip's rect, logical, when the pointer at (`x`, `y`) is on it.
+/// Logical.
 fn chip_hit(v: &NotifyView, x: f64, y: f64) -> Option<Rect> {
     let c = v.chip.as_ref()?;
     let r = Rect::new(c.at.0, c.at.1, c.size.0, c.size.1);
     r.contains(x.floor() as i32, y.floor() as i32).then_some(r)
 }
 
-/// A press of `button` on a balloon or the chip at layout point (`x`, `y`); true when the pointer
-/// now holds a button. Any button but the left dismisses a balloon, except a right press on the
-/// reply field, which opens its edit menu, and a middle press there, which pastes the primary
-/// selection at the press.
+/// At a layout point; true when the pointer now holds a button. Any button but the left dismisses a
+/// balloon, except on the reply field, where the right opens its edit menu and the middle pastes
+/// the primary selection.
 pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     let target = press_target(&mut state.notify, x, y, Instant::now());
     if hold_clocks(state) {
@@ -122,8 +118,7 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     false
 }
 
-/// A press on balloon `i`'s reply field at canvas x `lx`: it takes the keyboard and the caret
-/// goes there, unless `for_menu` and the press is inside the selection.
+/// `lx` is a canvas x. The caret stays when `for_menu` and the press is inside the selection.
 fn field_press(state: &mut State, i: usize, drawn: &Drawn, lx: i32, for_menu: bool) {
     let theme = state.config.theme.scaled(lay_scale(state));
     let text = &state.text;
@@ -142,7 +137,6 @@ fn field_press(state: &mut State, i: usize, drawn: &Drawn, lx: i32, for_menu: bo
     paint(state);
 }
 
-/// The replying balloon's scale, else the newest's.
 fn lay_scale(state: &State) -> i32 {
     let v = &state.notify;
     replying(v)
@@ -150,8 +144,7 @@ fn lay_scale(state: &State) -> i32 {
         .map_or(1, |i| v.stack[i].target.scale())
 }
 
-/// The pointer moved, `over` the stack or not: the part under it lights (on a sheet, its close
-/// button too) and the stack holds its clocks; crossing the replying balloon restarts `REPLY_IDLE`.
+/// Crossing the replying balloon restarts `REPLY_IDLE`.
 pub fn hover(state: &mut State, x: f64, y: f64, over: bool) {
     let (dirty, touched) = point_at(&mut state.notify, x, y, over, Instant::now());
     crate::tooltip::hover_notify(state, icon_tip(&state.notify));
@@ -185,8 +178,6 @@ pub(super) fn rest_point(
     still(v, now).then(|| point_at(v, x, y, over, now))
 }
 
-/// Turns the Droplets and the clocks after `point_at`, and repaints when its marks or an opening
-/// changed.
 fn show_marks(state: &mut State, dirty: bool) {
     let dirty = aim_open(state) | dirty;
     if hold_clocks(state) {
@@ -210,8 +201,7 @@ pub(super) fn icon_tip(v: &NotifyView) -> Option<(u32, usize, String)> {
     })
 }
 
-/// `hover`'s marks on the stack and chip; returns whether to repaint and whether the pointer
-/// crossed the replying balloon.
+/// Returns whether to repaint, and whether the pointer crossed the replying balloon.
 pub(super) fn point_at(
     v: &mut NotifyView,
     x: f64,
@@ -244,7 +234,7 @@ pub(super) fn point_at(
     (dirty, touched)
 }
 
-/// [`hold_at`] for the pointer where it is now, the clocks following a change.
+/// For the pointer where it is now.
 pub(super) fn rehold(state: &mut State, now: Instant) {
     let p = state.pointer_location();
     if hold_at(&mut state.notify, p.x, p.y, now) && hold_clocks(state) {
@@ -252,8 +242,8 @@ pub(super) fn rehold(state: &mut State, now: Instant) {
     }
 }
 
-/// The still pointer at (`x`, `y`) holds the stack while a balloon is under it, drawn or at rest,
-/// or the chip, and lets it go otherwise; true on a change.
+/// The pointer holds the stack while a balloon is under it, drawn or at rest, or the chip. True on
+/// a change.
 pub(super) fn hold_at(v: &mut NotifyView, x: f64, y: f64, now: Instant) -> bool {
     let on = hit_in(v, x, y, |b| b.hit_at(now)).is_some()
         || hit_in(v, x, y, |b| b.at).is_some()
@@ -284,8 +274,6 @@ pub(super) fn held(v: &NotifyView) -> Option<(usize, NotifyHit, bool)> {
         .find_map(|(i, b)| b.held.map(|(part, down)| (i, part, down)))
 }
 
-/// The pointer moved while it holds a balloon button: the button shows pushed only while the
-/// pointer is over it.
 pub fn drag(state: &mut State, x: f64, y: f64) {
     let Some((i, part, down)) = held(&state.notify) else {
         return;
@@ -297,8 +285,7 @@ pub fn drag(state: &mut State, x: f64, y: f64) {
     }
 }
 
-/// The pointer let go of a balloon button: its action runs, or Send sends, if the release is over
-/// it.
+/// Acts only when the release is over the pressed button.
 pub fn release(state: &mut State, x: f64, y: f64) {
     let Some((i, part, _)) = held(&state.notify) else {
         return;
@@ -329,7 +316,7 @@ pub fn release(state: &mut State, x: f64, y: f64) {
     }
 }
 
-/// The pointer is taken away mid-press: a held balloon button lets go without acting.
+/// The pointer is taken away mid-press: nothing acts.
 pub fn cancel_press(state: &mut State) {
     if let Some((i, ..)) = held(&state.notify) {
         state.notify.stack[i].held = None;
@@ -337,8 +324,7 @@ pub fn cancel_press(state: &mut State) {
     }
 }
 
-/// Open the "..." button's menu: the actions past the balloon's buttons, its right edge at the
-/// balloon's left so the balloon does not cover it.
+/// Its right edge is at the balloon's left, so the balloon does not cover it.
 fn open_more_menu(state: &mut State, id: u32) {
     let Some(b) = state.notify.stack.iter().find(|b| b.item.is(id)) else {
         return;

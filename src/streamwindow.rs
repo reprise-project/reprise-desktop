@@ -4,19 +4,16 @@ use reprisebus::tray::WindowIcon;
 
 use crate::compositor::State;
 
-/// Deepest ancestry [`lineage`] follows.
 const MAX_LINEAGE: usize = 32;
 
-/// A process as `/proc/<pid>/status` gives it: its parent, and its pid in each pid namespace
-/// from the host's inwards (`NSpid`).
+/// From `/proc/<pid>/status`; `nspid` is the pid in each pid namespace, from the host's inwards.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Proc {
     pub ppid: i32,
     pub nspid: Vec<i32>,
 }
 
-/// One process of a candidate's ancestry: its host pid, and its innermost pid while it runs in a
-/// nested pid namespace.
+/// `inner` is the innermost pid of a process in a nested pid namespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Step {
     pub host: i32,
@@ -44,9 +41,8 @@ pub fn read_proc(pid: i32) -> Option<Proc> {
     parse_status(&std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?)
 }
 
-/// `pid` and its ancestors, nearest first, read with `read`. The walk ends before init and before
-/// any of `session`, the compositor and the processes above it, so a stream whose only
-/// ancestors are the session's names no window.
+/// `pid` and its ancestors, nearest first. Ends before init and before any of `session`, the
+/// compositor and the processes above it, which would name no window of the stream's.
 pub fn lineage(pid: i32, session: &[i32], read: impl Fn(i32) -> Option<Proc>) -> Vec<Step> {
     let mut chain = Vec::new();
     let mut levels = None;
@@ -69,16 +65,14 @@ pub fn lineage(pid: i32, session: &[i32], read: impl Fn(i32) -> Option<Proc>) ->
     chain
 }
 
-/// A window the lookup may pick: its process ([`State::client_pid`]), the pid an X11 window
-/// claims (`_NET_WM_PID`), and its title.
+/// `claimed` is an X11 window's `_NET_WM_PID`.
 pub struct Shown<'a> {
     pub pid: Option<i32>,
     pub claimed: Option<i32>,
     pub title: &'a str,
 }
 
-/// The index in `windows` of the stream's window, first hit wins: one whose process is a step
-/// of a lineage (candidates in order, nearest step first); an X11 window claiming a step's
+/// The first of: a window whose process is a step of a lineage; an X11 window claiming a step's
 /// innermost pid, as a sandboxed program's `_NET_WM_PID` reads; one titled `title`.
 pub fn pick(lineages: &[Vec<Step>], title: &str, windows: &[Shown]) -> Option<usize> {
     let steps = || lineages.iter().flatten();
@@ -97,8 +91,7 @@ pub fn pick(lineages: &[Vec<Step>], title: &str, windows: &[Shown]) -> Option<us
         })
 }
 
-/// The icon the taskbar shows for the window `lineages` and `title` pick among those with a
-/// task button: the client's own pixels, else the app id's theme icon or entry icon.
+/// As the taskbar shows it, for windows with a task button.
 pub fn window_icon(state: &mut State, lineages: &[Vec<Step>], title: &str) -> Option<WindowIcon> {
     let wins: Vec<_> = state
         .windows

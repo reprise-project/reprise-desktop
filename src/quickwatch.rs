@@ -45,8 +45,7 @@ pub fn setup(state: &mut State) {
     sync(state, dir);
 }
 
-/// Watches `dir` again on a file job (the folder may sit on a mount that stopped answering),
-/// then reads it when an event came.
+/// On a file job, as the folder may sit on a mount that stopped answering.
 fn sync(state: &mut State, dir: PathBuf) {
     let Some(job) = state.quick_watch.start() else {
         return;

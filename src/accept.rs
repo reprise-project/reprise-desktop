@@ -1,8 +1,7 @@
-//! Accepting Wayland clients. The Wayland socket takes at most [`BATCH`] clients per wake, and a
-//! sandbox's socket as many (the Smithay fork's listener source accepts 8 per call), so the loop
-//! turns between batches; a process, or a sandboxed app across its processes, holds at most a cap
-//! of live clients, and a connection past it is closed at once; an accept error pauses the socket
-//! for [`PAUSE`] instead of ending the loop.
+//! Accepting Wayland clients. Each listening socket takes at most [`BATCH`] per wake (the Smithay
+//! fork's source accepts 8 per call), so the loop turns between batches. A process, or a sandboxed
+//! app across its processes, holds at most a cap of live clients; a connection past it is closed at
+//! once. An accept error pauses the socket for [`PAUSE`] instead of ending the loop.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -23,7 +22,6 @@ use smithay::reexports::wayland_server::ListeningSocket;
 use crate::compositor::{ClientState, State};
 use crate::sandbox::{ClientSandbox, FLATPAK_ENGINE, Process, Sandbox};
 
-/// Clients one listening socket accepts per wake of the loop.
 pub const BATCH: usize = 8;
 /// Live clients one process, or one sandboxed app, may hold.
 pub const PER_PEER: usize = 256;
@@ -31,8 +29,7 @@ pub const PER_PEER: usize = 256;
 /// source is level-triggered, so reading it on would spin the loop.
 const PAUSE: Duration = Duration::from_millis(200);
 
-/// Who a client counts against: the sandboxed app it runs as, named by the engine of the sandbox
-/// socket it came in on or by its process, else its process.
+/// Who a client counts against: the sandboxed app it runs as, else its process.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Peer {
     Pid(Option<i32>),
@@ -76,7 +73,7 @@ struct Count {
     told: bool,
 }
 
-/// Live clients by [`Peer`], shared by every listening socket.
+/// Shared by every listening socket.
 #[derive(Clone, Default)]
 pub struct Census(Arc<Mutex<HashMap<Peer, Count>>>);
 
@@ -85,7 +82,7 @@ impl Census {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A place for one more client of `peer`, or None when it holds `cap` already.
+    /// `None` when `peer` holds `cap` clients already.
     pub fn admit(&self, peer: Peer, cap: usize) -> Option<Held> {
         let mut map = self.lock();
         let count = map.entry(peer.clone()).or_default();
@@ -109,7 +106,7 @@ impl Census {
     }
 }
 
-/// One client's place in a [`Census`], given back when it drops.
+/// One client's place in a [`Census`], given back on drop.
 pub struct Held {
     census: Census,
     peer: Peer,
@@ -131,8 +128,8 @@ impl Drop for Held {
     }
 }
 
-/// Makes `stream` a client of the display, in the sandbox `context` when it came in on a
-/// sandbox's socket, unless its peer holds `cap` clients already: then the stream is closed.
+/// Makes `stream` a client, in the sandbox `context` if it came in on a sandbox's socket; closes it
+/// when its peer holds `cap` already.
 pub fn admit(state: &mut State, stream: UnixStream, context: Option<Sandbox>, cap: usize) {
     // A sandbox socket names its app without the reads of /proc that ClientState::of_stream does.
     if let Some(peer) = context.as_ref().and_then(Peer::of_context) {
@@ -157,7 +154,7 @@ fn insert_client(state: &mut State, stream: UnixStream, data: ClientState, place
     }
 }
 
-/// Accepts clients on `socket`, [`BATCH`] per wake, each held to `cap` per peer.
+/// [`BATCH`] clients per wake, each held to `cap` per peer.
 pub fn listen(
     handle: &LoopHandle<'static, State>,
     socket: ListeningSocket,
@@ -185,8 +182,8 @@ pub fn listen(
     )
 }
 
-/// Inserts `source`, which hands over each stream it accepts, so that an error from it pauses it
-/// for [`PAUSE`] where it would have ended the loop; `what` names it in the log.
+/// An error from `source` pauses it for [`PAUSE`] where it would have ended the loop; `what` names
+/// it in the log.
 pub fn insert<D: 'static, S>(
     handle: &LoopHandle<'static, D>,
     what: &'static str,
@@ -246,8 +243,7 @@ where
     Ok(token)
 }
 
-/// A socket's run of failed accepts, logged once: a wake that finds no client does not end it,
-/// only an accepted one or another error does.
+/// Failed accepts in a row, logged once: only an accepted client or another error ends the run.
 #[derive(Default)]
 struct FailRun {
     errno: Cell<Option<i32>>,
@@ -283,8 +279,8 @@ struct Lenient<S> {
 }
 
 impl<S> Lenient<S> {
-    /// Disables the source until [`PAUSE`] has passed; Continue when no timer could be set, as a
-    /// disabled source would then stay off.
+    /// Disables the source for [`PAUSE`]; Continue when no timer could be set, as it would then
+    /// stay off.
     fn pause(&self, e: &io::Error) -> PostAction {
         self.run.failed(self.what, e);
         match self.me.get().is_some_and(|me| (self.resume_later)(me)) {

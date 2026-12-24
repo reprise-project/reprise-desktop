@@ -5,19 +5,16 @@ use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
 use reprisekit::controls::dlgtemplate;
 use reprisekit::frame::{Chrome, FrameGeometry};
 
-/// Logical-pixel positions inside the dialog; `scaled` for drawing on a
-/// HiDPI output, as is for hit testing against layout coordinates.
+/// In logical px: `scaled` for drawing on a HiDPI output, as is for hit testing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DialogLayout {
     pub size: (i32, i32),
-    /// The frame around the body in the theme's metrics; None on a Welcome
-    /// panel, which draws its own.
+    /// None on a Welcome panel, which draws its own frame.
     pub frame: Option<FrameGeometry>,
     pub caption: Rect,
-    /// The caption's close button (none on a Welcome panel): 16x14, 2 px in from the caption's top
-    /// and right.
+    /// None on a Welcome panel.
     pub close: Option<Rect>,
-    /// Caption ? button, 2 px left of the close button.
+    /// The caption's ? button.
     pub help: Option<Rect>,
     pub icon: Option<Rect>,
     /// A Welcome panel's buttons.
@@ -30,7 +27,6 @@ pub struct DialogLayout {
     pub scale: i32,
 }
 
-/// What a point on a dialog lands on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogHit {
     Button(usize),
@@ -41,7 +37,6 @@ pub enum DialogHit {
     Tray(traycustomize::Hit),
 }
 
-/// The caption button `over` is on.
 pub fn caption_button(over: Option<DialogHit>) -> Option<CaptionButton> {
     match over? {
         DialogHit::Close => Some(CaptionButton::Close),
@@ -49,24 +44,19 @@ pub fn caption_button(over: Option<DialogHit>) -> Option<CaptionButton> {
     }
 }
 
-/// The frame every dialog is built for: a fixed dialog border is 3 px
-/// (the 2 px raised edge and one of face), a pixel thinner than a sizable
-/// window's, under an 18 px caption. A look whose frame differs moves the
-/// body by `client_shift`.
+/// The frame every dialog is built for, a pixel thinner than a sizable window's. A look whose frame
+/// differs moves the body by `client_shift`.
 pub(super) const DIALOG_FRAME: i32 = dlgtemplate::FRAME;
 
 pub(super) const CAPTION_H: i32 = dlgtemplate::CAPTION_H;
 
-/// Where a form dialog's client area starts: inside the frame, under the
-/// caption.
+/// Where a form dialog's client area starts: inside the frame, under the caption.
 pub(crate) const FORM_CLIENT: (i32, i32) = (DIALOG_FRAME, DIALOG_FRAME + CAPTION_H);
 
 pub const ICON_PX: i32 = dlgtemplate::ICON_PX;
 
-/// End Program: a fixed 354x243 template. The 32 px icon, then the text
-/// in a column inking from `EP_TEXT_X` to 18 px short of the right edge, each
-/// paragraph starting at its own `EP_PARA_Y` rather than on one line grid,
-/// and End Now / Cancel (69x23, 9 apart) ending 19 px from the right.
+/// End Program's fixed size at 100%, frame and caption included. Each paragraph starts at its own
+/// `EP_PARA_Y`, on no line grid.
 const EP_W: i32 = 354;
 
 const EP_H: i32 = 243;
@@ -85,10 +75,8 @@ const EP_BUTTON_W: i32 = 69;
 
 const EP_BUTTON_PITCH: i32 = 78;
 
-/// How far `theme`'s frame puts a fixed dialog's client area from where
-/// the dialog was built: inside `DIALOG_FRAME` under a `CAPTION_H`
-/// caption. (0, 0) under the default metrics; Blue's taller caption moves
-/// it down.
+/// How far `theme`'s frame moves a body built inside `DIALOG_FRAME` under a `CAPTION_H` caption:
+/// (0, 0) under the default metrics, down under Blue's taller caption.
 pub(super) fn client_shift(theme: &Theme) -> (i32, i32) {
     let g = FrameGeometry::layout(&theme.metrics, 1, 1, false, Chrome::DIALOG);
     (
@@ -120,8 +108,7 @@ impl DialogLayout {
         Self::compute_at(theme, d, 1)
     }
 
-    /// Lay `d` out inside `theme`'s frame for an output at `scale`, a form dialog fitted first
-    /// ([`Dialog::fit`]).
+    /// A form dialog is fitted first ([`Dialog::fit`]).
     pub fn compute_at(theme: &Theme, d: &Dialog, scale: i32) -> DialogLayout {
         let scale = scale.max(1);
         DialogLayout {
@@ -169,9 +156,8 @@ impl DialogLayout {
         self
     }
 
-    /// A body laid out for `DIALOG_FRAME` and a `CAPTION_H` caption, put
-    /// inside `theme`'s frame: the body moves by `client_shift` and the
-    /// dialog grows around it.
+    /// Moves a body built for `DIALOG_FRAME` and `CAPTION_H` by `client_shift` and grows the dialog
+    /// around it.
     pub(super) fn framed(mut self, theme: &Theme, help: bool) -> DialogLayout {
         let (dx, dy) = client_shift(theme);
         let mv = |r: &mut Rect| {
@@ -200,8 +186,7 @@ impl DialogLayout {
         }
     }
 
-    /// A control's client area `client` inside the fixed 3 px frame under
-    /// the caption, as `page`: the tray's Customize dialog.
+    /// A control dialog, the tray's Customize: `client` becomes the `page`.
     pub(super) fn compute_client(client: (i32, i32)) -> DialogLayout {
         let (cw, ch) = client;
         DialogLayout {
@@ -211,16 +196,13 @@ impl DialogLayout {
         }
     }
 
-    /// A form dialog: the caption and its fixed size; the controls carry their own rects.
     fn compute_form(theme: &Theme, d: &Dialog, f: &FormDialog) -> DialogLayout {
         let (tw, th) = f.grown_size(theme.text);
         let chrome = dialog_chrome(d.help);
         let (w, h) = FrameGeometry::client_size_for_total(&theme.metrics, tw, th, false, chrome);
         let g = FrameGeometry::layout(&theme.metrics, w, h, false, chrome);
-        // The dialog's icon (a message box's question mark, Power Options'
-        // plug) sits where the form's "icon" picture is; a form without
-        // one shows none. The session end's form draws its own warning sign there,
-        // its dialog icon going to the caption and task button only.
+        // A form without an "icon" picture shows none. The session end's form draws its own warning
+        // sign there; its dialog icon goes to the caption and task button only.
         DialogLayout {
             icon: (f.kind != FormKind::EndSession)
                 .then(|| f.form.rect("icon"))
@@ -230,9 +212,7 @@ impl DialogLayout {
         .with_frame(g, d.help)
     }
 
-    /// What the dialog has at (`x`, `y`). The renderer and font size go in
-    /// because a hit inside a form's edit field resolves to a byte index
-    /// in its value, which takes measuring the text.
+    /// The renderer and font size resolve a hit in an edit field to a byte index in its value.
     pub fn hit(
         &self,
         d: &Dialog,
@@ -251,8 +231,7 @@ impl DialogLayout {
         if self.help.is_some_and(|r| r.contains(x, y)) {
             return Some(DialogHit::Help);
         }
-        // The caption, less the buttons already taken out of it above: the
-        // grip a dialog is dragged by. Welcome panels are not draggable.
+        // The caption is the grip a dialog is dragged by; a Welcome panel has none.
         if !matches!(d.style, Style::Welcome(_)) && self.caption.contains(x, y) {
             return Some(DialogHit::Caption);
         }
@@ -270,10 +249,8 @@ impl DialogLayout {
     }
 }
 
-/// End Program's client at 100% and its form, for `text` set in the second dialog font at `px`
-/// that grows by `u`, wrapped as an output at `scale` draws it: each `\n`-separated paragraph of
-/// `body` wraps in the column and starts at its own height, `buttons` (End Now, Cancel) sit at the
-/// foot with Cancel the default.
+/// End Program's client at 100% and its form, as an output at `scale` draws it. Each line of `body`
+/// is a paragraph that wraps in the column and starts at its own height.
 pub(super) fn end_program(
     body: &str,
     buttons: &[String],

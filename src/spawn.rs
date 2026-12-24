@@ -8,35 +8,32 @@ use std::collections::{BTreeSet, HashSet};
 use std::os::unix::process::CommandExt;
 use std::sync::Mutex;
 
-/// Children started here and still to be reaped, by pid and log name.
-///
-/// Not a `SIGCHLD`/`SIG_IGN` disposition: it is inherited across exec, and Xwayland waits on
-/// `xkbcomp`, which fails with `ECHILD` when children are auto-reaped. `reap_children` reaps
-/// our own pids instead.
+/// Still to be reaped, by pid and log name. No `SIGCHLD`/`SIG_IGN` disposition instead: it survives
+/// exec, and Xwayland waits on `xkbcomp`, which fails with `ECHILD` when children are auto-reaped.
 static CHILDREN: Mutex<Vec<(libc::pid_t, String)>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
 thread_local! {
-    /// Set by [`record`]: this thread's starts by log name, run in no process.
+    /// Set by [`record`]: this thread's starts, run in no process.
     static RECORDED: std::cell::RefCell<Option<Vec<String>>> =
         const { std::cell::RefCell::new(None) };
     static RECORDED_PID: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
-    /// The children listed at each `SIGCHLD` [`started`] raised on this thread.
+    /// The children listed at each `SIGCHLD` raised on this thread.
     static LISTED_AT_RAISE: std::cell::RefCell<Vec<Vec<libc::pid_t>>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    /// This thread's user manager commands, held by [`held_in_test`] in place of running them.
+    /// Held by [`held_in_test`] instead of run.
     static USER_MANAGER: std::cell::RefCell<Vec<Vec<String>>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The user manager commands this thread would have run since the last call. A worker thread's
-/// (`begin_session`'s, takeback's) land in that thread's own list.
+/// What this thread would have run since the last call. A worker thread's (`begin_session`'s,
+/// takeback's) land in its own list.
 #[cfg(test)]
 pub fn user_manager_calls() -> Vec<Vec<String>> {
     USER_MANAGER.take()
 }
 
-/// Every command [`refuse_user_manager`] refused in this process, on any thread.
+/// On any thread of this process.
 #[cfg(test)]
 static REFUSED_USER_MANAGER: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -45,8 +42,7 @@ pub fn refused_user_manager() -> Vec<String> {
     lock(&REFUSED_USER_MANAGER).clone()
 }
 
-/// In a test build, holds `argv` for [`user_manager_calls`] and returns true, so no test reaches
-/// the machine's systemd user manager or bus activation environment.
+/// So no test reaches the machine's systemd user manager or bus activation environment.
 #[cfg(test)]
 fn held_in_test(argv: &[String]) -> bool {
     USER_MANAGER.with_borrow_mut(|c| c.push(argv.to_vec()));
@@ -58,7 +54,6 @@ fn held_in_test(_: &[String]) -> bool {
     false
 }
 
-/// Programs that act on the systemd managers, logind or the bus activation environment.
 #[cfg(test)]
 const USER_MANAGER_PROGRAMS: [&str; 4] = [
     "systemctl",
@@ -67,8 +62,7 @@ const USER_MANAGER_PROGRAMS: [&str; 4] = [
     "dbus-update-activation-environment",
 ];
 
-/// Whether `c`'s program, an argument or a word of one names one of [`USER_MANAGER_PROGRAMS`],
-/// so no wrapper (`env`, `setsid`, `sh -c`, `xterm -e`) gets one past.
+/// Looks at every word, so no wrapper (`env`, `setsid`, `sh -c`, `xterm -e`) gets one past.
 #[cfg(test)]
 fn reaches_user_manager(c: &std::process::Command) -> bool {
     let named =
@@ -80,9 +74,8 @@ fn reaches_user_manager(c: &std::process::Command) -> bool {
     })
 }
 
-/// The guard under every spawn: a test build lists, then panics on, a user manager command that
-/// [`held_in_test`] did not hold. The list fails the next dropped harness when the panic was a
-/// worker thread's.
+/// The guard under every spawn: panics on a user manager command that [`held_in_test`] did not
+/// hold. The list fails the next dropped harness when the panic was a worker thread's.
 #[cfg(test)]
 pub(crate) fn refuse_user_manager(c: &std::process::Command) {
     if reaches_user_manager(c) {
@@ -92,20 +85,20 @@ pub(crate) fn refuse_user_manager(c: &std::process::Command) {
     }
 }
 
-/// From here on, this thread's starts are only recorded; [`recorded`] lists them.
+/// From here on this thread's starts are only recorded.
 #[cfg(test)]
 pub fn record() {
     record_as(0);
 }
 
-/// [`record`], each start standing for process `pid`, whose launch `mapfocus` records (none for 0).
+/// Each start stands for process `pid`, whose launch `mapfocus` records (none for 0).
 #[cfg(test)]
 pub fn record_as(pid: i32) {
     RECORDED.set(Some(Vec::new()));
     RECORDED_PID.set(pid);
 }
 
-/// Whether a start of `name` was refused as the login screen's ([`SessionEnv::refuses_programs`]).
+/// By [`SessionEnv::refuses_programs`].
 #[cfg(test)]
 pub fn refused(name: &str) -> bool {
     lock(&REFUSED).contains(name)
@@ -116,15 +109,14 @@ pub fn recorded() -> Vec<String> {
     RECORDED.with_borrow(|r| r.clone().unwrap_or_default())
 }
 
-/// The signals that end the session. logind sends `SIGHUP` right after `SIGTERM` when it stops a
-/// session's scope.
+/// These end the session. logind sends `SIGHUP` right after `SIGTERM` when it stops a session's
+/// scope.
 pub const TERM_SIGNALS: [libc::c_int; 3] = [libc::SIGTERM, libc::SIGINT, libc::SIGHUP];
 
-/// Block `SIGCHLD` and the `TERM_SIGNALS` before any thread exists so only the loop's
-/// signalfds see them; `start` clears the mask in children.
+/// Call before any thread exists, so only the loop's signalfds see `SIGCHLD` and the
+/// `TERM_SIGNALS`; `start` clears the mask in children.
 pub fn block_signals() {
-    // SAFETY: `set` is a local sigset_t, all-zero is a valid value for it,
-    // and every call gets a pointer to it or null.
+    // SAFETY: `set` is a local sigset_t, for which all-zero is valid; the other pointers are null.
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
@@ -135,9 +127,8 @@ pub fn block_signals() {
     }
 }
 
-/// Run `f` with the `block_signals` signals unblocked on this thread, for a child another crate
-/// forks (Xwayland): it must not inherit them blocked. A `SIGCHLD` meanwhile is reaped on the
-/// next one; a `TERM_SIGNALS` signal meanwhile ends the compositor without its signalfd.
+/// For a child another crate forks (Xwayland), which must not inherit them blocked. A `SIGCHLD`
+/// meanwhile is reaped on the next one; a `TERM_SIGNALS` signal meanwhile ends the compositor.
 pub fn with_signals_unblocked<T>(f: impl FnOnce() -> T) -> T {
     // SAFETY: as in `block_signals`.
     let mask = |how| unsafe {
@@ -154,12 +145,12 @@ pub fn with_signals_unblocked<T>(f: impl FnOnce() -> T) -> T {
     r
 }
 
-/// A signalfd readable on SIGCHLD (blocked by `block_signals`).
+/// Needs `block_signals`.
 pub fn sigchld_fd() -> std::io::Result<std::os::fd::OwnedFd> {
     signal_fd(&[libc::SIGCHLD])
 }
 
-/// A signalfd readable on a `TERM_SIGNALS` signal (`read_signal` names which).
+/// `read_signal` names the signal.
 pub fn term_fd() -> std::io::Result<std::os::fd::OwnedFd> {
     signal_fd(&TERM_SIGNALS)
 }
@@ -168,8 +159,7 @@ pub fn read_signal(fd: &std::os::fd::OwnedFd) -> Option<u32> {
     use std::os::fd::AsRawFd;
     let mut info = std::mem::MaybeUninit::<libc::signalfd_siginfo>::uninit();
     let size = std::mem::size_of::<libc::signalfd_siginfo>();
-    // SAFETY: `info` is a writable buffer of `size` bytes and `fd` is a
-    // live non-blocking signalfd; a full read initialises it.
+    // SAFETY: `info` is a writable buffer of `size` bytes; a full read initialises it.
     let n = unsafe { libc::read(fd.as_raw_fd(), info.as_mut_ptr().cast(), size) };
     // SAFETY: the kernel wrote a whole `signalfd_siginfo`.
     (n == size as isize).then(|| unsafe { info.assume_init() }.ssi_signo)
@@ -177,8 +167,7 @@ pub fn read_signal(fd: &std::os::fd::OwnedFd) -> Option<u32> {
 
 fn signal_fd(signals: &[libc::c_int]) -> std::io::Result<std::os::fd::OwnedFd> {
     use std::os::fd::FromRawFd;
-    // SAFETY: `set` is a local sigset_t, all-zero is a valid value for it;
-    // signalfd gets a pointer to it and returns a new fd or -1.
+    // SAFETY: `set` is a local sigset_t, for which all-zero is valid; signalfd only reads it.
     let fd = unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
@@ -194,24 +183,23 @@ fn signal_fd(signals: &[libc::c_int]) -> std::io::Result<std::os::fd::OwnedFd> {
     Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) })
 }
 
-/// Read every pending signal off a signalfd so it stops being readable.
+/// Until the fd stops being readable.
 pub fn drain_signalfd(fd: &std::os::fd::OwnedFd) {
     use std::os::fd::AsRawFd;
     let mut info = std::mem::MaybeUninit::<libc::signalfd_siginfo>::uninit();
     let size = std::mem::size_of::<libc::signalfd_siginfo>();
-    // SAFETY: `info` is a writable buffer of `size` bytes and `fd` is a
-    // live non-blocking signalfd; the loop ends on EAGAIN or a short read.
+    // SAFETY: `info` is a writable buffer of `size` bytes. The loop ends on EAGAIN or a short read.
     while unsafe { libc::read(fd.as_raw_fd(), info.as_mut_ptr().cast(), size) } == size as isize {}
 }
 
-/// What every child and the activation environment get. Kept out of the process environment:
-/// worker threads read `getenv` and `setenv` is not synchronised against them.
+/// What every child and the activation environment get. Not in the process environment, as worker
+/// threads read `getenv` and `setenv` is not synchronised against them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionEnv {
     pub wayland_display: String,
     pub x11: Option<X11Env>,
-    /// `XDG_CURRENT_DESKTOP`: xdg-desktop-portal's `<desktop>-portals.conf` key and the
-    /// autostart filter. A TTY start leaves it unset, so it is filled in at startup.
+    /// `XDG_CURRENT_DESKTOP`, which picks `<desktop>-portals.conf` and filters autostart. A TTY
+    /// start leaves it unset, so it is filled in at startup.
     pub desktop: String,
     pub colors: String,
     pub interface: reprisekit::interface::Interface,
@@ -222,72 +210,66 @@ pub struct SessionEnv {
     /// `[glass] opaque_when_maximized`.
     pub opaque_max: bool,
     pub icons: String,
-    /// `XCURSOR_THEME` and `XCURSOR_SIZE`: the `[cursor]` theme and size, so clients draw the
-    /// same pointer.
+    /// The `[cursor]` theme and size, so clients draw the same pointer.
     pub cursor: (String, u32),
-    /// `[toolkits] qt_platform_theme`, resolved by [`SessionEnv::qt_published`].
+    /// `[toolkits] qt_platform_theme`.
     pub qt_platform_theme: String,
-    /// The Qt tool that took the generated palette (`crate::toolkits`), which "reprise"
-    /// resolves to.
+    /// The Qt tool that took the generated palette, which "reprise" resolves to.
     pub qt_generated: Option<&'static str>,
-    /// The compositor started with `QT_QPA_PLATFORMTHEME` set, which "auto" leaves alone.
+    /// Started with `QT_QPA_PLATFORMTHEME` set, which "auto" leaves alone.
     pub qt_inherited: bool,
-    /// `[accessibility] text_size`, which Qt takes as [`SessionEnv::qt_font_dpi`].
+    /// `[accessibility] text_size`.
     pub text_size: u32,
-    /// The compositor started with `QT_FONT_DPI` set, which the text size leaves alone.
+    /// Started with `QT_FONT_DPI` set, which the text size leaves alone.
     pub qt_font_dpi_inherited: bool,
-    /// X11 programs are told a whole scale above 1 through `Xft.dpi`, which Qt under X11 would
-    /// take `QT_FONT_DPI` in place of.
+    /// X11 programs are told a whole scale above 1 through `Xft.dpi`, which `QT_FONT_DPI` would
+    /// override.
     pub x11_scaled: bool,
     pub renderer: &'static str,
-    /// The GL renderer's `GL_RENDERER` string, empty until the backend has one.
+    /// `GL_RENDERER`, empty until the backend has one.
     pub gl_renderer: String,
-    /// [`reprisefs::configfile::ENV`]: the config file the compositor reads.
+    /// The config file the compositor reads.
     pub config: String,
     pub login: Vec<(&'static str, String)>,
-    /// `LANG` and the other locale variables ([`take_user_locale`] applied), so services the bus
-    /// starts follow the session's language. Empty when nested or without `LANG`.
+    /// The locale variables, so services the bus starts follow the session's language. Empty when
+    /// nested or without `LANG`.
     pub locale: Vec<(&'static str, String)>,
-    /// Nested in another session ([`parent_session`]): its values of the published variables, put
-    /// back at the end when no other Reprise session runs. Empty otherwise.
+    /// When nested, the parent session's values of the published variables, put back at the end
+    /// when no other Reprise session runs.
     pub parent: Vec<(&'static str, String)>,
-    /// A nested run took the user manager back after its parent ended ([`crate::takeback`]): the
-    /// session target and variables are its own from then on.
+    /// A nested run took the user manager over after its parent ended ([`crate::takeback`]).
     pub took_target: bool,
-    /// The logind session a display manager started Reprise as, terminated or swept at the end
-    /// unless nested. None for a TTY start or a compositor outside a session scope.
+    /// The session a display manager started Reprise as, terminated or swept at the end unless
+    /// nested. None for a TTY start.
     pub logind_session: Option<String>,
-    /// Started by reprise-login ([`repriselogin::SOCKET_ENV`] set): with `end_processes` the end
-    /// terminates the logind session. Another display manager's helper shares that session's
-    /// scope and must outlive the compositor, so there only the processes left in it end.
+    /// Started by reprise-login, so the end may terminate the logind session. Another display
+    /// manager's helper is in that session's scope and must outlive the compositor, so there only
+    /// the leftovers end.
     pub reprise_login: bool,
-    /// Set on the login screen: [`command`], the `spawn*` functions and the `try_spawn*` ones
-    /// refuse every launch. Its screen reader starts outside them (`screenreader`).
+    /// On the login screen every launch below is refused. Its screen reader starts outside them.
     pub refuses_programs: bool,
-    /// The logind session our launches name in their app scopes
-    /// ([`reprisefs::scope::session_pattern`]).
+    /// The logind session our launches name in their app scopes.
     pub session_id: Option<String>,
-    /// Started from a text login while another Reprise session of the user runs: that session
-    /// keeps the user manager's variables and units, which this one neither publishes nor stops.
+    /// Started from a text login while another Reprise session of the user runs, which keeps the
+    /// user manager's variables and units.
     pub defers_user_units: bool,
-    /// The session proxy file's variables ([`reprisefs::proxy`]), set in every child.
+    /// The session proxy file's variables, set in every child.
     pub proxy: Vec<(String, String)>,
-    /// The proxy variables an earlier read of the file set and the last one did not: taken out
-    /// of every child, as Settings took them out of the user manager.
+    /// Proxy variables the file no longer sets, taken out of every child.
     pub proxy_gone: Vec<String>,
-    /// The start's read of the proxy file went past its wait, and no read has landed since.
+    /// The start's read of the proxy file went past its wait, and none has landed since.
     pub proxy_owed: bool,
 }
 
-/// How programs reach the X11 display: `DISPLAY` and the `XAUTHORITY` file with its cookie.
+/// `DISPLAY` and the `XAUTHORITY` file with its cookie.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct X11Env {
     pub display: String,
     pub authority: String,
 }
 
-/// What the login manager and pam_systemd set that services outside our process tree still need:
-/// units such as localsearch's start only under `XDG_SESSION_CLASS=user`.
+/// Set by the login manager and pam_systemd. Units outside our process tree need them:
+/// localsearch's start only under `XDG_SESSION_CLASS=user`.
 const FORWARDED: [&str; 4] = [
     "XDG_SESSION_DESKTOP",
     "XDG_SESSION_CLASS",
@@ -296,7 +278,7 @@ const FORWARDED: [&str; 4] = [
 ];
 
 impl SessionEnv {
-    /// Read at startup; the proxy file only within its wait ([`crate::proxywatch::at_start`]).
+    /// The proxy file is read only within its wait ([`crate::proxywatch::at_start`]).
     pub fn new(
         wayland_display: String,
         colors: &reprisekit::theme::ColorScheme,
@@ -368,7 +350,7 @@ impl SessionEnv {
         }
     }
 
-    /// Take the proxy file's variables as read now. Returns whether they changed.
+    /// True when they changed.
     pub fn set_proxy(&mut self, vars: Vec<(String, String)>) -> bool {
         self.proxy_owed = false;
         if vars == self.proxy {
@@ -387,20 +369,19 @@ impl SessionEnv {
         true
     }
 
-    /// Started from a text login or outside a session scope: a login manager's session started
-    /// later takes the user manager over. Nesting is ignored, as in [`gives_way_to`]'s view.
+    /// Or started outside a session scope: a login manager's session started later takes the user
+    /// manager over. Nesting does not count, as in [`gives_way_to`].
     pub fn is_text_login(&self) -> bool {
         self.logind_session.is_none()
     }
 
-    /// Whether `graphical-session.target` and the published variables are the parent session's:
-    /// left alone, and the variables put back at the end.
+    /// `graphical-session.target` and the published variables are the parent session's: left alone,
+    /// and the variables put back at the end.
     pub(crate) fn parent_owns(&self) -> bool {
         !self.parent.is_empty() && !self.took_target
     }
 
-    /// Take the look that launched programs read. Returns whether any changed, so the session
-    /// bus needs them.
+    /// True when any changed, so the session bus needs them.
     pub fn set_look(
         &mut self,
         colors: String,
@@ -443,7 +424,7 @@ impl SessionEnv {
         let mut v = vec![
             ("WAYLAND_DISPLAY", self.wayland_display.clone()),
             ("XDG_CURRENT_DESKTOP", self.desktop.clone()),
-            // Always Wayland: a TTY start has pam_systemd set "tty".
+            // pam_systemd sets "tty" for a TTY start.
             ("XDG_SESSION_TYPE", "wayland".into()),
             (reprisekit::theme::COLORS_ENV, self.colors.clone()),
             (reprisekit::interface::ENV, self.interface.as_str().into()),
@@ -490,8 +471,7 @@ impl SessionEnv {
         v
     }
 
-    /// The `QT_QPA_PLATFORMTHEME` launches and the activation environment get; None leaves the
-    /// session's own value alone.
+    /// `QT_QPA_PLATFORMTHEME`; None leaves the session's own value alone.
     pub(crate) fn qt_published(&self) -> Option<&str> {
         crate::config::resolve_qt(
             &self.qt_platform_theme,
@@ -501,28 +481,24 @@ impl SessionEnv {
         .filter(|t| !t.is_empty())
     }
 
-    /// The `QT_FONT_DPI` that carries the text size to Qt: Qt 6 under Wayland draws a program
-    /// at `dpi / 96` on top of the output scale. Qt under X11 takes it in place of `Xft.dpi`, so
-    /// it is None while X11 programs are told a scale above 1. None also at 100%, under the
-    /// generated qt6ct conf (its font has the size; Qt 6 cannot load qt5ct) and while the
-    /// session keeps its own value.
+    /// Qt 6 under Wayland draws at `dpi / 96` on top of the output scale. Under X11 this replaces
+    /// `Xft.dpi`, so None while that says a scale. None too under the generated qt6ct conf, whose
+    /// font has the size; Qt 6 cannot load qt5ct.
     pub(crate) fn qt_font_dpi(&self) -> Option<u32> {
         let qt6ct = self.qt_generated == Some("qt6ct") && self.qt_published() == Some("qt6ct");
         (self.text_size > 100 && !qt6ct && !self.qt_font_dpi_inherited && !self.x11_scaled)
             .then(|| 96 * self.text_size / 100)
     }
 
-    /// Take whether X11 programs are told a scale above 1. Returns whether
-    /// [`SessionEnv::qt_font_dpi`] changed, so the session bus needs it.
+    /// True when [`SessionEnv::qt_font_dpi`] changed, so the session bus needs it.
     pub fn set_x11_scaled(&mut self, scaled: bool) -> bool {
         let before = self.qt_font_dpi();
         self.x11_scaled = scaled;
         self.qt_font_dpi() != before
     }
 
-    /// Take `[toolkits] qt_platform_theme`, the Qt tool holding the generated palette and the
-    /// text size. Returns whether [`SessionEnv::qt_published`] or [`SessionEnv::qt_font_dpi`]
-    /// changed, so the session bus needs them.
+    /// True when [`SessionEnv::qt_published`] or [`SessionEnv::qt_font_dpi`] changed, so the
+    /// session bus needs them.
     pub fn set_qt(
         &mut self,
         configured: &str,
@@ -540,16 +516,14 @@ impl SessionEnv {
 const QT_ENV: &str = "QT_QPA_PLATFORMTHEME";
 const QT_FONT_DPI: &str = "QT_FONT_DPI";
 
-/// Publish the display sockets to the systemd user manager and D-Bus activation environment, so
-/// bus-activated services find the compositor. [`begin_session`] publishes first; this runs when
-/// `DISPLAY` is known and when colours change. Best effort.
+/// Publishes to the systemd user manager and the bus activation environment, so bus-activated
+/// services find the compositor. Best effort; [`begin_session`] publishes first.
 pub fn export_session_env(env: &SessionEnv) {
     *lock(&LIVE) = Some(env.clone());
     publish(env, export_argv(env), session_runs_reprise_given_way_to);
 }
 
-/// Take `DISPLAY` and `XAUTHORITY` out of the user manager once X11 programs cannot run:
-/// [`export_session_env`] only sets. Best effort, as it.
+/// Once X11 programs cannot run; [`export_session_env`] only sets.
 pub fn unpublish_x11(env: &SessionEnv) {
     *lock(&LIVE) = Some(env.clone());
     publish(env, unset_x11_argv(), session_runs_reprise_given_way_to);
@@ -567,10 +541,8 @@ fn unset_x11_argv() -> Vec<String> {
     .to_vec()
 }
 
-/// Whether this session owns the user manager's setup now: sets its variables and starts its
-/// units. Not while it defers; a text login gives way to a login manager's Reprise session, and a
-/// login manager's session to one whose compositor started since. `given_way` says whether such a
-/// session runs.
+/// May set the user manager's variables and start its units. A text login gives way to a login
+/// manager's Reprise session, and that to one whose compositor started since.
 fn owns_user_manager(env: &SessionEnv, given_way: impl FnOnce(GivesWay) -> bool) -> bool {
     if env.defers_user_units {
         return false;
@@ -582,7 +554,6 @@ fn owns_user_manager(env: &SessionEnv, given_way: impl FnOnce(GivesWay) -> bool)
     !given_way(to)
 }
 
-/// Run `argv` when this session [`owns_user_manager`].
 fn publish(env: &SessionEnv, argv: Vec<String>, given_way: impl FnOnce(GivesWay) -> bool) {
     if env.defers_user_units {
         return;
@@ -596,8 +567,7 @@ fn publish(env: &SessionEnv, argv: Vec<String>, given_way: impl FnOnce(GivesWay)
     }
     let mut c = std::process::Command::new(&argv[0]);
     c.args(&argv[1..]);
-    // Not waited on: the tool round-trips the bus, and colour changes call this from the event
-    // loop.
+    // Not waited on: the tool round-trips the bus, and the event loop calls this.
     if let Err(e) = start(c, &argv[0], None, None) {
         log::warn!(
             "{}: {e}; bus-activated services may miss the change",
@@ -612,31 +582,27 @@ fn export_argv(env: &SessionEnv) -> Vec<String> {
         "--systemd".into(),
     ];
     argv.extend(env.pairs().into_iter().map(|(k, v)| format!("{k}={v}")));
-    // The user manager keeps the variables it read from /etc/locale.conf through any
-    // `unset-environment`; an empty value is unset to setlocale, so it masks them.
+    // The user manager keeps what it read from /etc/locale.conf through any `unset-environment`;
+    // setlocale takes an empty value as unset, so that masks it.
     if !env.locale.is_empty() {
         let absent = reprisefs::region::VARS
             .iter()
             .filter(|k| !env.locale.iter().any(|(set, _)| set == *k));
         argv.extend(absent.map(|k| format!("{k}=")));
     }
-    // Qt reads an empty value as unset, so this takes back one published at a larger text size.
+    // Qt reads an empty value as unset: takes back one published at a larger text size.
     if env.qt_font_dpi().is_none() && !env.qt_font_dpi_inherited {
         argv.push(format!("{QT_FONT_DPI}="));
     }
     argv
 }
 
-/// The AT-SPI registry's units. dbus-broker activates the registry as a transient unit outside
-/// `at-spi-dbus-bus.service`, and it outlives the accessibility bus that stops with
-/// `graphical-session.target`, so whatever stops that target stops these too.
+/// dbus-broker activates the registry as a transient unit, so it outlives the accessibility bus
+/// that stops with `graphical-session.target`: stop both together.
 const A11Y_REGISTRY: &str = "dbus-*-org.a11y.atspi.Registry@*.service";
 
-/// The commands that open the session `env` describes, in order: publish the variables, stop the
-/// target a crashed session left active (its units hold the old display) and the registries of
-/// the accessibility bus it takes down, start the target. A nested run only publishes while
-/// `graphical-session.target` is the parent's. While `desktop_beside` ([`other_desktop_runs`])
-/// `graphical-session.target` and the registries are that desktop's and stay.
+/// Stops the target a crashed session left active, whose units hold the old display, before
+/// starting it. With `desktop_beside`, `graphical-session.target` is that desktop's and stays.
 pub fn begin_commands(env: &SessionEnv, desktop_beside: impl FnOnce() -> bool) -> Vec<Vec<String>> {
     if env.defers_user_units {
         return Vec::new();
@@ -664,9 +630,8 @@ pub fn begin_commands(env: &SessionEnv, desktop_beside: impl FnOnce() -> bool) -
     out
 }
 
-/// Run `begin_commands` in order on a thread of its own: each waits for the last, so the
-/// target's units start with the variables published. The thread runs `then` and ends once the
-/// start is queued.
+/// Runs [`begin_commands`] on a thread of its own, each after the last, so the target's units start
+/// with the variables published. `then` runs once the start is queued.
 pub fn begin_session(
     env: &SessionEnv,
     then: impl FnOnce() + Send + 'static,
@@ -691,22 +656,21 @@ pub fn begin_session(
     })
 }
 
-/// The session's current variables, for [`republish`]; none once the session ends.
+/// For [`republish`]; None once the session ends.
 static LIVE: Mutex<Option<SessionEnv>> = Mutex::new(None);
 
 /// Held through a republish, so the session's end unsets the variables after it.
 static REPUBLISHING: Mutex<()> = Mutex::new(());
 
-/// Bring `graphical-session.target` back when another desktop of the same user stops it, with
-/// `env`'s variables published again first. For a session that took its target over later.
+/// For a session that took its target over later: brings `graphical-session.target` back when
+/// another desktop of the user stops it.
 pub(crate) fn keep_graphical_session(env: &SessionEnv) {
     *lock(&LIVE) = Some(env.clone());
     reprisebus::units::keep_graphical_session(republish);
 }
 
-/// When this session [`owns_user_manager`], publish its variables again and wait for it (another
-/// desktop's start overwrote them, and its end leaves its own values there). Returns whether it
-/// owns it.
+/// Publishes the variables again and waits, as another desktop's start overwrote them. False when
+/// this session does not own the user manager.
 fn republish() -> bool {
     let _held = lock(&REPUBLISHING);
     let Some(env) = lock(&LIVE).clone() else {
@@ -727,8 +691,8 @@ fn republish_commands(env: &SessionEnv) -> Vec<Vec<String>> {
     out
 }
 
-/// The command that unsets the variables another session published that `env` doesn't, e.g. its
-/// `DISPLAY` and `XAUTHORITY` when this one has no X11.
+/// Unsets what another session published and `env` doesn't, such as `DISPLAY` when this one has no
+/// X11.
 pub(crate) fn unset_unpublished(env: &SessionEnv) -> Option<Vec<String>> {
     let published = env.pairs();
     let stale: Vec<String> = owned_names(env)
@@ -747,7 +711,7 @@ pub(crate) fn unset_unpublished(env: &SessionEnv) -> Option<Vec<String>> {
     })
 }
 
-/// Run `argv` and wait for it; a failure is logged.
+/// Waits for it; a failure is logged.
 pub(crate) fn run_to_end(argv: &[String]) {
     if held_in_test(argv) {
         return;
@@ -762,27 +726,22 @@ pub(crate) fn run_to_end(argv: &[String]) {
     }
 }
 
-/// The GTK portal backend's unit; it draws GTK3's print dialog (`Print=gtk` in
-/// reprise-portals.conf).
+/// Draws GTK3's print dialog (`Print=gtk` in reprise-portals.conf).
 const PORTAL_GTK_UNIT: &str = "xdg-desktop-portal-gtk.service";
 
-/// Hand xdg-desktop-portal-gtk `theme` so its print dialog looks like the program. The backend
-/// reads GSettings, which Reprise leaves alone; `GTK_THEME` outranks that, via a drop-in under
-/// `$XDG_RUNTIME_DIR`. A running backend restarts to read it, through [`PORTAL_GTK_RESTART`].
-/// No-op when the drop-in already says `theme`, while the target is a parent session's or
-/// beside another Reprise session.
+/// For the portal's print dialog. The backend reads GSettings, which Reprise leaves alone;
+/// `GTK_THEME` in a drop-in under `$XDG_RUNTIME_DIR` outranks that.
 pub fn theme_portal_gtk(env: &SessionEnv, theme: &str) {
     if portal_gtk_drop_in(env, theme) && !held_in_test(&portal_gtk_restart()) {
         PORTAL_GTK_RESTART.request();
     }
 }
 
-/// Restarts the GTK portal backend one at a time, so a burst of look changes ends with one
-/// restart that reads the last drop-in.
+/// One at a time, so a burst of look changes ends with one restart that reads the last drop-in.
 static PORTAL_GTK_RESTART: Rerun = Rerun::new(|| run_to_end(&portal_gtk_restart()));
 
-/// Reload the drop-in and restart a running backend, waiting for it. `reset-failed` clears the
-/// unit's start limit (5 starts in 10 s by default), which back-to-back restarts would trip.
+/// `reset-failed` clears the unit's start limit (5 starts in 10 s by default), which back-to-back
+/// restarts would trip.
 fn portal_gtk_restart() -> Vec<String> {
     vec![
         "sh".to_string(),
@@ -793,8 +752,7 @@ fn portal_gtk_restart() -> Vec<String> {
     ]
 }
 
-/// A job run on a thread of its own, one run at a time: requests during a run make one more run
-/// after it.
+/// Runs on a thread of its own, one at a time; requests during a run make one more run after it.
 struct Rerun {
     job: fn(),
     state: Mutex<RerunState>,
@@ -816,7 +774,7 @@ impl Rerun {
         }
     }
 
-    /// Run the job, or once more after the run in progress. Returns the thread when one started.
+    /// Returns the thread when one started.
     fn request(&'static self) -> Option<std::thread::JoinHandle<()>> {
         {
             let mut s = lock(&self.state);
@@ -839,8 +797,7 @@ impl Rerun {
     }
 }
 
-/// Write [`theme_portal_gtk`]'s drop-in, without the restart. Returns whether it changed, so the
-/// user manager needs a `daemon-reload`.
+/// Without the restart. True when it changed, so the user manager needs a `daemon-reload`.
 pub(crate) fn portal_gtk_drop_in(env: &SessionEnv, theme: &str) -> bool {
     if env.parent_owns() || env.defers_user_units {
         return false;
@@ -855,8 +812,7 @@ pub(crate) fn portal_gtk_drop_in(env: &SessionEnv, theme: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Write the `GTK_THEME` drop-in for the GTK portal backend under `runtime`. Returns whether
-/// the file changed.
+/// True when the file changed.
 fn write_portal_gtk_drop_in(runtime: &std::path::Path, theme: &str) -> std::io::Result<bool> {
     let dir = runtime
         .join("systemd/user")
@@ -876,7 +832,7 @@ fn write_portal_gtk_drop_in(runtime: &std::path::Path, theme: &str) -> std::io::
     Ok(true)
 }
 
-/// Every variable `export_session_env` can publish.
+/// All that `export_session_env` can publish.
 fn exported_names() -> Vec<&'static str> {
     let every = SessionEnv {
         x11: Some(X11Env::default()),
@@ -888,8 +844,8 @@ fn exported_names() -> Vec<&'static str> {
     every.pairs().into_iter().map(|(k, _)| k).collect()
 }
 
-/// [`exported_names`] less `QT_QPA_PLATFORMTHEME` and `QT_FONT_DPI` while `env` keeps the
-/// session's own value, which the user manager may hold from elsewhere.
+/// Without the Qt variables while `env` keeps the session's own value, which the user manager may
+/// hold from elsewhere.
 fn owned_names(env: &SessionEnv) -> Vec<&'static str> {
     let qt = env.qt_published().is_some();
     exported_names()
@@ -899,7 +855,7 @@ fn owned_names(env: &SessionEnv) -> Vec<&'static str> {
         .collect()
 }
 
-/// The locale variables `get` has, when `LANG` is among them.
+/// Empty without `LANG`.
 fn session_locale(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, String)> {
     let set: Vec<(&'static str, String)> = reprisefs::region::VARS
         .iter()
@@ -911,17 +867,15 @@ fn session_locale(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, St
     }
 }
 
-/// Put the user's locale.conf ([`reprisefs::region::user_conf`]) into this process's
-/// environment, which every program it starts inherits. Runs first thing in `main`, before any
-/// other thread exists. Returns the file's assignments, for the log.
+/// Puts the user's locale.conf into this process's environment, for every program it starts. Call
+/// it first in `main`, before any other thread exists. Returns the assignments, for the log.
 pub fn take_user_locale() -> Vec<(&'static str, Option<String>)> {
     let Ok(text) = std::fs::read_to_string(reprisefs::region::user_conf()) else {
         return Vec::new();
     };
     let env = reprisefs::region::session_env(&text);
     for (k, v) in &env {
-        // SAFETY: called before any other thread exists, so nothing reads the environment
-        // while it changes.
+        // SAFETY: no other thread exists yet, so nothing reads the environment meanwhile.
         unsafe {
             match v {
                 Some(v) => std::env::set_var(k, v),
@@ -932,23 +886,20 @@ pub fn take_user_locale() -> Vec<(&'static str, Option<String>)> {
     env
 }
 
-/// Put `~/.local/bin` first on this process's `PATH`, which every program it starts inherits,
-/// when the folder exists and `PATH` lacks it: pipx and other per-user installs put programs
-/// there. Runs in `main` before any other thread exists, for the session only. Returns the new
-/// `PATH`, for the log.
+/// Puts `~/.local/bin` (pipx, per-user installs) first on `PATH`; None when nothing changed. Call
+/// it in `main` before any other thread exists.
 pub fn take_user_bin() -> Option<std::ffi::OsString> {
     let bin = std::path::Path::new(&std::env::var_os("HOME")?).join(".local/bin");
     let path = with_user_bin(std::env::var_os("PATH"), &bin, bin.is_dir())?;
-    // SAFETY: called before any other thread exists, so nothing reads the environment while it
-    // changes.
+    // SAFETY: no other thread exists yet, so nothing reads the environment meanwhile.
     unsafe { std::env::set_var("PATH", &path) };
     Some(path)
 }
 
-/// systemd's default `PATH`, which an unset or empty one stands for.
+/// systemd's default, for an unset or empty `PATH`.
 const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/bin";
 
-/// `path` with `bin` in front, when `bin` exists and is not on `path` yet.
+/// None when `bin` is missing or on `path` already.
 fn with_user_bin(
     path: Option<std::ffi::OsString>,
     bin: &std::path::Path,
@@ -964,8 +915,8 @@ fn with_user_bin(
     std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(dirs)).ok()
 }
 
-/// The published variables `get` has when its `WAYLAND_DISPLAY` or `DISPLAY` is another live
-/// display of the user's ([`display_live`]), less a display variable naming a gone one.
+/// The published variables `get` has when it names another live display of the user's, without a
+/// display variable that names a gone one.
 fn parent_session(
     get: impl Fn(&str) -> Option<String>,
     own: &str,
@@ -992,8 +943,7 @@ fn parent_session(
         .collect()
 }
 
-/// Whether the nested session `env` describes still has a live parent display, other than its own
-/// X display.
+/// The nested session's own X display does not count.
 pub(crate) fn parent_live(env: &SessionEnv) -> bool {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
     parent_live_in(env, runtime.as_deref(), &SystemDisplays)
@@ -1011,20 +961,18 @@ fn parent_live_in(env: &SessionEnv, runtime: Option<&std::path::Path>, d: &impl 
     })
 }
 
-/// Who listens on a display's Unix socket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Listener {
-    /// No socket there, or nothing accepts on it.
+    /// No socket, or nothing accepts on it.
     Gone,
     User,
     Root,
     Other,
 }
 
-/// What [`display_live`] reads of the system.
 trait Displays {
     fn listener(&self, path: &std::path::Path) -> Listener;
-    /// Whether one of the user's online X11 sessions records X display `:n` ([`x11_session_on`]).
+    /// One of the user's online X11 sessions records X display `:n`.
     fn x_session(&self, n: u32) -> bool;
 }
 
@@ -1033,7 +981,7 @@ struct SystemDisplays;
 impl Displays for SystemDisplays {
     fn listener(&self, path: &std::path::Path) -> Listener {
         use std::os::unix::fs::{FileTypeExt, MetadataExt};
-        // Not followed: /tmp/.X11-unix is world-writable, so a link there could name any socket.
+        // /tmp/.X11-unix is world-writable, so a link there could name any socket.
         let Ok(m) = std::fs::symlink_metadata(path) else {
             return Listener::Gone;
         };
@@ -1056,8 +1004,7 @@ impl Displays for SystemDisplays {
     }
 }
 
-/// Whether one of the `online` sessions (records from `record_of`) is an X11 session on `:n`. A
-/// display manager may record `DISPLAY` for a Wayland session too.
+/// A display manager may record `DISPLAY` for a Wayland session too, so the type counts.
 fn x11_session_on(n: u32, online: &[&str], record_of: impl Fn(&str) -> String) -> bool {
     online.iter().any(|id| {
         let record = record_of(id);
@@ -1067,15 +1014,15 @@ fn x11_session_on(n: u32, online: &[&str], record_of: impl Fn(&str) -> String) -
     })
 }
 
-/// The number of a local X display (`:N`, `unix:N`, either with `.screen`).
+/// `:N` or `unix:N`, either with `.screen`.
 fn local_x_display(value: &str) -> Option<u32> {
     let (host, rest) = value.rsplit_once(':')?;
     (host.is_empty() || host == "unix").then_some(())?;
     rest.split('.').next()?.parse().ok()
 }
 
-/// Whether `var`'s `value` names a live display other than `own`: the user's Wayland socket under
-/// `runtime`, or a local X server of the user's or of one of their sessions. A remote X counts.
+/// The user's Wayland socket under `runtime`, or a local X server of the user's or of one of their
+/// sessions, but not `own`. A remote X counts.
 fn display_live(
     var: &str,
     value: &str,
@@ -1109,8 +1056,8 @@ fn display_live(
     d.listener(&runtime.join(value)) == Listener::User
 }
 
-/// Whether `record` is of a session a login manager opened: "wayland" under a PAM service but
-/// "login", local unless reprise-login's. [`own_session`] and [`gives_way_to`] both read by it.
+/// "wayland" under a PAM service but "login", local unless reprise-login's. [`own_session`] and
+/// [`gives_way_to`] both go by it.
 fn login_manager_opened(record: &str) -> bool {
     use reprisebus::logind;
     let Some(service) = logind::service_of_session(record) else {
@@ -1121,9 +1068,8 @@ fn login_manager_opened(record: &str) -> bool {
         && (!logind::is_remote_session(record) || repriselogin::USER_SERVICES.contains(&service))
 }
 
-/// The logind session a display manager started for Reprise: the session of `cgroup` (a
-/// `/proc/<pid>/cgroup` listing) whose logind record, from `record_of`, belongs to `uid` and is
-/// [`login_manager_opened`].
+/// The session of `cgroup` (a `/proc/<pid>/cgroup` listing) when its logind record belongs to `uid`
+/// and is [`login_manager_opened`].
 fn own_session(cgroup: &str, uid: u32, record_of: impl Fn(&str) -> String) -> Option<String> {
     use reprisebus::logind;
     let id = logind::session_of_cgroup(cgroup)?;
@@ -1132,11 +1078,11 @@ fn own_session(cgroup: &str, uid: u32, record_of: impl Fn(&str) -> String) -> Op
     own.then(|| id.to_string())
 }
 
-/// Reprise's portal backend unit and the portal frontend that routes to it.
+/// The backend, then the frontend that routes to it.
 pub(crate) const PORTAL_UNITS: [&str; 2] = ["reprise-portal.service", "xdg-desktop-portal.service"];
 
-/// The command that stops the session target an ended Reprise session left to a nested run whose
-/// parent still runs, and the portal backend; the `frontend` too when it serves that session.
+/// Left by an ended Reprise session to a nested run whose parent still runs. `frontend`: it serves
+/// that session too.
 pub(crate) fn stop_left_units(frontend: bool) -> Vec<String> {
     let mut c: Vec<String> = ["systemctl", "--user", "--no-block", "stop"]
         .map(String::from)
@@ -1148,30 +1094,28 @@ pub(crate) fn stop_left_units(frontend: bool) -> Vec<String> {
     c
 }
 
-/// Who else uses the user manager while a session ends.
+/// The user manager's other users as a session ends.
 pub enum Beside {
     Nothing,
-    /// Another Reprise session of the user: it holds the variables and units or takes them back.
+    /// Holds the variables and units, or takes them back.
     Reprise,
-    /// Another desktop ([`other_desktop_runs`]) and no other Reprise session.
+    /// Another desktop, and no other Reprise session.
     Desktop(DesktopBeside),
 }
 
-/// What a session ending beside another desktop finds in the user manager.
 pub struct DesktopBeside {
-    /// The manager's variables now; None when it did not answer.
+    /// The user manager's variables now; None when it did not answer.
     manager: Option<Vec<(String, String)>>,
-    /// The values the session's start published over ([`REPLACED`]).
+    /// What the session's start published over ([`REPLACED`]).
     replaced: Option<Vec<(String, String)>>,
-    /// Whether the portal frontend runs with this session's `WAYLAND_DISPLAY`.
+    /// The portal frontend runs with this session's `WAYLAND_DISPLAY`.
     frontend_ours: bool,
 }
 
-/// The variables Xwayland's give-up takes out of the user manager ([`unpublish_x11`]).
+/// What [`unpublish_x11`] takes out.
 const X11_VARS: [&str; 2] = ["DISPLAY", "XAUTHORITY"];
 
-/// Whether variable `k` names this session, as opposed to one another desktop on the seat shares
-/// (`XDG_SESSION_TYPE`, `XDG_SEAT`, `XCURSOR_*`, `GTK_USE_PORTAL`, `QT_*`).
+/// As opposed to one another desktop on the seat shares (`XDG_SESSION_TYPE`, `XCURSOR_*`, `QT_*`).
 fn names_session(k: &str) -> bool {
     [
         "WAYLAND_DISPLAY",
@@ -1185,10 +1129,8 @@ fn names_session(k: &str) -> bool {
 }
 
 impl DesktopBeside {
-    /// Of `names`, those the manager still holds `env`'s published value of (all of them when it
-    /// did not answer, and the X11 ones no longer published), as the values to set back (the ones
-    /// replaced) and the names to unset. Without [`REPLACED`] only those that [`names_session`]
-    /// are unset, and only `REPRISE_*` when the manager did not answer either.
+    /// The assignments to set back and the names to unset. Without [`REPLACED`] only what
+    /// [`names_session`] is unset, and only `REPRISE_*` when the manager did not answer either.
     fn hand_back(&self, env: &SessionEnv, names: Vec<String>) -> (Vec<String>, Vec<String>) {
         let published = export_argv(env);
         let ours =
@@ -1220,13 +1162,12 @@ impl DesktopBeside {
     }
 }
 
-/// The user manager's values of the variables a session starting beside another desktop
-/// published over, read before it published; None when the start ran alone, the read failed, or
-/// the values were a Reprise session's.
+/// The user manager's values a session starting beside another desktop published over. None when it
+/// started alone, the read failed, or they were a Reprise session's.
 static REPLACED: Mutex<Option<Vec<(String, String)>>> = Mutex::new(None);
 
-/// Of `manager` (the user manager's variables), those a session can publish. None while they are
-/// a Reprise session's, crashed or still running: they are not the other desktop's to get back.
+/// None while the variables are a Reprise session's, crashed or running: they are not the other
+/// desktop's to get back.
 fn replaced(manager: &[(String, String)]) -> Option<Vec<(String, String)>> {
     if manager
         .iter()
@@ -1243,7 +1184,7 @@ fn replaced(manager: &[(String, String)]) -> Option<Vec<(String, String)>> {
     )
 }
 
-/// The user manager's variables; None when it does not answer, and in a test build.
+/// None when it does not answer, and in a test build.
 fn manager_environment() -> Option<Vec<(String, String)>> {
     if cfg!(test) {
         return None;
@@ -1348,7 +1289,7 @@ pub fn end_commands(env: &SessionEnv, end_processes: bool, beside: &Beside) -> V
     out
 }
 
-/// A process as /proc shows it, read by [`Proc::read`].
+/// As /proc shows it.
 #[derive(Clone, Debug)]
 pub(crate) struct Proc {
     pub pid: u32,
@@ -1360,20 +1301,20 @@ pub(crate) struct Proc {
     pub open: Vec<Open>,
 }
 
-/// One of a process's open files: the path its descriptor names, and for a display lock in the
-/// runtime directory the file's identity.
+/// The path a descriptor names, and for a display lock in the runtime directory the file's
+/// identity.
 #[derive(Clone, Debug)]
 pub(crate) struct Open {
     pub path: std::path::PathBuf,
     pub id: Option<FileId>,
 }
 
-/// A file's device and inode.
+/// Device and inode.
 pub(crate) type FileId = (u64, u64);
 
 impl Proc {
-    /// Process `pid`, which `pidfd` names, under `proc` (`/proc` outside tests), when it runs
-    /// `own`'s program and placement puts it on the host; None if it exited during the reads.
+    /// `proc` is `/proc` outside tests. None unless `pid` runs `own`'s program on the host, or when
+    /// it exited during the reads.
     pub(crate) fn read(
         proc: &std::path::Path,
         pid: u32,
@@ -1390,7 +1331,7 @@ impl Proc {
         let stat = read("stat")?;
         let placement = reprisebus::peer::placement(pidfd, i32::try_from(pid).ok()?, proc);
         matches!(placement, reprisebus::peer::Placement::Host { .. }).then_some(())?;
-        // Stat only a display lock's descriptor: a stat reaches the file system, which may hang.
+        // Only a display lock: a stat reaches the file system, which may hang.
         let lock = |path: &std::path::Path| {
             own.runtime.as_deref() == path.parent()
                 && (path.file_name().and_then(|n| n.to_str()))
@@ -1423,31 +1364,28 @@ impl Proc {
     }
 }
 
-/// When a compositor started: `/proc/<pid>/stat`'s start time in clock ticks since boot, then
-/// its pid, so two that started in the same tick still order one way.
+/// Clock ticks since boot, then the pid, so two that started in the same tick still order one way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Started {
     ticks: u64,
     pid: u32,
 }
 
-/// When process `pid` with the `/proc/<pid>/stat` listing `stat` started; None when it does not
-/// parse.
+/// None when the `/proc/<pid>/stat` listing does not parse.
 fn start_of(pid: u32, stat: &str) -> Option<Started> {
     let (_, rest) = stat.rsplit_once(')')?;
-    // Field 22 of the listing; the state, field 3, follows the `)`.
+    // Field 22; field 3, the state, follows the `)`.
     let ticks = rest.split_whitespace().nth(19)?.parse().ok()?;
     Some(Started { ticks, pid })
 }
 
-/// The parent pid in the `/proc/<pid>/stat` listing `stat`, field 4.
+/// Field 4 of a `/proc/<pid>/stat` listing.
 fn parent_in_stat(stat: &str) -> Option<u32> {
     let (_, rest) = stat.rsplit_once(')')?;
     rest.split_whitespace().nth(1)?.parse().ok()
 }
 
-/// Whether the `/proc/<pid>/stat` listing `stat` is of a process that exited and waits to be
-/// reaped: state Z or X.
+/// State Z or X: exited and waiting to be reaped.
 fn stat_exited(stat: &str) -> bool {
     let state = stat
         .rsplit_once(')')
@@ -1455,20 +1393,19 @@ fn stat_exited(stat: &str) -> bool {
     matches!(state, Some("Z" | "X"))
 }
 
-/// The compositor that asks about the user's other runs.
+/// The compositor that asks.
 #[derive(Clone, Debug)]
 pub(crate) struct Own {
     pub pid: u32,
     pub comm: String,
     pub uid: u32,
-    /// Its logind session, by its cgroup.
+    /// By its cgroup.
     pub session: Option<String>,
-    /// The logind session its launches name in their app scopes
-    /// ([`reprisefs::scope::session_pattern`]).
+    /// The session its launches name in their app scopes.
     pub launches: Option<String>,
     /// `XDG_RUNTIME_DIR`.
     pub runtime: Option<std::path::PathBuf>,
-    /// The `wayland-N.lock` files in `runtime`.
+    /// `runtime`'s `wayland-N.lock` files.
     pub locks: Vec<FileId>,
     pub started: Option<Started>,
 }
@@ -1493,19 +1430,18 @@ impl Own {
     }
 }
 
-/// Another compositor of the user, as [`run_of`] finds it.
+/// Another compositor of the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Run<'a> {
-    /// In logind session `id`; `started` is None when its listing does not parse.
+    /// `started` is None when its listing does not parse.
     Session {
         id: &'a str,
         started: Option<Started>,
     },
-    /// Outside every session scope ([`unscoped_reprise`]).
+    /// Outside every session scope.
     Unscoped(Started),
 }
 
-/// The identities of the `wayland-N.lock` files in `runtime`.
 fn display_locks(runtime: &std::path::Path) -> Vec<FileId> {
     use std::os::unix::fs::MetadataExt;
     let Ok(dir) = std::fs::read_dir(runtime) else {
@@ -1522,8 +1458,7 @@ fn display_locks(runtime: &std::path::Path) -> Vec<FileId> {
         .collect()
 }
 
-/// Whether `p`, outside every logind session scope, is another run of `own`'s program and user
-/// that serves one of `own.locks`.
+/// Outside every logind session scope, of `own`'s program and user, and serving one of `own.locks`.
 pub(crate) fn unscoped_reprise(p: &Proc, own: &Own) -> bool {
     use reprisefs::scope::launch_session_of_cgroup;
     let own_launch =
@@ -1540,21 +1475,19 @@ pub(crate) fn unscoped_reprise(p: &Proc, own: &Own) -> bool {
         && (p.open.iter()).any(|o| o.id.is_some_and(|id| own.locks.contains(&id)))
 }
 
-/// Whether `name` is `wayland-N`, as the compositor names its display.
 fn is_wayland_socket(name: &str) -> bool {
     name.strip_prefix("wayland-")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// What `p` is to `own`: a run in one of the `online` logind sessions of the user but `own`'s,
-/// or an [`unscoped_reprise`] one.
+/// Counts runs in the user's `online` logind sessions but `own`'s, and [`unscoped_reprise`] ones.
 fn run_of<'a>(p: &'a Proc, own: &Own, online: &[&str]) -> Option<Run<'a>> {
     let Some(id) = reprisebus::logind::session_of_cgroup(&p.cgroup) else {
         return unscoped_reprise(p, own)
             .then(|| start_of(p.pid, &p.stat).map(Run::Unscoped))
             .flatten();
     };
-    // A compositor that exited but isn't reaped yet runs no session.
+    // One that exited but isn't reaped yet runs no session.
     let counts = p.pid != own.pid
         && p.comm == own.comm
         && !stat_exited(&p.stat)
@@ -1566,7 +1499,6 @@ fn run_of<'a>(p: &'a Proc, own: &Own, online: &[&str]) -> Option<Run<'a>> {
     })
 }
 
-/// Whether one of `procs` is a run of the user's but `own` ([`run_of`]) that `counts`.
 fn runs_elsewhere(
     own: &Own,
     online: &[&str],
@@ -1576,15 +1508,14 @@ fn runs_elsewhere(
     (procs.iter()).any(|p| run_of(p, own, online).is_some_and(|r| counts(&r)))
 }
 
-/// Whether Reprise runs in another of the user's logind sessions, or outside every session
-/// ([`unscoped_reprise`]): its user manager, portals and app scopes are then shared with it.
+/// Also one outside every session. The user manager, portals and app scopes are then shared with
+/// it.
 pub fn another_session_runs_reprise() -> bool {
     reprise_runs_in_another(&Own::read(), |_| true)
 }
 
-/// Whether another desktop runs in one of the user's sessions but this one and `given_way`: it
-/// shares the user manager, and its units bind `graphical-session.target`, which a stop by name
-/// would take down. `session_id` names this one where its cgroup names none.
+/// Another desktop shares the user manager, and its units bind `graphical-session.target`, which a
+/// stop by name would take down. `session_id` names this session where its cgroup names none.
 pub(crate) fn other_desktop_runs(session_id: Option<&str>, given_way: Option<&str>) -> bool {
     use reprisebus::logind;
     let record = logind::own_user_record();
@@ -1598,8 +1529,8 @@ pub(crate) fn other_desktop_runs(session_id: Option<&str>, given_way: Option<&st
     )
 }
 
-/// The logind session of `cgroup` (a `/proc/<pid>/cgroup` listing), else `session_id` when its
-/// record from `record_of` is Reprise's: one inherited from another desktop would hide that one.
+/// `session_id` counts only when its record is Reprise's: one inherited from another desktop would
+/// hide that one.
 fn own_session_id<'a>(
     cgroup: &'a str,
     session_id: Option<&'a str>,
@@ -1610,8 +1541,8 @@ fn own_session_id<'a>(
     reprisebus::logind::session_of_cgroup(cgroup).or(session_id.filter(reprise))
 }
 
-/// Whether one of the `online` sessions but `own` and `given_way` is Wayland or X11 by its record
-/// and not Reprise's, by its record or by `running_reprise` (asked once, for those sessions).
+/// Whether another of the `online` sessions is graphical and not Reprise's. `running_reprise` is
+/// asked once.
 fn other_desktop(
     own: Option<&str>,
     given_way: Option<&str>,
@@ -1624,7 +1555,7 @@ fn other_desktop(
         .filter(|&id| Some(id) != own && Some(id) != given_way)
         .filter(|id| {
             let record = record_of(id);
-            // A crashed Reprise session stays online a while after its compositor is gone.
+            // A crashed one stays online a while after its compositor is gone.
             logind::desktop_of_session(&record) != Some("reprise")
                 && matches!(logind::type_of_session(&record), Some("wayland" | "x11"))
         })
@@ -1636,7 +1567,7 @@ fn other_desktop(
     graphical.into_iter().any(|id| !reprise.contains(id))
 }
 
-/// Which of `sessions` a Reprise compositor runs in, from one walk of /proc.
+/// One walk of /proc.
 fn running_reprise(sessions: &[&str]) -> HashSet<String> {
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
     let own_comm = read("/proc/self/comm");
@@ -1659,8 +1590,6 @@ fn running_reprise(sessions: &[&str]) -> HashSet<String> {
         .collect()
 }
 
-/// Whether Reprise runs in another of the user's sessions, or outside every session, that
-/// this one gives way `to`.
 pub(crate) fn session_runs_reprise_given_way_to(to: GivesWay) -> bool {
     let own = Own::read();
     let record = reprisebus::logind::own_user_record();
@@ -1673,9 +1602,8 @@ pub(crate) fn session_runs_reprise_given_way_to(to: GivesWay) -> bool {
     )
 }
 
-/// [`session_runs_reprise_given_way_to`] over the user's `online` sessions, with `procs` walking
-/// /proc. Only a session's run can count for a login manager's, so with no `online` session but
-/// `own`'s nothing is walked.
+/// Only a session's run can count for a login manager's, so with no `online` session but `own`'s
+/// /proc is not walked.
 fn runs_given_way_to(
     to: GivesWay,
     own: &Own,
@@ -1692,8 +1620,7 @@ fn runs_given_way_to(
     })
 }
 
-/// Whether this compositor, started at `own`, gives way `to` the compositor `run`; `record_of`
-/// reads a session's logind record. Only a session's record can say a login manager opened it.
+/// Only a session's record can say a login manager opened it.
 fn gives_way_to(
     to: GivesWay,
     run: &Run,
@@ -1712,8 +1639,7 @@ fn gives_way_to(
     }
 }
 
-/// Whether a compositor that started at `other` started before `own`; an unknown start, of
-/// either, counts as before.
+/// An unknown start, of either, counts as before.
 fn started_before(other: Option<Started>, own: Option<Started>) -> bool {
     match (other, own) {
         (Some(other), Some(own)) => other < own,
@@ -1721,8 +1647,7 @@ fn started_before(other: Option<Started>, own: Option<Started>) -> bool {
     }
 }
 
-/// Whether Reprise runs in another of the user's online sessions, or outside every session, that
-/// `counts`; `own` is the compositor asking.
+/// Also outside every session; `own` is the compositor asking.
 fn reprise_runs_in_another(own: &Own, counts: impl Fn(&Run) -> bool) -> bool {
     let record = reprisebus::logind::own_user_record();
     let procs = procs_like(std::path::Path::new("/proc"), own);
@@ -1734,7 +1659,7 @@ fn reprise_runs_in_another(own: &Own, counts: impl Fn(&Run) -> bool) -> bool {
     )
 }
 
-/// The processes under `proc` but `own` that run `own`'s program, by their `comm`.
+/// By their `comm`, without `own`.
 fn procs_like(proc: &std::path::Path, own: &Own) -> Vec<Proc> {
     let Ok(dir) = std::fs::read_dir(proc) else {
         return Vec::new();
@@ -1752,13 +1677,12 @@ fn procs_like(proc: &std::path::Path, own: &Own) -> Vec<Proc> {
         .collect()
 }
 
-/// Whether process `pid` exited and waits to be reaped: its `/proc/<pid>/stat` state is Z or X.
+/// Exited and waiting to be reaped.
 fn exited(pid: u32) -> bool {
     stat_exited(&std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default())
 }
 
-/// Run `end_commands` as the compositor exits, then [`end_leftovers`] where they leave the
-/// session's own processes running. The caller finishes the returned [`Leftovers`].
+/// As the compositor exits. The caller finishes the returned [`Leftovers`].
 pub fn end_session_env(env: &SessionEnv, end_processes: bool) -> Option<Leftovers> {
     {
         let _held = lock(&REPUBLISHING);
@@ -1768,8 +1692,7 @@ pub fn end_session_env(env: &SessionEnv, end_processes: bool) -> Option<Leftover
     end_leftovers(leftovers_session(env, end_processes)?)
 }
 
-/// Who else uses the user manager as the session `env` ends. Another desktop is asked about
-/// only when the variables and units are this session's to end.
+/// Another desktop matters only when the variables and units are this session's to end.
 fn beside_at_end(env: &SessionEnv) -> Beside {
     if another_session_runs_reprise() {
         return Beside::Reprise;
@@ -1777,8 +1700,8 @@ fn beside_at_end(env: &SessionEnv) -> Beside {
     if env.parent_owns() || !other_desktop_runs(env.session_id.as_deref(), None) {
         return Beside::Nothing;
     }
-    // A wedged user manager must not hold the compositor's exit: past the wait, the variables
-    // count as unread and the frontend as another's.
+    // A wedged user manager must not hold the exit: past the wait the variables count as unread and
+    // the frontend as another's.
     const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
     let display = env.wayland_display.clone();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -1800,20 +1723,18 @@ fn beside_at_end(env: &SessionEnv) -> Beside {
     })
 }
 
-/// The logind session whose leftover processes the end signals: a display manager's other than
-/// reprise-login, with `end_processes`. A nested run leaves its session's processes alone.
+/// Only a display manager's session other than reprise-login's, with `end_processes` and not
+/// nested.
 fn leftovers_session(env: &SessionEnv, end_processes: bool) -> Option<&str> {
     (end_processes && !env.reprise_login && env.parent.is_empty()).then_some(())?;
     env.logind_session.as_deref()
 }
 
-/// How long a leftover has to exit after SIGTERM before it gets SIGKILL.
+/// From SIGTERM to SIGKILL.
 const LEFTOVER_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// SIGTERM every process in session `id`'s scope, its sub-cgroups included, but this one and its
-/// ancestors. The display manager's helper is an ancestor: it sees the compositor exit and ends
-/// the session itself, where terminating the session would kill it first. None when this process
-/// is not in that scope.
+/// Without this process's ancestors: the display manager's helper is one, sees the compositor exit
+/// and ends the session itself, where terminating the session would kill it first.
 fn end_leftovers(id: &str) -> Option<Leftovers> {
     let cgroup = reprisebus::logind::own_cgroup();
     if reprisebus::logind::session_of_cgroup(&cgroup) != Some(id) {
@@ -1830,8 +1751,7 @@ fn end_leftovers(id: &str) -> Option<Leftovers> {
     Some(Leftovers::term(pids, scope, LEFTOVER_GRACE))
 }
 
-/// The `session-<id>.scope` cgroup that cgroup `path` is or lies below, as
-/// [`reprisebus::logind::session_of_cgroup`] finds it.
+/// The `session-<id>.scope` cgroup that `path` is or lies below.
 fn session_scope(path: &str) -> Option<&str> {
     let mut end = 0;
     for c in path.split('/') {
@@ -1844,7 +1764,7 @@ fn session_scope(path: &str) -> Option<&str> {
     None
 }
 
-/// The pids in the `cgroup.procs` of cgroup directory `dir` and of every cgroup below it.
+/// Of `dir` and every cgroup below it.
 pub(crate) fn cgroup_tree_procs(dir: &std::path::Path) -> Vec<u32> {
     let procs = std::fs::read_to_string(dir.join("cgroup.procs")).unwrap_or_default();
     let mut pids: Vec<u32> = procs.lines().filter_map(|l| l.parse().ok()).collect();
@@ -1856,21 +1776,20 @@ pub(crate) fn cgroup_tree_procs(dir: &std::path::Path) -> Vec<u32> {
     pids
 }
 
-/// Whether cgroup `path` is `scope` or lies below it.
 fn within_cgroup(path: &str, scope: &str) -> bool {
     path.strip_prefix(scope)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// The leftovers sent SIGTERM, held by pidfd so a later SIGKILL cannot reach a reused pid.
+/// Sent SIGTERM; held by pidfd so a later SIGKILL cannot reach a reused pid.
 pub struct Leftovers {
     fds: Vec<std::os::fd::OwnedFd>,
     deadline: std::time::Instant,
 }
 
 impl Leftovers {
-    /// SIGTERM each of `pids` whose cgroup is `scope` or below it. The pidfd is opened before `/proc` is read
-    /// and the signal goes through it, so a pid reused in between fails the signal.
+    /// Only pids in `scope`. The pidfd is opened before `/proc` is read and the signal goes through
+    /// it, so a pid reused in between fails the signal.
     fn term(pids: Vec<u32>, scope: &str, grace: std::time::Duration) -> Self {
         let fds = (pids.into_iter())
             .filter_map(|pid| {
@@ -1888,7 +1807,7 @@ impl Leftovers {
         }
     }
 
-    /// Wait until each leftover exited or the grace passed, then SIGKILL the rest without waiting.
+    /// Waits for the grace at most, then sends SIGKILL to the rest.
     pub fn finish(mut self) {
         loop {
             self.fds.retain(|fd| !crate::hang::exited(fd));
@@ -1909,8 +1828,7 @@ impl Leftovers {
     }
 }
 
-/// The pids of `scope` above 1, other than `me` and its ancestors through `parent_of`. A process
-/// outside the pid namespace reads as 0.
+/// Without `me` and its ancestors. A process outside the pid namespace reads as 0.
 fn leftovers(
     scope: impl IntoIterator<Item = u32>,
     me: u32,
@@ -1928,18 +1846,14 @@ fn leftovers(
         .collect()
 }
 
-/// Process `pid`'s parent, from `/proc/<pid>/stat`.
 fn parent_of(pid: u32) -> Option<u32> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let (_, rest) = stat.rsplit_once(')')?;
     rest.split_whitespace().nth(1)?.parse().ok()
 }
 
-/// The command that stops the app scopes a previous session left behind when it crashed, before
-/// this one starts any. None when nested (the scopes are the parent's), with `end_processes` off
-/// (they were left on purpose), while another session may run (see [`Others::may_run`]) or
-/// this session defers to another (the user manager's scopes are that session's), or
-/// `after_crash`: the programs that outlived the crash keep running.
+/// Run it before this session starts any scope. None when the scopes are another session's, were
+/// left on purpose (`end_processes` off), or `after_crash`, whose programs keep running.
 pub fn stale_scopes_command(
     env: &SessionEnv,
     end_processes: bool,
@@ -1960,7 +1874,7 @@ pub fn stale_scopes_command(
     })
 }
 
-/// Run `stale_scopes_command`, waited on so its pattern matches only scopes that existed before.
+/// Waited on, so the pattern matches only scopes that existed before.
 pub fn stop_stale_scopes(env: &SessionEnv, end_processes: bool, others: Others, after_crash: bool) {
     run_waited(Vec::from_iter(stale_scopes_command(
         env,
@@ -1970,8 +1884,8 @@ pub fn stop_stale_scopes(env: &SessionEnv, end_processes: bool, others: Others, 
     )));
 }
 
-/// Whether another compositor holds `org.reprise.Tray` on the session bus, None without a bus or
-/// an answer. Asked before this one's tray thread requests the name.
+/// By the owner of `org.reprise.Tray`, so ask before this compositor's tray requests it. None
+/// without a bus or an answer.
 pub fn another_session_on_bus() -> Option<bool> {
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
     let owned = async || -> zbus::Result<bool> {
@@ -1990,32 +1904,26 @@ pub fn another_session_on_bus() -> Option<bool> {
         .ok()
 }
 
-/// What a starting compositor found of the user's other Reprise sessions.
+/// The user's other Reprise sessions, as a start found them.
 #[derive(Clone, Copy, Debug)]
 pub struct Others {
-    /// [`another_session_on_bus`].
     pub on_bus: Option<bool>,
-    /// [`another_session_runs_reprise`].
     pub elsewhere: bool,
 }
 
 impl Others {
-    /// Whether another Reprise session of this user may run, sharing its user manager and
-    /// runtime directory: unless both the bus and logind's sessions say none runs.
+    /// Unless both the bus and logind's sessions say none runs.
     pub fn may_run(self) -> bool {
         self.on_bus != Some(false) || self.elsewhere
     }
 }
 
-/// Whether a compositor starting a session drops the undo history the runtime directory still
-/// holds: not after a crash, while it `defers` to another session, or while another session
-/// may share the directory.
+/// Of the runtime directory, which another session may share.
 pub fn drops_undo_history(after_crash: bool, defers: bool, others: Others) -> bool {
     !after_crash && !defers && !others.may_run()
 }
 
-/// Run `cmds` in order, giving all of them `WAIT` together. Best effort: failures are logged,
-/// never waited on past the deadline.
+/// In order, all of them within `WAIT` together. Failures are only logged.
 fn run_waited(cmds: Vec<Vec<String>>) {
     const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
     let deadline = std::time::Instant::now() + WAIT;
@@ -2052,23 +1960,21 @@ fn run_waited(cmds: Vec<Vec<String>>) {
     }
 }
 
-/// A start: the xdg-activation token of the user's act, whether the last input was a key, the
-/// user's turn count then (`activation::Turns`), which its first window's launch keeps
-/// ([`crate::mapfocus::Launch::turns`]), and the connector of the screen it was made on.
+/// The user's act behind a start. `turns` is their turn count then (`activation::Turns`), which the
+/// program's first window keeps; `output` is the connector of the screen it was made on.
 #[derive(Clone, Debug)]
 pub struct Launch {
     pub token: Option<String>,
     pub by_key: bool,
     pub turns: u64,
     pub output: Option<String>,
-    /// The name of the program, for a start by the user that says so when it ends with an error
-    /// right away (`startfail`).
+    /// The program's name, for a start that tells the user when it ends with an error right away
+    /// (`startfail`).
     pub tells: Option<String>,
 }
 
 impl Launch {
-    /// A start without a token at turn count `turns`: its first window takes the keyboard only
-    /// until the user turns.
+    /// No token: the first window takes the keyboard only until the user turns.
     pub fn bare(turns: u64) -> Launch {
         Launch {
             token: None,
@@ -2079,16 +1985,13 @@ impl Launch {
         }
     }
 
-    /// [`Launch::bare`] for a start no user act made, stamped as at login
-    /// ([`crate::activation::LOGIN_TURNS`]) whenever it runs.
+    /// For a start no user act made, whenever it runs.
     pub fn at_login() -> Launch {
         Launch::bare(crate::activation::LOGIN_TURNS)
     }
 }
 
-/// `cmd` as a `sh -c` process with the session's variables exported, handed `launch`'s token and
-/// by-key mark ([`reprisebus::instance::Handoff::apply`]).
-/// None when `env` refuses programs.
+/// `cmd` as a `sh -c` process. None when `env` refuses programs.
 pub fn command(
     cmd: &str,
     env: &SessionEnv,
@@ -2098,12 +2001,11 @@ pub fn command(
     command_argv(&log_name(None, &name), &"sh", &["-c", cmd], env, launch)
 }
 
-/// Program names whose refusal is already in the journal.
+/// Names whose refusal is already in the journal.
 static REFUSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// `program` with `args` as a process of its own, no shell: a desktop entry's `Exec`
-/// (`reprisefs::apps::exec_argv`). [`command`] and every `spawn*` build their command here, so
-/// this is where [`SessionEnv::refuses_programs`] stops one: None, logged once per `name`.
+/// Every launch builds its command here, so this is where [`SessionEnv::refuses_programs`] stops
+/// one: None, logged once per `name`.
 fn command_argv<S: AsRef<std::ffi::OsStr>>(
     name: &str,
     program: &S,
@@ -2149,7 +2051,7 @@ pub fn spawn(cmd: &str, env: &SessionEnv, launch: Option<&Launch>) -> bool {
     spawn_in(cmd, None, env, launch)
 }
 
-/// `spawn` in an app scope, as [`spawn_argv_in`] does.
+/// In an app scope, as [`spawn_argv_in`].
 pub fn spawn_in(cmd: &str, app: Option<&AppId>, env: &SessionEnv, launch: Option<&Launch>) -> bool {
     let name = log_name(
         app,
@@ -2168,7 +2070,7 @@ pub fn spawn_in(cmd: &str, app: Option<&AppId>, env: &SessionEnv, launch: Option
     }
 }
 
-/// `spawn` for an argument vector; an empty one is logged and skipped.
+/// An empty `argv` is logged and skipped.
 pub fn spawn_argv<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     argv: &[S],
     env: &SessionEnv,
@@ -2177,9 +2079,8 @@ pub fn spawn_argv<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     spawn_argv_in(argv, None, None, env, launch);
 }
 
-/// `spawn_argv` in `dir` (else reprise's own; a `dir` that is no folder fails it) inside
-/// `app-reprise-<name>-*.scope`, which gives the portal its app id: `name` is `app`, else the
-/// program's name. False when the program did not start, which it logs.
+/// Runs in `app-reprise-<app, else program>-*.scope`, which gives the portal its app id. A `dir`
+/// that is no folder fails the start. False when it did not start, which is logged.
 pub fn spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     argv: &[S],
     app: Option<&AppId>,
@@ -2192,15 +2093,14 @@ pub fn spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     match try_spawn_argv_in(argv, name.as_ref(), dir, env, launch) {
         Ok(_) => true,
         Err(e) => {
-            // The arguments stay out of the log: they may hold text the user typed.
+            // Not the arguments: they may hold text the user typed.
             log::error!("spawn {}: {e}", program.unwrap_or_default());
             false
         }
     }
 }
 
-/// [`spawn_argv_in`] that hands back the pid, None for a refused launch, or why the program did
-/// not start (the exec's own error, such as a missing interpreter). Waits for the exec, so a
+/// Returns the pid, None for a refused launch, or the exec's own error. Waits for the exec, so a
 /// program on a hung mount blocks the caller. Without an `app` it starts unscoped.
 pub fn try_spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     argv: &[S],
@@ -2221,9 +2121,8 @@ pub fn try_spawn_argv_in<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     start(c, &what, Some(&name), launch).map(Some)
 }
 
-/// [`try_spawn_argv_in`] in `app`'s scope (unscoped without one) without `systemd-run` in front,
-/// whose error would hide the exec's: the child waits before its exec until it is in the scope
-/// ([`reprisefs::scope::hold`]), so this also waits on the session bus. For off the loop.
+/// Without `systemd-run` in front, whose error would hide the exec's: the child waits until it is
+/// in the scope ([`reprisefs::scope::hold`]). Waits on the session bus, so for off the loop.
 pub fn try_spawn_held<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     argv: &[S],
     app: Option<&AppId>,
@@ -2245,11 +2144,9 @@ pub fn try_spawn_held<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(
     start_forked(c, &what, Some(&name), launch).map(Some)
 }
 
-/// `argv` unscoped with the session's environment, its stdin and stdout piped to the caller and
-/// its stderr to the journal, for a dialog child the caller feeds, reads and waits on itself
-/// (`Child::wait`) rather than [`reap_children`]. Its first window takes the keyboard as a
-/// launch's does, until the user turns from turn count `turns`. Forks, so for off the loop. None
-/// when this session starts no programs.
+/// For a dialog child the caller feeds, reads and waits on itself, not [`reap_children`]. Forks, so
+/// for off the loop. Its first window takes the keyboard until the user turns from turn count
+/// `turns`. None when this session starts no programs.
 pub fn spawn_piped<S: AsRef<std::ffi::OsStr>>(
     argv: &[S],
     env: &SessionEnv,
@@ -2272,9 +2169,8 @@ pub fn spawn_piped<S: AsRef<std::ffi::OsStr>>(
     Ok(Some(child))
 }
 
-/// `argv` unscoped with the session's environment and its stderr piped back, for a helper the
-/// caller waits on itself (`Child::wait`) rather than [`reap_children`], `inherit` left open in
-/// it under the same number. None when this session starts no programs.
+/// For a helper the caller waits on itself, not [`reap_children`]; its stderr is piped back and
+/// `inherit` stays open in it under the same number. None when this session starts no programs.
 pub fn spawn_waited<S: AsRef<std::ffi::OsStr>>(
     argv: &[S],
     env: &SessionEnv,
@@ -2287,8 +2183,8 @@ pub fn spawn_waited<S: AsRef<std::ffi::OsStr>>(
     };
     detach(&mut c);
     if let Some(fd) = inherit.map(|f| std::os::fd::AsRawFd::as_raw_fd(&f)) {
-        // SAFETY: runs between fork and exec; fcntl is async-signal-safe and clears close-on-exec
-        // on the child's copy of `fd` only.
+        // SAFETY: between fork and exec; fcntl is async-signal-safe and changes only the child's
+        // copy of `fd`.
         unsafe {
             c.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
                 0 => Ok(()),
@@ -2306,13 +2202,12 @@ fn first<S>(argv: &[S]) -> std::io::Result<&S> {
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "empty command line"))
 }
 
-/// The app scope of a program started with no desktop entry: its own name, as [`spawn_argv_in`]
-/// names it.
+/// For a program started with no desktop entry: its own name, as [`spawn_argv_in`] uses.
 pub fn program_app(program: &std::ffi::OsStr) -> Option<AppId> {
     AppId::new(&log_name(None, &program.to_string_lossy()))
 }
 
-/// The journal identifier of a spawned program: its app id, else its file name.
+/// The journal identifier: the app id, else the program's file name.
 fn log_name(app: Option<&AppId>, program: &str) -> String {
     match app {
         Some(app) => app.to_string(),
@@ -2320,10 +2215,8 @@ fn log_name(app: Option<&AppId>, program: &str) -> String {
     }
 }
 
-/// The app scope of shell command `cmd`: the app of the entry in `apps` named like the program it
-/// runs or whose `Exec` runs that program, else the program's own name (systemd's
-/// `basename(argv[0])` fallback). `gtk-launch <id>` takes the entry it names. None when it starts
-/// through another launcher such as `sh` or `env`.
+/// The entry named like the program `cmd` runs, or whose `Exec` runs it, else the program's own
+/// name, as systemd falls back to. None through another launcher (`sh`, `env`).
 pub fn command_app(cmd: &str, apps: &[reprisefs::apps::AppEntry]) -> Option<AppId> {
     if let Some(id) = gtk_launch_id(cmd) {
         return apps.iter().find(|e| e.id == id).map(|e| e.id.app_id());
@@ -2343,9 +2236,8 @@ pub fn command_app(cmd: &str, apps: &[reprisefs::apps::AppEntry]) -> Option<AppI
     Some(entry.map_or(named, |e| e.id.app_id()))
 }
 
-/// The path a Run line names when the whole line is one path: absolute or under `~`, in quotes as
-/// Browse... writes it, or one backslash-escaped word as completion writes it. None for a line the
-/// shell would read as more than a path.
+/// The path when the whole Run line is one: absolute or under `~`, in quotes as Browse... writes
+/// it, or one backslash-escaped word as completion does.
 pub fn command_folder(cmd: &str, home: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
     use std::path::PathBuf;
     let cmd = cmd.trim();
@@ -2363,9 +2255,8 @@ pub fn command_folder(cmd: &str, home: Option<&std::path::Path>) -> Option<std::
     path.is_absolute().then_some(path)
 }
 
-/// The path that is there under the whole of Run line `cmd`, whose spaces and signs `sh` would
-/// read as more. None when its first word is a program's path: the line is then a command. Stats:
-/// call it off the loop.
+/// The path that is there under the whole of `cmd`, though `sh` would read its spaces and signs as
+/// more. None when its first word is a program's path. Stats: call it off the loop.
 pub fn spaced_path(cmd: &str, home: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
     use reprisefs::apps::typed_path;
     let path = typed_path(cmd, home)?;
@@ -2374,7 +2265,7 @@ pub fn spaced_path(cmd: &str, home: Option<&std::path::Path>) -> Option<std::pat
     (!runs && path.exists()).then_some(path)
 }
 
-/// The program a Run line's first word starts: a path or a name looked up on `PATH`.
+/// What a Run line's first word starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunProgram {
     Path(std::path::PathBuf),
@@ -2382,9 +2273,8 @@ pub enum RunProgram {
 }
 
 impl RunProgram {
-    /// Whether nothing is there to start: no file at the path, or no executable file of the name
-    /// in any folder of `path` (the `PATH` the shell gets; None says nothing is missing). Stats:
-    /// call it off the loop.
+    /// Nothing there to start. `path` is the `PATH` the shell gets; None says nothing is missing.
+    /// Stats: call it off the loop.
     pub fn missing(&self, path: Option<&std::ffi::OsStr>) -> bool {
         use std::os::unix::fs::PermissionsExt;
         match self {
@@ -2401,7 +2291,7 @@ impl RunProgram {
     }
 }
 
-/// Words `sh` runs itself, or reads as part of its grammar, rather than looking up on `PATH`.
+/// Builtins and grammar, which `sh` does not look up on `PATH`.
 const SHELL_WORDS: [&str; 51] = [
     "!", ".", ":", "[", "alias", "bg", "break", "builtin", "case", "cd", "command", "continue",
     "declare", "do", "done", "echo", "elif", "else", "esac", "eval", "exec", "exit", "export",
@@ -2410,10 +2300,8 @@ const SHELL_WORDS: [&str; 51] = [
     "trap", "true", "type", "ulimit", "umask", "unset", "while",
 ];
 
-/// The program a plain Run line starts, with its first word as typed: an absolute path, one
-/// under `~/`, or a bare name. None for a line `sh` reads as more than a program and its
-/// arguments (quotes, variables, globs, operators, an assignment, a builtin, a relative path),
-/// which runs as it is.
+/// With the first word as typed: an absolute path, one under `~/`, or a bare name. None for a line
+/// `sh` reads as more than a program and its arguments, which runs as it is.
 pub fn command_program(cmd: &str, home: Option<&std::path::Path>) -> Option<(String, RunProgram)> {
     if cmd.contains(|c: char| c == '\n' || "'\"\\$`;&|<>(){}*?[]#".contains(c)) {
         return None;
@@ -2434,9 +2322,8 @@ pub fn command_program(cmd: &str, home: Option<&std::path::Path>) -> Option<(Str
     Some((word.to_string(), program))
 }
 
-/// The program's path, as typed and in full, and its arguments when Run line `cmd` starts with a
-/// path in quotes, absolute or under `~/`, and goes on past it. None when `sh` would expand
-/// something inside the quotes.
+/// The path as typed and in full, and the arguments, when `cmd` starts with a path in quotes and
+/// goes on past it. None when `sh` would expand something inside the quotes.
 pub fn quoted_program<'a>(
     cmd: &'a str,
     home: Option<&std::path::Path>,
@@ -2452,8 +2339,8 @@ pub fn quoted_program<'a>(
     Some((reprisefs::apps::typed_path(word, home)?, word, args))
 }
 
-/// The Reprise programs Run starts for the names typed from habit, matched without case and
-/// with a trailing `.exe` dropped; None is the configured terminal.
+/// Names typed from habit, matched without case and a trailing `.exe`; None is the configured
+/// terminal.
 const HABITS: [(&str, Option<&str>); 9] = [
     ("calc", Some("reprise-calc")),
     ("charmap", Some("reprise-charmap")),
@@ -2466,8 +2353,7 @@ const HABITS: [(&str, Option<&str>); 9] = [
     ("taskmgr", Some("reprise-taskmgr")),
 ];
 
-/// Run line `cmd` with its first word, `word`, swapped for the program [`HABITS`] has for it;
-/// None when the word has none.
+/// `cmd` with its first word, `word`, swapped for its [`HABITS`] program.
 pub fn habit_line(cmd: &str, word: &str, terminal: &str) -> Option<String> {
     let lower = word.to_ascii_lowercase();
     let name = lower.strip_suffix(".exe").unwrap_or(&lower);
@@ -2476,7 +2362,7 @@ pub fn habit_line(cmd: &str, word: &str, terminal: &str) -> Option<String> {
     Some(format!("{}{rest}", program.unwrap_or(terminal)))
 }
 
-/// The desktop file `gtk-launch [options] <id> [uris]` starts, by gtk-launch's own rule.
+/// `gtk-launch [options] <id> [uris]`, by its own rule.
 fn gtk_launch_id(cmd: &str) -> Option<reprisefs::apps::DesktopId> {
     let argv = reprisefs::apps::exec_argv(cmd);
     let (program, args) = argv.split_first()?;
@@ -2487,8 +2373,8 @@ fn gtk_launch_id(cmd: &str) -> Option<reprisefs::apps::DesktopId> {
     reprisefs::apps::DesktopId::named(id)
 }
 
-/// Start `c` detached without a fork, recording `launch`, if any, for `mapfocus`. A `name` gives
-/// its output a journal stream of its own, else it writes to the compositor's.
+/// Starts `c` detached without a fork. A `name` gives its output a journal stream of its own, else
+/// it goes to the compositor's.
 fn start(
     mut c: std::process::Command,
     what: &str,
@@ -2521,20 +2407,19 @@ fn start(
     })
 }
 
-/// Runs `f` with this thread at nice 0, so a child it creates starts there: a nice is per thread
-/// and a child inherits its creator's.
+/// Nice is per thread, and a child inherits its creator's.
 fn at_nice_zero<T>(f: impl FnOnce() -> T) -> T {
-    // SAFETY: setpriority has no memory effects; raising a nice value needs no privilege.
+    // SAFETY: takes no pointers.
     if unsafe { libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 0) } != 0 {
         log::debug!("thread nice: {}", std::io::Error::last_os_error());
     }
     f()
 }
 
-/// Whether this thread runs below nice 0, as a session wrapper can leave the compositor (CachyOS's
-/// ananicy-cpp gives `bash` -4): the programs it starts then run at 0, the compositor at its own.
+/// A session wrapper can leave the compositor there (CachyOS's ananicy-cpp gives `bash` -4); the
+/// programs it starts then run at 0.
 fn nice_below_zero() -> bool {
-    // SAFETY: getpriority has no memory effects; errno is cleared first, as -1 is a valid nice.
+    // SAFETY: takes no pointers. errno is cleared first, as -1 is a valid nice.
     unsafe {
         *libc::__errno_location() = 0;
         let nice = libc::getpriority(libc::PRIO_PROCESS, 0);
@@ -2542,7 +2427,7 @@ fn nice_below_zero() -> bool {
     }
 }
 
-/// [`start`] for a `c` with a `pre_exec` of its own, which needs a fork.
+/// A `pre_exec` of `c`'s own needs a fork.
 fn start_forked(
     mut c: std::process::Command,
     what: &str,
@@ -2558,9 +2443,8 @@ fn start_forked(
     started(what, name, launch, || c.spawn().map(|child| child.id()))
 }
 
-/// Runs `spawn` without holding [`CHILDREN`] (it may wait on a dead mount), then lists its child
-/// and raises `SIGCHLD`, so the loop reaps a child that exited before it was listed. Its output
-/// goes under `name` in the journal.
+/// Calls `spawn` without holding [`CHILDREN`], as it may wait on a dead mount. Then raises
+/// `SIGCHLD`, so the loop reaps a child that exited before it was listed.
 fn started(
     what: &str,
     name: Option<&str>,
@@ -2590,20 +2474,18 @@ fn started(
     Ok(pid)
 }
 
-/// Raises `SIGCHLD` on this process, so the loop reaps every listed child that exited.
+/// The loop then reaps every listed child that exited.
 fn raise_sigchld() {
     #[cfg(test)]
     LISTED_AT_RAISE.with_borrow_mut(|r| r.push(lock(&CHILDREN).iter().map(|c| c.0).collect()));
-    // SAFETY: kill with this process's own pid and a valid signal number has no memory effects.
+    // SAFETY: takes no pointers and signals this process.
     unsafe {
         libc::kill(libc::getpid(), libc::SIGCHLD);
     }
 }
 
-/// Spawns `c`'s program, arguments, environment changes and working directory set up as
-/// [`detach`] does, with stdout and stderr on `out` or else the compositor's, and returns the
-/// pid or the exec's own error. posix_spawn instead of `Command::spawn`, which forks once a
-/// `pre_exec` is set: forking the compositor's address space holds the loop for milliseconds.
+/// As [`detach`], but by posix_spawn: `Command::spawn` forks once a `pre_exec` is set, and forking
+/// the compositor's address space holds the loop for milliseconds.
 fn spawn_detached(
     c: &std::process::Command,
     out: Option<std::os::fd::BorrowedFd>,
@@ -2651,8 +2533,8 @@ fn spawn_detached(
             .collect()
     };
     let (argv, envp) = (ptrs(&args), ptrs(&env));
-    // SAFETY: the actions and attributes are initialised before use and destroyed once; every
-    // pointer handed over points into a CString or array above that outlives the call.
+    // SAFETY: the actions and attributes are initialised before use and destroyed once; the
+    // pointers go into CStrings and arrays above that outlive the call.
     unsafe {
         let mut actions: libc::posix_spawn_file_actions_t = std::mem::zeroed();
         let mut attr: libc::posix_spawnattr_t = std::mem::zeroed();
@@ -2709,19 +2591,15 @@ fn spawn_detached(
     }
 }
 
-/// Make `c` a child of its own: new session with no controlling terminal, stdin on `/dev/null`,
-/// an empty signal mask (the `block_signals` mask survives exec), SIGINT at its default (an
-/// ignored one survives exec, as when started with `&`), the open-file limit the compositor
-/// started with and nice 0 when the compositor runs below it ([`nice_below_zero`]).
+/// Undoes what survives exec: the `block_signals` mask, an ignored SIGINT (a start with `&`), the
+/// raised open-file limit and a nice below 0. A session of its own, stdin on `/dev/null`.
 pub(crate) fn detach(c: &mut std::process::Command) {
     #[cfg(test)]
     refuse_user_manager(c);
     c.stdin(std::process::Stdio::null());
     let nofile = crate::fdlimit::original();
     let renice = nice_below_zero();
-    // SAFETY: the closure runs between fork and exec; sigemptyset,
-    // pthread_sigmask, signal, setrlimit, setpriority and setsid are async-signal-safe and
-    // nothing allocates.
+    // SAFETY: between fork and exec; every call here is async-signal-safe and nothing allocates.
     unsafe {
         c.pre_exec(move || {
             let mut set: libc::sigset_t = std::mem::zeroed();
@@ -2734,27 +2612,27 @@ pub(crate) fn detach(c: &mut std::process::Command) {
             if renice {
                 libc::setpriority(libc::PRIO_PROCESS, 0, 0);
             }
-            // Fails only for a process group leader.
+            // Fails only for a group leader.
             libc::setsid();
             Ok(())
         });
     }
 }
 
-/// Whether `pid` is a child spawned here that [`reap_children`] has not reaped yet.
+/// Spawned here and not reaped yet.
 pub fn running(pid: u32) -> bool {
     lock(&CHILDREN)
         .iter()
         .any(|&(p, _)| p == pid as libc::pid_t)
 }
 
-/// Leave `pid`, a child spawned outside this module and not yet waited for, to `reap_children`.
+/// Leaves a child spawned elsewhere, and not waited for, to [`reap_children`].
 pub fn adopt(pid: libc::pid_t, what: &str) {
     lock(&CHILDREN).push((pid, what.to_string()));
 }
 
-/// Leave the children the crashed image of this process started, still ours after the restart's
-/// exec, to `reap_children`, and reap the ones already gone: their `SIGCHLD` went before the exec.
+/// The children of the crashed image are still ours after the restart's exec. Reaps the ones
+/// already gone, whose `SIGCHLD` came before it.
 /// A fingerprint conversation is interrupted, since it holds the reader against the new lock's.
 pub fn adopt_orphans() {
     let path = format!("/proc/self/task/{}/children", std::process::id());
@@ -2777,8 +2655,8 @@ fn interrupt_finger(pid: libc::pid_t) {
 }
 
 impl crate::compositor::State {
-    /// Reap the ended children and tell what waits on them. Every reap on the session's loop comes
-    /// here, so no helper's end is missed; the greeter's loop starts no helpers and reaps directly.
+    /// Every reap on the session's loop comes here, so no helper's end is missed; the greeter's
+    /// loop starts none and reaps directly.
     pub fn children_ended(&mut self) {
         let ended = reap_children();
         crate::autostart::helpers_ended(self, &ended);
@@ -2787,25 +2665,24 @@ impl crate::compositor::State {
     }
 }
 
-/// A child [`reap_children`] reaped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ended {
     pub pid: u32,
-    /// It exited with status 0, as a program that quit on its own does.
+    /// Exited with status 0.
     pub clean: bool,
-    /// The status it exited with; None when a signal ended it or how it ended is not known.
+    /// None when a signal ended it or the end is not known.
     pub code: Option<i32>,
 }
 
-/// Reap the children we spawned, when the SIGCHLD signalfd fires, and list the ones reaped. Only
-/// our own pids: Xwayland is reaped through a pidfd, so `waitpid(-1, ..)` would steal its status.
+/// Waits only on our own pids: `waitpid(-1, ..)` would steal the status of Xwayland, which is
+/// reaped through a pidfd.
 pub fn reap_children() -> Vec<Ended> {
     let mut ended = Vec::new();
     let mut children = lock(&CHILDREN);
     children.retain(|(pid, what)| {
         let mut status = 0;
         crate::startfail::before_reap(*pid);
-        // SAFETY: `status` is a valid out-param; `pid` is a child we spawned.
+        // SAFETY: `status` is a valid out-param.
         match unsafe { libc::waitpid(*pid, &mut status, libc::WNOHANG) } {
             0 => true,
             r if r > 0 => {
@@ -2826,7 +2703,7 @@ pub fn reap_children() -> Vec<Ended> {
                 ended.push(end);
                 false
             }
-            // ECHILD or similar: nothing left to wait for, and how it ended is not known.
+            // ECHILD or similar: nothing left to wait for.
             _ => {
                 ended.push(Ended {
                     pid: *pid as u32,
@@ -2840,7 +2717,6 @@ pub fn reap_children() -> Vec<Ended> {
     ended
 }
 
-/// How child `pid` ended, from its `waitpid` `status`.
 fn ended_with(pid: libc::pid_t, status: libc::c_int) -> Ended {
     let code = libc::WIFEXITED(status).then(|| libc::WEXITSTATUS(status));
     Ended {
@@ -2850,9 +2726,9 @@ fn ended_with(pid: libc::pid_t, status: libc::c_int) -> Ended {
     }
 }
 
-/// Whether a `TERM_SIGNALS` signal waits for the loop's signalfd, left pending for it.
+/// Leaves the signal pending for the loop's signalfd.
 pub fn end_signal_pending() -> bool {
-    // SAFETY: sigpending fills the zeroed set it is given; sigismember only reads it.
+    // SAFETY: sigpending fills the zeroed set; sigismember only reads it.
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigpending(&mut set) == 0
@@ -3021,15 +2897,14 @@ mod tests {
         );
         lock(&CHILDREN).retain(|c| c.0 != pid);
         let mut status = 0;
-        // SAFETY: `status` is a valid out-param; `pid` is this test's child, unless a reap in
-        // another test took it first.
+        // SAFETY: `status` is a valid out-param; a reap in another test may have taken `pid` first.
         unsafe { libc::waitpid(pid, &mut status, 0) };
     }
 
     #[test]
     fn a_pending_sigint_is_seen_and_left_pending() {
-        // SAFETY: SIGINT is blocked on this thread before it is raised there, then taken and
-        // unblocked; the sets are initialised before use.
+        // SAFETY: the sets are initialised before use, and SIGINT is blocked on this thread until
+        // it is taken.
         unsafe {
             let mut set: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut set);
@@ -3124,9 +2999,7 @@ mod tests {
         assert_eq!(app(""), None);
     }
 
-    /// A session of its own publishes its variables before it starts the
-    /// session target, stopping one a crashed session left and the AT-SPI
-    /// registries first; a nested run leaves the parent's target alone.
+    /// The stop is for a target a crashed session left.
     #[test]
     fn a_login_session_begins_by_publishing_then_restarting_the_session_target() {
         let cmds = begin_commands(&env(None), || false);
@@ -3261,8 +3134,7 @@ mod tests {
         );
     }
 
-    /// The session's locale reaches the user manager whole: what it sets is published, the
-    /// locale variables it lacks go out empty, so the manager's own `LC_TIME` does not linger.
+    /// So the manager's own `LC_TIME` does not linger.
     #[test]
     fn a_session_with_a_locale_publishes_it_and_empties_the_rest() {
         let de = SessionEnv {
@@ -3350,9 +3222,6 @@ mod tests {
         );
     }
 
-    /// A session of its own unsets every variable it can publish, set or
-    /// not, then stops the session target, the AT-SPI registries, the portal
-    /// backend, the frontend and its app scopes.
     #[test]
     fn a_login_session_ends_by_unsetting_and_stopping_the_target_portals_and_app_scopes() {
         let every = [
@@ -3403,7 +3272,6 @@ mod tests {
                 ]),
             ]
         );
-        // Whatever a session published is among them.
         for (k, _) in env(Some(":1")).pairs() {
             assert!(every.contains(&k), "{k} is unset at the end");
         }
@@ -3411,7 +3279,7 @@ mod tests {
 
     const SESSION_3: &str = "0::/user.slice/user-1000.slice/session-3.scope\n";
 
-    /// `session_record` answering `record` for session 3.
+    /// Answers `record` for session 3.
     fn session_3_record(record: &'static str) -> impl Fn(&str) -> String {
         move |id| {
             assert_eq!(id, "3", "the session of the compositor's cgroup");
@@ -3419,8 +3287,6 @@ mod tests {
         }
     }
 
-    /// A reprise-login session ends with its own processes after the
-    /// portals stop; a nested run leaves its session alone.
     #[test]
     fn only_a_reprise_login_session_is_terminated_at_the_end() {
         let login = session_3_record(
@@ -3474,9 +3340,8 @@ mod tests {
         );
     }
 
-    /// A shell profile exporting `XDG_SESSION_TYPE=wayland` leaves logind's record of a text
-    /// login typed "tty" under the "login" service, even once the compositor sets its type. An
-    /// ssh login, another user's session and a record without a service or user are not ours.
+    /// logind's record of a text login stays typed "tty" under the "login" service, even when a
+    /// shell profile exports `XDG_SESSION_TYPE=wayland`.
     #[test]
     fn a_session_no_display_manager_opened_for_this_user_keeps_its_processes_at_log_off() {
         for record in [
@@ -3498,8 +3363,7 @@ mod tests {
         }
     }
 
-    /// Another display manager's helper sits in the session's scope and must see the
-    /// compositor exit, so the end signals what is left there instead of terminating it.
+    /// The display manager's helper sits in the session's scope and must see the compositor exit.
     #[test]
     fn another_display_managers_session_ends_its_leftovers_and_is_not_terminated() {
         let sddm = SessionEnv {
@@ -3524,8 +3388,8 @@ mod tests {
 
     #[test]
     fn leftovers_are_the_scopes_processes_but_the_compositor_and_its_ancestors() {
-        // sddm 5 > sddm-helper 10 > reprise 20 > child 30; 40 was reparented to init. 0 is a
-        // process outside the pid namespace.
+        // sddm 5 > sddm-helper 10 > reprise 20 > child 30; 40 was reparented to init, and 0 is
+        // outside the pid namespace.
         let parent = |pid| match pid {
             10 => Some(5),
             20 => Some(10),
@@ -3555,7 +3419,7 @@ mod tests {
         c.spawn().unwrap()
     }
 
-    /// The signal that ended `child` within `within`; None while it runs.
+    /// The signal; None while `child` still runs after `within`.
     fn ended_by(child: &mut std::process::Child, within: std::time::Duration) -> Option<i32> {
         use std::os::unix::process::ExitStatusExt;
         let until = std::time::Instant::now() + within;
@@ -3642,8 +3506,6 @@ mod tests {
         assert_eq!(pids, [10, 20, 30, 31, 40]);
     }
 
-    /// `end_processes = false` leaves the login session and the app scopes
-    /// running; the portals still stop.
     #[test]
     fn without_end_processes_the_app_scopes_and_session_outlive_the_end() {
         let e = SessionEnv {
@@ -3668,8 +3530,6 @@ mod tests {
         assert_eq!(stale_scopes_command(&e, false, ALONE, false), None);
     }
 
-    /// Scopes a crashed session left are stopped before the next one starts
-    /// any; a nested run leaves its parent's alone.
     #[test]
     fn a_session_starts_by_stopping_app_scopes_left_by_the_last() {
         assert_eq!(
@@ -3694,8 +3554,6 @@ mod tests {
         );
     }
 
-    /// A Reprise started from a text login while another Reprise session of the user runs
-    /// leaves the user manager's variables and units to that session.
     #[test]
     fn a_text_login_beside_another_reprise_session_publishes_and_restarts_nothing() {
         let e = SessionEnv {
@@ -3786,7 +3644,7 @@ mod tests {
         assert!(!reaches("mysystemctl", &["--systemctl-like"]));
     }
 
-    /// Run in a child: the refusal it lists would fail every harness dropped after it.
+    /// Runs in a child: the listed refusal would fail every harness dropped after it.
     #[test]
     fn a_test_build_refuses_to_start_a_user_manager_command_and_lists_it() {
         if !crate::harness::in_child(
@@ -3818,8 +3676,6 @@ mod tests {
         assert_eq!(user_manager_calls(), expected);
     }
 
-    /// The user's other Reprise session keeps the variables, the session target, the portals
-    /// and its own app scopes.
     #[test]
     fn a_session_ending_beside_another_reprise_session_stops_only_its_own_scopes() {
         let dm = SessionEnv {
@@ -3868,9 +3724,7 @@ mod tests {
             .collect()
     }
 
-    /// A variable still holding the session's value gets the one it replaced back, or goes when
-    /// none was; one the other desktop set since stays. The target and the backend stop; the
-    /// registries stay, and the frontend too unless it runs with this session's display.
+    /// The frontend stays unless it runs with this session's display.
     #[test]
     fn a_session_ending_beside_another_desktop_hands_back_its_variables_and_leaves_its_units() {
         let version = reprisefs::sysinfo::VERSION_ENV;
@@ -3937,7 +3791,6 @@ mod tests {
         );
     }
 
-    /// The values of a crashed or running Reprise session are not the other desktop's.
     #[test]
     fn a_start_beside_another_desktop_keeps_the_values_it_publishes_over_but_a_reprise_sessions() {
         let desktop = owned_vars(&[
@@ -3962,8 +3815,7 @@ mod tests {
         assert_eq!(replaced(&reprise), None);
     }
 
-    /// The end's stop beside another desktop, with the frontend the other desktop's and no app
-    /// scopes.
+    /// The frontend is the other desktop's, and no app scopes stop.
     fn stop_beside() -> Vec<String> {
         argv(&[
             "systemctl",
@@ -3975,7 +3827,6 @@ mod tests {
         ])
     }
 
-    /// The manager's variables as `env` publishes them.
     fn as_published(env: &SessionEnv) -> Vec<(String, String)> {
         (export_argv(env).iter().skip(2))
             .filter_map(|a| a.split_once('='))
@@ -3983,8 +3834,8 @@ mod tests {
             .collect()
     }
 
-    /// With no values read at the start (Reprise started first), the end can't tell the seat's
-    /// shared variables from the other desktop's, so it unsets only those naming the session.
+    /// With no values read at the start, the end can't tell the seat's shared variables from the
+    /// other desktop's.
     #[test]
     fn a_session_ending_beside_a_desktop_that_started_later_unsets_only_what_names_it() {
         let e = env(Some(":1"));
@@ -4021,8 +3872,7 @@ mod tests {
         assert_eq!(end_commands(&e, false, &beside), vec![unset, stop_beside()]);
     }
 
-    /// With neither the manager's answer nor values from the start, only Reprise's own variables
-    /// are unset: the others may be the other desktop's by now.
+    /// The others may be the other desktop's by now.
     #[test]
     fn a_session_ending_beside_a_silent_manager_with_nothing_saved_unsets_only_its_own() {
         let e = env(None);
@@ -4040,8 +3890,6 @@ mod tests {
         assert_eq!(end_commands(&e, false, &beside), vec![unset, stop_beside()]);
     }
 
-    /// A manager that did not answer at the end gets every value read at the start back, and the
-    /// rest of the session's variables unset.
     #[test]
     fn a_session_ending_beside_another_desktop_without_the_managers_answer_hands_back_all() {
         let e = env(None);
@@ -4076,7 +3924,6 @@ mod tests {
         assert_eq!(cmds[1..], [unset, stop_beside()]);
     }
 
-    /// Xwayland's give-up took `DISPLAY` and `XAUTHORITY` out; the other desktop's come back.
     #[test]
     fn a_session_whose_xwayland_gave_up_hands_back_the_other_desktops_display() {
         let e = env(None);
@@ -4102,14 +3949,13 @@ mod tests {
 
     const RUNTIME: &str = "/run/user/1000";
     const ONLINE: [&str; 3] = ["2", "3", "5"];
-    /// A terminal another desktop's menu started, in session 2.
+    /// Started from another desktop's menu, in session 2.
     const KONSOLE: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.kde.konsole-1234.scope\n";
 
     fn in_session(id: &str) -> String {
         format!("0::/user.slice/user-1000.slice/session-{id}.scope\n")
     }
 
-    /// The app scope of a program launched from Reprise session `id`.
     fn launched_from(id: &str) -> String {
         format!(
             "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-reprise-reprise\\x2dterminal-s{id}x4d2x1f4x0.scope\n"
@@ -4122,7 +3968,7 @@ mod tests {
         )
     }
 
-    /// A compositor of uid 1000 in `cgroup`, started at `ticks`, serving `wayland-<pid>`.
+    /// Of uid 1000, serving `wayland-<pid>`.
     fn compositor(pid: u32, cgroup: &str, ticks: u64) -> Proc {
         Proc {
             pid,
@@ -4140,12 +3986,10 @@ mod tests {
         }
     }
 
-    /// The identity of the runtime directory's `wayland-<n>.lock`.
     fn lock_id(n: u32) -> FileId {
         (40, n.into())
     }
 
-    /// An open `wayland-<n>.lock` in the runtime directory's path, whose file is `id`.
     fn display_lock(n: u32, id: FileId) -> Open {
         Open {
             path: format!("{RUNTIME}/wayland-{n}.lock").into(),
@@ -4153,8 +3997,7 @@ mod tests {
         }
     }
 
-    /// The compositor `p` describes, asking; outside a session it launches into session 2's
-    /// scopes, whose `XDG_SESSION_ID` it inherited.
+    /// Outside a session it launches into session 2's scopes, whose `XDG_SESSION_ID` it inherited.
     fn own_of(p: &Proc) -> Own {
         let session = reprisebus::logind::session_of_cgroup(&p.cgroup).map(String::from);
         Own {
@@ -4177,12 +4020,12 @@ mod tests {
         }
     }
 
-    /// Whether `a` sees `others` as another Reprise run.
+    /// As another Reprise run.
     fn sees(a: &Proc, others: &[Proc]) -> bool {
         runs_elsewhere(&own_of(a), &ONLINE, others, |_| true)
     }
 
-    /// Whether `a` gives way to `b` while both run: a login manager's session never does.
+    /// While both run; a login manager's session never does.
     fn gives_way(a: &Proc, b: &Proc) -> bool {
         let own = own_of(a);
         let to = GivesWay::LoginManagerOrOlder;
@@ -4317,8 +4160,7 @@ mod tests {
         assert_eq!(display_locks(&dir), [(m.dev(), m.ino())]);
     }
 
-    /// A `/proc` under the harness scratch whose entry for this process shows it as `reprise`
-    /// in user-manager unit `unit`, holding `lock` open as fd 3.
+    /// Shows this process as `reprise` in user-manager unit `unit`, with `lock` open as fd 3.
     fn fake_proc(name: &str, unit: &str, lock: &std::path::Path) -> std::path::PathBuf {
         let proc = crate::harness::scratch().join(name);
         let dir = proc.join(std::process::id().to_string());
@@ -4397,8 +4239,8 @@ mod tests {
         LoginManager,
     }
 
-    /// A run of `kind`: outside every session from another desktop's terminal, nested in it;
-    /// in text login 5; or in session 3, which sddm opened.
+    /// Unscoped is nested in another desktop's terminal; session 3 is one sddm opened, 5 a text
+    /// login.
     fn run_of_kind(kind: Kind, pid: u32, ticks: u64) -> (Proc, SessionEnv) {
         let (cgroup, env) = match kind {
             Kind::Unscoped => (
@@ -4428,7 +4270,7 @@ mod tests {
         (compositor(pid, &cgroup, ticks), env)
     }
 
-    /// The end of the run `env` describes, with another Reprise run beside it or none.
+    /// With another Reprise run beside it or none.
     fn end_of(env: &SessionEnv, beside_reprise: bool) -> Vec<String> {
         let beside = if beside_reprise {
             Beside::Reprise
@@ -4440,8 +4282,8 @@ mod tests {
 
     #[test]
     fn a_run_outside_every_session_shares_the_user_manager_with_each_kind_of_run() {
-        // The other kind, whether the unscoped run starts first; then who publishes at its
-        // start, and who owns the user manager while both run.
+        // The other kind, whether the unscoped run starts first, then who publishes at its start
+        // and who owns the user manager while both run.
         let rows = [
             (Kind::Unscoped, true, ["unscoped"; 2]),
             (Kind::Unscoped, false, ["other"; 2]),
@@ -4747,7 +4589,7 @@ mod tests {
         assert_eq!(stale_scopes_command(&env(None), true, ALONE, true), None);
     }
 
-    /// Sockets that accept, by owner, and the X displays the user's logind sessions record.
+    /// Accepting sockets by owner, and the X displays logind records.
     #[derive(Default)]
     struct FakeDisplays {
         user: Vec<&'static str>,
@@ -4778,7 +4620,7 @@ mod tests {
         }
     }
 
-    /// `set` and an `XDG_RUNTIME_DIR` of /run/user/1000.
+    /// With `XDG_RUNTIME_DIR` as /run/user/1000.
     fn vars(set: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
         move |k: &str| {
             (k == "XDG_RUNTIME_DIR")
@@ -4791,8 +4633,7 @@ mod tests {
         }
     }
 
-    /// A nested run puts the parent session's values back, unsets what the
-    /// parent did not have, and leaves the parent's frontend running.
+    /// The parent's frontend keeps running.
     #[test]
     fn a_nested_session_ends_by_restoring_its_parent() {
         let parent = parent_session(
@@ -4893,8 +4734,7 @@ mod tests {
         ));
     }
 
-    /// A display manager's X server runs as root: it is the user's session only when one of the
-    /// user's logind sessions records that display, as an X11 desktop's does.
+    /// A display manager's X server runs as root.
     #[test]
     fn a_root_x_server_is_a_parent_only_when_a_session_of_the_user_records_it() {
         let root = |x_sessions: &[u32]| FakeDisplays {
@@ -5011,8 +4851,6 @@ mod tests {
         assert!(parent_live_in(&e, runtime, &users(&["/tmp/.X11-unix/X0"])));
     }
 
-    /// Once a nested run took the user manager back from its gone parent, the target and the
-    /// variables are its own: its end stops the target and unsets the variables.
     #[test]
     fn a_nested_run_that_took_the_target_ends_as_a_top_level_session() {
         let nested = SessionEnv {
@@ -5051,8 +4889,8 @@ mod tests {
         );
     }
 
-    /// The other session holds the variables, or takes them back once this one is gone; the
-    /// parent's values would point it at a display that may be live and not this session's.
+    /// The other session takes the variables back once this one is gone; the parent's values would
+    /// point it at a display that is not this session's.
     #[test]
     fn a_nested_session_ending_beside_another_reprise_session_leaves_the_user_manager_alone() {
         let e = SessionEnv {
@@ -5199,7 +5037,7 @@ mod tests {
             env_of(&c, "WAYLAND_DISPLAY"),
             Some(Some("wayland-9".into()))
         );
-        // No X11 display: DISPLAY and its cookie are removed rather than inherited.
+        // Without X11 they are removed, not inherited.
         assert_eq!(env_of(&c, "DISPLAY"), Some(None));
         assert_eq!(env_of(&c, "XAUTHORITY"), Some(None));
     }
@@ -5269,9 +5107,8 @@ mod tests {
 
     #[test]
     fn command_removes_stale_token_without_one() {
-        // A token inherited from the environment that launched reprise, of
-        // either kind, must not leak into children: the compositor is the
-        // only source of valid tokens for its own clients.
+        // A token inherited from what launched Reprise must not leak: only the compositor makes
+        // valid ones for its clients.
         let c = command("true", &env(Some(":1")), None).unwrap();
         assert_eq!(env_of(&c, "XDG_ACTIVATION_TOKEN"), Some(None));
         assert_eq!(env_of(&c, "DESKTOP_STARTUP_ID"), Some(None));
@@ -5282,9 +5119,7 @@ mod tests {
         );
     }
 
-    /// The desktop name, the colours, the interface, Blue's variant, the
-    /// icon theme and the config file reach a child through the command, not
-    /// the process environment.
+    /// Through the command, not the process environment.
     #[test]
     fn command_carries_the_desktop_and_colours() {
         let c = command("true", &env(None), None).unwrap();
@@ -5485,8 +5320,6 @@ mod tests {
         );
     }
 
-    /// The GTK portal backend's drop-in sets `GTK_THEME`, quoted for
-    /// systemd, and reports a change only when its text moves.
     #[test]
     fn the_gtk_portal_backend_takes_the_theme_through_a_drop_in() {
         let runtime =
@@ -5534,8 +5367,6 @@ mod tests {
         assert_eq!(RUNS.load(Ordering::SeqCst), 3);
     }
 
-    /// A spawned child leads a session of its own and reads stdin from
-    /// `/dev/null`.
     #[test]
     fn detached_child_has_its_own_session_and_no_stdin() {
         let mut c = command_argv(
@@ -5561,7 +5392,7 @@ mod tests {
         assert_eq!(lines.next(), Some("/dev/null"), "stdin is /dev/null");
     }
 
-    /// Runs `c` through [`spawn_detached`] and returns what it printed.
+    /// Returns what `c` printed through [`spawn_detached`].
     fn detached_output(c: &std::process::Command) -> String {
         use std::io::Read;
         use std::os::fd::{AsFd, FromRawFd, OwnedFd};
@@ -5604,8 +5435,7 @@ mod tests {
 
     #[test]
     fn a_detached_spawn_starts_with_no_blocked_or_ignored_interrupt() {
-        // An ignored SIGINT is the whole process's, and every child another test spawns
-        // meanwhile would inherit it: run alone.
+        // Run alone: every child another test spawns meanwhile would inherit the ignored SIGINT.
         const ALONE: &str = "REPRISE_SPAWN_SIGNAL_TEST_ALONE";
         if std::env::var_os(ALONE).is_none() {
             let name = "spawn::tests::a_detached_spawn_starts_with_no_blocked_or_ignored_interrupt";
@@ -5661,7 +5491,7 @@ mod tests {
 
     #[test]
     fn a_started_program_gets_the_open_file_limit_the_compositor_started_with() {
-        // The original limit is set once per process and every later child takes it: run alone.
+        // Run alone: the original limit is set once per process.
         const ALONE: &str = "REPRISE_SPAWN_FDLIMIT_TEST_ALONE";
         if std::env::var_os(ALONE).is_none() {
             let name = "spawn::tests::a_started_program_gets_the_open_file_limit_the_compositor_started_with";
@@ -5801,8 +5631,6 @@ mod tests {
         assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
     }
 
-    /// A child of a compositor that ignores SIGINT still gets SIGINT's
-    /// default action.
     #[test]
     fn detached_child_does_not_inherit_an_ignored_interrupt() {
         let mut c = command_argv(
@@ -5814,9 +5642,8 @@ mod tests {
         )
         .unwrap();
         c.stdout(std::process::Stdio::piped());
-        // SAFETY: runs between fork and exec, before `detach`'s own closure;
-        // signal is async-signal-safe. It ignores SIGINT in the child only,
-        // as a compositor started with `&` would.
+        // SAFETY: between fork and exec; signal is async-signal-safe. It ignores SIGINT in the
+        // child only, as a compositor started with `&` would.
         unsafe {
             c.pre_exec(|| {
                 libc::signal(libc::SIGINT, libc::SIG_IGN);
@@ -5831,8 +5658,6 @@ mod tests {
         assert_eq!(mask & (1 << (libc::SIGINT - 1)), 0, "SIGINT is not ignored");
     }
 
-    /// The activation environment carries the session type and the
-    /// login's seat, alongside the display.
     #[test]
     fn pairs_carry_session_type_and_seat() {
         let p = env(None).pairs();

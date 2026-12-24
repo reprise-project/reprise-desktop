@@ -17,18 +17,17 @@ use smithay::{
 
 use crate::{compositor::State, dnd::DragSource, xdnd::X11Offer};
 
-/// Motion owed to one client surface `S`; `O` is an X11 drag target's offer.
+/// `O` is an X11 drag target's offer.
 #[derive(Debug, Clone)]
 pub enum Held<S, O = X11Offer> {
-    /// `wl_pointer.motion` at the latest position and the relative deltas
-    /// summed since the last delivery, closed by one `wl_pointer.frame`.
+    /// The latest position and the relative deltas summed since the last delivery, closed by one
+    /// `wl_pointer.frame`.
     Pointer {
         to: S,
         motion: Option<MotionEvent>,
         relative: Option<RelativeMotionEvent>,
     },
-    /// `wl_data_device.motion`, or `XdndPosition` through an X11 target's
-    /// offer, at the latest surface-local position.
+    /// `wl_data_device.motion`, or `XdndPosition` through an X11 target's offer.
     Drag {
         to: S,
         at: Point<f64, Logical>,
@@ -37,9 +36,8 @@ pub enum Held<S, O = X11Offer> {
     },
 }
 
-/// Motion held for at most one surface. Whatever else reaches a client
-/// (button, axis, enter, leave, keyboard focus) takes it out first
-/// ([`Motions::take`]), so the client sees the true position before it.
+/// Motion held for at most one surface. Whatever else reaches a client (button, axis, enter, leave,
+/// keyboard focus) takes it out first ([`Motions::take`]), so the client sees the true position.
 #[derive(Debug)]
 pub struct Motions<S, O = X11Offer> {
     held: Option<Held<S, O>>,
@@ -56,8 +54,7 @@ impl<S, O> Default for Motions<S, O> {
 }
 
 impl<S: PartialEq, O> Motions<S, O> {
-    /// Hold `event` for `to`. Returns motion held for another surface, to
-    /// deliver before it.
+    /// Returns motion held for another surface, to deliver first.
     pub fn motion(&mut self, to: S, event: MotionEvent) -> Option<Held<S, O>> {
         let earlier = self.other_than_pointer(&to);
         match &mut self.held {
@@ -73,8 +70,7 @@ impl<S: PartialEq, O> Motions<S, O> {
         earlier
     }
 
-    /// Add `event`'s deltas to what is held for `to`; the sum carries the
-    /// latest time. Returns motion held for another surface, as `motion`.
+    /// The sum carries the latest time. Returns as `motion`.
     pub fn relative(&mut self, to: S, event: RelativeMotionEvent) -> Option<Held<S, O>> {
         let earlier = self.other_than_pointer(&to);
         match &mut self.held {
@@ -98,8 +94,7 @@ impl<S: PartialEq, O> Motions<S, O> {
         earlier
     }
 
-    /// Hold a drag's motion over `to` at surface-local `at`, through `x11`
-    /// when `to` is an X11 window.
+    /// `at` is surface-local; `x11` is set when `to` is an X11 window.
     pub fn drag(
         &mut self,
         to: S,
@@ -115,8 +110,7 @@ impl<S: PartialEq, O> Motions<S, O> {
         earlier
     }
 
-    /// Whether `to`'s pointer frame only closes held motion, whose delivery
-    /// sends its own.
+    /// Whether `to`'s pointer frame only closes held motion, which sends its own.
     pub fn frame_held(&self, to: &S) -> bool {
         matches!(&self.held, Some(Held::Pointer { to: held, .. }) if held == to)
     }
@@ -125,15 +119,13 @@ impl<S: PartialEq, O> Motions<S, O> {
         self.held.is_some()
     }
 
-    /// The held motion, to deliver now.
     pub fn take(&mut self, now: Instant) -> Option<Held<S, O>> {
         let held = self.held.take()?;
         self.taken_at = Some(now);
         Some(held)
     }
 
-    /// How long held motion waits: out of `interval` since the last
-    /// delivery, nothing after a quiet one.
+    /// The rest of `interval` since the last delivery, nothing after a quiet one.
     pub fn wait(&self, now: Instant, interval: Duration) -> Duration {
         self.taken_at.map_or(Duration::ZERO, |t| {
             interval.saturating_sub(now.saturating_duration_since(t))
@@ -149,8 +141,7 @@ impl<S: PartialEq, O> Motions<S, O> {
 }
 
 impl State {
-    /// Hold `event` for `to` until the next delivery; a constrained pointer's
-    /// motion goes at once, as every motion of a game's locked pointer counts.
+    /// A constrained pointer's motion goes at once: every motion of a game's locked pointer counts.
     pub(crate) fn hold_motion(&mut self, to: &WlSurface, event: &MotionEvent) {
         if self.pointers.constrained.is_some() {
             self.flush_motion();
@@ -172,8 +163,7 @@ impl State {
         self.held(earlier);
     }
 
-    /// As `hold_motion`, for a drag over a client's surface; `x11` is the
-    /// offer of an X11 window's, whose own `XdndStatus` pacing still applies.
+    /// `x11` is the offer of an X11 window's, whose own `XdndStatus` pacing still applies.
     pub(crate) fn hold_drag(
         &mut self,
         to: &WlSurface,
@@ -199,8 +189,7 @@ impl State {
         changed
     }
 
-    /// Deliver held motion now. Runs before anything else is sent to a
-    /// client, and from the timer `held` arms.
+    /// Runs before anything else is sent to a client, and from the timer `held` arms.
     pub fn flush_motion(&mut self) {
         if let Some(t) = self.pointers.motion_timer.take() {
             self.handle.remove(t);
@@ -217,9 +206,8 @@ impl State {
         if self.pointers.motion_timer.is_some() || !self.pointers.motions.is_held() {
             return;
         }
-        // The pointer's own location is behind the pointer's lock, which a
-        // motion is held under: the timer starts at the fastest output's
-        // interval and stretches to the one under the pointer when it fires.
+        // The pointer's own location is behind the lock a motion is held under: the timer starts at
+        // the fastest output's interval and stretches to the one under the pointer when it fires.
         let wait = self
             .pointers
             .motions
@@ -290,8 +278,7 @@ impl State {
     }
 }
 
-/// The refresh (mHz) motion is paced by: the output at `at`, else the
-/// fastest; 0 with none.
+/// In mHz: the output at `at`, else the fastest; 0 with none.
 fn pace_refresh(
     outputs: &[(Rectangle<i32, Logical>, i32)],
     at: Option<Point<f64, Logical>>,
