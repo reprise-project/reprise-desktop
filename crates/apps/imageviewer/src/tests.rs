@@ -49,6 +49,13 @@ fn folder(names: &[(&str, u32, u32)]) -> tempfile::TempDir {
     dir
 }
 
+fn unopened(why: &str) -> load::Unopened {
+    load::Unopened {
+        why: why.into(),
+        stamp: None,
+    }
+}
+
 /// The viewer on `path`, its picture decoded and its folder listed on the spot.
 fn opened(path: PathBuf) -> Viewer {
     let mut v = Viewer::new(Some(path));
@@ -767,7 +774,7 @@ fn the_picture_before_stays_in_the_box_until_the_next_opens_or_half_a_second_pas
                 "fails" => {
                     v.handle(Msg::Opened {
                         generation: v.generation,
-                        picture: Err("broken".into()),
+                        picture: Err(unopened("broken")),
                         copied: None,
                     });
                 }
@@ -834,7 +841,7 @@ fn a_slideshow_steps_on_one_second_after_a_picture_fails_to_open() {
     v.clock = Some(failed_at);
     v.handle(Msg::Opened {
         generation: v.generation,
-        picture: Err("broken".into()),
+        picture: Err(unopened("broken")),
         copied: None,
     });
     let second = Duration::from_secs(1);
@@ -943,7 +950,10 @@ fn shift_delete_erases_the_file_it_asked_about_and_no_other_under_its_name() {
         (false, None),
         (
             true,
-            Some("Cannot delete a.bmp: The file changed since you were asked."),
+            Some(
+                "a.bmp changed on the disk after it was opened, so it was not deleted. \
+                 It now shows as it is.",
+            ),
         ),
     ] {
         std::fs::write(at("a.bmp"), bmp(4, 4)).unwrap();
@@ -952,7 +962,7 @@ fn shift_delete_erases_the_file_it_asked_about_and_no_other_under_its_name() {
         v.event(MAIN, erase, &mut ctx);
         let win = v.delete.win().expect("it asks");
         if swapped {
-            std::fs::write(at("new.bmp"), bmp(4, 4)).unwrap();
+            std::fs::write(at("new.bmp"), bmp(5, 4)).unwrap();
             std::fs::rename(at("new.bmp"), at("a.bmp")).unwrap();
         }
         v.event(win, key(keysym::TAB, Mods::default()), &mut ctx);
@@ -992,13 +1002,19 @@ fn delete_that_asks_nothing_takes_the_picture_on_screen_and_no_other() {
     };
 
     press(&mut v, keysym::DELETE, ctx);
+    press(&mut v, keysym::DELETE, ctx);
     v.handle(load::run(queued.try_recv().expect("whether it asks")));
+    press(&mut v, keysym::DELETE, ctx);
     press(&mut v, keysym::RIGHT, ctx);
     for mods in [Mods::default(), held(false, true, false)] {
         v.event(MAIN, key(keysym::DELETE, mods), ctx);
     }
     land(&mut v);
     assert_eq!((left(), name(&v)), ("bcd".into(), "b.bmp".into()));
+    assert!(
+        !v.error.is_shown() && v.note.is_none(),
+        "a press before the picture went asks for no second delete"
+    );
     press(&mut v, keysym::DELETE, ctx);
     land(&mut v);
     assert_eq!((left(), name(&v)), ("cd".into(), "c.bmp".into()));
@@ -1008,8 +1024,194 @@ fn delete_that_asks_nothing_takes_the_picture_on_screen_and_no_other() {
     press(&mut v, keysym::LEFT, ctx);
     assert!(v.lingering.is_some() && v.blank_loading());
     press(&mut v, keysym::DELETE, ctx);
+    std::fs::write(dir.path().join("c.bmp"), bmp(5, 5)).unwrap();
+    land(&mut v);
+    assert_eq!(left(), "cd", "another c.bmp than the one in the box");
+
+    v.draw(MAIN, &mut Canvas::new(320, 240), ctx);
+    press(&mut v, keysym::RIGHT, ctx);
+    press(&mut v, keysym::LEFT, ctx);
+    press(&mut v, keysym::DELETE, ctx);
     land(&mut v);
     assert_eq!(left(), "d", "c.bmp is in the box all the time");
+}
+
+#[test]
+fn delete_of_a_picture_left_before_the_drive_answered_says_that_nothing_went() {
+    let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 4, 4)]);
+    let _bin = reprisefs::trash::TempBin::at(dir.path());
+    let mut ctx = test_ctx();
+    let said = "a.bmp was not deleted, as another picture was opened right after.";
+    for full in [false, true] {
+        let mut v = opened(dir.path().join("a.bmp"));
+        v.full = full;
+        let (jobs, queued) = std::sync::mpsc::channel();
+        v.jobs = Some(jobs);
+        press(&mut v, keysym::DELETE, &mut ctx);
+        v.slide_due = Some(v.now());
+        v.due();
+        v.slide_due = None;
+        assert_eq!(name(&v), "a.bmp", "a slideshow waits for the answer");
+        press(&mut v, keysym::RIGHT, &mut ctx);
+        while let Ok(job) = queued.try_recv() {
+            v.handle(load::run(job));
+        }
+        assert!(v.delete.is_empty() && dir.path().join("a.bmp").exists());
+        let boxed = v.error.shown().map(|b| b.fields.text.as_str());
+        match full {
+            false => assert_eq!((v.status_texts(&ctx)[0].as_str(), boxed), (said, None)),
+            true => assert_eq!(boxed, Some(said), "full screen has no status bar"),
+        }
+        press(&mut v, keysym::LEFT, &mut ctx);
+        while let Ok(job) = queued.try_recv() {
+            v.handle(load::run(job));
+        }
+        press(&mut v, keysym::DELETE, &mut ctx);
+        assert!(queued.try_recv().is_ok(), "the next Delete is a new one");
+    }
+}
+
+#[test]
+fn delete_takes_no_file_that_came_after_what_the_box_shows() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Shows {
+        Picture,
+        Turned,
+        Unreadable,
+        Missing,
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.png");
+    let config = dir.path().join("config.toml");
+    let _bin = reprisefs::trash::TempBin::at(dir.path());
+    let mut ctx = test_ctx();
+    let size = |v: &Viewer| v.picture.as_ref().map(Picture::size);
+    let changed = "a.png changed on the disk after it was opened, so it was not deleted. ";
+    for (shows, erase, confirm) in [
+        (Shows::Picture, true, true),
+        (Shows::Picture, false, false),
+        (Shows::Turned, true, false),
+        (Shows::Turned, false, true),
+        (Shows::Unreadable, true, false),
+        (Shows::Missing, true, false),
+    ] {
+        let case = format!("{shows:?}, erase {erase}, confirm {confirm}");
+        std::fs::write(&config, format!("[recycle_bin]\nconfirm = {confirm}\n")).unwrap();
+        match shows {
+            Shows::Picture | Shows::Turned => replace_png(&path, (40, 30)),
+            Shows::Unreadable => std::fs::write(&path, b"no picture").unwrap(),
+            Shows::Missing => {}
+        }
+        let mut v = opened(path.clone());
+        if shows == Shows::Turned {
+            ctrl(&mut v, u32::from(b'r'), &mut ctx);
+        }
+        let before = size(&v);
+        replace_png(&path, (20, 10));
+        let delete = key(keysym::DELETE, held(false, erase, false));
+        v.event(MAIN, delete, &mut ctx);
+        assert!(v.delete.is_empty() && path.exists(), "{case}");
+        let (now, more) = match shows {
+            Shows::Turned => (
+                before,
+                "The turned picture stays on screen. To keep it, save it under another name with \
+                 Save As. To see the new picture, open the file again.",
+            ),
+            _ => (Some((20, 10)), "It now shows as it is."),
+        };
+        let said = v.error.shown().map(|b| b.fields.text.clone());
+        assert_eq!(said, Some(format!("{changed}{more}")), "{case}");
+        assert_eq!(
+            (size(&v), v.view.turns),
+            (now, u8::from(shows == Shows::Turned))
+        );
+
+        if shows == Shows::Unreadable {
+            std::fs::write(&path, b"no picture").unwrap();
+        }
+        let mut v = opened(path.clone());
+        press(&mut v, keysym::DELETE, &mut ctx);
+        if let Some(win) = v.delete.win() {
+            v.event(win, key(keysym::RETURN, Mods::default()), &mut ctx);
+        }
+        assert!(!path.exists(), "{case}: the file it shows goes");
+    }
+}
+
+#[test]
+fn delete_takes_a_file_with_the_same_bytes_under_another_stamp() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.jpg");
+    std::fs::write(
+        dir.path().join("config.toml"),
+        "[recycle_bin]\nconfirm = false\n",
+    )
+    .unwrap();
+    let _bin = reprisefs::trash::TempBin::at(dir.path());
+    let mut ctx = test_ctx();
+    let turn = |v: &mut Viewer, ctx: &mut Ctx| {
+        v.turn(reprisefs::orient::Orient::CW);
+        land(v, ctx);
+    };
+    let rights = |_: &mut Viewer, _: &mut Ctx| {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    type Touch<'a> = &'a dyn Fn(&mut Viewer, &mut Ctx);
+    for (touch, why) in [
+        (&turn as Touch, "the viewer's own turn"),
+        (&rights as Touch, "other rights"),
+    ] {
+        image::RgbImage::new(6, 4)
+            .save_with_format(&path, image::ImageFormat::Jpeg)
+            .unwrap();
+        let mut v = opened(path.clone());
+        let stamp = |v: &Viewer| v.picture.as_ref().unwrap().stamp;
+        let read = stamp(&v);
+        touch(&mut v, &mut ctx);
+        assert_ne!(read, stamp(&opened(path.clone())), "{why} moves the stamp");
+        press(&mut v, keysym::DELETE, &mut ctx);
+        assert!(!path.exists() && !v.error.is_shown(), "{why}");
+    }
+}
+
+#[test]
+fn delete_compares_the_bytes_where_a_drive_tells_no_two_writes_apart_by_their_time() {
+    static LOOKS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    fn whole_seconds() -> (i64, i64) {
+        (1_700_000_000, 0)
+    }
+    fn never_the_same() -> (i64, i64) {
+        (LOOKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed), 1)
+    }
+    let dir = folder(&[]);
+    let path = dir.path().join("a.bmp");
+    std::fs::write(
+        dir.path().join("config.toml"),
+        "[recycle_bin]\nconfirm = false\n",
+    )
+    .unwrap();
+    let _bin = reprisefs::trash::TempBin::at(dir.path());
+    let mut ctx = test_ctx();
+    for (time, rewritten) in [
+        (whole_seconds as load::Told, true),
+        (whole_seconds, false),
+        (never_the_same, true),
+        (never_the_same, false),
+    ] {
+        load::CTIME.set(Some(time));
+        let mut picture = bmp(4, 4);
+        std::fs::write(&path, &picture).unwrap();
+        let mut v = opened(path.clone());
+        if rewritten {
+            *picture.last_mut().unwrap() ^= 1;
+            std::fs::write(&path, &picture).unwrap();
+        }
+        press(&mut v, keysym::DELETE, &mut ctx);
+        load::CTIME.set(None);
+        let left = (path.exists(), v.error.is_shown());
+        assert_eq!(left, (rewritten, rewritten), "{:?}", time());
+    }
 }
 
 #[test]
@@ -1024,7 +1226,8 @@ fn delete_of_someone_elses_picture_says_whose_it_is() {
     };
     let fate = reprisefs::bincap::Fate::Recycle;
     let mode = reprisefs::bincap::delete_mode(others.ask(), &[fate], false);
-    v.fated(path, mode, &others, None);
+    let (_, seen) = v.on_screen().expect("the picture shows");
+    v.fated(path, mode, &others, seen);
     let (b, _) = v.delete.up().expect("it asks with the confirmation off");
     assert_eq!(
         b.fields.text,
@@ -2403,7 +2606,7 @@ mod saving {
     use reprisefs::pngturn::Encoder;
     use reprisefs::stillfile::Pixels;
     use reprisefs::stillfile::Still;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     /// A 4x2 PNG, every pixel its own colour, its left column half see-through.
     fn see_through_png() -> Vec<u8> {
@@ -3396,7 +3599,7 @@ mod saving {
     }
 
     #[test]
-    fn a_png_changed_after_it_opened_is_not_written_over_on_leaving_its_turn() {
+    fn a_png_changed_after_it_opened_keeps_its_turn_on_leaving_and_goes_on_to_save_as() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.png");
         std::fs::write(&path, see_through_png()).unwrap();
@@ -3411,8 +3614,15 @@ mod saving {
         assert_eq!(std::fs::read(&path).unwrap(), now);
         assert_eq!(
             error(&v).as_deref(),
-            Some("a.png changed after it was opened, so it was not turned. It now shows as it is.")
+            Some(
+                "a.png changed after it was opened, so it was not replaced. \
+                 Save under another name."
+            )
         );
+        assert_eq!(v.view.turns, 1);
+        v.saveas_picked(dir.path().join("b.png"));
+        assert!(land(&mut v, &mut ctx).quit, "saved, it goes on to close");
+        assert_eq!(rgba(&dir.path().join("b.png")).dimensions(), (2, 4));
     }
 
     #[test]
@@ -3626,6 +3836,53 @@ mod saving {
         std::fs::write(dir.path().join("a.bmp"), bmp(3, 5)).unwrap();
         save_as(&mut v, &mut ctx, dir.path().join("b"), 0);
         assert_eq!(rgba(&dir.path().join("b.png")).dimensions(), (3, 5));
+    }
+
+    #[test]
+    fn save_as_never_replaces_the_own_file_once_it_changed_and_saves_a_turned_picture_beside_it() {
+        let changed = "changed after it was opened";
+        let unread = "can no longer be read";
+        let too_large = repriseapp::decode::Budget::viewer().file + 1;
+        let mut ctx = test_ctx();
+        for (turned, len, onto, why, beside) in [
+            (false, None, "a.bmp", changed, (3, 5)),
+            (true, None, "a.bmp", changed, (2, 4)),
+            (false, None, "link.bmp", changed, (3, 5)),
+            (false, Some(too_large), "a.bmp", unread, (4, 2)),
+            (true, Some(too_large), "link.bmp", unread, (2, 4)),
+        ] {
+            let case = format!("turned {turned}, {len:?}, {onto}");
+            let dir = folder(&[("a.bmp", 4, 2)]);
+            let at = |name: &str| dir.path().join(name);
+            std::os::unix::fs::symlink("a.bmp", at("link.bmp")).unwrap();
+            let mut v = opened(at("a.bmp"));
+            if turned {
+                ctrl(&mut v, u32::from(b'r'), &mut ctx);
+            }
+            std::fs::write(at("a.bmp"), bmp(3, 5)).unwrap();
+            let file = std::fs::File::options()
+                .write(true)
+                .open(at("a.bmp"))
+                .unwrap();
+            if let Some(len) = len {
+                file.set_len(len).unwrap();
+            }
+            let new = file.metadata().unwrap();
+            v.saveas_dialog();
+            v.saveas.as_mut().unwrap().dlg.set_filter(3);
+            v.saveas_picked(at(onto));
+            answer(&mut v, &mut ctx, true);
+            land(&mut v, &mut ctx);
+            let said = format!(
+                "Cannot save {onto}: a.bmp {why}, so it was not replaced. Save under another name."
+            );
+            assert_eq!(error(&v), Some(said), "{case}");
+            let now = std::fs::metadata(at("a.bmp")).unwrap();
+            let id = |m: &std::fs::Metadata| (m.ino(), m.len(), m.mtime_nsec());
+            assert_eq!(id(&now), id(&new), "{case}: nobody saw it");
+            save_as(&mut v, &mut ctx, at("b"), 0);
+            assert_eq!(rgba(&at("b.png")).dimensions(), beside, "{case}");
+        }
     }
 
     #[test]
@@ -4639,6 +4896,17 @@ fn a_picture_saved_by_another_program_shows_as_it_is_now_at_the_same_zoom() {
     assert!(matches!(load::run(job(None)), load::Msg::Unread { .. }));
     let again = load::run(job(v.read));
     assert!(matches!(again, load::Msg::Unchanged), "it is read once");
+
+    let late = dir.path().join("late.png");
+    let mut v2 = opened(late.clone());
+    assert_eq!(v2.blank, Blank::Failed(load::not_found()));
+    std::fs::write(&late, b"half").unwrap();
+    v2.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(
+        v2.blank,
+        Blank::Failed(load::cannot_open()),
+        "it is there now"
+    );
 
     replace_png(&path, (5, 6));
     v.view.turn(true);

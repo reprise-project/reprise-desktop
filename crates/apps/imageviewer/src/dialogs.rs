@@ -1,7 +1,7 @@
 //! The delete prompt, the error box and the Open dialog.
 
 use super::*;
-use crate::load::Stamp;
+use crate::load::Source;
 use repriseapp::asks::Answer;
 use repriseapp::filedlg::Driven;
 use reprisefs::bincap::{ConfirmKind, DeleteMode, delete_prompt};
@@ -30,6 +30,14 @@ impl Viewer {
     pub(crate) fn fail(&mut self, text: &str) {
         let icon = self.warn_icon.clone();
         self.error.show(&tr!("name"), text.into(), icon);
+    }
+
+    /// In the status bar, or in a box while there is none.
+    fn say(&mut self, text: String) {
+        match self.status_bar && !self.full {
+            true => self.note = Some(text),
+            false => self.fail(&text),
+        }
     }
 
     pub(crate) fn fail_over(&mut self, parent: WinId, text: &str) {
@@ -62,33 +70,27 @@ impl Viewer {
         if !self.delete.is_empty() || self.walk.is_some() {
             return Reply::none();
         }
-        let Some(path) = self.on_screen().map(Path::to_path_buf) else {
+        let Some((path, seen)) = self.on_screen().map(|(p, s)| (p.to_path_buf(), s)) else {
             return self.too_early();
         };
-        self.send(Job::Fate { path, erase });
+        if self.deleting.contains(&path) {
+            return Reply::none();
+        }
+        self.deleting.push(path.clone());
+        self.send(Job::Fate { path, erase, seen });
         Reply::redraw_all()
     }
 
-    /// The worker's answer to [`Viewer::ask_delete`].
-    pub(crate) fn fated(
-        &mut self,
-        path: PathBuf,
-        mode: DeleteMode,
-        others: &Others,
-        asked: Option<Stamp>,
-    ) -> bool {
-        if self.folder.current() != Some(path.as_path())
-            || self.delete.iter().any(|(_, (p, ..))| *p == path)
-        {
-            return false;
+    /// The worker's answer to [`Viewer::ask_delete`]. A picture left meanwhile stays, as the
+    /// question would stand over another one.
+    pub(crate) fn fated(&mut self, path: PathBuf, mode: DeleteMode, others: &Others, seen: Source) {
+        self.deleting.retain(|p| *p != path);
+        if self.folder.current() != Some(path.as_path()) {
+            self.say(tr!("delete-left", name = reprisefs::bincap::label(&path)));
+            return;
         }
         if !mode.ask {
-            self.send(Job::Delete {
-                path,
-                erase: mode.erases_all(),
-                asked,
-            });
-            return true;
+            return self.delete_now(path, mode.erases_all(), seen);
         }
         let name = reprisefs::bincap::label(&path);
         let (title, text) =
@@ -104,15 +106,19 @@ impl Viewer {
             ..Default::default()
         };
         let b = MsgBox::on_template(title, Template::MessageBox, fields);
-        self.delete.ask(b, (path, mode.erases_all(), asked));
-        true
+        self.delete.ask(b, (path, mode.erases_all(), seen));
+    }
+
+    fn delete_now(&mut self, path: PathBuf, erase: bool, seen: Source) {
+        self.deleting.push(path.clone());
+        self.send(Job::Delete { path, erase, seen });
     }
 
     pub(crate) fn delete_event(&mut self, win: WinId, ev: Event) -> Reply {
         match self.delete.event(win, &ev, &self.dialog_text, &self.forms) {
-            Answer::Closed((path, erase, asked), picked) => {
+            Answer::Closed((path, erase, seen), picked) => {
                 if picked == Some(0) {
-                    self.send(Job::Delete { path, erase, asked });
+                    self.delete_now(path, erase, seen);
                 }
                 Reply::redraw_all()
             }
@@ -121,7 +127,23 @@ impl Viewer {
         }
     }
 
+    /// The file of a Delete is no longer the one the box showed, so nothing went.
+    pub(crate) fn another(&mut self, path: &Path) {
+        self.deleting.retain(|p| p != path);
+        let shown = match self.folder.current() == Some(path) {
+            false => "left",
+            true if self.turn_unsaved() => "turned",
+            true => {
+                self.load_current();
+                "again"
+            }
+        };
+        let name = reprisefs::bincap::label(path);
+        self.fail(&tr!("delete-changed", name = name, shown = shown));
+    }
+
     pub(crate) fn deleted(&mut self, path: &Path, result: Result<(), String>) {
+        self.deleting.retain(|p| p != path);
         match result {
             Ok(()) => {
                 if self.folder.remove(path) {
