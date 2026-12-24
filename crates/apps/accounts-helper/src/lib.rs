@@ -11,7 +11,8 @@
 //! spool file gets mode 0600. A link, FIFO or socket of the account is removed instead: owned by
 //! root in a sticky folder it would lose the kernel's protected_symlinks and protected_fifos
 //! checks. A crontab or an at job of the account is removed too: cronie runs a crontab owned by
-//! root as the next account given its login name.
+//! root as the next account given its login name. The fingerprints stored under that name go when
+//! an account is deleted, and again before one is made: they would log its first owner on.
 //!
 //! [`Give`] hands the kept home to another person's account instead, the rest as above. In the
 //! home a link, FIFO or socket is handed over like a file.
@@ -283,6 +284,63 @@ pub fn remove_crontabs(spool: &Path, login: &str) -> Vec<String> {
         }
     }
     left
+}
+
+/// Where fprintd keeps the fingerprints, in a folder per user name.
+pub const PRINTS: &str = "/var/lib/fprint";
+
+/// Removes the fingerprints stored for `login` in `prints`: fprintd knows an account by its name
+/// alone, so the next account given the name would open to them. Anything but a folder at that
+/// name is an error, as fprintd would follow a link there.
+pub fn remove_prints(prints: &Path, login: &str) -> Result<(), String> {
+    let told = |e: io::Error| format!("{:?}: {}", prints.join(login), why(&e));
+    let open = |dir, name: &CStr| match open_at(dir, name, FOLDER) {
+        Ok(fd) => Ok(Some(fd)),
+        Err(e) if e.raw_os_error() == Some(libc::ENOENT) => Ok(None),
+        Err(e) => Err(told(e)),
+    };
+    let name = c_name(OsStr::new(login)).map_err(told)?;
+    let path = c_name(prints.as_os_str()).map_err(told)?;
+    let Some(top) = open(libc::AT_FDCWD, &path)? else {
+        return Ok(());
+    };
+    let Some(own) = open(top.as_raw_fd(), &name)? else {
+        return Ok(());
+    };
+    let dev = statx(&top, 0, 0).map_err(told)?.dev;
+    empty(&own, dev, 0)
+        .and_then(|()| unlink_at(&top, &name, libc::AT_REMOVEDIR))
+        .map_err(told)
+}
+
+const FOLDER: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+
+/// Removes what the open folder `dir` holds, up to the first entry that stays.
+fn empty(dir: &OwnedFd, dev: (u32, u32), depth: usize) -> io::Result<()> {
+    if mounted(dir, dev)? {
+        return Err(io::Error::other("another file system is mounted there"));
+    }
+    if depth >= MAX_DEPTH {
+        return Err(io::Error::other(format!(
+            "more than {MAX_DEPTH} folders deep"
+        )));
+    }
+    let mut entries = Entries::new(dir)?;
+    while let Some(name) = entries.next()? {
+        match unlink_at(dir, &name, 0) {
+            Err(e) if e.raw_os_error() == Some(libc::EISDIR) => {
+                empty(&open_at(dir.as_raw_fd(), &name, FOLDER)?, dev, depth + 1)?;
+                unlink_at(dir, &name, libc::AT_REMOVEDIR)?;
+            }
+            done => done?,
+        }
+    }
+    Ok(())
+}
+
+fn unlink_at(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<()> {
+    // SAFETY: `name` is NUL-terminated and `dir` open.
+    cvt(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), flags) }).map(drop)
 }
 
 /// `p` when it is absolute and spelled with no `.`, `..`, doubled or trailing `/`, and is not `/`.

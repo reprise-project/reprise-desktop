@@ -90,7 +90,7 @@ polkit-switch =
 polkit-expire = Ask { $account } for a new password at the next log on?
 # The files of a deleted account go to another one. $account is the user name it had, $uid its
 # user ID, $home its folder, $to who gets the files.
-polkit-give-files = Give the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left in { $home } to { $to }, and remove its scheduled jobs?
+polkit-give-files = Give the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left in { $home } to { $to }, and remove its scheduled jobs and fingerprints?
 # A change to who can log on over Remote Desktop. $account names whose; $on is yes when it
 # is to be let in, no when it no longer is.
 polkit-remote-log-on =
@@ -112,4 +112,4 @@ polkit-add =
         } account { $account }?
     }
 # After an account was deleted. $account is the user name it had, $uid its user ID.
-polkit-hand-over = Make root the owner of the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, and remove its scheduled jobs?
+polkit-hand-over = Make root the owner of the files the deleted account { $account } (user ID { NUMBER($uid, useGrouping: "false") }) left on this computer, and remove its scheduled jobs and fingerprints?

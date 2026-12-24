@@ -587,3 +587,25 @@ fn a_crontab_named_after_the_login_goes_whoever_owns_it() {
     );
     assert_eq!(name_free("root").ok(), Some(false));
 }
+
+#[test]
+fn the_fingerprints_stored_under_a_name_go_and_no_link_is_followed() {
+    let d = tempfile::tempdir().unwrap();
+    let prints = d.path();
+    let print = |login: &str| prints.join(login).join("synaptics/0/7");
+    for login in ["sam", "ann"] {
+        std::fs::create_dir_all(print(login).parent().unwrap()).unwrap();
+        std::fs::write(print(login), "print").unwrap();
+    }
+    std::os::unix::fs::symlink(prints.join("ann"), prints.join("sam/synaptics/link")).unwrap();
+    assert_eq!(remove_prints(prints, "sam"), Ok(()));
+    assert!(!prints.join("sam").exists());
+    assert!(print("ann").exists(), "another account's stay");
+    assert_eq!(remove_prints(prints, "sam"), Ok(()), "none left is fine");
+    assert_eq!(remove_prints(&prints.join("none"), "sam"), Ok(()));
+    std::os::unix::fs::symlink(prints.join("ann"), prints.join("sam")).unwrap();
+    assert!(remove_prints(prints, "sam").is_err());
+    std::os::unix::fs::symlink(prints, prints.join("top")).unwrap();
+    assert!(remove_prints(&prints.join("top"), "ann").is_err());
+    assert!(print("ann").exists());
+}
