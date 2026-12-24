@@ -33,6 +33,7 @@
 
 use crate::compositor::State;
 use crate::sessionsnap::{PendingSnaps, SavedSnap};
+use crate::window::WindowId;
 use crate::windowrules::Remembered;
 use reprisefs::apps::AppEntry;
 use reprisefs::autostart::Entry;
@@ -490,6 +491,22 @@ struct Awaited {
     app: String,
     saved: SavedWindow,
     back: bool,
+    window: Option<WindowId>,
+    /// When `window` took it by order alone, while its title may still move it.
+    guessed: Option<Instant>,
+    /// Where `window` stood once it mapped or a title moved it: elsewhere, the user moved it.
+    put: Option<Standing>,
+}
+
+/// Where a window stands, as far as the user changes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Standing {
+    pub desktop: Option<usize>,
+    pub at: (i32, i32),
+    pub maximized: bool,
+    pub fullscreen: bool,
+    pub minimized: bool,
+    pub snapped: bool,
 }
 
 /// What a window coming back shows of itself, to match it to one of its app's saved windows.
@@ -541,6 +558,9 @@ impl Pending {
                     app: a.app_id.clone(),
                     saved,
                     back: false,
+                    window: None,
+                    guessed: None,
+                    put: None,
                 })
             });
             windows.collect()
@@ -660,12 +680,27 @@ impl Pending {
         })
     }
 
-    /// A window of `app_id` showing `w` has mapped at `now`: it takes its saved window, or it is
-    /// a stray. Returns what the saved window it took had besides its place.
+    #[cfg(test)]
     pub fn mapped(&mut self, app_id: &str, w: &Shown, now: Instant) -> Option<Back> {
+        self.took(None, app_id, w, now)
+    }
+
+    /// Window `id` of `app_id` showing `w` has mapped at `now`: it takes its saved window, or it is
+    /// a stray. Returns what the saved window it took had besides its place.
+    pub fn took(
+        &mut self,
+        id: Option<WindowId>,
+        app_id: &str,
+        w: &Shown,
+        now: Instant,
+    ) -> Option<Back> {
         let taken = self.taken(app_id, w, now);
         match taken {
-            Some((i, _)) => self.windows[i].back = true,
+            Some((i, sure)) => {
+                let a = &mut self.windows[i];
+                (a.back, a.window) = (true, id);
+                a.guessed = (!sure).then_some(now);
+            }
             None if self.free(app_id).next().is_some() && !self.landed(app_id) => {
                 self.strays.push(app_id.to_string())
             }
@@ -674,6 +709,75 @@ impl Pending {
         self.last_map.retain(|(a, _)| a != app_id);
         self.last_map.push((app_id.to_string(), now));
         taken.map(|(i, _)| Back::of(&self.windows[i].saved))
+    }
+
+    /// The windows back by a guess a title may still move, and where each was put.
+    pub fn guessed(&self) -> impl Iterator<Item = (WindowId, Option<Standing>)> {
+        (self.windows.iter())
+            .filter(|a| a.guessed.is_some())
+            .filter_map(|a| Some((a.window?, a.put)))
+    }
+
+    /// Whether `w` is back by a guess still settling.
+    fn unsure(&self, w: WindowId, now: Instant) -> bool {
+        (self.windows.iter()).any(|a| a.window == Some(w) && settling(a.guessed, now))
+    }
+
+    /// `w` stands at `at`, where the restore put it.
+    pub fn put(&mut self, w: WindowId, at: Standing) {
+        if let Some(a) = self.windows.iter_mut().find(|a| a.window == Some(w)) {
+            a.put = Some(at);
+        }
+    }
+
+    /// `w` stays with the saved window it took.
+    pub fn stays(&mut self, w: WindowId) {
+        for a in self.windows.iter_mut().filter(|a| a.window == Some(w)) {
+            a.guessed = None;
+        }
+    }
+
+    /// The windows to place again ([`Pending::placed`]): `w` trades saved windows with the one
+    /// whose title it has now, when that one is still out or a guess too.
+    pub fn retitle(
+        &mut self,
+        app_id: &str,
+        mark: TitleMark,
+        w: WindowId,
+        now: Instant,
+    ) -> Vec<WindowId> {
+        let mine = |a: &Awaited| a.window == Some(w) && settling(a.guessed, now);
+        let Some(i) = self.windows.iter().position(mine) else {
+            return Vec::new();
+        };
+        if mark.is_empty() {
+            return Vec::new();
+        }
+        if self.windows[i].saved.mark == mark {
+            self.windows[i].guessed = None;
+            return Vec::new();
+        }
+        let named = |a: &Awaited| {
+            let free = !a.back || settling(a.guessed, now);
+            a.app == app_id && a.saved.reopen.is_none() && a.saved.mark == mark && free
+        };
+        let Some(j) = self.windows.iter().position(named) else {
+            return Vec::new();
+        };
+        let mine = std::mem::take(&mut self.windows[i].saved);
+        let theirs = std::mem::replace(&mut self.windows[j].saved, mine);
+        self.windows[i].saved = theirs;
+        self.windows[i].guessed = None;
+        [i, j]
+            .iter()
+            .filter_map(|&k| self.windows[k].window)
+            .collect()
+    }
+
+    /// The saved window that `w` came back as.
+    pub fn placed(&self, w: WindowId) -> Option<&SavedWindow> {
+        let mine = |a: &&Awaited| a.window == Some(w);
+        self.windows.iter().find(mine).map(|a| &a.saved)
     }
 
     /// A window of `app_id` showing `w`, which autostart brought back, has mapped for the first
@@ -1123,7 +1227,7 @@ impl<T: Copy + Eq> PendingTabs<T> {
 }
 
 /// Whether a slot guessed at `at` may still move at `now`.
-fn settling(at: Option<Instant>, now: Instant) -> bool {
+pub(crate) fn settling(at: Option<Instant>, now: Instant) -> bool {
     at.is_some_and(|t| now <= t + GUESS_SETTLE)
 }
 
@@ -1874,6 +1978,100 @@ pub(crate) enum RestoredFocus {
     /// The window active at the end, or one of its dialogs, holds the keyboard: it maps behind,
     /// unflagged, unless the user started or activated it.
     Behind,
+}
+
+impl State {
+    fn standing(&self, w: WindowId) -> Option<Standing> {
+        let win = self.win(w)?;
+        Some(Standing {
+            desktop: self.desktop_of(w),
+            at: (win.x, win.y),
+            maximized: win.maximized,
+            fullscreen: win.fullscreen,
+            minimized: win.minimized,
+            snapped: win.snapped.is_some(),
+        })
+    }
+
+    /// The restore has put `w` where it stands.
+    pub(crate) fn restored_stands(&mut self, w: WindowId) {
+        if let Some(at) = self.standing(w) {
+            self.session.restoring.put(w, at);
+        }
+    }
+
+    /// The user places `w`: no title moves it any more.
+    pub(crate) fn stays_restored(&mut self, w: WindowId) {
+        self.session.restoring.stays(w);
+        self.session.resnapping.stays(w);
+    }
+
+    /// A restored window guessed into another's place trades with it once its title says so. One
+    /// the user moved since stays.
+    pub(crate) fn place_retitled(&mut self, w: WindowId) {
+        let s = &self.session;
+        let mut guessed: Vec<(WindowId, Option<Standing>)> = s.restoring.guessed().collect();
+        // One in a zone only was no window of the restore's own starts: nothing says where it stood.
+        let zoned = s.resnapping.guessed();
+        let zoned = zoned.filter(|z| !guessed.iter().any(|(g, _)| g == z));
+        let zoned: Vec<_> = zoned.map(|z| (z, None)).collect();
+        guessed.extend(zoned);
+        if !guessed.iter().any(|&(g, _)| g == w) {
+            return;
+        }
+        let Some((app, mark)) = (self.win(w).filter(|x| x.mapped))
+            .map(|x| (x.session_app(), self.session.mark(&x.title())))
+        else {
+            return;
+        };
+        for (g, put) in guessed {
+            if put.is_none() || put != self.standing(g) {
+                self.stays_restored(g);
+            }
+        }
+        let now = Instant::now();
+        let tabbed = self.tabs.groups.group_of(w).is_some() || self.session.regrouping.holds(w);
+        let outside = !tabbed && self.session.restoring.unsure(w, now);
+        let zoned = (self.session.resnapping).retitle(&app, mark, w, outside, now);
+        let moved = self.session.restoring.retitle(&app, mark, w, now);
+        if zoned.is_empty() && moved.is_empty() {
+            return;
+        }
+        log::info!("session: {app} {w:?} has its title: {zoned:?} change zones, {moved:?} places");
+        for &z in &zoned {
+            self.wm.snap.leave_group(z);
+        }
+        for &z in &zoned {
+            match self.session.resnapping.placing(z) {
+                Some(r) => {
+                    self.move_to_desktop(&[z], r.desktop);
+                    self.snap_back(z, &app, &r);
+                }
+                None => self.unsnap(z),
+            }
+        }
+        for &m in &moved {
+            let grouped = self.tabs.groups.group_of(m).is_some();
+            if !grouped && self.win(m).is_some_and(|x| x.snapped.is_none()) {
+                self.place_again(m);
+            }
+        }
+        for m in zoned.into_iter().chain(moved) {
+            self.restored_stands(m);
+        }
+    }
+
+    /// Mapped window `w` to the desktop and frame of the saved window it came back as.
+    fn place_again(&mut self, w: WindowId) {
+        let Some(s) = self.session.restoring.placed(w).filter(|s| !s.tabbed) else {
+            return;
+        };
+        let (desktop, frame) = (s.desktop, s.frame.clone());
+        self.move_to_desktop(&[w], desktop);
+        if let Some(f) = frame.filter(|_| self.config.remember_windows) {
+            self.move_to_frame(w, &f);
+        }
+    }
 }
 
 /// How window `w`, taking back `b` as it maps, weighs the keyboard; None as any window.

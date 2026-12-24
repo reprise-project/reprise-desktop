@@ -220,6 +220,96 @@ fn snapped_windows_back_under_new_titles_fill_their_zones_in_saved_order() {
 }
 
 #[test]
+fn a_snapped_window_moves_to_the_zone_its_title_names_unless_the_user_moved_it() {
+    for moved in [false, true] {
+        let (s, zones) = snapped_pair();
+        let (mut h, mut c) = restoring(s);
+        let one = h.map_titled(&mut c, "foot", "~", (500, 400));
+        let two = h.map_titled(&mut c, "foot", "~", (500, 400));
+        h.roundtrip(&mut c);
+        if moved {
+            h.state.unsnap(two.id);
+            h.roundtrip(&mut c);
+        }
+        let stood = frame(&h, two.id);
+        c.side.shells[one.shell].toplevel.set_title("right".into());
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut c);
+        if moved {
+            assert_eq!([frame(&h, one.id), frame(&h, two.id)], [zones[0], stood]);
+            continue;
+        }
+        assert!(h.state.wm.snap.shares_group(one.id, two.id));
+        assert_eq!([frame(&h, one.id), frame(&h, two.id)], [zones[1], zones[0]]);
+        c.side.shells[two.shell].toplevel.set_title("left".into());
+        h.roundtrip(&mut c);
+        assert_eq!([frame(&h, one.id), frame(&h, two.id)], [zones[1], zones[0]]);
+    }
+}
+
+#[test]
+fn a_free_window_takes_the_zone_its_title_names_from_one_guessed_into_it() {
+    for free_first in [false, true] {
+        let (s, zones) = snapped_pair_and(Some("notes"));
+        let (mut h, mut c) = restoring(s);
+        let [notes, right, left] =
+            std::array::from_fn(|_| h.map_titled(&mut c, "foot", "~", (500, 400)));
+        h.roundtrip(&mut c);
+        assert_eq!(frame(&h, notes.id), zones[0], "guessed into it");
+        let mut titles = [(&notes, "notes"), (&left, "left"), (&right, "right")];
+        if free_first {
+            titles.swap(0, 1);
+        }
+        for (w, title) in titles {
+            c.side.shells[w.shell].toplevel.set_title(title.into());
+            h.roundtrip(&mut c);
+            h.roundtrip(&mut c);
+        }
+        assert_eq!([frame(&h, left.id), frame(&h, right.id)], zones);
+        assert!(h.state.wm.snap.shares_group(left.id, right.id));
+        assert!(h.state.win(notes.id).unwrap().snapped.is_none());
+    }
+}
+
+#[test]
+fn a_window_moves_to_the_desktop_and_frame_its_title_names_unless_the_user_moved_it() {
+    let (mut h, mut c) = desk();
+    h.state.desktops.count = 2;
+    let one = foot(&mut h, &mut c, "one");
+    let two = foot(&mut h, &mut c, "two");
+    h.state.move_to(one, 100, 100);
+    h.state.move_to(two, 700, 300);
+    h.state.move_to_desktop(&[two], 1);
+    h.roundtrip(&mut c);
+    let at = [frame(&h, one), frame(&h, two)];
+    let s = saved(&mut h);
+    for moved in [false, true] {
+        let (mut h, mut c) = restoring(s.clone());
+        h.state.desktops.count = 2;
+        let a = h.map_titled(&mut c, "foot", "~", (500, 400));
+        let b = h.map_titled(&mut c, "foot", "~", (500, 400));
+        h.roundtrip(&mut c);
+        if moved {
+            h.state.move_to(b.id, 900, 500);
+        }
+        c.side.shells[a.shell].toplevel.set_title("two".into());
+        h.roundtrip(&mut c);
+        h.roundtrip(&mut c);
+        let desktops = [a.id, b.id].map(|w| h.state.win(w).unwrap().desktop);
+        match moved {
+            true => {
+                assert_eq!(desktops, [0, 1]);
+                assert_eq!(frame(&h, a.id), at[0]);
+            }
+            false => {
+                assert_eq!(desktops, [1, 0]);
+                assert_eq!([frame(&h, a.id), frame(&h, b.id)], [at[1], at[0]]);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_snapped_window_whose_partner_stays_away_snaps_back_alone() {
     let (s, zones) = snapped_pair();
     let (mut h, mut c) = restoring(s);
