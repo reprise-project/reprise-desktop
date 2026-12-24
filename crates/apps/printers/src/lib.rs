@@ -1061,8 +1061,8 @@ impl PrintersApp {
                 }
                 Reply::redraw_all()
             }
-            props::Outcome::BadName(why) => {
-                self.notify(Some(&printer), &tr!("balloon-rename-title"), why);
+            props::Outcome::Refused(r) => {
+                self.notify(Some(&printer), &r.title, r.why);
                 Reply::redraw_all()
             }
             props::Outcome::Close => {
