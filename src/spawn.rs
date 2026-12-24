@@ -2684,6 +2684,25 @@ pub struct Ended {
     pub clean: bool,
     /// None when a signal ended it or the end is not known.
     pub code: Option<i32>,
+    pub signal: Option<i32>,
+}
+
+impl Ended {
+    /// A signal of a fault in the program itself, none that another process asks it to end with.
+    pub fn crashed(&self) -> bool {
+        self.signal.is_some_and(|s| {
+            [
+                libc::SIGSEGV,
+                libc::SIGABRT,
+                libc::SIGBUS,
+                libc::SIGILL,
+                libc::SIGFPE,
+                libc::SIGTRAP,
+                libc::SIGSYS,
+            ]
+            .contains(&s)
+        })
+    }
 }
 
 /// Waits only on our own pids: `waitpid(-1, ..)` would steal the status of Xwayland, which is
@@ -2721,6 +2740,7 @@ pub fn reap_children() -> Vec<Ended> {
                     pid: *pid as u32,
                     clean: false,
                     code: None,
+                    signal: None,
                 });
                 false
             }
@@ -2735,6 +2755,7 @@ fn ended_with(pid: libc::pid_t, status: libc::c_int) -> Ended {
         pid: pid as u32,
         clean: code == Some(0),
         code,
+        signal: libc::WIFSIGNALED(status).then(|| libc::WTERMSIG(status)),
     }
 }
 

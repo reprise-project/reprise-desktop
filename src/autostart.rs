@@ -884,6 +884,7 @@ mod tests {
             pid,
             clean: false,
             code: None,
+            signal: None,
         }
     }
 
@@ -948,6 +949,7 @@ mod tests {
                 pid: 0,
                 clean: true,
                 code: Some(0),
+                signal: None,
             }],
         );
         helpers_ended(&mut h.state, &[killed(0)]);
