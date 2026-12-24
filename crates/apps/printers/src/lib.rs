@@ -840,10 +840,7 @@ impl PrintersApp {
             O::Properties(p) => self.props_opened(&p, props::GENERAL, MAIN),
             O::Scanner(name) => {
                 if let Some(d) = self.folder.scanner(&name) {
-                    let title = tr!(
-                        "scanner-properties-title",
-                        name = self.folder.scanner_label(d)
-                    );
+                    let title = tr!("properties-title", name = self.folder.scanner_label(d));
                     let body = folder::scanner_details(d).join("\n");
                     let icon = self.info_icon.clone();
                     self.note.inform_over(MAIN, &title, body, icon);
