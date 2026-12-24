@@ -77,6 +77,7 @@ pub mod phototext;
 pub mod pictures;
 pub mod pins;
 pub mod pipe;
+pub mod pkexec;
 pub mod places;
 pub mod pngturn;
 pub mod portable;

@@ -1,7 +1,8 @@
 //! What a package file holds, read with the system's own tools in the C locale (`pacman -Qip`,
 //! `dpkg-deb --field`), and an Arch package installed through `pkexec pacman -U`.
 
-use reprisekit::tr;
+use reprisefs::pkexec;
+use reprisekit::{kit_tr, tr};
 use std::ffi::OsStr;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -456,9 +457,6 @@ pub enum PacmanError {
     Failed(String),
 }
 
-/// pkexec's exit status when its prompt was dismissed.
-const PKEXEC_DISMISSED: i32 = 126;
-
 /// `line` without terminal escapes (colours, cursor moves, titles) or other control characters.
 fn plain(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
@@ -658,13 +656,15 @@ pub fn pacman_install(
     step: &mut dyn FnMut(f64, Option<String>),
 ) -> Result<(), PacmanError> {
     use std::io::Read;
+    let not_started =
+        |e: io::Error| PacmanError::Failed(tr!("pkgfile-pkexec-failed", why = e.to_string()));
     // Wide enough for pacman to leave its names whole.
     let pty = open_pty(200)
         .inspect_err(|e| log::warn!("no terminal for pacman: {e}"))
         .ok();
     let (mut child, master) = {
-        let mut cmd = Command::new("pkexec");
-        cmd.args(["pacman", "-U", "--noconfirm", "--color", "never", "--"])
+        let mut cmd = pkexec::command(Path::new("/usr/bin/pacman")).map_err(not_started)?;
+        cmd.args(["-U", "--noconfirm", "--color", "never", "--"])
             .arg(path)
             .env("LC_ALL", "C")
             .stdin(Stdio::null())
@@ -680,9 +680,7 @@ pub fn pacman_install(
             }
         };
         // cmd drops its copy of the slave here, so reading the master ends when pacman exits.
-        let child = cmd
-            .spawn()
-            .map_err(|e| PacmanError::Failed(tr!("pkgfile-pkexec-failed", why = e.to_string())))?;
+        let child = cmd.spawn().map_err(not_started)?;
         (child, master)
     };
     let err = crate::flatpak::drain_stderr(&mut child);
@@ -710,24 +708,54 @@ pub fn pacman_install(
         .wait()
         .map_err(|e| PacmanError::Failed(e.to_string()))?;
     let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
-    match status.code() {
-        Some(0) => Ok(()),
-        Some(PKEXEC_DISMISSED) => Err(PacmanError::Dismissed),
-        _ => {
-            let line = stderr.lines().map(str::trim).rfind(|l| !l.is_empty());
-            let line = line.map(|l| l.strip_prefix("error: ").unwrap_or(l));
-            Err(PacmanError::Failed(line.map_or_else(
-                || tr!("pkgfile-pacman-failed"),
-                str::to_string,
-            )))
+    pacman_ended(status.code(), &stderr)
+}
+
+fn pacman_ended(code: Option<i32>, stderr: &str) -> Result<(), PacmanError> {
+    let mut lines = pkexec::said(stderr).lines().map(str::trim);
+    let last = lines.rfind(|l| !l.is_empty());
+    Err(match code {
+        Some(0) => return Ok(()),
+        Some(pkexec::DISMISSED) => PacmanError::Dismissed,
+        _ if pkexec::not_authorized(code, stderr) => {
+            PacmanError::Failed(kit_tr!("polkit-not-allowed"))
         }
-    }
+        _ => PacmanError::Failed(last.map_or_else(
+            || tr!("pkgfile-pacman-failed"),
+            |l| l.strip_prefix("error: ").unwrap_or(l).to_string(),
+        )),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::guard::Desc;
+
+    #[test]
+    fn a_root_install_that_did_not_go_through_says_why_without_pkexecs_last_line() {
+        let user = "Error executing command as another user: ";
+        let trailer = "\n\nThis incident has been reported.\n";
+        let shell = "The value for the SHELL variable was not found in the /etc/shells file";
+        let failed = |why: &str| Err(PacmanError::Failed(why.into()));
+        for (code, stderr, want) in [
+            (0, "warning: x is up to date\n".into(), Ok(())),
+            (
+                126,
+                format!("{user}Request dismissed\n"),
+                Err(PacmanError::Dismissed),
+            ),
+            (
+                127,
+                format!("{user}Not authorized{trailer}"),
+                failed(&kit_tr!("polkit-not-allowed")),
+            ),
+            (127, format!("{shell}{trailer}"), failed(shell)),
+            (1, "error: no space left\n".into(), failed("no space left")),
+        ] {
+            assert_eq!(pacman_ended(Some(code), &stderr), want, "{stderr:?}");
+        }
+    }
 
     #[test]
     fn the_installed_version_is_read_only_off_an_installed_package() {

@@ -4,6 +4,7 @@
 use crate::registry::{self, Page};
 use crate::{SettingsApp, pages, take};
 use repriseapp::heads::Head;
+use reprisefs::pkexec;
 use reprisekit::controls::msgbox::Message;
 use reprisekit::tr;
 use repriselogin::front::FINGERPRINT;
@@ -14,14 +15,13 @@ use repriselogin::machine::{
 use repriselogin::users::{PasswdEntry, Source};
 use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Output, Stdio};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// The helper that replaces `MACHINE_CONFIG` with the TOML on its stdin, as root.
 const HELPER: &str = "/usr/lib/reprise/reprise-login-settings";
-const PKEXEC: &str = "/usr/bin/pkexec";
 /// How often the open page reads the front's fingerprint again.
 const POLL: Duration = Duration::from_secs(2);
 const EXIT_POLL: Duration = Duration::from_millis(50);
@@ -169,27 +169,27 @@ pub(crate) fn apply(
 ) -> Result<(), Unsaved> {
     let out = run(&save_request(tag, &cfg.to_toml(), picture))
         .map_err(|e| Unsaved::Failed(format!("{}\n\n{e}", not_saved())))?;
-    let why = String::from_utf8_lossy(&out.stderr).trim_end().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let why = pkexec::said(&stderr);
     let with_why = |head: &str| match why.is_empty() {
         true => head.to_string(),
         false => format!("{head}\n\n{why}"),
     };
-    // The helper's exits are in crates/apps/login/src/bin/settings.rs; pkexec's 126 is a
-    // dismissed prompt, 127 a refusal or its own failure.
+    // The helper's exits are in crates/apps/login/src/bin/settings.rs.
     let why = match out.status.code() {
         Some(0) => return Ok(()),
         Some(3) => return Err(Unsaved::Changed),
         Some(2) => with_why(&tr!("loginhost-the-login-manager-refused-the-settings")),
-        Some(126) => return Err(Unsaved::Dismissed),
-        Some(127) if why.contains("Not authorized") => not_authorized(),
-        Some(127) => with_why(&not_authorized()),
+        Some(pkexec::DISMISSED) => return Err(Unsaved::Dismissed),
+        code if pkexec::not_authorized(code, why) => not_authorized(),
+        Some(pkexec::FAILED) => with_why(&not_authorized()),
         _ => with_why(&not_saved()),
     };
     Err(Unsaved::Failed(why))
 }
 
 pub(crate) fn pkexec(input: &[u8], withdraw: &Withdraw) -> io::Result<Output> {
-    run_helper(Path::new(PKEXEC), Path::new(HELPER), input, withdraw)
+    run_helper(Path::new(pkexec::PATH), Path::new(HELPER), input, withdraw)
 }
 
 /// `withdraw` can stop it; a missing helper is named without asking for a password.
@@ -214,8 +214,7 @@ pub(crate) fn run_helper(
                 tr!("loginhost-the-save-was-withdrawn"),
             ));
         }
-        let mut child = Command::new(pkexec)
-            .arg(helper)
+        let mut child = pkexec::command_by(pkexec, helper)?
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

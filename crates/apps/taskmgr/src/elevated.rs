@@ -19,14 +19,13 @@ use reprise_taskmgr_helper::privs::{Ends, MAX_TARGETS, Target};
 use reprise_taskmgr_helper::proto::{
     self, Ended, FactsReply, Fields, GREETING, Request, Signal, SocketOwner,
 };
+use reprisefs::pkexec;
 
 use crate::details::read::{Got, OpenFile, Reading, Rollup, fd_kind, printable};
 use crate::procfs::{self, IoBytes};
 use crate::sample::Key;
 use crate::sample::watch::Sockets;
 use crate::sockets::socket_inode;
-
-const PKEXEC: &str = "/usr/bin/pkexec";
 
 /// How long a stopped helper has to exit before pkexec is killed.
 const STOP_WAIT: Duration = Duration::from_secs(2);
@@ -55,11 +54,10 @@ pub struct Helper {
 
 /// Returns the other end of the socket pair on `program`'s stdin and stdout. Its stderr is
 /// /dev/null: a full pipe there would block a root helper's error message.
-fn launch<S: AsRef<std::ffi::OsStr>>(program: &str, args: &[S]) -> io::Result<(UnixStream, Child)> {
+fn launch(mut cmd: Command) -> io::Result<(UnixStream, Child)> {
     let (ours, theirs) = UnixStream::pair()?;
     let theirs = OwnedFd::from(theirs);
-    let child = Command::new(program)
-        .args(args)
+    let child = cmd
         .stdin(Stdio::from(theirs.try_clone()?))
         .stdout(Stdio::from(theirs))
         .stderr(Stdio::null())
@@ -70,10 +68,13 @@ fn launch<S: AsRef<std::ffi::OsStr>>(program: &str, args: &[S]) -> io::Result<(U
 impl Helper {
     /// Blocks until the password prompt is answered.
     pub fn start(run: Run) -> Result<Helper, Failure> {
-        let mut args = vec![reprise_taskmgr_helper::PATH.to_string()];
-        args.extend(run.args());
+        let helper = pkexec::command(Path::new(reprise_taskmgr_helper::PATH));
+        let started = helper.and_then(|mut cmd| {
+            cmd.args(run.args());
+            launch(cmd)
+        });
         let (conn, mut child) =
-            launch(PKEXEC, &args).map_err(|e| Failure::NoPkexec(format!("{PKEXEC}: {e}")))?;
+            started.map_err(|e| Failure::NoPkexec(format!("{}: {e}", pkexec::PATH)))?;
         match Helper::over(conn) {
             Ok(mut h) => {
                 h.child = Some(child);
@@ -834,9 +835,8 @@ fn end_set(ends: &Ends) -> Option<Vec<bool>> {
 
 fn failure(code: Option<i32>, e: io::Error) -> Failure {
     match code {
-        // pkexec's 126: the prompt dismissed; 127: not authorized, or pkexec failed.
-        Some(126) => Failure::Dismissed,
-        Some(127) => Failure::NotAllowed,
+        Some(pkexec::DISMISSED) => Failure::Dismissed,
+        Some(pkexec::FAILED) => Failure::NotAllowed,
         Some(1) if e.kind() == io::ErrorKind::UnexpectedEof => {
             Failure::NoGreeting("the helper could not confine itself (exit 1)".into())
         }
@@ -896,6 +896,12 @@ pub(crate) mod tests {
     use super::*;
     use crate::details::read::FdKind;
     use std::os::unix::fs::symlink;
+
+    fn asleep() -> Command {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("60");
+        cmd
+    }
 
     /// A `/proc` holding `procs`, each with a stat and an empty `fd` folder.
     fn proc_dirs(procs: &[Key]) -> tempfile::TempDir {
@@ -1510,7 +1516,7 @@ pub(crate) mod tests {
         let greeted = served(empty.path());
         assert_eq!(greeted.conn.read_timeout().unwrap(), Some(REPLY_WAIT));
         assert_eq!(greeted.conn.write_timeout().unwrap(), Some(REPLY_WAIT));
-        let (conn, child) = launch("sleep", &["60"]).unwrap();
+        let (conn, child) = launch(asleep()).unwrap();
         let proc = PathBuf::from(format!("/proc/{}", child.id()));
         conn.set_read_timeout(Some(Duration::from_millis(100)))
             .unwrap();
@@ -1535,7 +1541,7 @@ pub(crate) mod tests {
 
     #[test]
     fn no_other_process_can_reopen_the_helpers_socket_and_a_stop_ends_its_input() {
-        let (conn, mut child) = launch::<&str>("cat", &[]).unwrap();
+        let (conn, mut child) = launch(Command::new("cat")).unwrap();
         let ours = format!("/proc/{}/fd/{}", std::process::id(), conn.as_raw_fd());
         let other = Command::new("sh")
             .args(["-c", "exec 3<>\"$0\"", &ours])
@@ -1572,7 +1578,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_helper_that_does_not_exit_never_holds_up_its_stop() {
-        let (conn, child) = launch("sleep", &["60"]).unwrap();
+        let (conn, child) = launch(asleep()).unwrap();
         let proc = PathBuf::from(format!("/proc/{}", child.id()));
         let mut h = Helper {
             conn,

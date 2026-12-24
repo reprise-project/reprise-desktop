@@ -492,6 +492,8 @@ fn a_dismissed_or_refused_prompt_is_told_from_a_tool_that_failed() {
     assert_eq!(clean(127, refused).kind(), io::ErrorKind::PermissionDenied);
     let no_agent = "Error creating textual authentication agent";
     assert_eq!(clean(127, no_agent).to_string(), no_agent);
+    let reported = "no /etc/shells\n\nThis incident has been reported.";
+    assert_eq!(clean(127, reported).to_string(), "no /etc/shells");
     assert_eq!(clean(100, "why").to_string(), "why", "the tool's last line");
 }
 

@@ -12,8 +12,8 @@
 
 use crate::ops::at::{c_path, cwd, open_dir, stat_fd};
 use crate::ops::{Failures, entries_at, erase_all_at};
-use crate::subprocess;
 use crate::trash::{Bins, Counted};
+use crate::{pkexec, subprocess};
 use std::collections::HashSet;
 use std::ffi::{CStr, OsStr, OsString};
 use std::fs::{File, Metadata};
@@ -208,11 +208,6 @@ fn caches_kept(cache: &Path) -> Vec<PathBuf> {
     }
     kept
 }
-
-const PKEXEC: &str = "/usr/bin/pkexec";
-/// pkexec's exit status when its prompt was dismissed, and when it was refused or could not ask.
-const PKEXEC_DISMISSED: i32 = 126;
-const PKEXEC_FAILED: i32 = 127;
 
 /// The package cache, by the tool that empties it.
 #[derive(Clone, Debug)]
@@ -429,7 +424,7 @@ impl Places {
             flatpak: program("flatpak"),
             flatpak_user: flatpak_user(),
             coredumpctl: program("coredumpctl"),
-            pkexec: installed(PKEXEC),
+            pkexec: installed(pkexec::PATH),
             packages: Packages::system(),
             journals: Journals::system(),
             // SAFETY: getuid cannot fail.
@@ -533,23 +528,19 @@ impl Places {
     /// pkexec's prompt shows the command line. `PermissionDenied` when no administrator allowed it.
     fn as_root(&self, program: &Path, args: &[&str]) -> io::Result<()> {
         let pkexec = self.pkexec.as_deref().ok_or(io::ErrorKind::NotFound)?;
-        let program = program.to_str().ok_or(io::ErrorKind::InvalidInput)?;
-        let argv: Vec<&str> = [program].iter().chain(args).copied().collect();
-        let mut cmd = command(pkexec, &argv);
-        // pkexec refuses a shell that /etc/shells does not list.
-        cmd.env_remove("SHELL");
-        let ran = output(&mut cmd, REMOVE_DEADLINE)?;
+        let mut cmd = pkexec::command_by(pkexec, program)?;
+        let ran = output(quiet(&mut cmd, args), REMOVE_DEADLINE)?;
         if ran.status.success() {
             return Ok(());
         }
         let e = failure(&ran);
-        log::warn!("clean up: pkexec {}: {e}", argv.join(" "));
-        Err(match ran.status.code() {
-            Some(PKEXEC_DISMISSED) => io::ErrorKind::PermissionDenied.into(),
-            Some(PKEXEC_FAILED) if ran.stderr.contains("Not authorized") => {
-                io::ErrorKind::PermissionDenied.into()
-            }
-            _ => e,
+        let program = program.display();
+        log::warn!("clean up: pkexec {program} {}: {e}", args.join(" "));
+        let code = ran.status.code();
+        let refused = pkexec::not_authorized(code, &ran.stderr);
+        Err(match refused || code == Some(pkexec::DISMISSED) {
+            true => io::ErrorKind::PermissionDenied.into(),
+            false => e,
         })
     }
 
@@ -784,11 +775,16 @@ fn run(program: &Path, args: &[&str], within: Duration, read: bool) -> io::Resul
 
 fn command(program: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(program);
+    quiet(&mut cmd, args);
+    cmd
+}
+
+/// Its output read, nothing to read itself.
+fn quiet<'a>(cmd: &'a mut Command, args: &[&str]) -> &'a mut Command {
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    cmd
+        .stderr(Stdio::piped())
 }
 
 fn output(cmd: &mut Command, within: Duration) -> io::Result<subprocess::Ran> {
@@ -797,7 +793,7 @@ fn output(cmd: &mut Command, within: Duration) -> io::Result<subprocess::Ran> {
 
 /// Why a program that ran failed: the last line it wrote to stderr, else its exit status.
 fn failure(ran: &subprocess::Ran) -> io::Error {
-    let mut lines = ran.stderr.lines().rev().map(str::trim);
+    let mut lines = pkexec::said(&ran.stderr).lines().rev().map(str::trim);
     let last = lines.find(|l| !l.is_empty());
     io::Error::other(last.map_or_else(|| ran.status.to_string(), str::to_string))
 }

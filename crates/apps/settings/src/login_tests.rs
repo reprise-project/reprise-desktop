@@ -848,7 +848,10 @@ fn each_helper_exit_tells_its_own_message() {
         "a polkit denial"
     );
     assert_eq!(
-        told(127, "No authentication agent found.\n"),
+        told(
+            127,
+            "No authentication agent found.\n\nThis incident has been reported.\n"
+        ),
         Err("The change was not authorized.\n\nNo authentication agent found.".into())
     );
     let missing = loginhost::apply(&cfg, None, "none", &|_: &[u8]| {
