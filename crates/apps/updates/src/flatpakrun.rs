@@ -150,14 +150,7 @@ fn drive(
     if let Some(fd) = Pidfd::open(child.id()) {
         (watch.started)(fd);
     }
-    // stderr drains on its own thread, so a chatty one never fills its pipe.
-    let err = child.stderr.take().map(|mut e| {
-        std::thread::spawn(move || {
-            let mut s = Vec::new();
-            let _ = e.read_to_end(&mut s);
-            String::from_utf8_lossy(&s).into_owned()
-        })
-    });
+    let err = flatpak::drain_stderr(&mut child);
     let pid = child.id();
     let stopped = converse(File::from(master), job, idle, || asleep(pid), watch, said);
     if matches!(stopped, Err(Stop::Failed(_))) {
@@ -663,8 +656,9 @@ mod tests {
             None,
         );
         assert_eq!(ran, Err(Stop::Dismissed));
-        let (ran, _) = talk("echo 'error: no space left' >&2; exit 1", None);
-        assert_eq!(ran, Err(Stop::Failed("No space left.".into())));
+        let stray = "printf 'error: no space left on \\377\\n' >&2; exit 1";
+        let (ran, _) = talk(stray, None);
+        assert_eq!(ran, Err(Stop::Failed("No space left on \u{fffd}.".into())));
     }
 
     #[test]

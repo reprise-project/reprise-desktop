@@ -685,14 +685,7 @@ pub fn pacman_install(
             .map_err(|e| PacmanError::Failed(tr!("pkgfile-pkexec-failed", why = e.to_string())))?;
         (child, master)
     };
-    // stderr drains on its own thread, so a chatty one never fills its pipe.
-    let err = child.stderr.take().map(|mut e| {
-        std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = e.read_to_string(&mut s);
-            s
-        })
-    });
+    let err = crate::flatpak::drain_stderr(&mut child);
     let out: Option<Box<dyn Read>> = match master {
         Some(m) => Some(Box::new(std::fs::File::from(m))),
         None => child.stdout.take().map(|o| Box::new(o) as Box<dyn Read>),
