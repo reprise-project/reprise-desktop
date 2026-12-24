@@ -1242,6 +1242,9 @@ backuphost-it-removes = It removes:
 backuphost-reprise-settings = Reprise Settings
 backuphost-ok = OK
 backuphost-cancel = Cancel
+# Remove on the Startup page asks this, with backuphost-remove and Cancel under it.
+backuphost-remove-startup-question = Remove '{ $name }' from the programs that start when you log on?
+backuphost-remove = &Remove
 backuphost-import-question = Import { $name }? { $lists }The current files are kept in { $kept }.
 backuphost-replace-question =
     { $path } already exists.

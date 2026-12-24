@@ -1464,9 +1464,8 @@ fn remove_stays_greyed_and_does_nothing_until_a_row_is_picked() {
     );
     assert!(!a.list.focus_ring, "no rectangle before a key");
     assert!(!remove_lit(&a), "nothing is picked");
-    a.remove_selected();
-    assert!(a.error.shown().is_none(), "nothing was removed");
-    assert_eq!(a.entries.len(), 1, "the row stays");
+    a.remove_picked();
+    assert!(a.asking.is_empty(), "there is nothing to ask about");
     a.list.selection.set_only(Some(0));
     a.sync_apply();
     assert!(remove_lit(&a), "a picked row lights Remove");
@@ -1480,7 +1479,9 @@ fn a_startup_remove_that_fails_says_why() {
     a.applied_checks = vec![true];
     pages::fill_list(&mut a.list, &a.entries, &a.startup_gone, &[true]);
     a.list.selection.set_only(Some(0));
-    a.remove_selected();
+    a.remove_picked();
+    assert!(a.asking.is_empty(), "a system entry is only unchecked");
+    a.remove_startup("vol");
     let text = a.error.shown().map(|b| b.fields.text.clone());
     assert_eq!(
         text.as_deref(),
@@ -2553,30 +2554,54 @@ fn startup_add_picks_the_new_entry_and_scrolls_to_it() {
 }
 
 #[test]
-fn delete_on_the_startup_list_removes_one_entry_of_the_users_and_no_system_one() {
-    let (mut a, ctx) = (app("startup-delete"), test_ctx());
-    let dir = tmp("startup-delete-files");
+fn startup_remove_asks_first_and_then_picks_the_row_beside_the_one_removed() {
+    let (mut a, mut ctx) = (app("startup-ask"), test_ctx());
+    ctx.size = (1920, 1080);
+    let dir = tmp("startup-ask-files");
     startup_files(&mut a, &dir);
-    for id in ["one", "two"] {
+    for id in ["b", "c", "d"] {
         startup_entry(&dir, id);
     }
-    startup_entry(&dir.join("xdg"), "system");
-    a.rescan();
+    startup_entry(&dir.join("xdg"), "a");
     a.open_page(Page::Startup, None);
-    let ids = |a: &SettingsApp| -> Vec<String> { a.entries.iter().map(|e| e.id.clone()).collect() };
-    let pick = |a: &mut SettingsApp, id: &str| {
-        let row = a.entries.iter().position(|e| e.id == id);
-        a.list.selection.set_only(row);
+    a.event(MAIN, Event::Resized, &mut ctx);
+    a.rescan();
+    a.enter_side_list();
+    let row = |a: &SettingsApp, id: &str| a.entries.iter().position(|e| e.id == id);
+    let picked = |a: &SettingsApp| {
+        let row = a.list.selection.picked();
+        row.map(|i| a.entries[i].id.clone())
     };
-    pick(&mut a, "one");
-    for _ in 0..2 {
-        plain_key(&mut a, &ctx, keysym::DELETE);
-    }
-    assert_eq!(ids(&a), ["system", "two"], "a held key removes one");
-    assert!(!dir.join("autostart/one.desktop").exists());
-    pick(&mut a, "system");
+    a.list.selection.set_only(row(&a, "c"));
+    a.sync_apply();
+
     plain_key(&mut a, &ctx, keysym::DELETE);
-    assert_eq!(ids(&a), ["system", "two"]);
+    let (b, _) = a.asking.up().expect("Delete asks");
+    assert_eq!(
+        b.fields.text,
+        "Remove 'c' from the programs that start when you log on?"
+    );
+    assert_eq!(b.fields.buttons, ["&Remove", "Cancel"]);
+    let win = a.asking.win().expect("the question's window");
+    let enter = Event::Key(key_input(keysym::RETURN, Mods::default(), None));
+    a.event(win, enter, &mut ctx);
+    assert!(a.asking.is_empty());
+    assert!(dir.join("autostart/c.desktop").exists(), "Enter is Cancel");
+    assert_eq!(picked(&a).as_deref(), Some("c"));
+
+    for (id, next) in [("c", "d"), ("d", "b"), ("b", "a")] {
+        let remove = point_in(&a, &ctx, pages::REMOVE, |_| true);
+        click_at(&mut a, &mut ctx, remove, 1000);
+        let win = a.asking.win().expect("Remove asks");
+        let r = Event::Key(key_input('r' as u32, Mods::default(), Some("r")));
+        a.event(win, r, &mut ctx);
+        assert!(!dir.join(format!("autostart/{id}.desktop")).exists());
+        assert_eq!(row(&a, id), None, "{id} is off the list");
+        assert_eq!(picked(&a).as_deref(), Some(next), "after {id}");
+        assert!(a.list_focus, "the list has the keyboard after {id}");
+    }
+    plain_key(&mut a, &ctx, keysym::DELETE);
+    assert!(a.asking.is_empty(), "a system entry is only unchecked");
 }
 
 #[test]

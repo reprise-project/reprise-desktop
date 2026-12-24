@@ -227,29 +227,58 @@ impl SettingsApp {
             || self.region.as_ref().is_some_and(|r| r.dirty())
     }
 
-    /// Whether Remove works on the picked entry: the user's own only; a system entry, or a user
+    /// The picked entry when Remove works on it: the user's own only; a system entry, or a user
     /// file standing in for one, is unchecked instead.
-    fn removable(&self) -> bool {
+    fn removable(&self) -> Option<&reprisefs::autostart::Entry> {
         (self.list.selection.picked())
             .and_then(|i| self.entries.get(i))
-            .is_some_and(|e| e.user && !e.stand_in)
+            .filter(|e| e.user && !e.stand_in)
     }
 
-    /// Delete on the Startup list: Remove, while it is live. No row is picked after it, so a held
-    /// key removes one entry.
-    pub(crate) fn delete_startup(&mut self) -> Reply {
-        if !self.removable() {
+    /// Remove, or Delete on the Startup list. It asks first: the entry's file goes at once, and
+    /// Cancel on the sheet does not bring it back.
+    pub(crate) fn remove_picked(&mut self) -> Reply {
+        let Some(e) = self.removable() else {
             return Reply::none();
+        };
+        let (id, name) = (e.id.clone(), e.name.clone());
+        self.ask_remove_startup(id, &name);
+        Reply::redraw_all()
+    }
+
+    /// Deletes the file of entry `id` and picks the row after it, or else the one before it.
+    pub(crate) fn remove_startup(&mut self, id: &str) {
+        let Some(row) = self.entries.iter().position(|e| e.id == id) else {
+            return;
+        };
+        let e = &self.entries[row];
+        match autostart::remove(&self.user_autostart(), e) {
+            Ok(()) => {
+                let next = if row + 1 < self.entries.len() {
+                    Some(row + 1)
+                } else {
+                    row.checked_sub(1)
+                };
+                self.list.selection.set_only(next);
+                self.rescan();
+                self.focus_list(true);
+            }
+            Err(err) => {
+                log::warn!("remove {id}: {err}");
+                let text = tr!(
+                    "lib-cannot-remove",
+                    name = e.name.to_string(),
+                    why = err.to_string()
+                );
+                self.fail(&text);
+            }
         }
-        let r = self.remove_selected();
-        self.list.selection.set.clear();
-        self.sync_startup_buttons();
-        r
+        self.sync_apply();
     }
 
     /// Remove wants a user entry; Add... waits for the installed programs it asked for.
     pub(crate) fn sync_startup_buttons(&mut self) {
-        let on = self.removable();
+        let on = self.removable().is_some();
         let page = &mut self.sheet.pages[Page::Startup.index()];
         page.set_enabled(pages::REMOVE, on);
         page.set_enabled(pages::ADD, !self.startup_reading);
