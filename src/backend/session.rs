@@ -139,11 +139,13 @@ pub(super) fn input_back(state: &mut State) {
                 inputfds::Back::Released => return TimeoutAction::ToDuration(Duration::ZERO),
                 inputfds::Back::Paused => {}
                 inputfds::Back::Resume => {
-                    if b.libinput.resume().is_err() {
-                        log::warn!("libinput did not resume");
-                    }
-                    let libinput = b.libinput.clone();
-                    crate::inputqueue::take_queued(state, libinput);
+                    let mut libinput = b.libinput.clone();
+                    crate::power::input_back(state, |state| {
+                        if libinput.resume().is_err() {
+                            log::warn!("libinput did not resume");
+                        }
+                        crate::inputqueue::take_queued(state, libinput);
+                    });
                 }
             }
             if let Some(b) = state.backend.as_mut() {
