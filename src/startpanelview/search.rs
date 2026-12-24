@@ -3,7 +3,7 @@ use reprisekit::tr;
 use repriseconf::search::word_starts;
 use reprisefs::apps::{AppEntry, DesktopId, EntryFile};
 use reprisefs::places::UserDirs;
-use reprisekit::startpanel::{ResultGroup, ResultRow, SMALL_ICON};
+use reprisekit::startpanel::{ResultGroup, ResultRow, SMALL_ICON, Spot};
 use std::collections::HashMap;
 
 use crate::compositor::State;
@@ -131,6 +131,22 @@ pub(super) fn result_groups<'a>(
     (groups, kinds)
 }
 
+/// A listing's groups, each with its kind.
+type Listing<'a> = (&'a [ResultKind], &'a [ResultGroup]);
+
+/// Where row `i` of group `g` of `old` is in `new`: in the group of its kind, the row with its name
+/// and detail; of rows that read the same, the one as many down.
+fn result_now(old: Listing, new: Listing, g: usize, i: usize) -> Option<(usize, usize)> {
+    let (kind, rows) = (old.0.get(g)?, &old.1.get(g)?.rows);
+    let row = rows.get(i)?;
+    let same = |r: &ResultRow| r.name == row.name && r.detail == row.detail;
+    let nth = rows[..i].iter().filter(|r| same(r)).count();
+    let to = new.0.iter().position(|k| k == kind)?;
+    let rows = new.1.get(to)?.rows.iter().enumerate();
+    let (i, _) = rows.filter(|(_, r)| same(r)).nth(nth)?;
+    Some((to, i))
+}
+
 impl State {
     pub(super) fn start_panel_query_changed(&mut self) {
         let Some(v) = self.start_panel.as_ref() else {
@@ -204,7 +220,7 @@ impl State {
             found,
             recent.user_dirs(),
         );
-        v.result_kinds = kinds;
+        let old_kinds = std::mem::replace(&mut v.result_kinds, kinds);
         let mut icon_rows: Vec<Option<Canvas>> = Vec::new();
         if calc.is_some() {
             icon_rows.push(calc_icon(icons, px));
@@ -243,7 +259,12 @@ impl State {
                 }
             }
         }
-        v.model.set_results(groups);
+        let old = (&*old_kinds, &*v.model.results);
+        let moved = match v.model.walked() {
+            Some(Spot::Result(g, i)) => result_now(old, (&v.result_kinds, &groups), g, i),
+            _ => None,
+        };
+        v.model.relist_results(groups, |_, _| moved);
     }
 
     /// Row `row` of found section `section`, as Enter on it would.
