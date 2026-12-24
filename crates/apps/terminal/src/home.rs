@@ -127,6 +127,13 @@ impl Home {
         self.worker.run(WAIT, move || state.save(&path));
     }
 
+    /// True past [`WAIT`] too: a shell that then does not start leaves the login shell.
+    pub(crate) fn has_program(&self, name: &str) -> bool {
+        let name = name.to_owned();
+        let found = move || reprisefs::autostart::find_program(&name).is_some();
+        self.worker.ask(WAIT, found).unwrap_or(true)
+    }
+
     pub(crate) fn idle(&self) -> bool {
         self.worker.idle()
     }

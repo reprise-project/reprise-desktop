@@ -335,11 +335,13 @@ impl Terminal {
                     Press::Close(i) if strip_hit(x, y) == DocHit::Close(i) => {
                         self.ask_close(i, ctx)
                     }
-                    Press::Add if strip_hit(x, y) == DocHit::Add => self.new_tab(&Choice::Shell),
+                    Press::Add if strip_hit(x, y) == DocHit::Add => {
+                        self.new_tab(&Choice::Shell, ctx)
+                    }
                     Press::Button(i)
                         if toolbar::hit(&self.w.chrome.bar, &lay.fit.rects, x, y) == Some(i) =>
                     {
-                        changed.and(self.button(i))
+                        changed.and(self.button(i, ctx))
                     }
                     _ => changed,
                 }
@@ -436,16 +438,16 @@ impl Terminal {
         }
     }
 
-    fn button(&mut self, i: usize) -> Reply {
+    fn button(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
         match self.w.chrome.bar.items.get(i) {
-            Some(Item::Button { id, .. } | Item::DropButton { id, .. }) => self.act(id),
+            Some(Item::Button { id, .. } | Item::DropButton { id, .. }) => self.act(id, ctx),
             _ => Reply::none(),
         }
     }
 
-    fn act(&mut self, id: &str) -> Reply {
+    fn act(&mut self, id: &str, ctx: &mut Ctx) -> Reply {
         match id {
-            NEW => self.new_tab(&Choice::Shell),
+            NEW => self.new_tab(&Choice::Shell, ctx),
             COPY => self.copy(),
             PASTE => self.paste(),
             FIND => self.open_find(),
@@ -587,7 +589,7 @@ impl Terminal {
         Reply::redraw()
     }
 
-    fn menu_pointer(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
+    fn menu_pointer(&mut self, p: PointerInput, ctx: &mut Ctx) -> Reply {
         let Some(m) = &mut self.w.chrome.menu else {
             return Reply::none();
         };
@@ -596,18 +598,18 @@ impl Terminal {
             PointerInput::Press { x, y, .. } => m.press(x, y, ctx),
             _ => Step::None,
         };
-        self.menu_step(step)
+        self.menu_step(step, ctx)
     }
 
-    pub(crate) fn menu_key(&mut self, k: &KeyInput, ctx: &Ctx) -> Reply {
+    pub(crate) fn menu_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
         let Some(m) = &mut self.w.chrome.menu else {
             return Reply::none();
         };
         let step = m.key(k, ctx);
-        self.menu_step(step)
+        self.menu_step(step, ctx)
     }
 
-    fn menu_step(&mut self, step: Step<Pick>) -> Reply {
+    fn menu_step(&mut self, step: Step<Pick>, ctx: &mut Ctx) -> Reply {
         match step {
             Step::None => Reply::none(),
             Step::Redraw => Reply::redraw(),
@@ -615,13 +617,13 @@ impl Terminal {
             Step::Chosen(pick) => {
                 let closed = self.close_menu();
                 match pick {
-                    Some(Pick::Tab(c)) => closed.and(self.new_tab(&c)),
+                    Some(Pick::Tab(c)) => closed.and(self.new_tab(&c, ctx)),
                     Some(Pick::Open(target)) => closed.and(self.open_target(target)),
                     Some(Pick::Copy(uri)) => Reply {
                         copy: Some(uri),
                         ..closed
                     },
-                    Some(Pick::Act(id)) => closed.and(self.act(id)),
+                    Some(Pick::Act(id)) => closed.and(self.act(id, ctx)),
                     None => closed,
                 }
             }

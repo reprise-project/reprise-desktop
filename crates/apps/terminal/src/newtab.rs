@@ -1,7 +1,8 @@
 //! What the new-tab button's menu offers and what each row starts.
 
-use reprisekit::tr;
+use reprisekit::{ioerr, tr};
 use std::ffi::OsString;
+use std::io;
 
 use reprisekit::controls::menu::MenuItem;
 
@@ -21,6 +22,35 @@ pub struct Launch {
     pub argv: Option<Vec<OsString>>,
     pub name: Option<String>,
 }
+
+impl Launch {
+    /// Why it did not start.
+    pub fn failed(&self, e: &io::Error) -> String {
+        let program = match self.argv.as_ref().and_then(|a| a.first()) {
+            Some(program) => program.to_string_lossy().into_owned(),
+            None => std::env::var("SHELL").unwrap_or_else(|_| tr!("login-shell")),
+        };
+        let program = shown(&program);
+        log::error!("cannot start {program}: {e}");
+        if e.kind() == io::ErrorKind::NotFound {
+            return tr!("start-missing", program = program);
+        }
+        // A failed exec comes with a text of its own around the error.
+        let why = match e.get_ref() {
+            Some(_) => ioerr::why(&e.kind().into()),
+            None => ioerr::why(e),
+        };
+        tr!("start-failed", program = program, why = why)
+    }
+}
+
+/// A program's name for a box.
+pub fn shown(program: &str) -> String {
+    reprisefs::names::shown_line(program, SHOWN_MAX)
+}
+
+/// The most of a program's name a box shows, in characters.
+const SHOWN_MAX: usize = 120;
 
 /// The rows and what each opens, `None` for the separator.
 pub fn menu(s: &Settings, hosts: &[String]) -> (Vec<MenuItem>, Vec<Option<Choice>>) {
