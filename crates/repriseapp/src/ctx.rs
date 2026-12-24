@@ -53,6 +53,9 @@ pub struct Ctx {
     /// Super is held, for a hot-key field: [`Mods`](crate::Mods) carries no Super and the key may
     /// have gone down before the focus.
     pub logo_held: bool,
+    /// The sign the last key pressed types and the keysym a chord on it reads instead, for a
+    /// hot-key field (`Layouts::before_sign`).
+    pub(crate) before_sign: Option<(u32, u32)>,
     /// Through ext-background-effect-v1.
     pub blur_offered: bool,
 }
@@ -86,6 +89,7 @@ impl Ctx {
             screen: None,
             tool_frames: Vec::new(),
             logo_held: false,
+            before_sign: None,
             blur_offered: false,
         }
     }

@@ -353,17 +353,27 @@ fn relit(ev: propsheet::Event, lit: bool) -> propsheet::Event {
 }
 
 /// For a focused hot-key field, which reads raw keys ahead of `dialog_key`; `None` when no field
-/// has the focus or it passes the key on. `logo` is true for an [`Event::SuperKey`], never for an
-/// [`Event::Key`].
-pub fn hotkey_input(form: &mut Form, k: &KeyInput, logo: bool, down: bool) -> Option<form::Event> {
-    let name = repriseconf::keybind::key_name(k.sym).unwrap_or_default();
+/// has the focus or it passes the key on. `logo` is true for an [`Event::SuperKey`].
+fn hotkey_input(
+    form: &mut Form,
+    k: &KeyInput,
+    logo: bool,
+    down: bool,
+    ctx: &Ctx,
+) -> Option<form::Event> {
+    // The field shows the chord the compositor will read on this key.
+    let sym = match ctx.before_sign {
+        Some((typed, place)) if typed == k.sym => place,
+        _ => k.sym,
+    };
+    let name = repriseconf::keybind::key_name(sym).unwrap_or_default();
     let held = hotkey::Mods {
         logo,
         ctrl: k.mods.ctrl,
         alt: k.mods.alt,
         shift: k.mods.shift,
     };
-    form.hotkey_key(k.sym, &name, held, down)
+    form.hotkey_key(sym, &name, held, down)
 }
 
 /// A wheel turn or button press for a focused hot-key field ([`hotkey::HotKey::mouse`]); `None`
@@ -496,20 +506,20 @@ fn form_event(form: &mut Form, ev: &Event, ctx: &Ctx) -> Option<form::Event> {
         {
             form.key(form::Key::GoBack)
         }
-        Event::Key(k) => match hotkey_input(form, k, false, true) {
+        Event::Key(k) => match hotkey_input(form, k, false, true, ctx) {
             Some(e) => e,
             None => {
                 note_clipboard(form.focused_edit(), ev);
                 form.key(form_key(k)?)
             }
         },
-        Event::SuperKey(k) => hotkey_input(form, k, true, true)?,
+        Event::SuperKey(k) => hotkey_input(form, k, true, true, ctx)?,
         Event::Pasted(text) | Event::PastedPrimary(text) => form.paste(text.clone()),
         Event::KeyUp(k) => {
             if keysym::is_shift(k.sym) {
                 note_pick(form.settle_pick());
             }
-            hotkey_input(form, k, ctx.logo_held, false)?
+            hotkey_input(form, k, ctx.logo_held, false, ctx)?
         }
         Event::Blink => form.tip_tick().then_some(form::Event::Redraw)?,
         Event::Pointer(PointerInput::Press {
@@ -909,6 +919,18 @@ mod tests {
         };
         let _ = form_input(&mut form, &Event::Pointer(wheel), &ctx);
         assert_eq!(keys(&form), "Super+WheelDown");
+        // The Hungarian key above Tab, which types 0.
+        ctx.before_sign = Some((0x30, 0x60));
+        let zero = KeyInput {
+            sym: 0x30,
+            utf8: Some("0".into()),
+            mods: crate::Mods::default(),
+            edit: None,
+        };
+        let _ = form_input(&mut form, &Event::SuperKey(zero.clone()), &ctx);
+        assert_eq!(keys(&form), "Super+grave");
+        let _ = form_input(&mut form, &Event::Key(zero), &ctx);
+        assert_eq!(keys(&form), "Super+grave", "a bare key gets Super");
     }
 
     fn blue_ctx() -> Ctx {

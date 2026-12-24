@@ -9,6 +9,7 @@ use smithay::utils::{Logical, Point};
 use crate::compositor::State;
 use crate::eis::{BUTTONS, KEYS, evdev_key, track};
 use crate::inputproto::{AppSession, InputSource};
+use crate::keys;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeysId(u64);
@@ -159,7 +160,7 @@ impl State {
             (false, None) => return,
             (true, Some(i)) => k.syms[i].1,
             (true, None) => {
-                let Some(code) = self.keycode_for_sym(sym) else {
+                let Some((code, _)) = self.key_for_sym(sym, self.held_mods()) else {
                     log::debug!("keys: no key gives keysym {sym:#x}");
                     return;
                 };
@@ -312,20 +313,44 @@ impl State {
         });
     }
 
-    fn keycode_for_sym(&mut self, sym: u32) -> Option<u32> {
-        self.key_for_sym(sym).map(|(code, _)| code)
+    /// The evdev code of the key that gives `sym` and the shift level it does so at. With `mods` in
+    /// a chord, a sign with a shortcut comes from the key that runs it.
+    pub(crate) fn key_for_sym(&mut self, sym: u32, mods: u32) -> Option<(u32, u32)> {
+        if let Some(code) = self.shortcut_key_for_sym(sym, mods) {
+            return Some((code, 0));
+        }
+        self.with_xkb(|state, keymap| {
+            key_in(
+                keymap,
+                state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE),
+                sym,
+            )
+        })
     }
 
-    pub(crate) fn key_for_sym(&mut self, sym: u32) -> Option<(u32, u32)> {
+    /// The key that stands for the sign `sym`, where the one that types it goes by its place first
+    /// (`Layouts::before_sign`) and Reprise or a program has a shortcut on the sign with `mods`.
+    pub(crate) fn shortcut_key_for_sym(&mut self, sym: u32, mods: u32) -> Option<u32> {
+        let bound = (self.config.keybinds.iter()).any(|b| b.on_key(mods, sym))
+            || (self.global_binds().iter()).any(|g| (g.mods, g.keysym) == (mods, sym));
+        if !bound || mods & (keys::MOD_CTRL | keys::MOD_ALT | keys::MOD_LOGO) == 0 {
+            return None;
+        }
+        self.with_xkb(|state, keymap| {
+            let layouts = keys::layouts(state);
+            let (code, _) = key_in(keymap, layouts.active, sym)?;
+            layouts.before_sign(evdev_key(code).raw(), sym)?;
+            layouts.key_standing_for(sym)?.checked_sub(8)
+        })
+    }
+
+    fn with_xkb<T>(&mut self, f: impl Fn(&xkb::State, &xkb::Keymap) -> Option<T>) -> Option<T> {
         let keyboard = self.seat.get_keyboard()?;
         keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
-            // SAFETY: the state is only read here; no reference to it
-            // outlives the lock.
-            let layout = unsafe { xkb.state() }.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE);
-            // SAFETY: as for the state.
-            let keymap = unsafe { xkb.keymap() };
-            key_in(keymap, layout, sym)
+            // SAFETY: the state and keymap are only read; no reference outlives the lock.
+            let (state, keymap) = unsafe { (xkb.state(), xkb.keymap()) };
+            f(state, keymap)
         })
     }
 }
@@ -357,7 +382,6 @@ fn key_in(keymap: &xkb::Keymap, layout: u32, sym: u32) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::harness::Harness;
-    use crate::keys;
 
     const LEFT: u32 = 0x110;
 
@@ -451,5 +475,24 @@ mod tests {
     #[test]
     fn a_keysym_no_key_gives_has_no_key() {
         assert_eq!(keycode_in(&us(), 0, keys::KEY_Greek_alpha), None);
+    }
+
+    #[test]
+    fn a_sign_with_a_shortcut_comes_from_the_key_that_runs_it() {
+        let (logo, ctrl) = (keys::MOD_LOGO, keys::MOD_CTRL);
+        for (layout, sym, types, runs) in
+            [("hu", keys::KEY_0, 41, 11), ("bg", keys::KEY_comma, 16, 51)]
+        {
+            let mut h = Harness::new();
+            h.state.config.keyboard.layout = layout.into();
+            h.state.apply_keyboard();
+            assert_eq!(h.state.key_for_sym(sym, 0), Some((types, 0)), "{layout}");
+            // No shortcut on Ctrl and the sign: a program hears the sign.
+            assert_eq!(h.state.key_for_sym(sym, ctrl), Some((types, 0)), "{layout}");
+            assert_eq!(h.state.key_for_sym(sym, logo), Some((runs, 0)), "{layout}");
+            assert_eq!(h.state.eis_key_giving(sym), Some(types), "{layout}");
+            h.key(125, true);
+            assert_eq!(h.state.eis_key_giving(sym), Some(runs), "{layout}");
+        }
     }
 }

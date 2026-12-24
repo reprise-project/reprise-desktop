@@ -555,7 +555,7 @@ impl State {
     /// Shift too when `keysym` is its key's second level. Returns the evdev codes pressed, in
     /// order.
     pub(crate) fn pad_chord_down(&mut self, mods: u32, keysym: u32) -> Vec<u32> {
-        let Some((code, level)) = self.key_for_sym(keysym) else {
+        let Some((code, level)) = self.key_for_sym(keysym, mods) else {
             log::warn!("tablet pad: no key gives keysym {keysym:#x}");
             return Vec::new();
         };
@@ -563,7 +563,7 @@ impl State {
         let mut codes: Vec<u32> = CHORD_MODS
             .iter()
             .filter(|(bit, _)| mods & bit != 0)
-            .filter_map(|&(_, sym)| self.key_for_sym(sym).map(|(c, _)| c))
+            .filter_map(|&(_, sym)| self.key_for_sym(sym, 0).map(|(c, _)| c))
             .collect();
         codes.push(code);
         self.with_source(InputSource::Physical, |s| {

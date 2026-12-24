@@ -1,7 +1,8 @@
 //! Key symbols and modifier bits for binds, the key route and the config.
 
-use smithay::input::keyboard::ModifiersState;
+use reprisekit::chordkey::Layouts;
 pub use smithay::input::keyboard::keysyms::*;
+use smithay::input::keyboard::{Keycode, ModifiersState, xkb};
 
 pub const MOD_SHIFT: u32 = 1 << 0;
 pub const MOD_CAPS: u32 = 1 << 1;
@@ -56,46 +57,21 @@ pub fn place_key_for(xkb_code: u32) -> Option<u32> {
     (xkb_code == 41 + 8).then_some(KEY_grave)
 }
 
-/// The keysym a Ctrl, Alt or Super chord on a key reads when the layout types another sign there,
-/// so binds on the digits, plus, minus and the period have a key on every layout: the number row
-/// goes by its place, a plus outside it and the keypad's stand for `equal`, a non-Latin letter for
-/// its `latin` one (`latin_for`), and a period typed with Shift alone (`shifted`, the key's keysym
-/// with Shift) for `period`.
-pub fn chord_key_for(
-    xkb_code: u32,
-    typed: &[u32],
-    latin: Option<u32>,
-    shifted: Option<u32>,
-) -> Option<u32> {
-    let types = |sym| typed.contains(&sym);
-    match xkb_code {
-        10..=18 => Some(KEY_1 + (xkb_code - 10)),
-        19 => Some(KEY_0),
-        _ if types(KEY_plus) || types(KEY_KP_Add) => Some(KEY_equal),
-        _ if types(KEY_KP_Subtract) => Some(KEY_minus),
-        _ => latin.or(shifted.filter(|&s| s == KEY_period)),
-    }
-}
-
-/// `syms` is what the active layout gives the key (`reprisekit::textedit::latin_fallback`).
-pub fn latin_for(
-    state: &smithay::input::keyboard::xkb::State,
-    code: smithay::input::keyboard::Keycode,
-    syms: &[u32],
-) -> Option<u32> {
+/// What the layouts of `state`'s keymap type, for the keysym a chord reads.
+pub fn layouts(state: &xkb::State) -> Layouts<impl Fn(u32, u32, u32) -> Option<u32>> {
     let keymap = state.get_keymap();
-    reprisekit::textedit::latin_fallback(
-        syms.iter().filter_map(|&s| key_char(s)),
-        (0..keymap.num_layouts_for_key(code)).filter_map(|layout| {
-            let base = keymap.key_get_syms_by_level(code, layout, 0);
-            base.first().map(|s| s.raw())
-        }),
-    )
+    Layouts {
+        active: state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE),
+        count: keymap.num_layouts(),
+        sym: move |code, layout, level| {
+            let syms = keymap.key_get_syms_by_level(Keycode::new(code), layout, level);
+            syms.first().map(|s| s.raw())
+        },
+    }
 }
 
 /// A name like "Return" or "a", matched without case.
 pub fn from_name(name: &str) -> Option<u32> {
-    use smithay::input::keyboard::xkb;
     let sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE).raw();
     (sym != KEY_NoSymbol).then_some(sym)
 }

@@ -24,6 +24,7 @@ pub mod backdrop;
 pub mod blue;
 pub mod boxdraw;
 pub mod calc;
+pub mod chordkey;
 pub mod classic;
 pub mod clock;
 pub mod colorfilter;
