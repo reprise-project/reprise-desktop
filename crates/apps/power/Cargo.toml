@@ -19,5 +19,6 @@ reprisebus = { path = "../../reprisebus" }
 zbus.workspace = true
 futures-util.workspace = true
 repriseconf = { path = "../../repriseconf" }
+reprisexdg = { path = "../../reprisexdg" }
 toml_edit.workspace = true
 log.workspace = true

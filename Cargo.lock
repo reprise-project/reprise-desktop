@@ -5675,6 +5675,7 @@ dependencies = [
  "repriseconf",
  "reprisekit",
  "reprisetray",
+ "reprisexdg",
  "toml_edit",
  "zbus 6.8.0",
 ]
