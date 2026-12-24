@@ -4065,6 +4065,18 @@ fn zip_of(dir: &Path, name: &str) -> PathBuf {
     zip
 }
 
+/// What `zip` holds as `name`.
+fn held(zip: &Path, name: &str) -> Vec<u8> {
+    let entry = std::process::Command::new("bsdtar")
+        .args(["-x", "-O", "-f"])
+        .arg(zip)
+        .arg(name)
+        .output()
+        .expect("bsdtar");
+    assert!(entry.status.success());
+    entry.stdout
+}
+
 fn finish_zip_save(p: &mut Paint) -> Reply {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
@@ -4083,7 +4095,8 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_qu
     };
     let zip = zip_of(dir.path(), "dunes.bmp");
     let mut p = Paint::new(Some(pic));
-    p.zip_entry = Some((zip, "dunes.bmp".into(), false));
+    p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
+    p.doc.img.set(1, 1, BLACK);
     p.doc.dirty = true;
     p.confirm(Then::Quit);
     let (what, _) = prompt_up(&p).expect("the save box");
@@ -4101,6 +4114,8 @@ fn closing_a_changed_copy_out_of_a_zip_asks_once_and_yes_updates_the_zip_then_qu
     let reply = finish_zip_save(&mut p);
     assert!(reply.quit, "the quit runs once the zip holds the save");
     assert!(!p.doc.dirty);
+    let saved = file::decode(&held(&zip, "dunes.bmp")).unwrap();
+    assert_eq!(saved, p.doc.img);
 }
 
 #[test]
@@ -4122,13 +4137,7 @@ fn a_jxl_copy_out_of_a_zip_encodes_on_the_worker_then_updates_the_zip() {
     assert!(p.zip_save.running(), "the bytes go to the zip's job");
     finish_zip_save(&mut p);
     assert!(!p.doc.dirty);
-    let entry = std::process::Command::new("bsdtar")
-        .args(["-x", "-O", "-f"])
-        .arg(&zip)
-        .arg("dunes.jxl")
-        .output()
-        .expect("bsdtar");
-    assert_eq!(entry.stdout, b"new", "the zip holds the new picture");
+    assert_eq!(held(&zip, "dunes.jxl"), b"new");
 }
 
 #[test]
@@ -4249,7 +4258,8 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     };
     let zip = zip_of(dir.path(), "dunes.bmp");
     let mut p = Paint::new(Some(pic));
-    p.zip_entry = Some((zip, "dunes.bmp".into(), false));
+    p.zip_entry = Some((zip.clone(), "dunes.bmp".into(), false));
+    p.doc.img.set(1, 1, BLACK);
     p.doc.dirty = true;
     p.save();
     let (what, _) = prompt_up(&p).expect("the update box");
@@ -4257,12 +4267,16 @@ fn after_one_yes_to_updating_the_zip_later_saves_update_it_without_asking() {
     p.answered(what, Some(0));
     finish_zip_save(&mut p);
     assert!(!p.doc.dirty);
+    let saved = || file::decode(&held(&zip, "dunes.bmp")).unwrap();
+    assert_eq!(saved(), p.doc.img);
+    p.doc.img.set(2, 2, BLACK);
     p.doc.dirty = true;
     p.save();
     assert!(prompt_up(&p).is_none(), "the second save asks nothing");
     assert!(p.zip_save.running(), "it updates the zip");
     finish_zip_save(&mut p);
     assert!(!p.doc.dirty);
+    assert_eq!(saved(), p.doc.img);
 }
 
 #[test]

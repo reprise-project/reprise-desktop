@@ -6,6 +6,7 @@ use crate::file::Said;
 use crate::saving::{aside, ended, name_of, one_file};
 use repriseapp::filedlg::Driven;
 use repriseapp::saveas;
+use reprisefs::archivecopy::{ZipOrigin, zip_origin};
 use reprisefs::pictures::is_picture;
 use reprisefs::stillfile::{Coded, PngLevel, Still};
 use reprisekit::controls::filedlg::{DlgMode, Fields};
@@ -62,10 +63,9 @@ pub(crate) struct Loading {
 }
 
 pub(crate) struct Loaded {
-    doc: Doc,
-    stamp: Option<Stamp>,
-    /// The zip it was copied out of and the path inside it, for a save to update.
-    zip: Option<(PathBuf, PathBuf)>,
+    pub(crate) doc: Doc,
+    pub(crate) stamp: Option<Stamp>,
+    pub(crate) zip: Option<ZipOrigin>,
 }
 
 fn read(path: &Path, what: Load) -> Result<Loaded, String> {
@@ -80,7 +80,7 @@ fn read(path: &Path, what: Load) -> Result<Loaded, String> {
     let (doc, stamp) = file::open(path)?;
     let copy = path.to_path_buf();
     // The zip may lie on a share that no longer answers: its copy opens without it.
-    let zip = aside(move || reprisefs::archivecopy::updatable(&copy)).flatten();
+    let zip = aside(move || zip_origin(&copy)).flatten();
     Ok(Loaded { doc, stamp, zip })
 }
 
@@ -248,6 +248,7 @@ impl Paint {
         self.path = None;
         self.stamp = None;
         self.zip_entry = None;
+        self.locked_zip = None;
         self.hscroll.top = 0;
         self.vscroll.top = 0;
     }
@@ -727,7 +728,7 @@ impl Paint {
 
     /// The picture shown and its recovery file go when a No stands. The recovery file itself opens
     /// as the unsaved Untitled picture it holds, still backed by that file.
-    fn opened(&mut self, path: PathBuf, read: Result<Loaded, String>, recovered: bool) {
+    pub(crate) fn opened(&mut self, path: PathBuf, read: Result<Loaded, String>, recovered: bool) {
         let read = match read {
             Ok(read) => read,
             Err(why) => {
@@ -751,7 +752,11 @@ impl Paint {
         self.show(read.doc);
         self.path = Some(path);
         self.stamp = read.stamp;
-        self.zip_entry = read.zip.map(|(zip, inner)| (zip, inner, false));
+        match read.zip {
+            Some(ZipOrigin::Updatable(zip, inner)) => self.zip_entry = Some((zip, inner, false)),
+            Some(ZipOrigin::Locked(zip)) => self.locked_zip = Some(zip),
+            None => {}
+        }
     }
 
     /// A No stands on only while Open stays up, and the recovery files are for the next start.
