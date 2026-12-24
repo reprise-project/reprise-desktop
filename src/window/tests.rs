@@ -4997,6 +4997,11 @@ fn snap_assist_goes_for_what_a_closed_cards_program_opens_and_for_nothing_else()
         "a question with no owner takes them down"
     );
 
+    let (mut h, [mut editor, _other], _main) = card_closed(PID, false);
+    let ask = h.map_modal_of(&mut editor, "test.editor", None, (200, 100));
+    assert!(!h.state.snap_assist_open());
+    assert_eq!(h.state.focused, Some(ask.id), "it gets the keys");
+
     let (mut h, _clients, main) = card_closed(PID, false);
     h.button(crate::harness::LEFT, true);
     h.button(crate::harness::LEFT, false);
@@ -5006,6 +5011,35 @@ fn snap_assist_goes_for_what_a_closed_cards_program_opens_and_for_nothing_else()
         "End Program for the window that did not close"
     );
     assert!(!h.state.snap_assist_open(), "End Program takes them down");
+}
+
+#[test]
+fn snap_assist_on_the_next_zone_still_goes_for_a_window_closed_on_the_zone_before() {
+    let mut h = crate::harness::Harness::new();
+    let out = h.output("TEST-1", 1920, 1080);
+    let mut editor = h.connect_as(i32::MAX - 4_330);
+    let mut other = h.connect_as(i32::MAX - 4_331);
+    let main = h.map_toplevel(&mut editor, "test.editor", 300, 200);
+    let picked = h.map_toplevel(&mut other, "test.picked", 300, 200);
+    h.map_toplevel(&mut other, "test.left", 300, 200);
+    let kept = h.map_toplevel(&mut other, "test.kept", 300, 200);
+    (h.state).apply_layout(&out, crate::snap::quarters(), true, kept.id, 0);
+    h.roundtrip(&mut other);
+    assert_eq!(h.state.assist_zones(), Some(vec![1, 2, 3]));
+    let [card, close] = h.state.assist_card(main.id).expect("the editor's card");
+    h.pointer_to(card.0, card.1);
+    h.click(close.0, close.1);
+    h.roundtrip(&mut editor);
+    assert_eq!(editor.side.closes, [main.shell], "asked to close");
+    let [card, _] = h.state.assist_card(picked.id).expect("a card to pick");
+    h.click(card.0, card.1);
+    h.roundtrip(&mut other);
+    assert_eq!(h.state.assist_zones(), Some(vec![2, 3]), "the next zone");
+
+    h.map_toplevel(&mut other, "test.more", 300, 200);
+    assert!(h.state.snap_assist_open(), "another program's window");
+    h.map_modal(&mut editor, "test.editor", main, (200, 100));
+    assert!(!h.state.snap_assist_open(), "the cards go");
 }
 
 #[test]
