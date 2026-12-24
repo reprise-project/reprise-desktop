@@ -1,6 +1,5 @@
 use super::*;
 
-/// A 398x424 sheet whose page's controls reach its bottom.
 fn tall_sheet() -> PropSheet {
     let page = Form::new(vec![
         Item::check("top", 20, 50, "Top"),
@@ -9,10 +8,6 @@ fn tall_sheet() -> PropSheet {
     PropSheet::new(&["General"], vec![page], (398, 424))
 }
 
-/// At 150% and 200% a tabbed sheet grows from its origin: the client, the page and the
-/// buttons grow with the text, the tabs are as tall as the grown row with the open one
-/// running into the page, and a click on a grown button lands on it. 100% is the layout as
-/// built.
 #[test]
 fn a_grown_sheet_lays_its_page_tabs_and_buttons_out_with_the_text() {
     let theme = Theme::default();
@@ -54,7 +49,6 @@ fn a_grown_sheet_lays_its_page_tabs_and_buttons_out_with_the_text() {
     }
 }
 
-/// A list sheet at 150%: the list's rows grow with the text and its frame from the origin.
 #[test]
 fn a_grown_list_sheet_grows_its_rows() {
     let theme = Theme::default();
@@ -73,9 +67,6 @@ fn a_grown_list_sheet_grows_its_rows() {
     assert_eq!(l.page.x, u.len(pagelist::ADVANCE + MARGIN));
 }
 
-/// A 398x424 sheet shown 300 tall at 200%: the buttons keep to the client's bottom, the page
-/// ends above them with a scrollbar, a control below the page's end neither draws nor takes
-/// the pointer there, and the wheel or Tab onto it scrolls it into view, no further.
 #[test]
 fn a_short_client_keeps_its_buttons_and_scrolls_the_page() {
     let theme = Theme::default().with_form_text(200);
@@ -144,8 +135,6 @@ fn a_short_client_keeps_its_buttons_and_scrolls_the_page() {
     assert_eq!(s.layout(&text, px).bar, None);
 }
 
-/// A note whose lines rewrap onto one more line than its rect holds pushes the controls under
-/// it down a line, and the page scrolls through that line though the sheet is whole.
 #[test]
 fn a_rewrapped_note_pushes_the_page_down_and_scrolls_it() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -193,7 +182,6 @@ fn a_rewrapped_note_pushes_the_page_down_and_scrolls_it() {
     assert_eq!(s.layout(&text, px).bar, None);
 }
 
-/// A press on the page's scrollbar arrow scrolls a line; its thumb drags the page.
 #[test]
 fn the_page_scrollbar_scrolls_the_page() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -219,7 +207,6 @@ fn the_page_scrollbar_scrolls_the_page() {
     s.release();
 }
 
-/// The page's arrow held repeats on the host's ticks like the kit's other scrollbars.
 #[test]
 fn a_held_page_arrow_repeats_on_the_hosts_ticks() {
     use crate::controls::scrollbar::{REPEAT_AFTER, REPEAT_EVERY};
@@ -252,8 +239,6 @@ fn a_held_page_arrow_repeats_on_the_hosts_ticks() {
     assert!(!s.ticking());
 }
 
-/// Tab onto a field past the edge of a page cut narrow brings its label in with it; the label's
-/// start shows where both are wider than the page.
 #[test]
 fn tab_onto_a_field_brings_its_label_into_view() {
     let theme = Theme::default().with_form_text(200);
@@ -276,7 +261,6 @@ fn tab_onto_a_field_brings_its_label_into_view() {
     }
 }
 
-/// A field that starts further right of its label than the page shows comes into view alone.
 #[test]
 fn tab_onto_a_field_far_from_its_label_shows_the_field() {
     let theme = Theme::default().with_form_text(200);
@@ -296,9 +280,6 @@ fn tab_onto_a_field_far_from_its_label_shows_the_field() {
     assert!(view.x <= at.x && at.right() <= view.right(), "{at:?}");
 }
 
-/// A 398x424 sheet shown 300 wide at 200%: the buttons keep to the client's bottom-right
-/// corner, the page ends at its right edge with a bar along its bottom, and the bar's arrow,
-/// or Tab onto a control past that edge, scrolls the page sideways.
 #[test]
 fn a_narrow_client_keeps_its_buttons_and_scrolls_the_page_sideways() {
     let theme = Theme::default().with_form_text(200);
@@ -358,9 +339,6 @@ fn a_narrow_client_keeps_its_buttons_and_scrolls_the_page_sideways() {
     assert_eq!(s.layout(&text, px).hbar, None);
 }
 
-/// A page cut short at 200% scrolls under a bar down its right edge. A control flush with
-/// that edge would lie under the bar, so the page scrolls sideways by the bar's width as
-/// well; one that keeps the page's margin leaves the page whole across.
 #[test]
 fn the_page_scrollbar_covers_no_control() {
     let theme = Theme::default().with_form_text(200);
@@ -421,9 +399,6 @@ fn the_page_scrollbar_covers_no_control() {
     );
 }
 
-/// A reader's Click reaches every row of an open combo whose list hangs below the page, on a
-/// page whole in its client and on one scrolled to its end, at the row's own middle, and a press
-/// there picks the row: the list draws over the page and takes the press.
 #[test]
 fn a_readers_click_picks_each_row_of_a_combo_list_hanging_below_the_page() {
     use crate::access::{Act, Published, ROOT, Request, Route, Tree, accesskit::Role};
@@ -478,8 +453,6 @@ fn a_readers_click_picks_each_row_of_a_combo_list_hanging_below_the_page() {
     }
 }
 
-/// A press on an open combo's list where it hangs over the page list picks the row: the list
-/// lies over the sheet's own parts, as it draws.
 #[test]
 fn an_open_combo_list_over_the_page_list_takes_the_press() {
     use crate::controls::combo::Combo;
@@ -526,8 +499,6 @@ fn an_open_combo_list_over_the_page_list_takes_the_press() {
     assert_eq!((c.selected, c.open), (3, None), "the row is picked");
 }
 
-/// An open combo's field scrolled out of the page's view leaves the press to the sheet's part
-/// there: the page list, the search field or a page bar.
 #[test]
 fn an_open_combos_field_outside_the_view_leaves_the_sheets_parts_their_presses() {
     use crate::controls::combo::{self, Combo};
@@ -592,10 +563,6 @@ fn an_open_combos_field_outside_the_view_leaves_the_sheets_parts_their_presses()
     }
 }
 
-/// A 361x482 sheet whose group reaches near the page's right edge, shown 400 tall at 200%: cut
-/// short alone it scrolls sideways too, as the group runs under the bar down the page; widened by
-/// that bar it scrolls down only, the group beside the bar, and a client as tall as the sheet
-/// narrows it back.
 #[test]
 fn a_sheet_cut_short_widens_by_its_bar_and_scrolls_down_only() {
     let theme = Theme::default().with_form_text(200);
@@ -631,9 +598,6 @@ fn a_sheet_cut_short_widens_by_its_bar_and_scrolls_down_only() {
     assert_eq!(s.layout(&text, px).bar, None);
 }
 
-/// A page taller than its view publishes every control to a reader, at its own bounds: those
-/// outside the view are out of view (a reader's action scrolls them in), the rest are not, and
-/// scrolling to the end changes which.
 #[test]
 fn a_scrolled_page_publishes_every_control_and_marks_those_out_of_view() {
     use crate::access::{Published, ROOT, Tree, accesskit::Role, heard};
@@ -680,8 +644,6 @@ fn a_scrolled_page_publishes_every_control_and_marks_those_out_of_view() {
     assert!(!end.contains(&"c11".to_string()), "{end:?}");
 }
 
-/// A reader's point query on a tab of a scrolled sheet finds the tab, not a control scrolled out
-/// of view under it.
 #[test]
 fn a_point_on_a_tab_of_a_scrolled_sheet_finds_the_tab() {
     use crate::access::{Published, ROOT, Tree, accesskit};
@@ -734,8 +696,7 @@ fn a_point_on_a_tab_of_a_scrolled_sheet_finds_the_tab() {
     assert_eq!(found, Some(tab), "the tab at {at:?}");
 }
 
-/// At 200% in Glass, where a label's ink runs below its grown rect, a sheet cut short scrolls its
-/// page far enough to show that ink inside the page.
+/// In Glass at 200% a label's ink runs below its grown rect.
 #[test]
 fn a_page_cut_short_scrolls_to_a_low_labels_ink_at_200_percent() {
     use crate::interface::Interface;

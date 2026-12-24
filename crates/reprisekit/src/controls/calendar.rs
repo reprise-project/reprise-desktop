@@ -1,8 +1,8 @@
-//! The month grid: a framed white box with a band of weekday letters over six rows of day numbers, the picked day on the highlight and today outlined. The Date and Time sheet shows it bare between its month combo and year spinner; the taskbar clock's popup shows it under a title row whose two arrow buttons step the month, and over the picked day's events when the host has a calendar to read ([`agenda`]).
+//! The month grid, bare on the Date and Time sheet. The taskbar clock's popup shows it under a
+//! title row that steps the month, over the picked day's events when the host has a calendar to
+//! read ([`agenda`]), and in some looks beside an analog clock.
 //!
-//! The frame is the look's ([`draw_calendar_frame`]). A look with a today box ([`draw_calendar_today`]) puts today's number in it in the look's link ink instead of the outline, and lights the day under the pointer ([`draw_calendar_hot_day`]); one with bare month arrows ([`draw_calendar_arrow`]) draws them in place of buttons.
-//!
-//! Geometry of the 162x130 box: a 2 px frame, an 18 px band and six 18 px rows across 158 px inside. Column `i` starts `floor(45 i / 2)` px right of the inside's left edge less one (22 or 23 px wide); a weekday head and a day number are centred 12 px into it. Text boxes are `LINE_H` tall, 3 px below a row's top.
+//! The seven columns share 158 px, so column `i` starts `floor(45 i / 2)` px in (22 or 23 px wide).
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{Arrow, LINE_H};
@@ -25,24 +25,23 @@ pub const W: i32 = 162;
 pub const H: i32 = 130;
 pub const ROW_H: i32 = 18;
 pub const ROWS: usize = 6;
-/// The most a weekday head takes of its 22 or 23 px column.
+/// A column is 22 or 23 px wide.
 const HEAD_ROOM: i32 = 20;
 
-/// Month and weekday names in the language of the LC_TIME locale, which the host reads
-/// (reprisefs's `locale::date_names`). [`DateNames::english`] until a host sets them.
+/// In the language of the LC_TIME locale, which the host reads (reprisefs's `locale::date_names`);
+/// [`DateNames::english`] until it sets them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DateNames {
-    /// January first, each as it stands alone in a title or a list.
+    /// January first, each as it stands alone.
     pub months: [String; 12],
     /// Sunday first.
     pub weekdays: [String; 7],
-    /// The band's one-letter column heads, Sunday first.
+    /// One letter each, Sunday first.
     pub letters: [String; 7],
     /// The text between year and month in a locale that writes the year first (". " gives
     /// "2026. november"); None titles a month as `calendar-title` orders it.
     pub year_first: Option<String>,
-    /// The order the locale's short date writes day, month and year in, which a date the
-    /// calendar words follows.
+    /// The order of the locale's short date.
     pub order: DateOrder,
 }
 
@@ -100,17 +99,16 @@ impl DateNames {
         })
     }
 
-    /// What a year-first date puts between the year and the month.
     fn year_sep(&self) -> &str {
         self.year_first.as_deref().unwrap_or(" ")
     }
 
-    /// Month `m` (1 to 12, clamped) by name.
+    /// 1 to 12, clamped.
     pub fn month(&self, m: u32) -> &str {
         &self.months[m.clamp(1, 12) as usize - 1]
     }
 
-    /// Weekday `n` (0 Sunday, taken mod 7) by name.
+    /// 0 is Sunday; taken mod 7.
     pub fn weekday(&self, n: u32) -> &str {
         &self.weekdays[n as usize % 7]
     }
@@ -129,7 +127,7 @@ pub fn days_in_month(y: i32, m: u32) -> u32 {
     }
 }
 
-/// The weekday of `y-m-d`, 0 for Sunday (Sakamoto's method).
+/// 0 for Sunday (Sakamoto's method).
 pub fn weekday(y: i32, m: u32, d: u32) -> u32 {
     const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let y = if m < 3 { y - 1 } else { y };
@@ -142,19 +140,19 @@ pub fn weekday(y: i32, m: u32, d: u32) -> u32 {
 pub struct Calendar {
     pub year: i32,
     pub month: u32,
-    /// The picked day, or none (the popup picks nothing).
+    /// None in the popup until the keyboard picks one.
     pub day: Option<u32>,
     pub today: Option<(i32, u32, u32)>,
-    /// The time of day the popup's analog clock shows: hour 0..23, minute, second.
+    /// The popup's analog clock: hour 0..23, minute, second.
     pub now: Option<(u32, u32, u32)>,
-    /// The popup's time line under the clock, worded by the host in the locale's format.
+    /// The line under the clock, in the locale's format.
     pub time: Option<String>,
-    /// The popup's date line over the month: today's date as the host words it, longest first.
-    /// The line shows the first wording that fits; none hides it.
+    /// Today's date over the popup's month, longest wording first: the first that fits shows, none
+    /// hides the line.
     pub date: Vec<String>,
-    /// The popup's events under the month; none hides the list.
+    /// None hides the list.
     pub agenda: Option<Agenda>,
-    /// The column the week starts in: 0 Sunday .. 6 Saturday.
+    /// 0 Sunday .. 6 Saturday.
     pub first_weekday: u32,
     pub names: &'static DateNames,
     pub enabled: bool,
@@ -199,8 +197,7 @@ impl Calendar {
         }
     }
 
-    /// Show month `m` of the same year; the picked day stays, clamped to
-    /// the month's last. Returns whether anything changed.
+    /// The picked day stays, clamped to the month's last. Returns whether anything changed.
     pub fn set_month(&mut self, m: u32) -> bool {
         let before = (self.month, self.day);
         self.month = m.clamp(1, 12);
@@ -232,7 +229,7 @@ impl Calendar {
         next != d
     }
 
-    /// Shows today's month with no day focused.
+    /// No day is focused.
     pub fn show_today(&mut self) -> bool {
         let Some((y, m, _)) = self.today else {
             return false;
@@ -242,11 +239,10 @@ impl Calendar {
         before != (self.year, self.month, self.day)
     }
 
-    /// A key on the popup, whose [`Calendar::day`] is the grid's focus: Tab and Shift+Tab walk
-    /// the [`PopupStop`]s; on the grid the arrows move the day a day or a week, the month shown
-    /// following it; PageUp and PageDown step the month; Home shows today, focused. The first
-    /// arrow starts from the listed day or today when the month shown holds one, else focuses
-    /// the 1st. Returns whether anything changed.
+    /// Tab walks the [`PopupStop`]s; the arrows move the grid's focused day ([`Calendar::day`]);
+    /// Page Up and Page Down step the month; Home focuses today. The first arrow starts from the
+    /// listed day or today when the month shows it, else focuses the 1st. Returns whether anything
+    /// changed.
     pub fn popup_key(&mut self, key: PopupKey) -> bool {
         let before = (self.year, self.month, self.day);
         let arrow = matches!(
@@ -300,7 +296,7 @@ impl Calendar {
             .map(|(.., d)| d)
     }
 
-    /// Focuses day `d` of the month shown moved `delta` days, showing the month it lands in.
+    /// Shows the month the moved day lands in.
     fn move_day(&mut self, d: u32, delta: i32) {
         let mut d = d as i32 + delta;
         while d < 1 {
@@ -334,7 +330,7 @@ impl Calendar {
         self.first_cell() + d as usize - 1
     }
 
-    /// Day `d` of the month shown, worded in the locale's date order.
+    /// In the locale's date order.
     pub fn date_text(&self, d: u32) -> String {
         tr!(
             "calendar-date",
@@ -355,7 +351,6 @@ impl Calendar {
     }
 }
 
-/// A key the popup takes ([`Calendar::popup_key`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopupKey {
     Left,
@@ -369,8 +364,7 @@ pub enum PopupKey {
 }
 
 impl Calendar {
-    /// What Enter or Space on the popup does: a click on the month button or the link with the
-    /// keyboard, none on the grid.
+    /// Enter or Space: a click on the month button or link with the keyboard, none on the grid.
     pub fn popup_activate(&self) -> Option<PopupHit> {
         match self.stop {
             PopupStop::Grid => None,
@@ -386,13 +380,12 @@ pub struct Layout {
     pub frame: Rect,
     pub inner: Rect,
     pub band: Rect,
-    /// How the grid's 100% columns, rows and text boxes grow with the text; the frame and the
-    /// today ring keep their px.
+    /// The frame and the today ring do not grow.
     pub text: TextUnits,
 }
 
 impl Layout {
-    /// Where column `i` starts, `dx` 100% px further right.
+    /// `dx` 100% px right of column `i`'s start.
     fn col_at(&self, i: usize, dx: i32) -> i32 {
         self.inner.x - 1 + self.text.len(45 * i as i32 / 2 + dx)
     }
@@ -421,16 +414,14 @@ impl Layout {
         Rect::new(x, y, right - x, self.row_y(row + 1) - y)
     }
 
-    /// The text box day number `label` takes in cell `k`: its advance
-    /// width by a line, centred on the column's centre point.
+    /// The number's advance width by a line, centred on its column.
     pub fn number_box(&self, k: usize, label_w: i32) -> Rect {
         let x = self.centre_x(k % 7) - label_w / 2;
         let y = self.row_y(k / 7) + self.text.len(3);
         Rect::new(x, y, label_w, self.text.len(LINE_H))
     }
 
-    /// The text box a weekday head `label_w` wide takes in the band, on its column's centre point
-    /// as the day numbers are ([`Layout::number_box`]): at most [`HEAD_ROOM`], short of the next.
+    /// Centred on its column as the day numbers are, at most [`HEAD_ROOM`] wide.
     fn head_box(&self, i: usize, label_w: i32) -> Rect {
         let w = label_w.min(self.text.len(HEAD_ROOM));
         let y = self.band.y + self.text.len(3);
@@ -438,7 +429,6 @@ impl Layout {
     }
 }
 
-/// The grid in `r`, its rows and columns grown by `cm.text`.
 pub fn layout(r: Rect, cm: &ControlMetrics) -> Layout {
     let inner = r.inset(2);
     Layout {
@@ -449,7 +439,6 @@ pub fn layout(r: Rect, cm: &ControlMetrics) -> Layout {
     }
 }
 
-/// The grid's size at the text size `cm.text`.
 pub fn size(cm: &ControlMetrics) -> (i32, i32) {
     cm.text.size((W, H))
 }
@@ -470,8 +459,7 @@ pub fn hit(cal: &Calendar, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     Some(day.map_or(Hit::Body, Hit::Day))
 }
 
-/// The month grid of `cal` in `lay`: the picked day ringed while `focused`, and day `hot` lit
-/// under the pointer in a look that lights days.
+/// The picked day is ringed while `focused`; `hot` lights only in a look that lights days.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -484,8 +472,7 @@ pub fn draw(
     px: u32,
 ) {
     let Paint { cs, s, .. } = *p;
-    // The look's frame, round `window` in use and round what sits behind
-    // the box once greyed.
+    // Round `window` in use, round what sits behind the box once greyed.
     let frame = lay.frame.scaled(s);
     if cal.enabled {
         c.fill_rect(frame, cs.window);
@@ -552,12 +539,10 @@ pub fn draw(
 
 /// The gap inside the popup's border ([`crate::flyout`]).
 const PAD: i32 = 4;
-/// The date line's row over the title row, and the settings link's at the foot.
 const DATE_H: i32 = 16;
 const LINK_H: i32 = 16;
-/// The title row: two 16x16 arrow buttons and the month between them, all grown with the text.
 const TITLE_H: i32 = 16;
-/// The link at the popup's foot, which opens Date and Time Properties.
+/// The link at the popup's foot to Date and Time Properties.
 pub fn settings() -> String {
     tr!("calendar-settings")
 }
@@ -565,12 +550,11 @@ const ARROW_W: i32 = 16;
 
 /// From the grid's right edge to the analog clock's.
 const CLOCK_GAP: i32 = 12;
-/// The time line under the clock: its row and its text, a size up from the title.
+/// The row, and the text a size up from the title's.
 const TIME_H: i32 = 24;
 pub const TIME_PX: u32 = 20;
 
-/// The analog clock's side at `cm.text`, kept odd so its middle is a pixel's; 0 in a look
-/// without one.
+/// Kept odd so its middle is a pixel's; 0 in a look without a clock.
 fn clock_side(cm: &ControlMetrics) -> i32 {
     match cm.clock_face {
         0 => 0,
@@ -578,12 +562,7 @@ fn clock_side(cm: &ControlMetrics) -> i32 {
     }
 }
 
-/// The popup panel's size in a look with controls `cm`: 174x202 inside
-/// Classic's 2 px edge (the date line, the title row, the grid and the link),
-/// 12 px more each way inside an 8 px border, in a look with an analog clock
-/// wider by the clock and its gap and taller by the time line, and with an
-/// `agenda` taller by its heading and rows. Everything but the border grows
-/// with `cm.text`.
+/// Everything but the border grows with `cm.text`.
 pub fn popup_size(cm: &ControlMetrics, agenda: bool) -> (i32, i32) {
     let e = cm.flyout_border;
     let (w, h) = size(cm);
@@ -604,19 +583,17 @@ pub fn popup_size(cm: &ControlMetrics, agenda: bool) -> (i32, i32) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PopupLayout {
-    /// Today's date across the panel's top.
     pub date: Rect,
     pub prev: Rect,
     pub next: Rect,
     pub title: Rect,
     pub grid: Layout,
-    /// The analog clock's square right of the grid, centred on it; none in a look without one.
+    /// Right of the grid; none in a look without one.
     pub clock: Option<Rect>,
-    /// The time line's row under the grid, as wide as the clock and centred under it.
+    /// Under the grid, as wide as the clock and centred under it.
     pub time: Option<Rect>,
-    /// The event list across the panel under the month, when the popup has one.
     pub agenda: Option<agenda::Layout>,
-    /// The [`SETTINGS`] link's row across the panel's foot.
+    /// The [`settings`] link's row.
     pub settings: Rect,
 }
 
@@ -662,16 +639,15 @@ pub enum PopupHit {
     Today,
     Prev,
     Next,
-    /// A day of the month shown, lit under the pointer; a click picks it for the event list.
+    /// A click picks it for the event list.
     Day(u32),
-    /// Row `n` of the event list, an event or its "more" row; only when a click opens them.
+    /// An event or the "more" row; only when a click opens them.
     Event(usize),
-    /// The [`SETTINGS`] link's row.
+    /// The [`settings`] link's row.
     Settings,
     Panel,
 }
 
-/// What point (`x`, `y`) of the popup showing `cal` lands on.
 pub fn popup_hit(cm: &ControlMetrics, cal: &Calendar, x: i32, y: i32) -> PopupHit {
     let lay = popup_layout(cm, cal.agenda.is_some());
     if lay.date.contains(x, y) && !cal.date.is_empty() {
@@ -695,15 +671,8 @@ pub fn popup_hit(cm: &ControlMetrics, cal: &Calendar, x: i32, y: i32) -> PopupHi
     agenda::hit(a, list, x, y).map_or(PopupHit::Panel, PopupHit::Event)
 }
 
-/// The popup panel at `theme`'s scale: the flyout's panel
-/// ([`crate::flyout`]) round the date line of `cal.date`, the title row, the grid
-/// and, in a look with one, the analog clock at `cal.now` over the time line
-/// `cal.time`, then the event list of `cal.agenda` and the centred
-/// [`SETTINGS`] link, with its shadow round it when the look has one. Today is
-/// outlined; a listed day other than today is picked. The arrow, day or event
-/// row `hot` names is drawn lit where the look lights it; the link underlines
-/// while hot. Under a look that frames its flyouts as windows the title and
-/// the list's heading are regular weight.
+/// The popup with its shadow, at `theme`'s scale. Today is outlined; a listed day other than today
+/// is picked. `hot` is drawn lit where the look lights it.
 pub fn draw_popup(theme: &Theme, text: &TextRenderer, cal: &Calendar, hot: PopupHit) -> Canvas {
     let mut c = draw_popup_base(theme, text, cal, hot);
     if let Some(now) = cal.now {
@@ -713,8 +682,7 @@ pub fn draw_popup(theme: &Theme, text: &TextRenderer, cal: &Calendar, hot: Popup
     c
 }
 
-/// The analog clock's square in a canvas [`draw_popup`] drew at `theme`'s scale, device px;
-/// none in a look without one.
+/// In a canvas [`draw_popup`] drew at `theme`'s scale, device px; none in a look without a clock.
 pub fn popup_clock(theme: &Theme) -> Option<Rect> {
     let s = theme.scale.max(1);
     let m = flyout::margin(theme).scaled(s);
@@ -855,8 +823,8 @@ pub fn draw_popup_base(
     flyout::shadowed(theme, c)
 }
 
-/// `cal` as the popup's grid shows it: the keyboard's day picked, else the agenda's when it is in
-/// the month shown and is not today, which stays outlined.
+/// Picks the keyboard's day, else the agenda's when the month shows it and it is not today, which
+/// stays outlined.
 fn picked(cal: &Calendar) -> Calendar {
     let mut shown = cal.clone();
     if cal.day.is_some() {
@@ -871,9 +839,7 @@ fn picked(cal: &Calendar) -> Calendar {
     shown
 }
 
-/// The month grid's `access` part: a read-only date input whose text is
-/// the picked day, "September 25, 2026", or the month alone while no day
-/// is picked.
+/// A read-only date input whose text is the picked day, or the month alone while no day is picked.
 pub fn access(
     cal: &Calendar,
     lay: &Layout,
@@ -915,11 +881,8 @@ pub fn field_access(
     id
 }
 
-/// The popup's `access` part, in popup coordinates: the date line, the two month
-/// buttons, which a reader can click, the analog clock where the look has one, the grid, which
-/// reads as the listed day's date (else today's) while it is in the month shown, the event
-/// list and the [`SETTINGS`] link. Returns the node of the [`PopupStop`] with the keyboard. The
-/// grid is a date input the arrows change.
+/// In popup coordinates. The grid is a date input the arrows change and reads as the listed day
+/// (else today) while the month shows it. Returns the node of the [`PopupStop`] with the keyboard.
 pub fn popup_access(
     cal: &Calendar,
     cm: &ControlMetrics,
@@ -998,11 +961,6 @@ mod tests {
         Calendar::new(2026, 9, None, 0)
     }
 
-    /// Blue's calendar box keeps the 2 px sunken edge in Blue's colours,
-    /// in use and greyed: #ACA899 then #716F64 along the top and left,
-    /// #F1EFE2 then white along the bottom and right. In use it is white
-    /// inside; greyed on the Date and Time sheet's page, the body left of
-    /// the day numbers shows the page, as it shows the face on the dialog.
     #[test]
     fn a_blue_calendar_box_has_the_sunken_edge_in_use_and_greyed() {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -1071,7 +1029,6 @@ mod tests {
         );
     }
 
-    /// Blue's weekday band is the scheme's inactive title colour edge to edge under its letters, in use and greyed alike; the "S" starts 8 px into the band, 6 rows down.
     #[test]
     fn a_blue_calendar_band_is_blue_with_dark_letters_greyed_or_not() {
         crate::pins::fonts();
@@ -1115,8 +1072,8 @@ mod tests {
         }
     }
 
-    /// A reader takes a read-only date input for one that cannot change; a form's calendar steps
-    /// its day with the arrow keys, and the desk widget's only shows the month.
+    /// A reader takes a read-only date input for one that cannot change; the desk widget's calendar
+    /// stays read-only.
     #[test]
     fn a_forms_enabled_calendar_reads_as_changeable_and_a_greyed_one_as_disabled() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -1308,7 +1265,6 @@ mod tests {
         crate::pins::check("controls/calendar_popup_hot_day", &got);
     }
 
-    /// The focus box on each month button and on the link, in each look at scale 1 and 2.
     #[test]
     fn the_popups_buttons_and_link_focus_boxes_pin_in_each_look_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -1341,8 +1297,6 @@ mod tests {
         crate::pins::check("controls/calendar_popup_stops", &got);
     }
 
-    /// Blue's month arrows are its push buttons with an arrow in the button text colour, lit under
-    /// the pointer, in each scheme and its dark twin at scale 1 and 2.
     #[test]
     fn blues_month_arrows_are_its_push_buttons_lit_under_the_pointer() {
         use crate::pointer::Interaction;
@@ -1391,8 +1345,6 @@ mod tests {
         crate::pins::check("controls/calendar_blue_arrows", &got);
     }
 
-    /// At 200% text a month arrow is the 100% arrow drawn at scale 2, idle and lit, in every look
-    /// at scale 1 and 2.
     #[test]
     fn month_arrows_at_200_percent_text_are_the_100_percent_arrows_at_scale_2() {
         use crate::interface::Interface;
@@ -1427,7 +1379,6 @@ mod tests {
         crate::pins::check("controls/calendar_arrows_200", &got);
     }
 
-    /// Each look's popup with a day focused by the keyboard, at scale 1 and 2.
     #[test]
     fn the_popup_with_a_focused_day_pins_in_each_look_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -1519,7 +1470,7 @@ mod tests {
         assert_eq!(l.row_y(0), 107);
         assert_eq!(l.row_y(3), 161);
         assert_eq!(l.cell(6), Rect::new(163, 107, 24, 18));
-        // "24" is 12 px wide: its box runs from x 124 on row 3, 3 px down.
+        // "24" is 12 px wide.
         assert_eq!(l.number_box(25, 12), Rect::new(124, 164, 12, 13));
         let cal = Calendar::new(2026, 9, Some(24), 0);
         assert_eq!(hit(&cal, &l, 130, 170), Some(Hit::Day(24)));
@@ -1548,20 +1499,14 @@ mod tests {
             None,
             11,
         );
-        // Sunken edge: grey outer, dark inner at the top-left; white outer
-        // at the bottom-right.
         assert_eq!(c.get(27, 87), cs.button_shadow.argb());
         assert_eq!(c.get(28, 88), cs.button_dk_shadow.argb());
         assert_eq!(c.get(188, 216), cs.button_hilight.argb());
-        // The band is grey across rows 89..=106, white from 107.
         assert_eq!(c.get(30, 89), cs.button_shadow.argb());
         assert_eq!(c.get(30, 106), cs.button_shadow.argb());
         assert_eq!(c.get(30, 107), cs.window.argb());
-        // The letters are lettered inside the band.
         let letters = crate::classic::widgets::calendar_letters(cs).argb();
         assert!((95..103).any(|y| (29..45).any(|x| c.get(x, y) == letters)));
-        // The 24th is on the highlight, rows 164..=176, as wide as the
-        // font draws "24".
         let p = l.number_box(cal.cell_of(24), text.measure("24", false, 11));
         assert_eq!((p.y, p.bottom()), (164, 177));
         assert_eq!(c.get(p.x, 164), cs.hilight.argb());
@@ -1569,7 +1514,7 @@ mod tests {
         assert_eq!(c.get(p.x - 1, 164), cs.window.argb());
         assert_eq!(c.get(p.right(), 164), cs.window.argb());
         assert_eq!(c.get(p.x, 177), cs.window.argb());
-        // Today, the 3rd, has a one-pixel ring round its number box.
+        // Today, the 3rd, has a one-pixel ring.
         let b = l.number_box(cal.cell_of(3), text.measure("3", false, 11));
         assert_eq!(c.get(b.x - 1, b.y - 1), cs.hilight.argb());
         assert_eq!(c.get(b.x, b.y), cs.window.argb());
@@ -1749,7 +1694,6 @@ mod tests {
         }
     }
 
-    /// "Sze" over a column of two-digit numbers: the ink's middle within a pixel of theirs.
     #[test]
     fn a_weekday_head_is_centred_over_its_column_of_numbers() {
         for pct in [100, 150, 200] {
@@ -1768,8 +1712,6 @@ mod tests {
         }
     }
 
-    /// At 150% and 200% the grid's columns, rows and number boxes grow with the text, the 2 px
-    /// sunken edge keeps its px, and the picked day's highlight is the grown number box.
     #[test]
     fn a_grown_grid_grows_its_cells_and_keeps_its_edge() {
         let theme = Theme::default();
@@ -1818,8 +1760,6 @@ mod tests {
         }
     }
 
-    /// The popup's grid, title row and arrow buttons grow with the text in a theme at 200%; its
-    /// border keeps its px.
     #[test]
     fn a_grown_popup_grows_its_grid_and_title_row() {
         let u = crate::theme::TextUnits::new(22, 11);
@@ -1856,8 +1796,7 @@ mod tests {
         );
         let title = (lay.title.x + lay.title.width / 2, lay.title.y + 2);
         assert_eq!(popup_hit(&cm, &bare(), title.0, title.1), PopupHit::Panel);
-        // Inside an 8 px border everything moves 6 px in and the panel
-        // grows by 12 each way.
+        // Inside an 8 px border everything moves 6 px in.
         let glass = ControlMetrics {
             flyout_border: 8,
             ..cm
@@ -1868,8 +1807,6 @@ mod tests {
         assert_eq!(Calendar::new(2026, 9, None, 0).title(), "September 2026");
     }
 
-    /// Under Glass the clock stands right of the grid, level with it, and widens the popup; the
-    /// time line's row under it makes the popup 28 px taller. Classic has neither.
     #[test]
     fn a_glass_popup_shows_the_clock_beside_the_month() {
         use crate::interface::Interface;
@@ -1909,8 +1846,6 @@ mod tests {
         );
     }
 
-    /// The time line stands centred under the clock in the title's ink, a size up; without a time
-    /// the row is bare.
     #[test]
     fn a_glass_popup_writes_the_time_under_the_clock() {
         use crate::interface::Interface;
@@ -1956,8 +1891,6 @@ mod tests {
         assert!(tree.find(Role::Label, "14:05").is_some());
     }
 
-    /// At 200% under Glass the clock, its gap and the time line grow with the grid: the clock
-    /// keeps an odd side, still level with the grid, and the time row stays under it.
     #[test]
     fn a_grown_glass_popup_grows_its_clock_and_time_line() {
         use crate::interface::Interface;
@@ -2007,8 +1940,6 @@ mod tests {
         );
     }
 
-    /// Glass's today box holds its number at any text size: a row clear above and below the
-    /// number's text box, pinned at text 150 and 200, scale 1 and 2.
     #[test]
     fn a_glass_today_box_grows_round_its_number_with_the_text() {
         use crate::interface::Interface;
@@ -2048,8 +1979,6 @@ mod tests {
         crate::pins::check("controls/calendar_today_grown", &got);
     }
 
-    /// A tick redraws the clock's square over the drawn popup, and the result is the popup drawn
-    /// whole at the new time.
     #[test]
     fn a_tick_changes_only_the_clock_and_matches_a_whole_redraw() {
         use crate::interface::Interface;
@@ -2086,7 +2015,6 @@ mod tests {
         }
     }
 
-    /// Each look's popup with its date line and the link lit, at scale 1 and 2.
     #[test]
     fn the_popup_with_its_date_and_lit_link_pins_in_each_look_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -2106,8 +2034,6 @@ mod tests {
         crate::pins::check("controls/calendar_popup", &got);
     }
 
-    /// The date line heads the panel over the title row and the link ends it, centred, underlined
-    /// while hot; a click on its row and a reader's link both reach it.
     #[test]
     fn the_popup_heads_with_the_date_and_ends_with_the_settings_link() {
         let cm = ControlMetrics::CLASSIC;

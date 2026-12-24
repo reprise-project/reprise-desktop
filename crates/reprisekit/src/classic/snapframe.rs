@@ -1,7 +1,6 @@
-//! The drag outline: a dithered frame, opaque black and white on a 1x1 checker ((x + y) % 2),
-//! transparent inside. With "Show window contents while dragging" off it is drawn `BAND` wide in place
-//! of a window, and by `snapview` over the zone a drag will fill; an edge drag of the taskbar draws it
-//! 2 px wide where the bar would land (`bardrag`).
+//! The drag outline: an opaque black and white checker frame, transparent inside. It stands for the
+//! dragged window with "Show window contents while dragging" off, the zone a drag fills
+//! (`snapview`) and the taskbar's new place (`bardrag`).
 
 use crate::raster::Canvas;
 use crate::theme::Color;
@@ -10,8 +9,8 @@ pub const BAND: i32 = 4;
 
 pub const BAR_BAND: i32 = 2;
 
-/// The outline for a `width` x `height` logical rect at `scale`, as four strips (top, bottom, left,
-/// right) with their logical offsets inside the rect: four small buffers rather than one mostly transparent canvas.
+/// The outline of a logical rect as top, bottom, left and right strips with their logical offsets:
+/// four small buffers rather than one mostly transparent canvas.
 pub fn strips(width: i32, height: i32, band: i32, scale: i32) -> Vec<((i32, i32), Canvas)> {
     let scale = scale.max(1);
     let band = band.max(1);
@@ -38,7 +37,7 @@ pub fn strips(width: i32, height: i32, band: i32, scale: i32) -> Vec<((i32, i32)
         .collect()
 }
 
-/// A `w` x `h` checker whose parity is that of the device pixel at (`ox`, `oy`), so strips cut from one frame keep one pattern.
+/// (`ox`, `oy`) sets the parity, so strips cut from one frame keep one pattern.
 fn checker(ox: i32, oy: i32, w: i32, h: i32) -> Canvas {
     let mut c = Canvas::new(w as u32, h as u32);
     let black = Color::rgb(0, 0, 0).argb();
@@ -56,7 +55,7 @@ fn checker(ox: i32, oy: i32, w: i32, h: i32) -> Canvas {
     c
 }
 
-/// The whole outline in one canvas, transparent inside: the gallery's picture and the strips' reference.
+/// The whole outline in one canvas, for the gallery and tests.
 pub fn draw(width: i32, height: i32, band: i32, scale: i32) -> Canvas {
     let scale = scale.max(1);
     let mut c = Canvas::new(
@@ -88,7 +87,6 @@ mod tests {
         assert_eq!(c.get(10, 11), white); // bottom band, odd sum
     }
 
-    /// The four strips cover exactly the band, at the whole frame's parity, and nothing else.
     #[test]
     fn strips_tile_the_band_and_nothing_more() {
         for (w, h, s) in [(20, 12, 1), (20, 12, 2), (9, 40, 1), (8, 8, 1), (3, 30, 1)] {

@@ -1,5 +1,3 @@
-//! The snap layouts panel in Reprise Glass: a glass sheet with round tiles.
-
 use super::Settings;
 use super::panel::{self, Corners, Panel};
 use crate::raster::{Canvas, Insets, Rect, rounded_border, rounded_fill};
@@ -7,8 +5,6 @@ use crate::snaplayouts::{PANEL_CORNER, PickerLayout, TILE_RADIUS, Zone};
 use crate::style::{Part, PartImage, State, Style};
 use crate::theme::Color;
 
-/// The sheet: the focused window's plain glass with the frame's outline and light line, every
-/// corner cut by `PANEL_CORNER`, no sheen and no shadow.
 pub const PANEL: Panel = Panel {
     corners: Corners::Cut {
         rows: PANEL_CORNER,
@@ -24,7 +20,6 @@ pub const PANEL: Panel = Panel {
 
 const FIXED: i32 = 16;
 
-/// [`PANEL`] as a nine-grid part, painted at `d`.
 pub fn frame_part(s: &Settings, d: i32) -> PartImage {
     let n = 2 * FIXED + 1;
     panel::part(&PANEL, s, n, n, Insets::new(FIXED, FIXED, FIXED, FIXED), d)
@@ -36,7 +31,7 @@ const RIM: (Color, u32) = (Color::rgb(0xFF, 0xFF, 0xFF), 140);
 /// The backdrop a lit tile is told apart from a free one over.
 pub(super) const READ_OVER: Color = Color::rgb(0x80, 0x80, 0x80);
 
-/// A free tile on `s`'s panel laid on [`READ_OVER`]: what the lit tile stands apart from.
+/// On `s`'s panel laid on [`READ_OVER`].
 pub(super) fn free_tile(s: &Settings) -> Color {
     use crate::shape::{over, pack, premul, unpack};
     let glass = over(unpack(PANEL.glass(s, 0.0)), premul(READ_OVER, 255));
@@ -45,8 +40,7 @@ pub(super) fn free_tile(s: &Settings) -> Color {
 }
 const FILLED: (Color, u32) = (Color::rgb(0x00, 0x00, 0x00), 110);
 
-/// Draw the panel into `canvas` (sized to `layout`, device pixels) in `style`, the lit tile in
-/// `hilight`.
+/// `canvas` is sized to `layout`, device px.
 pub fn draw(
     canvas: &mut Canvas,
     style: &Style,
@@ -58,7 +52,7 @@ pub fn draw(
     let s = layout.scale.max(1);
     let whole = Rect::new(0, 0, layout.width, layout.height);
     style.draw(canvas, whole, Part::SnapFrame, State::Normal, s);
-    // A small tile, as in Settings' preview, rounds by at most a quarter of its shorter side.
+    // Small tiles, as in Settings' preview, round by at most a quarter of the shorter side.
     let radius = |r: Rect| (TILE_RADIUS * s).min(r.width.min(r.height) / 4);
     let faded = |canvas: &mut Canvas, r: Rect, (color, alpha): (Color, u32), rim: bool| {
         let mut t = Canvas::new(r.width.max(1) as u32, r.height.max(1) as u32);
@@ -102,8 +96,7 @@ mod tests {
         super::super::style(&Settings::default())
     }
 
-    /// Settings' strip of the six layouts: each tile's sides and top run straight from a quarter
-    /// of the way along to the middle, so no tile, however thin, draws as an oval.
+    /// Settings' strip: no tile, however thin, draws as an oval.
     #[test]
     fn a_previews_small_tiles_keep_straight_sides_at_both_scales() {
         use crate::snaplayouts::{PICKER_SPECS, ZoneLayout};
@@ -175,7 +168,7 @@ mod tests {
         }
     }
 
-    /// The panel as the host draws it: lit in the style's accent.
+    /// As the host draws it: lit in the style's accent.
     fn drawn(s: &Settings, l: &PickerLayout, hot: Option<Zone>) -> Canvas {
         let style = super::super::style(s);
         let accent = style.glass.expect("glass").accent;
@@ -208,8 +201,6 @@ mod tests {
         }
     }
 
-    /// Every swatch at its own intensity and at 0 and 100, black, white and greys, in every
-    /// material and mode.
     fn every_glass() -> Vec<Settings> {
         use super::super::{Material, Mode};
         let grey = |v: u8| (Color::rgb(v, v, v), 42);

@@ -1,94 +1,61 @@
-//! The window overview as a model: every window of the current desktop
-//! in a grid over the dimmed screen, one cell each, a picture of the
-//! window above its icon and title. Each output shows a grid of the
-//! windows on it ([`assign`]); the windows are numbered grid by grid. The
-//! arrows move the selection and cross to the next output at a grid's
-//! edge, Enter or a click activates a window, Escape closes.
-//!
-//! With more than one desktop, a row of them runs across each output's top
-//! ([`desktops_row`]), the grid under it: each desktop a cell like a
-//! window's, its windows drawn as outlines in its picture ([`draw_map`]) or
-//! left to the host's live pictures, and the current one selected. A host
-//! stacking outlines with its live pictures draws each with [`draw_outline`].
-//! A click on one shows that desktop with the overview still open; a
-//! window's cell dragged onto one moves the window there
-//! ([`Overview::press`], [`Overview::motion`], [`Overview::release`]).
-//! Up from a grid's top row takes the keys into its row, a focus ring on the
-//! desktop they are on: Left and Right move along it, Enter shows that
-//! desktop as a click does, and Down or Tab goes back to the windows.
-//!
-//! The grid is the same in every look: [`OverviewLayout::compute`] picks
-//! the column count that gives the largest pictures for the area's shape,
-//! centres each row and the rows as a block. [`hit`] finds the cell under
-//! the pointer and [`access`] lists the windows. The looks draw the cells
-//! (`controls::overview` for Classic, `blue::overview`, `glass::overview`,
-//! dispatched by `interfaces::draw_overview`); the host lays the live
-//! pictures over them.
-//!
-//! Snap assist offers the other windows in a snapped zone's free part as
-//! cards: [`OverviewLayout::compute_assist`] lays them out in the zone's
-//! [`assist_panel`], each a header over its picture, and
-//! `interfaces::draw_snap_assist` draws them.
+//! The window overview as a model: a grid of the current desktop's windows per output ([`assign`]),
+//! numbered grid by grid, and with more than one desktop a row of them across each output's top
+//! ([`desktops_row`]).
+//! The grid is the same in every look: `interfaces::draw_overview` draws the cells and the host
+//! lays the live pictures over them. Snap assist lays its cards out with
+//! [`OverviewLayout::compute_assist`] and draws them with `interfaces::draw_snap_assist`.
 
 use crate::access::{self, Tree, accesskit};
 use crate::raster::{Canvas, Rect};
 use accesskit::{Node, NodeId, Role};
 
-/// Space kept clear round the grid, inside the area.
+/// Round the grid, inside the area.
 pub const MARGIN: i32 = 48;
-/// Space between two cells, across and down.
+/// Between two cells, across and down.
 pub const GAP: i32 = 24;
-/// The picture's inset from its cell's top, left and right edges.
+/// The picture's inset from its cell's top, left and right.
 pub const PAD: i32 = 8;
-/// The title row under the picture: the 16 px icon and the title.
+/// The row under the picture, holding icon and title.
 pub const TITLE_H: i32 = 24;
-/// Below the title row, to the cell's bottom.
+/// Under the title row.
 pub const BOTTOM: i32 = 4;
-/// The small icon in the title row and the gap after it.
+/// The title row's icon and the gap after it.
 pub const ICON_PX: i32 = 16;
 pub const ICON_GAP: i32 = 4;
 /// The icon centred in the box of a window with no picture.
 pub const STAND_IN_PX: i32 = 48;
-/// The dim over the screen behind the overview (premultiplied RGBA); Glass draws its own
+/// Over the screen behind the overview (premultiplied RGBA); Glass draws its own
 /// ([`crate::interfaces::overview_dim`]).
 pub const DIM: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 /// The desktops row's top, below the area's.
 pub const DESK_TOP: i32 = 16;
-/// A desktop's picture height at the default text size.
+/// A desktop's picture height at 100% text.
 pub const DESK_H: i32 = 54;
-/// The space between two desktops in the row.
 pub const DESK_GAP: i32 = 12;
-/// The focus ring's inset from the cell of the desktop the keys are on: inside the selected
-/// cell's frame, outside its picture.
+/// The focus ring's inset from its desktop's cell: inside the selected cell's frame, outside its
+/// picture.
 pub const DESK_RING: i32 = 4;
-/// The least width and height of a window in a desktop's picture.
+/// Least width and height of a window in a desktop's picture.
 const MAP_LEAST: i32 = 4;
-/// The title strip of a window in a desktop's picture.
+/// A window's title strip in a desktop's picture.
 const MAP_TITLE: i32 = 2;
-/// The least width and height of a window in a desktop's picture that carries its
-/// [`ICON_PX`] icon.
+/// Least width and height of a window in a desktop's picture that carries its icon.
 pub const MAP_ICON_LEAST: i32 = 24;
-/// The widest a picture box gets, in fifths of the grid's width: one
-/// window shows at two fifths, not across the screen.
+/// A picture box's widest, in fifths of the grid's width, so one window does not fill the screen.
 const MAX_FIFTHS: i32 = 2;
-/// Snap assist: the panel's inset from its zone, a card's header, the
-/// largest space between cards and round them inside the panel, the frame
-/// round a card's picture, and its close button.
+/// Snap assist: the panel's inset from its zone, a card's header, and the largest gap between and
+/// round cards.
 pub const ASSIST_INSET: i32 = 13;
 pub const ASSIST_HEADER: i32 = 39;
 pub const ASSIST_GAP: i32 = 26;
-/// The smallest space between and round the cards, and the share of the
-/// zone's shorter side it takes between that and [`ASSIST_GAP`].
+/// The gap is the zone's shorter side over the divisor, between this and [`ASSIST_GAP`].
 pub const ASSIST_GAP_MIN: i32 = 8;
 pub const ASSIST_GAP_DIVISOR: i32 = 24;
 pub const ASSIST_FRAME: i32 = 8;
 pub const ASSIST_CLOSE: i32 = 28;
 
-/// The cells of the overview, relative to `area`'s top-left: each cell
-/// (the selection box), the box its picture fits in and its title row,
-/// in reading order, and the index of each row's first cell. `scale` is
-/// device pixels per logical pixel: 1 from `compute`, `n` from
-/// `scaled(n)`.
+/// Relative to `area`'s top-left, cells in reading order; `rows` holds each row's first cell.
+/// `scale` is device px per logical px: 1 from `compute`, `n` from `scaled(n)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OverviewLayout {
     pub area: Rect,
@@ -100,19 +67,14 @@ pub struct OverviewLayout {
 }
 
 impl OverviewLayout {
-    /// Lay `count` windows out over `area`: every picture box the area's
-    /// shape, as large as the column count that suits them best allows
-    /// (capped at two fifths of the grid's width), `GAP` between cells, the
-    /// rows centred and the block of rows centred in the area less
-    /// `MARGIN`. The title row is `grow` px taller than [`TITLE_H`] ([`Theme::line_growth`]).
-    ///
-    /// [`Theme::line_growth`]: crate::theme::Theme::line_growth
+    /// Picture boxes of the area's shape, as large as the best column count allows, at most two
+    /// fifths of the grid's width. The title row is `grow` px taller than [`TITLE_H`]
+    /// ([`crate::theme::Theme::line_growth`]).
     pub fn compute(count: usize, area: Rect, grow: i32) -> OverviewLayout {
         Self::compute_under(count, area, grow, &OverviewLayout::default())
     }
 
-    /// [`OverviewLayout::compute`] in the part of `area` under the desktops
-    /// `row` ([`desktops_row`]), `GAP` below it.
+    /// In the part of `area` under the desktops `row`, `GAP` below it.
     pub fn compute_under(
         count: usize,
         area: Rect,
@@ -130,15 +92,14 @@ impl OverviewLayout {
         )
     }
 
-    /// Lay `count` windows out over `area`, a part of a screen `screen`
-    /// big (snap assist's zone): every picture box the screen's shape, as
-    /// large as the area allows, with no cap on its width.
+    /// Over `area`, a part of a screen `screen` big: picture boxes of the screen's shape, with no
+    /// cap on their width.
     pub fn compute_in(count: usize, area: Rect, screen: (i32, i32)) -> OverviewLayout {
         Self::lay_out(count, area, screen, 5, TITLE_H, 0)
     }
 
-    /// The grid over `area` less `top` px at its top, with picture boxes
-    /// of `shape`, each at most `fifths` fifths of the grid's width.
+    /// `top` is left free at `area`'s top; a picture box of `shape` is at most `fifths` fifths of
+    /// the grid's width.
     fn lay_out(
         count: usize,
         area: Rect,
@@ -198,11 +159,8 @@ impl OverviewLayout {
         }
     }
 
-    /// Snap assist's cards for `count` windows in zone `area` of a screen
-    /// `screen` big: a centred grid in the panel, [`assist_gap`] apart and
-    /// round, each card its [`ASSIST_HEADER`] row (icon and title) over a
-    /// picture box of the screen's shape inside an [`ASSIST_FRAME`].
-    /// `titles` are the headers.
+    /// Snap assist's cards for `count` windows in zone `area` of a screen `screen` big; `titles`
+    /// are the headers.
     pub fn compute_assist(count: usize, area: Rect, screen: (i32, i32)) -> OverviewLayout {
         let panel = assist_panel((area.width, area.height), 1);
         let gap = assist_gap((area.width, area.height));
@@ -247,8 +205,8 @@ impl OverviewLayout {
         }
     }
 
-    /// How many of `count` cards [`compute_assist`](Self::compute_assist)
-    /// fits in zone `area`'s panel, none of them past its edges.
+    /// How many of `count` cards [`compute_assist`](Self::compute_assist) keeps inside zone
+    /// `area`'s panel.
     pub fn assist_fits(count: usize, area: Rect, screen: (i32, i32)) -> usize {
         let panel = assist_panel((area.width, area.height), 1);
         (1..=count)
@@ -260,8 +218,7 @@ impl OverviewLayout {
             .unwrap_or(0)
     }
 
-    /// Card `i`'s close button: square, at its header's right end, 5 px
-    /// in, centred down the header.
+    /// Card `i`'s close button, square at its header's right end.
     pub fn assist_close(&self, i: usize) -> Option<Rect> {
         let s = self.scale.max(1);
         let t = *self.titles.get(i)?;
@@ -274,7 +231,7 @@ impl OverviewLayout {
         ))
     }
 
-    /// The same layout in device pixels for drawing at scale `n`.
+    /// In device px, for drawing at scale `n`.
     pub fn scaled(&self, n: i32) -> OverviewLayout {
         let n = n.max(1);
         let all = |v: &[Rect]| v.iter().map(|r| r.scaled(n)).collect();
@@ -288,8 +245,8 @@ impl OverviewLayout {
         }
     }
 
-    /// The box a picture fits in widened by the 2 px edge
-    /// `taskpreview::fit` takes off, for the host's live picture.
+    /// The box for the host's live picture: the 2 px edge `taskpreview::fit` takes off is added
+    /// back.
     pub fn well(&self, i: usize) -> Option<Rect> {
         let s = self.scale.max(1);
         self.pictures
@@ -297,9 +254,9 @@ impl OverviewLayout {
             .map(|r| Rect::new(r.x - 2 * s, r.y - 2 * s, r.width + 4 * s, r.height + 4 * s))
     }
 
-    /// Cell `i` of a grid (not snap assist's cards) laid out alone in the box of the canvas over
-    /// `area` that everything the looks draw for it stays inside: half of [`GAP`] round the cell.
-    /// The layout's `area` is that box, relative to this one's.
+    /// Cell `i` of a grid (not snap assist's cards) alone, in a box half of [`GAP`] larger all
+    /// round, which everything the looks draw for it stays inside. Its `area` is that box,
+    /// relative to this one's.
     pub fn alone(&self, i: usize) -> Option<OverviewLayout> {
         let reach = GAP / 2 * self.scale.max(1);
         let canvas = Rect::new(0, 0, self.area.width, self.area.height);
@@ -315,12 +272,10 @@ impl OverviewLayout {
         })
     }
 
-    /// The row cell `i` is in.
     fn row_of(&self, i: usize) -> usize {
         self.rows.iter().rposition(|&f| f <= i).unwrap_or(0)
     }
 
-    /// The cells of row `r`.
     fn row(&self, r: usize) -> std::ops::Range<usize> {
         let start = self.rows[r];
         let end = self.rows.get(r + 1).copied().unwrap_or(self.cells.len());
@@ -328,8 +283,8 @@ impl OverviewLayout {
     }
 }
 
-/// The desktops row across an overview `area`'s top, a centred cell per desktop, each picture
-/// of the area's shape and grown with the title row; narrower when `count` overflows. Empty for one.
+/// Across `area`'s top, each picture of the area's shape and grown with the title row; narrower
+/// when `count` overflows, empty for one desktop.
 pub fn desktops_row(count: usize, area: Rect, grow: i32) -> OverviewLayout {
     let mut l = OverviewLayout {
         area,
@@ -364,8 +319,7 @@ pub fn desktops_row(count: usize, area: Rect, grow: i32) -> OverviewLayout {
     l
 }
 
-/// The window or desktop under `(x, y)` over `grids` and their desktops
-/// `rows` (one per grid), in the coordinates their areas are in.
+/// `rows` holds a desktops row per grid; `x` and `y` are in the coordinates their areas are in.
 pub fn spot(grids: &[OverviewLayout], rows: &[OverviewLayout], x: i32, y: i32) -> Option<Spot> {
     let desk = rows
         .iter()
@@ -374,30 +328,27 @@ pub fn spot(grids: &[OverviewLayout], rows: &[OverviewLayout], x: i32, y: i32) -
     desk.or_else(|| hit_grids(grids, x, y).map(Spot::Window))
 }
 
-/// One desktop's cell in the row: its name, and the frames of the windows
-/// it shows on the row's screen, bottom to top.
+/// The frames are of the windows it shows on the row's screen, bottom to top.
 #[derive(Clone, Copy)]
 pub struct Desk<'a> {
     pub name: &'a str,
     pub windows: &'a [Rect],
-    /// Per window: the host lays a live picture of it over its [`map_box`], so the map leaves it
-    /// out. A missing entry is false.
+    /// Per window: the host lays a live picture over its [`map_box`], so the map leaves it out. A
+    /// missing entry is false.
     pub live: &'a [bool],
-    /// Per window: its [`ICON_PX`] icon at the scale drawn, centred in its outline. A missing
-    /// entry is none.
+    /// Per window: its [`ICON_PX`] icon at the scale drawn. A missing entry is none.
     pub icons: &'a [Option<&'a Canvas>],
-    /// Its wallpaper shrunk to the picture box inside its 1 px frame ([`wallpaper_box`]), in
-    /// place of the desktop colour.
+    /// Already shrunk to [`wallpaper_box`]; None shows the desktop colour.
     pub wallpaper: Option<&'a Canvas>,
 }
 
-/// The part of desktop picture `r` at scale `s` its wallpaper fills: inside the frame.
+/// Where picture `r`'s wallpaper goes: inside its frame.
 pub fn wallpaper_box(r: Rect, s: i32) -> Rect {
     r.inset(s)
 }
 
-/// Window frame `w`'s box in desktop picture `r` of `screen`, at least 4 px a side at scale `s`;
-/// not clipped to `r`.
+/// Window frame `w`'s box in desktop picture `r` of `screen`, at least [`MAP_LEAST`] a side and not
+/// clipped to `r`.
 pub fn map_box(r: Rect, screen: Rect, w: Rect, s: i32) -> Rect {
     let (sw, sh) = (
         i64::from(screen.width.max(1)),
@@ -415,8 +366,8 @@ pub fn map_box(r: Rect, screen: Rect, w: Rect, s: i32) -> Rect {
     )
 }
 
-/// Desktop `d`'s picture in box `r`: `screen` shrunk into it over its wallpaper, each window not
-/// `live` an outline with a title strip, the top one's active. `s` is the scale `r` is drawn at.
+/// `screen` shrunk into `r`, drawn at scale `s`: the wallpaper, then an outline per window that is
+/// not `live`.
 pub fn draw_map(
     canvas: &mut Canvas,
     colors: &crate::theme::ColorScheme,
@@ -444,9 +395,8 @@ pub fn draw_map(
     }
 }
 
-/// One window's outline in a desktop's picture, filling `b`: a frame round the face, a title strip
-/// on top, `active` for the desktop's top window, and its `icon` centred under the strip once `b`
-/// is [`MAP_ICON_LEAST`] a side. `s` is the scale `b` is drawn at.
+/// `active` is for the desktop's top window; the `icon` shows once `b` is [`MAP_ICON_LEAST`] a
+/// side. `s` is the scale `b` is drawn at.
 pub fn draw_outline(
     canvas: &mut Canvas,
     colors: &crate::theme::ColorScheme,
@@ -477,10 +427,9 @@ pub fn draw_outline(
     }
 }
 
-/// The column count giving the widest picture boxes for `count` windows
-/// in `inner`, cells `gap` apart, each box `chrome` (w, h) smaller than
-/// its cell and of `shape`, at most `max_w` wide: (columns, box w, box h).
-/// Of the column counts giving the widest boxes, the fewest.
+/// (columns, box w, box h) with the widest picture boxes for `count` windows in `inner`, and the
+/// fewest columns giving them. Cells are `gap` apart, each box of `shape`, `chrome` (w, h) smaller
+/// than its cell and at most `max_w` wide.
 fn best_box(
     count: usize,
     inner: Rect,
@@ -490,8 +439,6 @@ fn best_box(
     max_w: i32,
 ) -> (usize, i32, i32) {
     let (aw, ah) = shape;
-    // The box width `cols` columns allow: limited by the cell's width,
-    // and by its height through the shape.
     let box_w = |cols: usize| -> i32 {
         let cols = cols as i32;
         let rows = count.div_ceil(cols as usize).max(1) as i32;
@@ -510,21 +457,18 @@ fn best_box(
     (cols, bw, bh)
 }
 
-/// Snap assist's panel in a zone `size` big at scale `s`, local to the
-/// zone.
+/// Snap assist's panel at scale `s`, local to its `size` zone.
 pub fn assist_panel(size: (i32, i32), s: i32) -> Rect {
     let i = ASSIST_INSET * s;
     Rect::new(i, i, size.0 - 2 * i, size.1 - 2 * i)
 }
 
-/// The space between snap assist's cards and round them in a zone `size`
-/// big: a share of its shorter side, so a small zone gives it to the cards.
+/// A share of the zone's shorter side, so a small zone gives its room to the cards.
 pub fn assist_gap(size: (i32, i32)) -> i32 {
     (size.0.min(size.1) / ASSIST_GAP_DIVISOR).clamp(ASSIST_GAP_MIN, ASSIST_GAP)
 }
 
-/// The card whose close button is at (`x`, `y`), from the area's
-/// top-left: only the `hot` card shows one.
+/// Only the `hot` card shows a close button; `x` and `y` count from the area's top-left.
 pub fn assist_close_hit(
     layout: &OverviewLayout,
     hot: Option<usize>,
@@ -534,14 +478,12 @@ pub fn assist_close_hit(
     hot.filter(|&i| layout.assist_close(i).is_some_and(|r| r.contains(x, y)))
 }
 
-/// The cell under `(x, y)`, relative to the area's top-left in the
-/// layout's own pixels; the gaps and the margin hit nothing.
+/// `x` and `y` count from the area's top-left in the layout's own px; gaps and margin hit nothing.
 pub fn hit(layout: &OverviewLayout, x: i32, y: i32) -> Option<usize> {
     layout.cells.iter().position(|c| c.contains(x, y))
 }
 
-/// The window under `(x, y)` over `grids`, in the coordinates their
-/// areas are in, numbered grid by grid.
+/// `x` and `y` are in the coordinates the grids' areas are in.
 pub fn hit_grids(grids: &[OverviewLayout], x: i32, y: i32) -> Option<usize> {
     let mut first = 0;
     for g in grids {
@@ -553,9 +495,8 @@ pub fn hit_grids(grids: &[OverviewLayout], x: i32, y: i32) -> Option<usize> {
     None
 }
 
-/// Which of `outputs` each of `windows` goes to: the one holding most of
-/// its frame, the first of equals. A window off every output goes to the
-/// one nearest its centre. All go to 0 with no output.
+/// Each window's output: the one holding most of its frame, the first of equals; off every output,
+/// the one nearest its centre; 0 with no outputs.
 pub fn assign(windows: &[Rect], outputs: &[Rect]) -> Vec<usize> {
     let area = |r: Rect| i64::from(r.width.max(0)) * i64::from(r.height.max(0));
     windows
@@ -584,7 +525,7 @@ pub fn assign(windows: &[Rect], outputs: &[Rect]) -> Vec<usize> {
         .collect()
 }
 
-/// Global window `i` as its grid and its cell there.
+/// Global window `i` as (grid, cell).
 fn locate(grids: &[OverviewLayout], i: usize) -> Option<(usize, usize)> {
     let mut first = 0;
     for (g, l) in grids.iter().enumerate() {
@@ -601,7 +542,6 @@ fn first_of(grids: &[OverviewLayout], g: usize) -> usize {
     grids[..g].iter().map(|l| l.cells.len()).sum()
 }
 
-/// A key the overview acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Left,
@@ -616,32 +556,32 @@ pub enum Key {
     Escape,
 }
 
-/// What the pointer is on: window `i`'s cell or desktop `n`'s in the desktops row.
+/// Window `i`'s cell or desktop `n`'s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spot {
     Window(usize),
     Desktop(usize),
 }
 
-/// What the host does after the model took an input.
+/// What the host does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     None,
     Redraw,
-    /// Activate window `i` and close.
+    /// Also closes the overview.
     Activate(usize),
     Close,
-    /// Show desktop `n`, the overview staying open on its windows.
+    /// The overview stays open on desktop `n`'s windows.
     Switch(usize),
-    /// Put window `i` on desktop `n`.
+    /// Window, then desktop.
     MoveTo(usize, usize),
 }
 
-/// The travel that turns a press on a window's cell into a drag.
+/// Travel that turns a press into a drag.
 pub const DRAG_PX: i32 = 4;
 
-/// A press on window `cell`'s cell at `from`, until its release; `moving` once it travelled
-/// [`DRAG_PX`] where a desktop can take it, `strayed` once it left the cell while moving.
+/// A press on window `cell` at `from`: `moving` once it travelled [`DRAG_PX`] where a desktop can
+/// take it, `strayed` once it then left the cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drag {
     pub cell: usize,
@@ -650,15 +590,13 @@ pub struct Drag {
     pub strayed: bool,
 }
 
-/// The overview's state: how many windows it shows, the selected one
-/// (the keys move it), the desktop the keys moved to in a desktops row, the window and the
-/// desktop under the pointer, and the press on a window's cell.
+/// The overview's state; the keys move `selected`, the pointer `hot`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overview {
     pub len: usize,
     pub selected: usize,
-    /// (row, desktop): the keys are in grid `row`'s desktops row on that desktop, the window
-    /// selection kept for their way back.
+    /// (row, desktop) while the keys are in grid `row`'s desktops row; the window selection is kept
+    /// for their way back.
     pub desk_focus: Option<(usize, usize)>,
     pub hot: Option<usize>,
     pub hot_desk: Option<usize>,
@@ -677,8 +615,7 @@ impl Overview {
         }
     }
 
-    /// The window list changed to `len` entries: the selection stays in range, the hovered cell
-    /// goes, and a press moves to `held`, its window's new index, or goes with its window.
+    /// `held` is the new index of the pressed window; without one the press goes too.
     pub fn set_len(&mut self, len: usize, held: Option<usize>) {
         self.len = len;
         self.selected = self.selected.min(len.saturating_sub(1));
@@ -687,9 +624,8 @@ impl Overview {
         self.drag = (self.drag.zip(held)).map(|(d, cell)| Drag { cell, ..d });
     }
 
-    /// The desktops rows changed from `old` to `rows`, a row per output in the same order: the
-    /// keys stay in their row on the nearest desktop still there, and leave the rows when theirs
-    /// is empty.
+    /// Both hold a row per output in the same order. The keys stay in their row, on the nearest
+    /// desktop still there, and leave it once it is empty.
     pub fn set_rows(&mut self, old: &[OverviewLayout], rows: &[OverviewLayout]) {
         debug_assert_eq!(
             old.len(),
@@ -702,8 +638,7 @@ impl Overview {
         });
     }
 
-    /// The press on a window's cell, dragged or not, is let go without a release: nothing
-    /// activates or moves. Redraw when a drag ended.
+    /// Drops a press without a release: nothing activates or moves.
     pub fn cancel(&mut self) -> Event {
         match self.drag.take() {
             Some(d) if d.moving => Event::Redraw,
@@ -711,18 +646,13 @@ impl Overview {
         }
     }
 
-    /// Window `i` is being dragged.
     pub fn dragging(&self) -> Option<usize> {
         self.drag.filter(|d| d.moving).map(|d| d.cell)
     }
 
-    /// A key, on `grids` (one per output, in their areas' coordinates) under their desktops
-    /// `rows` (one per grid, or none): Left and Right step in reading order, Up and Down go to
-    /// the nearest cell of the row above or below, and at the grid's edge each crosses to the
-    /// nearest cell of the next grid that way; Up from a grid's top row goes to the nearest
-    /// desktop of its desktops row instead. Home and End go to the grid's first and last, Tab
-    /// and Shift+Tab step through every window and wrap. Enter activates the selection, Escape
-    /// closes. In a desktops row the keys move along it (`row_key`).
+    /// `grids` is one per output, in their areas' coordinates; `rows` their desktops rows, or
+    /// empty. At a grid's edge an arrow crosses to the next grid that way, but Up goes to the
+    /// desktops row first. Tab steps through every window and wraps.
     pub fn key(&mut self, grids: &[OverviewLayout], rows: &[OverviewLayout], key: Key) -> Event {
         if key == Key::Escape {
             return Event::Close;
@@ -775,8 +705,7 @@ impl Overview {
                             let d = nearest_across(desks, 0, mid.0).unwrap_or(0);
                             return self.focus_desk(g, d);
                         }
-                        // At the edge: the next grid that way, else on in
-                        // reading order inside this one.
+                        // At the edge: the next grid that way, else on in reading order.
                         (None, _) => cross(grids, g, mid, key).unwrap_or(match key {
                             Key::Left => base + j.saturating_sub(1),
                             Key::Right => base + (j + 1).min(last),
@@ -792,16 +721,14 @@ impl Overview {
             return Event::None;
         }
         self.selected = to;
-        // The keys own the highlight until the pointer next moves.
+        // The keys own the highlight until the pointer moves.
         self.hot = None;
         Event::Redraw
     }
 
-    /// A key on desktop `d` of grid `r`'s desktops row: Left and Right step along it and stop at
-    /// its ends, Home and End go to its first and last. Down goes back to the nearest window of
-    /// the grid's top row (the selected window when the grid has none), Up to the bottom row of
-    /// an output above, Tab and Shift+Tab to the selected window. Enter shows the desktop, as a
-    /// click on it does, the keys staying on it.
+    /// On desktop `d` of grid `r`'s row. Down goes to the grid's nearest top window, Up to the
+    /// bottom row of an output above, Tab to the selected window. Enter shows the desktop and the
+    /// keys stay on it.
     fn row_key(
         &mut self,
         grids: &[OverviewLayout],
@@ -847,7 +774,6 @@ impl Overview {
         self.focus_desk(r, to)
     }
 
-    /// The keys move to desktop `d` of grid `r`'s desktops row.
     fn focus_desk(&mut self, r: usize, d: usize) -> Event {
         if self.desk_focus == Some((r, d)) && self.hot.is_none() {
             return Event::None;
@@ -857,14 +783,12 @@ impl Overview {
         Event::Redraw
     }
 
-    /// A reader's focus on desktop `d` of grid `r`'s desktops row: the keys move there, and no
-    /// desktop shows.
+    /// For a screen reader: the keys move there, and no desktop shows.
     pub fn select_desk(&mut self, r: usize, d: usize) -> Event {
         self.focus_desk(r, d)
     }
 
-    /// The pointer is on `spot`, or off every cell. A dragged window's
-    /// cell lights no other window.
+    /// `None` is off every cell. While a window is dragged no other window lights.
     pub fn hover(&mut self, spot: Option<Spot>) -> Event {
         let (hot, desk) = match spot {
             Some(Spot::Window(i)) if i < self.len && self.dragging().is_none() => (Some(i), None),
@@ -878,8 +802,7 @@ impl Overview {
         Event::Redraw
     }
 
-    /// A reader's focus on `cell`: it takes the selection as the keys
-    /// would, and nothing activates.
+    /// For a screen reader: selects as the keys would, activating nothing.
     pub fn select(&mut self, cell: usize) -> Event {
         let unmoved = cell == self.selected && self.hot.is_none() && self.desk_focus.is_none();
         if cell >= self.len || unmoved {
@@ -891,8 +814,8 @@ impl Overview {
         Event::Redraw
     }
 
-    /// A left press at `at` on `spot`: a window's cell selects and holds it for
-    /// [`Overview::release`], a desktop shows, and off every cell the overview closes.
+    /// A window's cell is held for [`Overview::release`], a desktop shows, and off every cell the
+    /// overview closes.
     pub fn press(&mut self, spot: Option<Spot>, at: (i32, i32)) -> Event {
         self.drag = None;
         self.desk_focus = None;
@@ -912,8 +835,7 @@ impl Overview {
         }
     }
 
-    /// The pointer moved to `at` on `spot`: a held window starts its drag once it travelled
-    /// [`DRAG_PX`], only when `drops` (a desktop can take it).
+    /// `drops` is whether a desktop can take the window; without it no drag starts.
     pub fn motion(&mut self, at: (i32, i32), spot: Option<Spot>, drops: bool) -> Event {
         let Some(d) = self.drag.as_mut() else {
             return Event::None;
@@ -929,8 +851,8 @@ impl Overview {
         Event::Redraw
     }
 
-    /// The left button came up on `spot`: a held window activates over its cell unless a drag
-    /// took it off, a dragged one dropped on a desktop moves there, and anywhere else goes back.
+    /// A held window activates over its cell unless a drag took it off; a dragged one moves to the
+    /// desktop it is over, or goes back.
     pub fn release(&mut self, spot: Option<Spot>) -> Event {
         let Some(d) = self.drag.take() else {
             return Event::None;
@@ -944,8 +866,8 @@ impl Overview {
     }
 }
 
-/// The cell of the row above (`down` false) or below `at` whose centre
-/// lies nearest across; None from the first or last row.
+/// The cell nearest across in the row above (`down` false) or below `at`; None past the first or
+/// last row.
 fn vertical(layout: &OverviewLayout, at: usize, down: bool) -> Option<usize> {
     let r = layout.row_of(at);
     let r = if down {
@@ -958,17 +880,15 @@ fn vertical(layout: &OverviewLayout, at: usize, down: bool) -> Option<usize> {
     layout.row(r).min_by_key(|&i| (mid(i) - x).abs())
 }
 
-/// The cell of `l`'s row `r` whose centre lies nearest `x` across, in the coordinates `l.area`
-/// is in.
+/// `x` is in the coordinates `l.area` is in.
 fn nearest_across(l: &OverviewLayout, r: usize, x: i32) -> Option<usize> {
     let mid = |k: usize| l.area.x + l.cells[k].x + l.cells[k].width / 2;
     l.row(r).min_by_key(|&k| (mid(k) - x).abs())
 }
 
-/// The window `key` reaches from `(cx, cy)` in grid `g` (a cell's centre, or a desktop's in its
-/// row) across that grid's edge, in the nearest grid with windows lying wholly that way: Left
-/// and Right enter the row nearest down at its near end, Up and Down the bottom or top row at
-/// the cell nearest across.
+/// The window `key` reaches from `(cx, cy)` across grid `g`'s edge, in the nearest grid with
+/// windows lying wholly that way: Left and Right enter at its near end, Up and Down at the cell
+/// nearest across.
 fn cross(grids: &[OverviewLayout], g: usize, (cx, cy): (i32, i32), key: Key) -> Option<usize> {
     let from = grids[g].area;
     let gap = |o: Rect| match key {
@@ -1010,10 +930,8 @@ fn cross(grids: &[OverviewLayout], g: usize, (cx, cy): (i32, i32), key: Key) -> 
     Some(first_of(grids, target) + k)
 }
 
-/// One window's cell, for the painters: its title, its 16 px icon (at
-/// the layout's scale), and either the picture's rect (fitted inside the
-/// cell's picture box by the host, which draws the picture) or the icon
-/// centred in the box in its place.
+/// For the painters: `icon` is 16 px at the layout's scale, `picture` the rect the host draws in,
+/// or None for the icon centred in the box (`stand_in`).
 #[derive(Clone, Copy)]
 pub struct Cell<'a> {
     pub title: &'a str,
@@ -1022,7 +940,7 @@ pub struct Cell<'a> {
     pub stand_in: Option<&'a Canvas>,
 }
 
-/// How far from the icon's x a title starts, at scale `s`.
+/// From the icon's x to the title's, at scale `s`.
 pub(crate) fn title_lead(has_icon: bool, s: i32) -> i32 {
     match has_icon {
         true => (ICON_PX + ICON_GAP) * s,
@@ -1030,10 +948,8 @@ pub(crate) fn title_lead(has_icon: bool, s: i32) -> i32 {
     }
 }
 
-/// Where a title row's icon and text go: the icon's x, the text's pen x
-/// and the text as it fits. The icon, `ICON_GAP` and the text are
-/// centred as one in `row` (device pixels at scale `s`); `width` measures
-/// the cut, `fit` shortens a string to a width.
+/// (icon x, text pen x, the text as it fits): icon, gap and text centred as one in `row`, device px
+/// at scale `s`. `width` gives a cut's width, `fit` cuts a string to one.
 pub fn title_run<'t>(
     row: Rect,
     title: &'t str,
@@ -1049,13 +965,9 @@ pub fn title_run<'t>(
     (x, x + lead, text)
 }
 
-/// The overview's `access` part over `grids`, relative to `origin` (the
-/// box the tree covers, in the grids' coordinates): a list of every
-/// window by its title, the `selected` one selected, and under snap
-/// assist (`close`) each card's close button, named "Close" and the
-/// title. The pointer sees a card's button only while on that card; a
-/// reader finds every one. Returns the selected entry's node, which has
-/// the focus while the overview is up.
+/// A list of the windows, relative to `origin` in the grids' coordinates; under snap assist
+/// (`close`) with each card's close button, which the pointer sees only on that card. Returns the
+/// selected entry's node, which has the focus while the overview is up.
 pub fn access<S: AsRef<str>>(
     titles: &[S],
     selected: usize,
@@ -1102,9 +1014,8 @@ pub fn access<S: AsRef<str>>(
     focus
 }
 
-/// The desktops `row`'s `access` part, relative to `origin` as in [`access`]: a toolbar of a
-/// toggle button per desktop in `names`, the `current` one on. Returns the node of the `focused`
-/// desktop, the one the keys are on, which takes the focus from the windows.
+/// A toolbar of a toggle button per desktop, relative to `origin` as in [`access`]. Returns the
+/// `focused` desktop's node, which takes the focus from the windows.
 pub fn access_desktops<S: AsRef<str>>(
     names: &[S],
     current: usize,
@@ -1270,15 +1181,13 @@ mod tests {
         );
     }
 
-    /// Snap assist in the right third: the pictures keep the screen's
-    /// shape, not the tall zone's, and fill the zone's width.
     #[test]
     fn a_zone_lays_its_pictures_out_in_the_screens_shape() {
         let zone = Rect::new(1280, 0, 640, 1050);
         let l = OverviewLayout::compute_in(2, zone, (1920, 1050));
         assert_eq!(l.rows, vec![0, 1], "one above the other");
         let p = l.pictures[0];
-        // 640 - 2 * 48 - 2 * 8 = 528 wide, 528 x 1050 / 1920 = 288 tall.
+        // 640 - 2 * 48 - 2 * 8 = 528 wide, 288 tall.
         assert_eq!((p.width, p.height), (528, 288));
         let tall = OverviewLayout::compute(2, zone, 0);
         assert!(
@@ -1309,7 +1218,7 @@ mod tests {
         for (name, theme) in crate::interfaces::every_look() {
             for scale in [1, 2] {
                 let theme = theme.scaled(scale);
-                // A narrow area, so the long title is cut and cells sit a gap apart.
+                // Narrow, so the long title is cut and cells sit a gap apart.
                 let l = OverviewLayout::compute(5, Rect::new(30, 40, 640, 480), 0).scaled(scale);
                 let cell = |i: usize, l: &OverviewLayout, at: usize| Cell {
                     title: titles[i],
@@ -1402,7 +1311,7 @@ mod tests {
             o.key(std::slice::from_ref(&l), &[], Key::Down),
             Event::Redraw
         );
-        // Cell 1 is in the middle; of 3 and 4 below, 3 is no farther.
+        // Cells 3 and 4 are equally near cell 1.
         assert!(o.selected == 3 || o.selected == 4);
         let below = o.selected;
         assert_eq!(
@@ -1413,7 +1322,7 @@ mod tests {
         assert_eq!(o.selected, below);
         o.selected = 4;
         o.key(std::slice::from_ref(&l), &[], Key::Up);
-        // Cells 1 and 2 are as near across; a tie goes to the left.
+        // Cells 1 and 2 are as near; a tie goes left.
         assert_eq!(o.selected, 1);
         assert_eq!(
             o.key(std::slice::from_ref(&l), &[], Key::Up),
@@ -1589,12 +1498,11 @@ mod tests {
             Rect::new(200, 1400, 100, 100),
         ];
         assert_eq!(assign(&w, &outs), [0, 1, 0, 1, 0]);
-        // An even split goes to the first.
         assert_eq!(assign(&[Rect::new(1820, 0, 200, 100)], &outs), [0]);
         assert_eq!(assign(&w[..1], &[]), [0]);
     }
 
-    /// Three windows on the left output, two on the right one.
+    /// Three windows left, two right.
     fn two_grids() -> [OverviewLayout; 2] {
         [
             OverviewLayout::compute(3, SCREEN, 0),
@@ -1851,7 +1759,6 @@ mod tests {
         assert_eq!(o.release(Some(Spot::Desktop(2))), Event::None);
     }
 
-    /// One grid of `windows` under a row of three desktops on SCREEN.
     fn grid_under_desks(windows: usize) -> ([OverviewLayout; 1], [OverviewLayout; 1]) {
         let row = desktops_row(3, SCREEN, 0);
         let grid = OverviewLayout::compute_under(windows, SCREEN, 0, &row);

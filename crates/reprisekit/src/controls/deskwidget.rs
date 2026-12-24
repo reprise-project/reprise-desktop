@@ -1,5 +1,5 @@
-//! Desktop widgets: a clock, a month calendar and a system meter as panels on the desktop grid,
-//! glass under a look with glass and a raised face otherwise.
+//! Desktop widgets: panels on the desktop grid, glass under a look with glass and a raised face
+//! otherwise.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -93,15 +93,15 @@ impl MeterStyle {
     }
 }
 
-/// What the clock shows. Built by [`Clock::new`], which keeps only what its face draws, so equal
-/// clocks draw equal pixels.
+/// Built by [`Clock::new`], which keeps only what its face draws, so equal clocks draw equal
+/// pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clock {
     pub face: Face,
     pub seconds: bool,
     /// Hour 0..23, minute and second: the analog face's hands.
     pub time: (u32, u32, u32),
-    /// The digital face's time and the date under it, worded by the host in the locale's format.
+    /// The digital face's time and the date under it, as the host words them.
     pub text: String,
     pub date: String,
 }
@@ -129,8 +129,8 @@ impl Clock {
     }
 }
 
-/// How long from `since_epoch` until the clock next changes: the next second's start with
-/// `seconds`, else the next minute's, a few ms late so the time read then has turned.
+/// From `since_epoch` until the next second with `seconds`, else the next minute, a few ms late so
+/// the time read then has turned.
 pub fn next_tick(seconds: bool, since_epoch: Duration) -> Duration {
     const LATE: Duration = Duration::from_millis(5);
     let period: u128 = if seconds { 1_000 } else { 60_000 };
@@ -138,7 +138,7 @@ pub fn next_tick(seconds: bool, since_epoch: Duration) -> Duration {
     Duration::from_millis((period - into) as u64) + LATE
 }
 
-/// The kernel's CPU time counters (`/proc/stat`'s `cpu` line), in clock ticks.
+/// In clock ticks, from the `cpu` line of `/proc/stat`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CpuTimes {
     pub busy: u64,
@@ -146,8 +146,8 @@ pub struct CpuTimes {
 }
 
 impl CpuTimes {
-    /// The all-CPU line of `/proc/stat`'s text: user, nice, system, idle, iowait, irq, softirq and
-    /// steal summed; idle and iowait are the idle part. Guest time is already in user and nice.
+    /// Idle and iowait are the idle part. Guest time is already in user and nice, so it is left
+    /// out.
     pub fn parse(stat: &str) -> Option<CpuTimes> {
         let line = stat.lines().find(|l| l.starts_with("cpu "))?;
         let fields: Vec<u64> = line
@@ -169,15 +169,14 @@ impl CpuTimes {
     }
 }
 
-/// The busy share of the CPU time between two readings, 0..=1; None when no time passed.
+/// 0..=1; None when no time passed.
 pub fn cpu_share(before: CpuTimes, after: CpuTimes) -> Option<f64> {
     let total = after.total.checked_sub(before.total)?;
     let busy = after.busy.saturating_sub(before.busy);
     (total > 0).then(|| (busy as f64 / total as f64).clamp(0.0, 1.0))
 }
 
-/// The share of memory in use from `/proc/meminfo`'s text: what `MemAvailable` leaves of
-/// `MemTotal`, 0..=1.
+/// 0..=1: what `MemAvailable` leaves of `MemTotal` in `/proc/meminfo`'s text.
 pub fn memory_share(meminfo: &str) -> Option<f64> {
     let field = |name: &str| -> Option<u64> {
         let line = meminfo.lines().find(|l| l.starts_with(name))?;
@@ -188,11 +187,10 @@ pub fn memory_share(meminfo: &str) -> Option<f64> {
     (total > 0).then(|| (1.0 - available as f64 / total as f64).clamp(0.0, 1.0))
 }
 
-/// Samples the meter keeps: its graph spans the last minute at one a second.
+/// One a second, so the graph spans a minute.
 pub const HISTORY: usize = 60;
 
-/// What the meter shows: the CPU and memory in use, in whole percent, oldest first, the newest
-/// last; at most [`HISTORY`] of each.
+/// Whole percent, oldest first; at most [`HISTORY`] of each.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Meter {
     pub style: MeterStyle,
@@ -208,7 +206,7 @@ impl Meter {
         }
     }
 
-    /// Add a sample of each share (0..=1); a missing one repeats the last.
+    /// Shares are 0..=1; a missing one repeats the last.
     pub fn push(&mut self, cpu: Option<f64>, memory: Option<f64>) {
         let percent = |v: f64| (v.clamp(0.0, 1.0) * 100.0).round() as u8;
         for (list, v) in [(&mut self.cpu, cpu), (&mut self.memory, memory)] {
@@ -231,11 +229,11 @@ impl Meter {
     }
 }
 
-/// A widget's content: everything its pixels depend on besides the theme.
+/// Everything a widget's pixels depend on besides the theme.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
     Clock(Clock),
-    /// The month with today; nothing picked.
+    /// With today and nothing picked.
     Calendar(Calendar),
     Meter(Meter),
 }
@@ -250,19 +248,16 @@ impl Content {
     }
 }
 
-/// Design px: the room round a panel's content.
+/// Design px.
 const PAD: i32 = 8;
-/// The analog face's side, odd so its middle is a pixel's.
+/// Odd, so its middle is a pixel's.
 const ANALOG: i32 = 113;
-/// The digital face: its width, the time's text size and line, and the date's line under it.
 const DIGITAL_W: i32 = 200;
 const TIME_PX: u32 = 32;
 const TIME_H: i32 = 38;
 const DATE_H: i32 = 15;
-/// The calendar's month title over its grid.
 const TITLE_H: i32 = 16;
 const TITLE_GAP: i32 = 4;
-/// The meter: its width, a row's label column, bar or graph height, and the gap between parts.
 const METER_W: i32 = 210;
 const LABEL_W: i32 = 48;
 const PERCENT_W: i32 = 34;
@@ -270,12 +265,11 @@ const BAR_H: i32 = 16;
 const ROW_GAP: i32 = 6;
 const GRAPH_H: i32 = 40;
 const LABEL_H: i32 = 13;
-/// The graph's fill under its line, and the well a graph lies in under glass.
+/// Alphas out of 255.
 const GRAPH_FILL: u8 = 0x50;
 const GLASS_WELL: u8 = 0x40;
 
-/// The panel's size at scale 1: the clock's per face, the calendar's like its grid, the meter's
-/// per style, the parts that hold text grown with the text size.
+/// At scale 1; the parts that hold text grow with it.
 pub fn size(content: &Content, cm: &ControlMetrics) -> (i32, i32) {
     let u = cm.text;
     match content {
@@ -304,7 +298,7 @@ fn meter_size(style: MeterStyle, u: TextUnits) -> (i32, i32) {
     }
 }
 
-/// A widget's place on the desktop grid: its top-left cell and how many cells it covers.
+/// The top-left cell and how many cells the widget covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spot {
     pub cell: (i32, i32),
@@ -324,13 +318,12 @@ impl Spot {
             && o.cell.1 < self.cell.1 + self.span.1
     }
 
-    /// The cells' rect on a grid of `grid` cells over `area`.
     pub fn rect(self, grid: Cell, area: Rect) -> Rect {
         let at = iconview::cell_rect(grid, area, self.cell.0, self.cell.1);
         Rect::new(at.x, at.y, grid.w * self.span.0, grid.h * self.span.1)
     }
 
-    /// Where a panel of `size` stands: centred in [`Spot::rect`].
+    /// Centred in [`Spot::rect`].
     pub fn panel(self, grid: Cell, area: Rect, size: (i32, i32)) -> Rect {
         let r = self.rect(grid, area);
         Rect::new(
@@ -342,13 +335,12 @@ impl Spot {
     }
 }
 
-/// The cells a panel of `size` covers on a grid of `grid` cells.
 pub fn span(grid: Cell, size: (i32, i32)) -> (i32, i32) {
     let up = |n: i32, d: i32| ((n + d - 1) / d.max(1)).max(1);
     (up(size.0, grid.w), up(size.1, grid.h))
 }
 
-/// The grid's columns and rows over `area`.
+/// Columns and rows.
 pub fn dims(grid: Cell, area: Rect) -> (i32, i32) {
     (
         iconview::columns(grid, area) as i32,
@@ -386,8 +378,8 @@ pub fn place(
     .unwrap_or(inside)
 }
 
-/// Whether the panel of `size` (scale 1, panel coordinates) holds (`x`, `y`): a widget takes
-/// every press on its panel, none on its shadow.
+/// A widget takes every press on its panel, none on its shadow. `size` and the point are at scale
+/// 1.
 pub fn hit(size: (i32, i32), x: i32, y: i32) -> bool {
     Rect::new(0, 0, size.0, size.1).contains(x, y)
 }
@@ -410,7 +402,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, content: &Content) -> Canvas {
     c
 }
 
-/// Text in `r` (device px) in `ink`: run over a clear canvas under glass, drawn plainly on a face.
+/// `r` is in device px. Under glass the text is run over a clear canvas.
 #[expect(clippy::too_many_arguments)]
 fn put_text(
     c: &mut Canvas,
@@ -571,8 +563,7 @@ fn percent(v: Option<u8>) -> String {
     v.map_or_else(|| "--".into(), |v| format!("{v}%"))
 }
 
-/// A history graph in the well `r` (scale 1): a sunken white well on a face, a dark one under
-/// glass; the samples run right to left from the newest, a line over a lighter fill.
+/// `r` is at scale 1. The samples run right to left from the newest.
 fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
     let (cs, s) = (p.cs, p.s);
     let line = if glass { panel::ink(p) } else { cs.hilight };
@@ -637,8 +628,7 @@ fn draw_graph(c: &mut Canvas, p: &Paint, r: Rect, values: &[u8], glass: bool) {
     c.blit_over(dev.x + edge * s, dev.y + edge * s, &art);
 }
 
-/// The widget's `access` part under `parent`: a group named for its kind holding what it reads
-/// out: the time, the month grid, or the two meters.
+/// A group named for its kind, holding what the widget reads out.
 #[expect(clippy::too_many_arguments)]
 pub fn access(
     content: &Content,

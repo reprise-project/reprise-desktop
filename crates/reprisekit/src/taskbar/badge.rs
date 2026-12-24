@@ -1,27 +1,26 @@
-//! A task button's unread badge drawn from geometry: a rimmed box round a count, which each look
-//! colours and rounds in its own module.
+//! A task button's unread badge: a rimmed box round a count, coloured and rounded by each look.
 
 use crate::raster::Canvas;
 use crate::shape::{self, NUMERAL_H, Px, over, premul};
 use crate::theme::Color;
 
-/// One look's badge, in design px and its own colours.
+/// In design px.
 pub struct BadgeArt {
     pub height: i32,
     /// From the rim to the count's first and last columns.
     pub pad_x: i32,
-    /// Corner radius; half the height makes a pill.
+    /// Half the height makes a pill.
     pub radius: f64,
     pub rim: (Color, u8),
-    /// The fill's top and bottom rows.
+    /// Top and bottom rows.
     pub fill: [Color; 2],
-    /// A light over the fill's upper half, and its opacity; 0 for none.
+    /// Over the fill's upper half, with its opacity; 0 for none.
     pub sheen: (Color, u8),
     pub ink: Color,
 }
 
 impl BadgeArt {
-    /// The badge's width round `text`: never narrower than it is high.
+    /// Never narrower than it is high.
     pub fn width(&self, text: &str) -> i32 {
         (shape::numerals_width(text) + 2 * self.pad_x).max(self.height)
     }

@@ -1,5 +1,4 @@
-//! Colour for the drawn wallpapers: float RGB, OKLab/OKLCH, ramps, and dithered quantising to 8
-//! bits so gradients never band.
+//! Float RGB, OKLab/OKLCH, ramps, and dithered quantising to 8 bits so gradients never band.
 
 use super::noise::{hash_form, hash_land};
 use super::par_rows;
@@ -180,7 +179,7 @@ fn argb(r: u32, g: u32, b: u32) -> u32 {
     0xFF00_0000 | r << 16 | g << 8 | b
 }
 
-/// The opaque `px` with its chroma taken away: the grey of its OKLab lightness.
+/// Opaque, the grey of its OKLab lightness.
 pub fn grey_px(px: u32) -> u32 {
     let l = oklab(hex(px))[0];
     let v = (to_srgb(l * l * l) * 255.0).round().clamp(0.0, 255.0) as u32;
@@ -274,8 +273,8 @@ pub fn quantise_shoulder(px: &[C], w: usize) -> Vec<u32> {
     out
 }
 
-/// [`quantise_shoulder`] for whole rows of a picture `w` wide: `px` and `out` hold the same rows,
-/// the first of them pixel `first` of the picture, which the dither is keyed by.
+/// For whole rows of a picture `w` wide: `px` and `out` hold the same rows, starting at the
+/// picture's pixel `first`, which keys the dither.
 pub fn quantise_shoulder_rows(px: &[C], w: usize, first: usize, out: &mut [u32]) {
     let tone = Shoulder::new();
     par_rows(out, w, |y, row| {

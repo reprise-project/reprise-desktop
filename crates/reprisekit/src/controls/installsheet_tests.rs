@@ -40,7 +40,7 @@ fn sheet(stage: Stage) -> Sheet {
     }
 }
 
-/// [`sheet`] installing a package file whose version 1.28.0-2 is installed.
+/// Version 1.28.0-2 is installed.
 fn reinstalling() -> Sheet {
     Sheet {
         verb: Verb::Install,
@@ -266,8 +266,6 @@ fn the_question_and_the_note_show_an_ampersand_once() {
     assert!(shows_whole(&s, &f, "R&D"));
 }
 
-/// Enter presses Cancel while asking, so only the Install or Uninstall button goes ahead; once it
-/// ended every way out closes.
 #[test]
 fn enter_never_goes_ahead_and_the_focus_rests_on_the_way_out() {
     let (text, px) = rend();
@@ -323,7 +321,6 @@ fn a_running_sheet_reads_its_progress_out() {
 
 use crate::pins::fnv;
 
-/// `s` in `look` at `scale`.
 fn drawn(s: &Sheet, look: &Theme, scale: i32) -> Canvas {
     let theme = look.scaled(scale);
     let text = TextRenderer::load(&theme.fonts);

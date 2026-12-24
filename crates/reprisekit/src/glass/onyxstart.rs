@@ -1,8 +1,6 @@
-//! Reprise Glass's Onyx Start panel ([`super::Style::Onyx`]): smoked glass that darkens towards its
-//! foot round a white pane, pale blue lit rows on the pane, glass lit places, a bevelled picture
-//! frame, and the power, lock and arrow buttons as one outlined group. [`parts`] makes the
-//! `Part::Start*` parts that differ from Glass's; [`panel`] and [`buttons`] paint at the size they
-//! fill, which grows with the text.
+//! Reprise Glass's Onyx Start panel ([`super::Style::Onyx`]). [`parts`] makes the `Part::Start*`
+//! parts that differ from Glass's; [`panel`] and [`buttons`] paint at the size they fill, which
+//! grows with the text.
 
 use std::borrow::Cow;
 
@@ -23,9 +21,9 @@ use crate::style::{Part, PartImage, State};
 
 const FRAME_R: f64 = 6.0;
 const FRAME_LINE: Ink = (230.0, 0x121518);
-/// The frame's light line inside its dark one, at the top and at the foot.
+/// Top and foot.
 const FRAME_LIGHT: [Ink; 2] = [(235.0, 0xA0A2A3), (235.0, 0x7C7F82)];
-/// The smoke down the panel, by the share of its height above.
+/// By the share of the panel's height above.
 const SMOKE: [(f64, Ink); 5] = [
     (0.0, (214.0, 0x5A5D60)),
     (0.16, (214.0, 0x4A4D50)),
@@ -39,9 +37,8 @@ fn smoke(t: f64) -> Px {
     shape::Stops(&stops).at(t)
 }
 
-/// The panel's frame and glass over `r` (device px) at `d` device px per design px: a dark line,
-/// a light one inside it, then the smoke; the top corners round, the foot square on the bar.
-/// Unless `see_through`, each lies over black, as the bar's glass does with transparency off.
+/// The frame and glass over `r` (device px): top corners round, the foot square on the bar. Unless
+/// `see_through`, they lie over black, as the bar's glass does with transparency off.
 pub fn panel(c: &mut Canvas, r: Rect, d: i32, see_through: bool) {
     let ground = |p: Px| match see_through {
         true => p,
@@ -102,10 +99,9 @@ const HOT_RIGHT_GRID: Insets = Insets::new(5, 16, 5, 16);
 const HOT_RIGHT_R: f64 = 4.0;
 const RIGHT_GLOW: Ink = (40.0, 0xFFFFFF);
 const RIGHT_OUTLINE: Ink = (255.0, 0x000000);
-/// The lit place's light line inside its outline: top, sides, foot.
+/// The lit place's light line: top, sides, foot.
 const RIGHT_EDGE: [Ink; 3] = [(128.0, 0xFFFFFF), (110.0, 0xFFFFFF), (96.0, 0xFFFFFF)];
-/// Its face by design row: lighter glass fading down the upper half, a shade at the top of the
-/// lower half rising to light again at its foot.
+/// Its face by design row.
 const RIGHT_FACE: [(i32, Ink); 6] = [
     (3, (74.0, 0xFFFFFF)),
     (16, (29.0, 0xFFFFFF)),
@@ -152,14 +148,13 @@ const FIELD: FieldInks = FieldInks {
 const FRAME: i32 = 58;
 const FRAME_RADIUS: f64 = 3.5;
 const FRAME_OUTLINE: Ink = (200.0, 0x1E2022);
-/// The rim inside the outline runs white from the top left to cyan at the bottom right.
+/// From the top left to the bottom right.
 const FRAME_RIM: [Ink; 2] = [(240.0, 0xFFFFFF), (240.0, 0x14C2DC)];
 const FRAME_GLASS: Ink = (40.0, 0xFFFFFF);
 const FRAME_INNER: Ink = (220.0, 0xDCDCDC);
-/// The rings round the 48 px hole the picture shows through: outline, rim, two of glass, the
-/// light line.
+/// Outline, rim, two of glass, the light line.
 const FRAME_RINGS: usize = 5;
-/// The picture's offset in the frame, design px.
+/// Design px.
 pub const PICTURE_AT: (i32, i32) = (5, 5);
 
 fn picture_frame(d: i32) -> Canvas {
@@ -184,8 +179,8 @@ fn picture_frame(d: i32) -> Canvas {
     canvas(FRAME * d, &pixels)
 }
 
-/// The Onyx parts over Glass's `glass`: the pane and its rules, the lit rows and places, the field
-/// and the picture frame. Dark Glass remaps the pane's pieces and takes its own lit rows.
+/// The Onyx parts over Glass's `glass`. Dark Glass remaps the pane's pieces and takes its own lit
+/// rows.
 pub(super) fn parts(s: &Settings, d: i32, glass: Vec<(Part, PartImage)>) -> Vec<(Part, PartImage)> {
     let dark = s.mode == Mode::Dark;
     let pane_part = |img: PartImage| {
@@ -227,8 +222,7 @@ pub(super) fn parts(s: &Settings, d: i32, glass: Vec<(Part, PartImage)>) -> Vec<
         .collect()
 }
 
-/// A button's face, top to bottom: its light top row, its upper half's and lower half's
-/// gradients, its light foot row.
+/// Top row, the upper and the lower half's gradients, foot row.
 struct Face {
     top: u32,
     upper: [u32; 2],
@@ -282,7 +276,7 @@ const SMOKED: [Face; 3] = [
 const GROUP_R: f64 = 3.0;
 const GROUP_HALO: Ink = (77.0, 0xFFFFFF);
 const GROUP_LINE: Px = (255.0, [0.0; 3]);
-/// How much white a face's side columns take.
+/// The white a face's side columns take.
 const SIDE_LIGHT: f64 = 0.25;
 const GLYPH_SHADOW: Ink = (150.0, 0x000000);
 const GLYPH_WHITE: u32 = 0xF4F4F4;
@@ -295,7 +289,6 @@ fn face_of(kind: &'static [Face; 3], state: State) -> &'static Face {
     }]
 }
 
-/// The power symbol: a ring open at the top and a bar down into the gap.
 fn power_mark() -> Mark {
     let (cx, cy, r) = (6.5, 7.0, 4.8);
     let arc: Vec<(f64, f64)> = (0..=24)
@@ -314,7 +307,6 @@ fn power_mark() -> Mark {
     }
 }
 
-/// A padlock: its body and the shackle over it.
 fn lock_mark() -> Mark {
     let (cx, cy, r) = (6.0, 3.6, 3.1);
     let mut shackle = vec![(cx - r, 6.0)];
@@ -333,8 +325,7 @@ fn lock_mark() -> Mark {
     }
 }
 
-/// Paints mark `m` at `(x, y)` (device px) at `k` device px per design px: a dark edge grown round
-/// it, then the mark in `ink`.
+/// `m` at `(x, y)` (device px), `k` device px per design px, over an `edge` grown round it.
 fn mark(c: &mut Canvas, m: &Mark, (x, y): (i32, i32), k: i32, ink: impl Fn(f64) -> Px, edge: Ink) {
     for dy in -k..(m.h + 1) * k {
         for dx in -k..(m.w + 1) * k {
@@ -347,9 +338,8 @@ fn mark(c: &mut Canvas, m: &Mark, (x, y): (i32, i32), k: i32, ink: impl Fn(f64) 
     }
 }
 
-/// The buttons in a High Contrast scheme: the outline and dividers in `line`, each button's face
-/// and glyph in its `(ground, ink)` (0xRRGGBB), no halo, gloss or glyph shadow. A `ringed` button
-/// is outlined [`FLAT_HOT_RING`] wide in its ink.
+/// High Contrast colours (0xRRGGBB); each button is `(ground, ink)`, and a `ringed` one is outlined
+/// [`FLAT_HOT_RING`] wide in its ink.
 pub struct Flat {
     pub line: u32,
     pub buttons: [(u32, u32); 3],
@@ -357,8 +347,8 @@ pub struct Flat {
 }
 
 impl Flat {
-    /// The buttons in `cs` as push buttons in `states`, except that a hovered one keeps its
-    /// resting inks inside a ring: the highlight would put its glyph on the face too dimly.
+    /// A hovered button keeps its resting inks inside a ring: the highlight would show its glyph
+    /// too dimly.
     pub(super) fn new(cs: &crate::theme::ColorScheme, states: [State; 3]) -> Flat {
         let hex = |c: crate::theme::Color| u32::from_be_bytes([0, c.r, c.g, c.b]);
         let inks = |state| {
@@ -376,9 +366,8 @@ impl Flat {
     }
 }
 
-/// The power, lock and arrow buttons over `group` (device px, the outline's box) at `d` device px
-/// per design px, split at the dividers `cuts` (their device x), each in its own state; their
-/// glyphs drawn at `k` device px per design px.
+/// The power, lock and arrow buttons over `group`, the outline's box in device px, split at the
+/// dividers `cuts` (device x); their glyphs are drawn at `k` device px per design px.
 pub fn buttons(
     c: &mut Canvas,
     group: Rect,
@@ -409,7 +398,6 @@ pub fn buttons(
         let row = cell(yd);
         if let Some(flat) = flat {
             let (ground, ink) = flat.buttons[i];
-            // The outline and dividers are the ring's first design px.
             let band = FLAT_HOT_RING - 1.0;
             let reach = (band * dk) as i32;
             let edge =
@@ -527,7 +515,7 @@ mod tests {
         }
     }
 
-    /// The parts Onyx paints over Glass's, hashed, in `mode` at `d`.
+    /// The parts Onyx paints over Glass's, hashed.
     fn own(mode: Mode, d: i32) -> Vec<(String, u64)> {
         let glass = super::super::startpanel::parts(
             &Settings {
@@ -550,7 +538,6 @@ mod tests {
         for mode in [Mode::Light, Mode::Dark] {
             for d in [1, 2] {
                 let mine = own(mode, d);
-                // Dark Glass's lit rows are Onyx's too.
                 let want = if mode == Mode::Light { 9 } else { 6 };
                 assert_eq!(mine.len(), want, "{mode:?} at {d}: {mine:?}");
                 got.extend(mine.into_iter().map(|(k, h)| (format!("{mode:?} {k}"), h)));
@@ -634,8 +621,7 @@ mod tests {
         ("arrow held", [State::Normal, State::Normal, State::Pressed]),
     ];
 
-    /// The buttons at `d`, the group's outline at (2, 2) in a canvas with room for its halo, flat
-    /// in a High Contrast scheme when `flat` is given.
+    /// The outline stands at (2, 2), with room for its halo.
     fn group_in(states: [State; 3], d: i32, flat: Option<&Flat>) -> Canvas {
         let mut c = Canvas::new((131 * d) as u32, (26 * d) as u32);
         let g = Rect::new(2 * d, 2 * d, 127 * d, 22 * d);
@@ -727,7 +713,7 @@ mod tests {
         }
         crate::pins::check("glass/onyx_start_buttons", &got);
         let c = group([State::Normal; 3], 2);
-        // The halo rounds over the outline's radius and a design px.
+        // The halo's radius is the outline's and a design px.
         crate::glass::panel::assert_round_corner("the group", &c, (2, 2), 8.0, 0x20, 3);
     }
 

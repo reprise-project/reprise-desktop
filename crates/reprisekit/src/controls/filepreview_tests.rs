@@ -14,7 +14,6 @@ fn facts() -> Facts {
     }
 }
 
-/// A 120 x 80 picture: red to blue across, opaque.
 fn picture(scale: i32) -> Canvas {
     let (w, h) = (120 * scale as u32, 80 * scale as u32);
     let px = (0..w * h)
@@ -119,7 +118,7 @@ fn select_all_takes_the_whole_text_for_a_copy() {
     assert!(!qv.select_all(), "already all selected");
 }
 
-/// The preview's text with its selection, in the pane at `r`, on a canvas holding `preedit`.
+/// `preedit` is the canvas's.
 fn pane_with_selection(c: &mut Canvas, preedit: Option<crate::textedit::Preedit>) {
     let text = TextRenderer::stub(13, |_| 8);
     let theme = Theme::default();
@@ -295,7 +294,6 @@ fn a_drag_over_the_text_selects_it_and_the_release_offers_it_once() {
     assert_eq!(qv.release().as_deref(), Some("beta"));
 }
 
-/// The picture, the text box and the card in each interface at 1 and 2.
 #[test]
 fn the_preview_is_pinned_per_interface_body_and_scale() {
     crate::pins::fonts();
@@ -400,7 +398,6 @@ fn the_card_names_the_file_and_each_fact_to_a_reader() {
     );
 }
 
-/// The pane's note, picture and text on the window colour in Glass light and dark at 1 and 2.
 #[test]
 fn the_pane_is_pinned_per_body_mode_and_scale() {
     crate::pins::fonts();
@@ -499,7 +496,6 @@ fn a_shrunk_picture_is_made_once_per_size_and_scale() {
     assert_eq!(key(&qv), None, "a new body drops it");
 }
 
-/// A one-grey file-type icon on a dark card takes window text, at scale 1 and 2.
 #[test]
 fn a_dark_symbolic_icon_takes_window_text_on_a_dark_card() {
     use crate::icon::testing::{dark_glyph_hash, dark_themes};

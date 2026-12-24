@@ -1,9 +1,6 @@
-//! Steel: Blue's steel scheme as named colours and metrics.
-
 use super::*;
 use crate::theme::Color;
 
-/// Steel's scheme.
 pub const STEEL: Scheme = Scheme {
     name: "steel",
     system: System {

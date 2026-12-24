@@ -80,14 +80,13 @@ pub struct SheetLayout {
     app_box: Rect,
     /// The title's lines; a Droplet's head row holds one unless it wraps under the app line.
     title: Vec<Cut<'static>>,
-    /// Each pill's label; None shows its action's icon.
+    /// None shows the action's icon.
     pub labels: Vec<Option<Cut<'static>>>,
     line_h: i32,
     pill_px: u32,
 }
 
-/// A press on the sheet's reply field at canvas x `x`: it takes the keyboard and the
-/// caret goes to the nearest character boundary.
+/// The reply field takes the keyboard, its caret nearest canvas x `x`.
 pub fn sheet_click(
     lay: &SheetLayout,
     theme: &Theme,
@@ -105,8 +104,7 @@ pub fn sheet_hit(lay: &SheetLayout, x: i32, y: i32) -> Option<NotifyHit> {
     on.then(|| parts_hit(&lay.parts, x, y))
 }
 
-/// The sheet's `access` part ([`access_parts`]) for `lay` laid out at scale 1,
-/// its canvas at `at` in the access root.
+/// [`access_parts`] for `lay` laid out at scale 1, its canvas at `at` in the access root.
 #[expect(clippy::too_many_arguments)]
 pub fn access_sheet(
     key: impl std::hash::Hash,

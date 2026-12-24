@@ -1,6 +1,5 @@
-//! Classic's task button preview panel: a cell per window with its title over a well. The host owns the pictures,
-//! timers and scene; layout, hit tests and [`fit`] are the root [`crate::taskpreview`], re-exported here.
-//! The media buttons a window with a media player gets under its well are drawn here for every look.
+//! Classic's task button preview panel, and the media buttons under a well for every look. Layout,
+//! hit tests and [`fit`] are in [`crate::taskpreview`], re-exported here.
 
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
@@ -20,14 +19,10 @@ pub use crate::taskpreview::{
 
 const PAD: i32 = 6;
 const GAP: i32 = 6;
-/// The title row's icon, 1 px in from the row's top-left, and the text
-/// 4 px after it.
+/// 1 px in from the title row's top-left.
 const ICON_PX: i32 = 16;
 const TEXT_GAP: i32 = 4;
 
-/// Classic's panel: 176x132 cells 6 px apart and 6 px in from the edge,
-/// the well under the title row, the close button a caption close box at
-/// the title row's right end, 2 px in. No shadow, square corners.
 pub const CLASSIC: Grid = Grid {
     cell: (CELL_W, CELL_H),
     pad: PAD,
@@ -39,11 +34,10 @@ pub const CLASSIC: Grid = Grid {
     corner: &[],
 };
 
-/// A media button's width and the room between two, centred in the media row.
 const MEDIA_W: i32 = 30;
 const MEDIA_GAP: i32 = 4;
 
-/// Cell `i`'s media button `t`, relative to the panel.
+/// Relative to the panel.
 pub fn media_button(layout: &TaskPreviewLayout, i: usize, t: Transport) -> Option<Rect> {
     let row = layout.media(i)?;
     let s = layout.scale;
@@ -52,7 +46,7 @@ pub fn media_button(layout: &TaskPreviewLayout, i: usize, t: Transport) -> Optio
     Some(Rect::new(x, row.y, MEDIA_W * s, row.height))
 }
 
-/// The media button at `x`, `y` (relative to the panel) of a cell whose window has a player.
+/// `x`, `y` are relative to the panel.
 pub fn media_hit(
     layout: &TaskPreviewLayout,
     players: &[Option<NowPlaying>],
@@ -64,8 +58,7 @@ pub fn media_hit(
     Transport::ALL.into_iter().find(on).map(|t| (i, t))
 }
 
-/// The media buttons' state: each cell's player (none for a window without one), the button the
-/// pointer is on or holds, and the one with the keyboard focus.
+/// `players` has one entry per cell, none for a window without a player.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Media<'a> {
     pub players: &'a [Option<NowPlaying>],
@@ -73,8 +66,7 @@ pub struct Media<'a> {
     pub focus: Option<(usize, Transport)>,
 }
 
-/// Draw the media buttons of `media`'s cells on a panel drawn into `canvas` (sized to
-/// `layout.canvas()`), greyed where the player can't do what they do.
+/// `canvas` is sized to `layout.canvas()`; a button the player can't serve is greyed.
 pub fn draw_media(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -102,8 +94,8 @@ pub fn draw_media(
     }
 }
 
-/// The media button Tab (Shift+Tab with `back`) moves the keyboard to from `from` (None: the
-/// cell): the next one `np` can press, None past the last, back on the cell.
+/// The button Tab moves to from `from` (None: the cell), of those `np` can press; None past the
+/// last, back on the cell.
 pub fn media_step(np: &NowPlaying, from: Option<Transport>, back: bool) -> Option<Transport> {
     let order: Vec<Transport> = Transport::ALL.into_iter().filter(|&t| np.can(t)).collect();
     let at = from.and_then(|f| order.iter().position(|&t| t == f));
@@ -115,8 +107,7 @@ pub fn media_step(np: &NowPlaying, from: Option<Transport>, back: bool) -> Optio
     }
 }
 
-/// Draw a sunken well with `picture` (an icon standing in for the live
-/// one) centred in it.
+/// `picture` is an icon standing in for the live one.
 pub fn draw_well(canvas: &mut Canvas, theme: &Theme, well: Rect, picture: Option<&Canvas>) {
     let cs = &theme.colors;
     let s = theme.scale.max(1);
@@ -132,10 +123,7 @@ pub fn draw_well(canvas: &mut Canvas, theme: &Theme, well: Rect, picture: Option
     }
 }
 
-/// Draw Classic's panel into `canvas` (sized to `layout.rect`, which is
-/// in device pixels at `theme.scale`): a raised window edge, and per cell
-/// the icon and title over its well; the `hot` cell's title row in the
-/// highlight colours, a close box at its right end.
+/// `canvas` is sized to `layout.rect`, in device px at `theme.scale`.
 pub fn draw(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -148,7 +136,6 @@ pub fn draw(
     draw_cells(canvas, theme, text, layout, cells, hot);
 }
 
-/// Classic's panel without its cells: the face colour inside a raised window edge.
 pub fn draw_frame(canvas: &mut Canvas, theme: &Theme, layout: &TaskPreviewLayout) {
     let all = Rect::new(0, 0, layout.rect.width, layout.rect.height);
     canvas.fill_rect(all, theme.colors.button_face);
@@ -160,7 +147,6 @@ pub fn draw_frame(canvas: &mut Canvas, theme: &Theme, layout: &TaskPreviewLayout
     );
 }
 
-/// Classic's cells alone, over a frame drawn apart ([`draw_frame`]).
 pub fn draw_cells(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -206,11 +192,8 @@ pub fn draw_cells(
     }
 }
 
-/// The panel's screen reader nodes under `parent`, laid out from the
-/// panel's top-left: a button per cell named for its window's title, in
-/// the `hot` cell its close button, named "Close", and in a cell with a
-/// player its media buttons. With `keys` the panel has the keyboard and
-/// the hot cell, or `media`'s focused button, the focus.
+/// Laid out from the panel's top-left. With `keys` the panel has the keyboard, and the hot cell or
+/// `media`'s focused button the focus.
 pub fn access(
     layout: &TaskPreviewLayout,
     titles: &[&str],
@@ -468,8 +451,7 @@ mod tests {
         );
     }
 
-    /// A playing window with the pointer on Next beside a paused one with Play focused, in each
-    /// look at scale 1 and 2. The titles are empty so no system font draws.
+    /// The titles are empty so no system font draws.
     #[test]
     fn the_media_row_pins_in_each_look_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -763,8 +745,7 @@ mod tests {
         );
     }
 
-    /// The host draws the cells onto a clear canvas and lays it over the frame drawn apart; an icon
-    /// with half-clear edges keeps them, in the hot cell's lit row and in the other's.
+    /// The icon's half-clear edges must survive, in the hot cell's lit row and in the other's.
     #[test]
     fn the_cells_drawn_clear_over_the_frame_draw_the_whole_panel_in_each_look() {
         use crate::interface::Interface;

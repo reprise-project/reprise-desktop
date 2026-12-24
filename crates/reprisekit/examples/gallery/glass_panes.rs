@@ -1,6 +1,5 @@
-//! Glass's shell window panes in light and dark: the navigation pane at rest, with a row under
-//! the pointer and its expanders shown, with Computer selected and with the focus elsewhere; the
-//! details pane for a folder, a file and several items; a Tiles view's group heading.
+//! Glass's shell window panes in light and dark: the navigation pane, the details pane and a Tiles
+//! view's group heading.
 
 use reprisekit::controls::detailspane::{self, DetailsPane, Facts};
 use reprisekit::controls::explorerbar::{self, ExplorerBar};
@@ -72,7 +71,7 @@ fn nav_scenes() -> [Scene; 4] {
     ]
 }
 
-/// One navigation pane in `t` at scale `s`, laid out at 100%, into `c` at device (x, y).
+/// Laid out at 100%, into `c` at device (x, y).
 fn draw_nav(c: &mut Canvas, t: &Theme, s: i32, (x, y): (i32, i32), set: fn(&mut TreeView)) {
     let mut tv = nav();
     set(&mut tv);
@@ -187,12 +186,11 @@ fn draw_heading(c: &mut Canvas, t: &Theme, s: i32, (x, y): (i32, i32)) {
     c.blit_canvas(x, y, &view);
 }
 
-/// The page at scale `s`: a column per mode, light then dark.
+/// A column per mode, light then dark.
 pub fn render_glass_panes(s: i32) -> Canvas {
     render_panes(glass::Style::Glass, s)
 }
 
-/// [`render_glass_panes`] in `style`.
 pub fn render_panes(style: glass::Style, s: i32) -> Canvas {
     let col = DETAILS.0.max(4 * (NAV.0 + GAP)) + GAP;
     let h = GAP + NAV.1 + GAP + 3 * (DETAILS.1 + GAP) + HEADING.1 + GAP;

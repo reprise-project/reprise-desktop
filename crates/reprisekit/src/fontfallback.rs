@@ -9,25 +9,23 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
-/// Code points per block: a face found for one char of a block is tried
-/// first for the rest of it, so a line of Han asks fontconfig once.
+/// A face found for one char of a block is tried first for the rest of it, so a line of Han asks
+/// fontconfig once.
 const BLOCK_BITS: u32 = 7;
 
-/// Past this many chars remembered as drawn by no face, the record is
-/// dropped: clients pick the text (window titles), so it stays bounded.
+/// Clients pick the text (window titles), so past this many the record of chars no face draws is
+/// dropped.
 const MISSING_CAP: usize = 4096;
 
-/// After fontconfig names no face for this many chars of a block it never named one for, it is
-/// not asked about the block again for [`MISS_EXPIRY`].
+/// After fontconfig names no face for this many chars of a block, and never named one for any of
+/// it, the block goes unasked for [`MISS_EXPIRY`].
 const BLOCK_MISSES: u8 = 2;
 
-/// How long a char or block fontconfig had nothing for goes unasked: a font installed meanwhile
-/// is found on the next ask after it.
+/// How long a miss goes unasked; a font installed meanwhile is found on the next ask after it.
 const MISS_EXPIRY: Duration = Duration::from_secs(600);
 
-/// What fontconfig has answered for a block's chars: how many it named no face for, when they
-/// reached [`BLOCK_MISSES`], and whether it named one for any (then every char of the block is
-/// asked about).
+/// `given_up` is when `misses` reached [`BLOCK_MISSES`]. After a `hit` every char of the block is
+/// asked about.
 #[derive(Default)]
 struct BlockProbes {
     misses: u8,
@@ -35,8 +33,8 @@ struct BlockProbes {
     hit: bool,
 }
 
-/// The language a string's CJK chars are guessed to be in, which picks the shapes of its Han
-/// from the faces fontconfig orders for that language.
+/// Guessed for a string's CJK chars; it picks the shapes of its Han from the faces fontconfig
+/// orders for that language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lang {
     Ja,
@@ -44,9 +42,8 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// The string's first kana sets Japanese, its first Hangul Korean. Han alone says nothing:
-    /// `None` leaves the order to the user's locale. The middle dot and prolonged sound mark
-    /// (U+30FB, U+30FC) set nothing, as Chinese text uses them too.
+    /// The first kana sets Japanese, the first Hangul Korean; Han alone leaves the order to the
+    /// user's locale. U+30FB and U+30FC set nothing, as Chinese text uses them too.
     pub(crate) fn guess(text: &str) -> Option<Lang> {
         text.chars().find_map(|ch| match ch as u32 {
             0x3040..=0x30FA | 0x30FD..=0x30FF | 0x31F0..=0x31FF => Some(Lang::Ja),
@@ -65,8 +62,7 @@ impl Lang {
     }
 }
 
-/// Whether `ch` is a CJK char, whose shapes a [`Lang`] picks: Han, kana, Hangul, CJK punctuation
-/// and fullwidth forms.
+/// A char whose shapes a [`Lang`] picks.
 pub(crate) fn cjk(ch: char) -> bool {
     matches!(
         ch as u32,
@@ -82,7 +78,7 @@ pub(crate) fn cjk(ch: char) -> bool {
     )
 }
 
-/// Whether `ch` is a control or unassigned code point, which no fallback face is looked up for.
+/// A control or unassigned code point, which no fallback face is looked up for.
 pub(crate) fn no_fallback(ch: char) -> bool {
     matches!(
         ch.general_category(),
@@ -90,11 +86,9 @@ pub(crate) fn no_fallback(ch: char) -> bool {
     )
 }
 
-/// The faces found so far, as `F`, each with the `K` it was opened from,
-/// and which of them each block has used. A block's faces are tried in
-/// the order they were found; fontconfig is asked only for a char none of
-/// them has, and neither a char no face has nor a block it named nothing for
-/// [`BLOCK_MISSES`] times and never named a face for is asked about again until `expiry` passes.
+/// The faces found so far, each with the `K` it was opened from, and which of them each block has
+/// used, tried in the order found. fontconfig is asked only for a char none of them has, and a miss
+/// ([`BLOCK_MISSES`] of them for a whole block) is not asked about again until `expiry` passes.
 pub(crate) struct FallbackCache<K, F> {
     faces: Vec<(K, F)>,
     blocks: HashMap<(u32, bool, Option<Lang>), Vec<usize>>,
@@ -116,7 +110,6 @@ impl<K: PartialEq, F> Default for FallbackCache<K, F> {
 }
 
 impl<K: PartialEq, F> FallbackCache<K, F> {
-    /// [`FallbackCache::pick_keyed`]'s face alone, with a `find` that always answers.
     #[cfg(test)]
     pub fn pick(
         &mut self,
@@ -132,12 +125,11 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
             .map(|(_, f)| f)
     }
 
-    /// The face that draws `ch` (in the bold face when `bold`, for language `lang`) and the key
-    /// it was opened from: one its block already used when `has` says it
-    /// has `ch`, else what `find` names for it, opened by `open` unless an
-    /// earlier find opened the same. `None` when no face has it, or `find`
-    /// or `open` had [`NoAnswer`], which is not remembered: the next pick asks again. Each `lang`
-    /// keeps its own blocks and misses, so a `ja` run never takes the face an unhinted run found.
+    /// A face the char's block already used when `has` says it has `ch`, else what `find` names for
+    /// it, opened by `open` unless an earlier find opened the same. `None` when no face has it, or
+    /// `find` or `open` had [`NoAnswer`], which is not remembered: the next pick asks again. Each
+    /// `lang` keeps its own blocks and misses, so a `ja` run never takes the face an unhinted run
+    /// found.
     pub fn pick_keyed(
         &mut self,
         ch: char,
@@ -205,7 +197,6 @@ impl<K: PartialEq, F> FallbackCache<K, F> {
 
 #[cfg(test)]
 thread_local! {
-    /// How many times [`fontconfig_face_for`] ran on this thread.
     pub(crate) static FONTCONFIG_ASKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -213,20 +204,17 @@ thread_local! {
 #[derive(Debug, PartialEq)]
 pub(crate) struct NoAnswer;
 
-/// The worker fontconfig is asked on, so a hung ask never stalls a host's loop.
+/// So a hung fontconfig never stalls a host's loop.
 static ASKS: LazyLock<Worker> = LazyLock::new(|| Worker::new("fontconfig"));
 
-/// A face of a font file: the file and the face's index in it.
+/// A font file, and the face's index in it.
 pub type FaceFile = (PathBuf, u32);
 
-/// The file of the face fontconfig ranks first for sans-serif text that
-/// has `ch` (bold when `bold`) in `lang`, else as the user's fontconfig rules and locale
-/// order them. Outline faces, or with `bitmap` bitmap faces (fixed
-/// strikes: a bitmap CJK font for mono text); never a colour face (an
-/// emoji font). `None` when no such face has it, or fontconfig cannot
-/// start. fontconfig reads the user's config and cache under home, so it
-/// is asked on a worker for [`WAIT`]: past it, or while an ask it gave up
-/// on hangs, [`NoAnswer`].
+/// The face fontconfig ranks first for sans-serif text that has `ch` in `lang`, else as the user's
+/// rules and locale order them: an outline face, or with `bitmap` a bitmap one (a bitmap CJK font
+/// for mono text), never a colour face. `None` when no such face has it, or fontconfig cannot
+/// start. fontconfig reads the user's config and cache under home, so it is asked on a worker for
+/// [`WAIT`]: past it, or while an ask it gave up on hangs, [`NoAnswer`].
 pub(crate) fn fontconfig_face_for(
     ch: char,
     bold: bool,
@@ -243,7 +231,6 @@ pub(crate) fn fontconfig_face_for(
         })
 }
 
-/// What [`fontconfig_face_for`] asks fontconfig for.
 fn fallback_query(ch: char, bold: bool, lang: Option<Lang>) -> FaceQuery<'static> {
     FaceQuery {
         family: c"sans-serif",
@@ -254,9 +241,7 @@ fn fallback_query(ch: char, bold: bool, lang: Option<Lang>) -> FaceQuery<'static
     }
 }
 
-/// What [`system_face`] looks for: a face of fontconfig family `family` (a generic name such
-/// as `serif` or a family) for language `lang` (`ja`, `zh-cn`) that has `ch`, bold, and upright
-/// or italic when `italic` says.
+/// `family` may be a generic name such as `serif`; `lang` is like `ja` or `zh-cn`.
 pub struct FaceQuery<'a> {
     pub family: &'a CStr,
     pub lang: Option<&'a CStr>,
@@ -265,9 +250,9 @@ pub struct FaceQuery<'a> {
     pub italic: Option<bool>,
 }
 
-/// Queues on the fontconfig worker a match of regular upright `family`, as Pango asks for a
-/// family in a font name, then runs `then` there with the matched file (`None` when no face
-/// matches or fontconfig cannot start).
+/// Matches regular upright `family` on the fontconfig worker, as Pango asks for a family in a font
+/// name, then runs `then` there with the file (`None` when no face matches or fontconfig cannot
+/// start).
 pub fn with_family_file<T: Send + 'static>(
     family: &str,
     then: impl FnOnce(Option<PathBuf>) -> T + Send + 'static,
@@ -288,9 +273,8 @@ pub fn with_family_file<T: Send + 'static>(
     })
 }
 
-/// The file and face index of the outline face fontconfig ranks first for `q`, as the user's
-/// fontconfig rules and locale order them; never a colour face. `None` when no face has `q.ch`
-/// or fontconfig cannot start.
+/// The outline face fontconfig ranks first for `q`, never a colour face. `None` when no face has
+/// `q.ch` or fontconfig cannot start.
 pub fn system_face(q: &FaceQuery) -> Option<(PathBuf, u32)> {
     sorted_face(q, false)
 }
@@ -366,8 +350,8 @@ fn sorted_face(q: &FaceQuery, bitmap: bool) -> Option<FaceFile> {
     }
 }
 
-/// The file of the first of `fonts` (fontconfig's sorted patterns) that has `ch` and is an
-/// outline face, or a bitmap face with `bitmap`, and not a colour face.
+/// The first of `fonts` that has `ch` and is an outline face, or a bitmap face with `bitmap`, and
+/// not a colour face.
 ///
 /// # Safety
 /// Every pattern in `fonts` is live for the call.
@@ -406,10 +390,9 @@ unsafe fn first_with(
     None
 }
 
-/// The strike (ppem) of a bitmap fallback face that stands in for UI text
-/// at `size_px`: the one nearest it within 2 px, the larger on a tie
-/// (bitmap CJK faces start at 12 px, beside 11 px Latin). `None` when
-/// none is that close; the char is then drawn from an outline face.
+/// The strike (ppem) nearest `size_px` within 2 px, the larger on a tie (bitmap CJK faces start at
+/// 12 px, beside 11 px Latin). `None` when none is that close: the char then draws from an outline
+/// face.
 pub(crate) fn fallback_strike(strikes: impl IntoIterator<Item = u32>, size_px: u32) -> Option<u32> {
     strikes
         .into_iter()
@@ -417,8 +400,7 @@ pub(crate) fn fallback_strike(strikes: impl IntoIterator<Item = u32>, size_px: u
         .min_by_key(|&p| (p.abs_diff(size_px), std::cmp::Reverse(p)))
 }
 
-/// How a char the UI face lacks draws at `size_px` on a canvas at `scale`, given the bitmap
-/// fallback face's [`fallback_strike`] for `size_px`.
+/// How a char the UI face lacks draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FallbackDraw {
     /// The bitmap strike at this ppem, in mono.
@@ -770,8 +752,7 @@ mod tests {
         );
     }
 
-    /// Whether `family` asked for with `antialias` (None: unset) keeps its embedded bitmaps
-    /// under the packaged `20-reprise-tahoma.conf` alone.
+    /// Under the packaged `20-reprise-tahoma.conf` alone; `antialias` None leaves it unset.
     fn packaged_rule_keeps_bitmaps(family: &CStr, antialias: Option<bool>) -> bool {
         use fontconfig_sys::constants::{FC_ANTIALIAS, FC_EMBEDDED_BITMAP, FC_FAMILY};
         use fontconfig_sys::*;

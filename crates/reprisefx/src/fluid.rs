@@ -55,7 +55,6 @@ impl FluidFx {
         })
     }
 
-    /// Runs `f`'s passes on the renderer's context.
     fn run<T>(&self, r: &mut GlesRenderer, f: impl FnOnce(&Run<'_>) -> T) -> Result<T, GlesError> {
         r.with_context(|gl| {
             let out = f(&Run {
@@ -110,7 +109,6 @@ const BLOOM_THRESHOLD: f32 = 0.35;
 /// Each bloom level's weight, times `Look::bloom`.
 const BLOOM_LEVELS: [f32; 2] = [1.0, 1.5];
 
-/// One output's fluid.
 #[derive(Debug)]
 pub struct FluidPool {
     pub(crate) grids: Option<Grids>,
@@ -118,7 +116,6 @@ pub struct FluidPool {
     pressure_iters: u32,
     /// Seconds of velocity and dye fade not yet applied.
     unfaded: [f32; 2],
-    /// The last step's output scale.
     scale: f32,
     steps: u32,
     shown: Shown,
@@ -147,19 +144,19 @@ impl FluidPool {
         self.commit.get()
     }
 
-    /// The sim grid's size. For tests.
+    /// For tests.
     #[doc(hidden)]
     pub fn sim_size(&self) -> Option<Size<i32, Buffer>> {
         self.grids.as_ref().map(|g| g.velocity[0].size())
     }
 
-    /// The dye grid's size. For tests.
+    /// For tests.
     #[doc(hidden)]
     pub fn dye_size(&self) -> Option<Size<i32, Buffer>> {
         self.grids.as_ref().map(|g| g.dye[0].size())
     }
 
-    /// Sets the Jacobi iterations per step. For tests.
+    /// Jacobi iterations per step. For tests.
     #[doc(hidden)]
     pub fn set_pressure_iters(&mut self, n: u32) {
         self.pressure_iters = n;
@@ -207,7 +204,6 @@ impl FluidPool {
         self.bump();
     }
 
-    /// Whether it holds an output's grids.
     pub fn fitted(&self) -> bool {
         self.grids.is_some()
     }
@@ -323,8 +319,8 @@ impl FluidPool {
         Ok(())
     }
 
-    /// The element drawing `wallpaper` over `geometry` with the fluid as last
-    /// shaded, none without grids; `level` (`reprisekit::fluid::level`) fades the fluid and the dim.
+    /// Shows no fluid without grids. `level` (`reprisekit::fluid::level`) fades the fluid and the
+    /// dim.
     #[allow(clippy::too_many_arguments)]
     pub fn element(
         &self,
@@ -360,7 +356,7 @@ impl FluidPool {
         }
     }
 
-    /// The dye grid, row by row from the top. For tests.
+    /// Row by row from the top. For tests.
     #[doc(hidden)]
     pub fn dye(&self, r: &mut GlesRenderer) -> Result<Vec<[f32; 4]>, GlesError> {
         match &self.grids {
@@ -789,7 +785,6 @@ fn read(r: &mut GlesRenderer, t: &GlesTexture) -> Result<Vec<[f32; 4]>, GlesErro
     }
 }
 
-/// The wallpaper with one output's fluid over it.
 #[derive(Debug)]
 pub struct FluidElement {
     id: Id,

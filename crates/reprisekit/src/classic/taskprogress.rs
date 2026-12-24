@@ -1,5 +1,4 @@
-//! A task button's progress in Classic: a thin bar in the selection colour along the bottom,
-//! inside the button's edge; grey while paused.
+//! A task button's progress in Classic; grey while paused.
 
 use crate::raster::{Canvas, Rect};
 use crate::taskbar::TaskProgress;
@@ -68,7 +67,6 @@ mod tests {
         ("done", 1.0, false),
     ];
 
-    /// The art in each look, Blue scheme and Glass mode, per state, at 1 and 2.
     #[test]
     fn the_task_progress_is_pinned_per_look_and_state() {
         let mut got = Vec::new();

@@ -1,5 +1,4 @@
-//! A task button's progress in Blue: a rounded bar along the bottom shaded like the scheme's
-//! progress blocks over a faint track; the same shading in grey while paused.
+//! A task button's progress in Blue; grey while paused.
 
 use super::Tone;
 use super::scheme::stops;
@@ -16,7 +15,6 @@ const BAR_H: f64 = 4.0;
 const RADIUS: f64 = 2.0;
 const TRACK_ALPHA: u8 = 0x50;
 
-/// `p` at its own brightness with no colour.
 fn grey((a, [r, g, b]): Px) -> Px {
     let y = 0.299 * r + 0.587 * g + 0.114 * b;
     (a, [y, y, y])

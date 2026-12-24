@@ -1,6 +1,4 @@
-//! The ribbon in Classic and Glass light and dark: at rest, a command lit, the View tab, key tips
-//! at the top and on a tab, narrow with groups folded and one open in its drawer, minimized and
-//! minimized with a tab's drawer open, written to `target/reprisekit-gallery-ribbon@<scale>.png`.
+//! The ribbon at rest, lit, with key tips, narrow with folded groups, and minimized.
 
 use crate::interfaces;
 use reprisekit::art::cmdglyph::{self, CmdGlyph};

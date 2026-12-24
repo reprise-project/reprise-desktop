@@ -21,8 +21,6 @@ pub enum Key {
 }
 
 impl Key {
-    /// The key keysym `sym` typing `utf8` is, Shift held or not: arrows, Tab and Shift+Tab,
-    /// Enter, Escape, and a letter, digit or Space.
     pub fn from_keysym(sym: u32, utf8: Option<&str>, shift: bool) -> Option<Key> {
         Some(match sym {
             keysym::LEFT | keysym::KP_LEFT => Key::Left,
@@ -97,7 +95,7 @@ impl Ribbon {
         out
     }
 
-    /// Whether `t`'s badge shows: its tip starts with what was typed.
+    /// Whether `tip` starts with what was typed.
     pub fn badge_shown(&self, tip: &str) -> bool {
         tip.to_uppercase().starts_with(&self.typed)
     }
@@ -221,8 +219,7 @@ impl Ribbon {
         matches!(t, Target::App | Target::Quick(_) | Target::Tab(_))
     }
 
-    /// The buttons the focus walks, in order: in the open drawer only, else the top rows and the
-    /// current tab's groups.
+    /// In order: the open drawer's alone, else the top rows' and the current tab's.
     pub fn stops(&self, l: &Layout) -> Vec<Target> {
         let mut out = Vec::new();
         let tab = self.tabs.get(self.current);

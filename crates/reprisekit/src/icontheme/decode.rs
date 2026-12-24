@@ -6,11 +6,11 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// Largest icon side accepted from a file or peer; bounds decode buffers at 4 MiB.
+/// From a file or peer; bounds decode buffers at 4 MiB.
 pub const MAX_ICON_DIMENSION: u32 = 1024;
 const _: () = assert!(MAX_ICON_DIMENSION <= reprisesvg::MAX_SIDE);
 
-/// RGBA8 straight-alpha to a premultiplied canvas; None if `rgba` is shorter than `w * h` pixels.
+/// `rgba` is straight-alpha; None if it is shorter than `w * h` pixels.
 pub fn canvas_from_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<Canvas> {
     if rgba.len() < w as usize * h as usize * 4 {
         return None;
@@ -32,11 +32,10 @@ fn premultiplied(px: &[u8; 4]) -> u32 {
     premultiply((px[3] as u32) << 24 | (px[0] as u32) << 16 | (px[1] as u32) << 8 | px[2] as u32)
 }
 
-/// A PNG decoded straight into the `w` x `h` that `size(width, height)` picks (never larger than
-/// the PNG), the same box average as [`Canvas::resample_box`]. It holds only the source rows of
-/// one output row. An interlaced PNG up to [`MAX_ICON_DIMENSION`] a side is decoded whole; a
-/// larger one reads only the Adam7 passes whose picture is at least `w` x `h`, refused when that
-/// picture passes [`MAX_ICON_DIMENSION`] a side.
+/// A PNG decoded straight into the size `size(width, height)` picks (never larger than the PNG),
+/// the same box average as [`Canvas::resample_box`], holding only one output row's source rows. A
+/// large interlaced one reads only the Adam7 passes that fill that size, refused when their picture
+/// passes [`MAX_ICON_DIMENSION`] a side.
 pub fn png_to_canvas_resampled(
     bytes: &[u8],
     max_side: u32,
@@ -62,8 +61,8 @@ pub fn png_to_canvas_resampled(
     }
     let (color, _) = reader.output_color_type();
     let mut out = Canvas::new(w, h);
-    // Output row `y` averages source rows `y * sh / h` up to `(y + 1) * sh / h`, as
-    // `resample_box` splits them; `h <= sh` keeps each band at least one row tall.
+    // Row `y` averages source rows as `resample_box` splits them; `h <= sh` keeps each band at
+    // least one row tall.
     let mut band: Vec<u32> = Vec::new();
     let (mut y, mut sy) = (0u32, 0u64);
     while y < h {
@@ -92,7 +91,7 @@ pub fn png_to_canvas_resampled(
     Ok(out)
 }
 
-/// Adam7's passes in order: column step and offset, row step and offset.
+/// Per pass: column step and offset, row step and offset.
 const ADAM7: [(u32, u32, u32, u32); 7] = [
     (8, 0, 8, 0),
     (8, 4, 8, 0),
@@ -103,11 +102,10 @@ const ADAM7: [(u32, u32, u32, u32); 7] = [
     (1, 0, 2, 1),
 ];
 
-/// The column and row steps of the grid that Adam7's passes up to each one fill together.
+/// Column and row steps of the grid the passes up to each one fill.
 const ADAM7_GRID: [(u32, u32); 7] = [(8, 8), (4, 8), (4, 4), (2, 4), (2, 2), (1, 2), (1, 1)];
 
-/// An interlaced `sw` x `sh` PNG resampled to `w` x `h` from the grid of its first passes that
-/// is at least `w` x `h`; the rest of the data is never read.
+/// From the grid of its first passes that is at least `w` x `h`; the rest is never read.
 fn adam7_resampled<R: std::io::BufRead + std::io::Seek>(
     reader: &mut png::Reader<R>,
     (sw, sh): (u32, u32),
@@ -152,8 +150,7 @@ fn adam7_resampled<R: std::io::BufRead + std::io::Seek>(
     Ok(grid.resample_box(w, h))
 }
 
-/// Decode a PNG of any colour type into a premultiplied canvas, refusing a side past `max_side`
-/// before sizing the buffer.
+/// Refuses a side past `max_side`.
 pub fn png_to_canvas(bytes: &[u8], max_side: u32) -> Result<Canvas, String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -178,8 +175,7 @@ pub fn png_to_canvas(bytes: &[u8], max_side: u32) -> Result<Canvas, String> {
     canvas_from_rgba(w, h, &rgba).ok_or_else(|| "png data shorter than its header".into())
 }
 
-/// 8-bit PNG pixels of `color_type`, after `EXPAND`, as RGBA: RGBA passes through, other layouts
-/// are widened into a copy. None for indexed, which `EXPAND` has already widened.
+/// 8-bit pixels as RGBA. None for indexed, which `EXPAND` has already widened.
 pub(crate) fn png_rgba(buf: &[u8], color_type: png::ColorType) -> Option<Cow<'_, [u8]>> {
     use png::ColorType as C;
     Some(match color_type {
@@ -227,7 +223,7 @@ fn decode_jpeg(path: &Path, bytes: &[u8], px: u32) -> Option<Canvas> {
     }
 }
 
-/// Decode a JPEG into an opaque canvas, refusing a side past `max_side` before sizing the buffer.
+/// Refuses a side past `max_side` before sizing the buffer.
 fn jpeg_to_canvas(bytes: &[u8], max_side: u32) -> Result<Canvas, String> {
     use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
     let options = DecoderOptions::default()
@@ -245,8 +241,7 @@ fn jpeg_to_canvas(bytes: &[u8], max_side: u32) -> Result<Canvas, String> {
     canvas_from_rgba(w, h, &rgba).ok_or_else(|| "jpeg data shorter than its header".into())
 }
 
-/// A decoded raster icon at `px` square: as is at that size, cropped to its ink when bigger,
-/// stretched when smaller.
+/// `c` at `px` square: cropped to its ink when bigger, stretched when smaller.
 fn fit_raster(c: Canvas, px: u32) -> Canvas {
     let (w, h) = (c.width, c.height);
     if (w, h) == (px, px) {
@@ -258,11 +253,11 @@ fn fit_raster(c: Canvas, px: u32) -> Canvas {
     }
 }
 
-/// Alpha below which a pixel is not ink: a faint halo must not defeat the crop.
+/// Below it a pixel is not ink: a faint halo must not defeat the crop.
 const INK_ALPHA: u32 = 16;
 
-/// Scale a bigger bitmap to `px` square around its ink bounding box (aspect kept, centred), so
-/// a padded 128 px icon is not smaller than its neighbours.
+/// Fits the ink to `px` square, aspect kept, so a padded 128 px icon is not smaller than its
+/// neighbours.
 fn shrink_to_ink(c: &Canvas, px: u32) -> Canvas {
     let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
     for y in 0..c.height {
@@ -285,7 +280,7 @@ fn shrink_to_ink(c: &Canvas, px: u32) -> Canvas {
             ink.pixels[(y * bw + x) as usize] = c.get((x0 + x) as i32, (y0 + y) as i32);
         }
     }
-    // Longer side to `px`, the other in proportion (at least 1).
+    // Longer side to `px`, the other in proportion.
     let (tw, th) = if bw >= bh {
         (px, ((bh * px + bw / 2) / bw).max(1))
     } else {
@@ -297,19 +292,17 @@ fn shrink_to_ink(c: &Canvas, px: u32) -> Canvas {
     out
 }
 
-/// An SVG icon drawn at each size asked: per size, `px` x `px` premultiplied ARGB words, rows
-/// top to bottom, or why there are none. `Err` when the decoder drew nothing through no fault of
-/// the icon: `Some` how long until it draws again, `None` when it never will.
+/// Per size asked, premultiplied ARGB words, or why there are none. `Err` when the decoder drew
+/// nothing through no fault of the icon: how long until it draws again, `None` for never.
 pub type SvgDrawn = Result<Vec<Result<Vec<u32>, String>>, Option<Duration>>;
 
-/// Draws an SVG icon file's bytes at each size asked, its embedded pictures drawn when the flag
-/// is set.
+/// Takes an SVG file's bytes, the sizes, and whether to draw embedded pictures.
 pub type SvgDecoder = dyn Fn(&[u8], &[u32], bool) -> SvgDrawn + Send + Sync;
 
 static SVG_DECODER: OnceLock<Box<SvgDecoder>> = OnceLock::new();
 
-/// Has `decoder` draw every SVG icon this process decodes from then on; a later call is ignored.
-/// A process without one draws them itself, as tests and the gallery do.
+/// `decoder` draws every SVG icon of this process from then on; a later call is ignored. Without
+/// one the process draws them itself, as tests and the gallery do.
 pub fn set_svg_decoder(decoder: impl Fn(&[u8], &[u32], bool) -> SvgDrawn + Send + Sync + 'static) {
     if SVG_DECODER.set(Box::new(decoder)).is_err() {
         log::debug!("an svg decoder is already set");
@@ -332,26 +325,25 @@ fn ms_from_start(wait: Duration) -> u64 {
 }
 
 fn held(wait: Duration) {
-    // The end goes in before the count, so a reader that sees the count sees the end too.
+    // The end goes in first, so a reader that sees the count sees the end too.
     HELD_UNTIL_MS.fetch_max(ms_from_start(wait), Ordering::SeqCst);
     HELD.fetch_add(1, Ordering::SeqCst);
 }
 
-/// The count of icons the SVG decoder could not draw yet: one that changed over a decode says
-/// the decode may have been one of them.
+/// Icons the SVG decoder could not draw yet; a count that changed over a decode may include it.
 pub(super) fn held_count() -> u64 {
     HELD.load(Ordering::SeqCst)
 }
 
-/// The count of icons the SVG decoder could not draw yet, when it is no longer `seen` and the
-/// decoder draws again: a cache forgets the misses it took since it last saw the count.
+/// The count, when it is no longer `seen` and the decoder draws again: a cache then forgets its
+/// misses.
 pub(super) fn held_misses_over(seen: u64) -> Option<u64> {
     let held = HELD.load(Ordering::SeqCst);
     let over = ms_from_start(Duration::ZERO) >= HELD_UNTIL_MS.load(Ordering::SeqCst);
     (held != seen && over).then_some(held)
 }
 
-/// The SVG `bytes` drawn at each of `sizes`, each within 1..=[`MAX_ICON_DIMENSION`].
+/// Drawn at each of `sizes`, each within 1..=[`MAX_ICON_DIMENSION`].
 fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Option<Canvas>> {
     let drawn = match SVG_DECODER.get() {
         Some(decoder) => decoder(bytes, sizes, images),
@@ -378,8 +370,8 @@ fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Opt
             .next()
             .unwrap_or_else(|| Err("no picture drawn".into()));
         match pixels {
-            // The decoder draws no text, so an icon drawn only in text comes out blank: it
-            // counts as no icon, and the next name or the program glyph stands in.
+            // The decoder draws no text, so an icon drawn only in text comes out blank: it counts
+            // as no icon.
             Ok(pixels) if pixels.iter().all(|p| p >> 24 == 0) => {
                 log::debug!("icon {}: nothing drawn at {px} px", path.display());
                 None
@@ -403,14 +395,13 @@ fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Opt
     sizes.iter().map(|&px| canvas(px)).collect()
 }
 
-/// Decode a PNG, JPEG or SVG and resample to `px` square. XPM is not decoded. Sizes past
-/// `MAX_ICON_DIMENSION` are refused.
+/// A PNG, JPEG or SVG at `px` square; XPM is not decoded. Sizes past [`MAX_ICON_DIMENSION`] are
+/// refused.
 pub fn decode(path: &Path, px: u32) -> Option<Canvas> {
     if px == 0 || px > MAX_ICON_DIMENSION {
         return None;
     }
-    // Gate on the extension before opening: a client-supplied path like `/dev/zero` must not
-    // be read.
+    // Before opening: a client-supplied path like `/dev/zero` must not be read.
     if !is_icon_file(path) {
         log::debug!("icon {}: unsupported file type", path.display());
         return None;
@@ -425,7 +416,6 @@ pub fn decode(path: &Path, px: u32) -> Option<Canvas> {
     decode_read(path, &bytes, px, true)
 }
 
-/// Whether `path` names a file [`decode`] reads: a `.png`, `.svg`, `.jpg` or `.jpeg`.
 pub fn is_icon_file(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str());
     ext.is_some_and(|e| {
@@ -435,13 +425,13 @@ pub fn is_icon_file(path: &Path) -> bool {
     })
 }
 
-/// [`decode`] for the bytes of an icon file a peer named, read elsewhere within
-/// [`MAX_ICON_BYTES`]. An SVG embedding a raster image is refused unless `images`.
+/// For an icon file a peer named, read elsewhere within [`MAX_ICON_BYTES`]. An SVG embedding a
+/// raster image is refused unless `images`.
 pub fn decode_bytes(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
     decode_read(path, bytes, px, images)
 }
 
-/// [`decode_bytes`] at each of `sizes`, an SVG drawn at all of them in one go.
+/// An SVG is drawn at all of `sizes` in one go.
 pub fn decode_bytes_at(
     path: &Path,
     bytes: &[u8],
@@ -471,7 +461,7 @@ fn decode_read(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canva
     if px == 0 || px > MAX_ICON_DIMENSION {
         return None;
     }
-    // The content picks the decoder: themes ship PNGs named `.svg`.
+    // Not the extension: themes ship PNGs named `.svg`.
     if bytes.starts_with(PNG_SIGNATURE) {
         decode_png(path, bytes, px)
     } else if bytes.starts_with(JPEG_SIGNATURE) {
@@ -481,9 +471,8 @@ fn decode_read(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canva
     }
 }
 
-/// Icon file `path`'s image as [`IconCache::get`](super::IconCache::get) loads it for `px` at
-/// `scale`, for a host that reads user files off its event loop and hands the result to
-/// [`IconCache::put_file`](super::IconCache::put_file).
+/// As [`IconCache::get`](super::IconCache::get) loads it, for a host that reads files off its loop
+/// and hands them to [`IconCache::put_file`](super::IconCache::put_file).
 pub fn decode_file(path: &Path, px: i32, scale: i32) -> Option<Canvas> {
     let dpx = u32::try_from(px.checked_mul(scale.max(1))?).ok()?;
     decode(path, dpx).map(|c| c.at_scale(scale))
@@ -492,11 +481,10 @@ pub fn decode_file(path: &Path, px: i32, scale: i32) -> Option<Canvas> {
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const JPEG_SIGNATURE: &[u8] = b"\xff\xd8\xff";
 
-/// The most of an icon file read.
 pub const MAX_ICON_BYTES: u64 = 8 << 20;
 
-/// `path` opened for reading without stalling on a peer-chosen path: held `O_PATH` until it is
-/// known to be a regular file (a FIFO or device is never opened), then opened non-blocking.
+/// Held `O_PATH` until it is known to be a regular file (a peer-chosen FIFO or device is never
+/// opened), then opened non-blocking.
 pub(super) fn open_icon_file(path: &Path) -> std::io::Result<std::fs::File> {
     use std::io::{Error, ErrorKind};
     use std::os::fd::AsRawFd;
@@ -514,7 +502,7 @@ pub(super) fn open_icon_file(path: &Path) -> std::io::Result<std::fs::File> {
         .open(format!("/proc/self/fd/{}", held.as_raw_fd()))
 }
 
-/// Read an icon file through [`open_icon_file`], capped at `MAX_ICON_BYTES`.
+/// Capped at [`MAX_ICON_BYTES`].
 pub(super) fn read_icon_file(path: &Path) -> std::io::Result<Vec<u8>> {
     use std::io::{Error, ErrorKind, Read};
     let f = open_icon_file(path)?;

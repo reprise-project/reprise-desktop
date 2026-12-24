@@ -13,7 +13,7 @@ thread_local! {
     static UNFIT: RefCell<Option<Unfit>> = const { RefCell::new(None) };
 }
 
-/// FNV-1a over `c`'s device pixels, the hash a pin keeps.
+/// FNV-1a over `c`'s device px.
 pub fn hash(c: &crate::raster::Canvas) -> u64 {
     c.pixels.iter().fold(0xcbf2_9ce4_8422_2325, |h, &px| {
         px.to_le_bytes()
@@ -22,21 +22,20 @@ pub fn hash(c: &crate::raster::Canvas) -> u64 {
     })
 }
 
-/// Per surface, how and text, each line cut short: how many times, and where the first was.
+/// By surface, how and text: the count, and where the first was.
 type Unfit = BTreeMap<String, (u32, String)>;
 
-/// Text cut to end in an ellipsis, as [`shortened_text`] lists it.
+/// Text cut to an ellipsis, from [`shortened_text`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shortened {
-    /// The whole text, before the cut.
     pub text: String,
-    /// The width it was cut to, px at the canvas's scale 1.
+    /// What it was cut to, px at scale 1.
     pub width: i32,
     pub px: u32,
 }
 
-/// Runs `f`, returning with its result every text this thread cut to end in an ellipsis in it
-/// ([`crate::text::TextRenderer::ellipsize`]), whether drawn or only measured.
+/// Runs `f`; also returns every text this thread cut to an ellipsis in it
+/// ([`crate::text::TextRenderer::ellipsize`]), drawn or only measured.
 pub fn shortened_text<T>(f: impl FnOnce() -> T) -> (T, Vec<Shortened>) {
     let outer = SHORTENED.replace(Some(Vec::new()));
     let r = f();
@@ -44,8 +43,7 @@ pub fn shortened_text<T>(f: impl FnOnce() -> T) -> (T, Vec<Shortened>) {
     (r, cut)
 }
 
-/// The texts [`shortened_text`] has noted so far in the `f` it is running, handed over and
-/// forgotten.
+/// Takes what [`shortened_text`] has noted so far in the `f` it is running.
 pub fn take_shortened() -> Vec<Shortened> {
     SHORTENED.with_borrow_mut(|c| c.as_mut().map(std::mem::take).unwrap_or_default())
 }
@@ -62,9 +60,8 @@ pub(crate) fn shortened(text: &str, width: i32, px: u32) {
     });
 }
 
-/// Runs `f` on a thread of its own whose fonts are those of a machine with no Tahoma and only
-/// DejaVu's regular widths, as Debian and Ubuntu install it: the UI text falls back to DejaVu
-/// Sans Book, the widest face CI has. A check of what that wider text cuts compares the two.
+/// Runs `f` on a thread whose fonts are those of a machine without Tahoma, as Debian and Ubuntu
+/// install it: UI text falls back to DejaVu Sans Book, the widest face CI has.
 pub fn without_tahoma<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|s| {
         s.spawn(|| {
@@ -76,23 +73,22 @@ pub fn without_tahoma<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     })
 }
 
-/// Text drawn with ink cut off by the rect it was laid in, as [`clipped_ink`] lists it.
+/// Text whose ink its rect cut, from [`clipped_ink`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cut {
     pub text: String,
-    /// The rect the line was laid in, logical px.
+    /// Logical px.
     pub rect: crate::raster::Rect,
     /// The font size, logical px.
     pub px: u32,
-    /// Ink device pixels cut above or below `rect`.
+    /// Device px of ink cut above or below `rect`.
     pub rows: u32,
-    /// Ink device pixels cut beside `rect`, within its rows.
+    /// Device px of ink cut beside `rect`, within its rows.
     pub cols: u32,
 }
 
-/// Runs `f`, returning with its result every line of text this thread drew in it whose ink its
-/// rect cut. A line drawn in a rect too short for it shows up here; a line clipped only by a view
-/// scrolled past it, or shortened with an ellipsis, does not.
+/// Runs `f`; also returns every line of text drawn in it whose ink its rect cut. A line clipped
+/// only by a scrolled view, or shortened with an ellipsis, does not count.
 pub fn clipped_ink<T>(f: impl FnOnce() -> T) -> (T, Vec<Cut>) {
     let outer = CUTS.replace(Some(Vec::new()));
     let r = f();
@@ -100,15 +96,15 @@ pub fn clipped_ink<T>(f: impl FnOnce() -> T) -> (T, Vec<Cut>) {
     (r, cuts)
 }
 
-/// Runs `f`, returning with its result how many device pixels this thread's plain fills wrote in
-/// it, a pixel filled twice counted twice. 0 in a build without debug assertions.
+/// Runs `f`; also returns how many device px its plain fills wrote, a px filled twice counted
+/// twice. 0 without debug assertions.
 pub fn filled_px<T>(f: impl FnOnce() -> T) -> (T, u64) {
     let was = FILLED.get();
     let r = f();
     (r, FILLED.get() - was)
 }
 
-/// A fill wrote the device rect `r`.
+/// `r` is in device px.
 #[inline]
 pub(crate) fn filled(r: crate::raster::Rect) {
     if cfg!(debug_assertions) {
@@ -116,9 +112,8 @@ pub(crate) fn filled(r: crate::raster::Rect) {
     }
 }
 
-/// Draws with each look's theme at 100-200% text and scale 1 and 2, `draw` scaling the theme as
-/// its control does, and fails on any line whose ink its rect cut above or below (an accent over
-/// a capital). Returns the hashes of the canvases drawn at 100%, named "<look> <scale>".
+/// Draws each look at 100-200% text and scale 1 and 2 (`draw` scales the theme) and fails on a line
+/// whose ink its rect cut above or below. Returns the hashes at 100%, named "<look> <scale>".
 pub fn keeps_tall_ink(
     looks: &[(crate::interface::Interface, crate::theme::Theme)],
     draw: impl Fn(&crate::theme::Theme, i32) -> crate::raster::Canvas,
@@ -142,8 +137,7 @@ pub fn keeps_tall_ink(
     hashes
 }
 
-/// The lines [`clipped_ink`] has noted so far in the `f` it is running, handed over and forgotten,
-/// so a caller can tell which part of `f` cut them.
+/// Takes what [`clipped_ink`] has noted so far, so a caller can tell which part of `f` cut it.
 pub fn take_clipped() -> Vec<Cut> {
     CUTS.with_borrow_mut(|c| c.as_mut().map(std::mem::take).unwrap_or_default())
 }
@@ -160,8 +154,8 @@ pub(crate) fn clipped(cut: Cut) {
     });
 }
 
-/// Hands the lines [`unfit_without_tahoma`]'s `draw` cut or ellipsized since the last call to
-/// the surface `name`. Does nothing outside it.
+/// Books what [`unfit_without_tahoma`]'s `draw` cut since the last call to the surface `name`;
+/// nothing outside it.
 pub fn surface_drawn(name: &str) {
     let cuts = take_clipped();
     let short = take_shortened();
@@ -191,10 +185,9 @@ fn unfit(draw: &(impl Fn() + Sync)) -> Unfit {
     UNFIT.replace(outer).unwrap_or_default()
 }
 
-/// Calls `draw` with the test fonts' Tahoma and, on a second thread at once, [`without_tahoma`],
-/// and lists each line DejaVu Sans cuts by its rect or to an ellipsis more often than Tahoma:
-/// `(key, where)`, the key naming the surface (as `draw` hands them to [`surface_drawn`]), how,
-/// the text and the extra count. For [`check_list`].
+/// Runs `draw` with the test fonts' Tahoma and [`without_tahoma`], and lists each line DejaVu Sans
+/// cuts more often: `(key, where)`, the key naming the surface ([`surface_drawn`]), how, the text
+/// and the extra count.
 pub fn unfit_without_tahoma(draw: impl Fn() + Sync) -> Vec<(String, String)> {
     let (tahoma, dejavu) = std::thread::scope(|s| {
         let tahoma = s.spawn(|| unfit(&draw));
@@ -213,9 +206,8 @@ pub fn unfit_without_tahoma(draw: impl Fn() + Sync) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Fails listing each of `found`'s keys missing from the list at `path`, and each listed key no
-/// longer found, or rewrites the list when `REPRISE_BLESS` is set. A listed line may end in
-/// `  # why`, which a rewrite keeps.
+/// Fails on keys of `found` missing from the list at `path` and on listed ones no longer found, or
+/// rewrites it under `REPRISE_BLESS`. A listed line may end in `  # why`, which a rewrite keeps.
 #[track_caller]
 pub fn check_list(path: &Path, found: &[(String, String)], what: &str) {
     use std::fmt::Write as _;
@@ -264,8 +256,8 @@ pub fn check_list(path: &Path, found: &[(String, String)], what: &str) {
 
 const STRAYS_KEPT: usize = 16;
 
-/// The `scripts/test-fonts.sh` directory pins draw with. Panics without it and on any glyph this
-/// thread draws from a font outside the set: drawn before the call, or where drawn after it.
+/// The `scripts/test-fonts.sh` directory. Panics without it, and on any glyph this thread draws,
+/// before or after the call, from a font outside the set.
 #[track_caller]
 pub fn fonts() -> PathBuf {
     arm(crate::text::test_fonts())
@@ -295,8 +287,8 @@ fn arm(test_fonts: Result<PathBuf, Option<PathBuf>>) -> PathBuf {
     dir
 }
 
-/// Notes a glyph drawn from `face`, a font outside the test set: a panic once [`fonts`] ran on
-/// this thread, else kept for it.
+/// Notes a glyph from a font outside the test set: a panic once [`fonts`] ran on this thread, else
+/// kept for it.
 pub(crate) fn stray(face: &str) {
     assert!(
         !ARMED.get(),
@@ -309,8 +301,8 @@ pub(crate) fn stray(face: &str) {
     });
 }
 
-/// Whether `px` is a pixel of antialiased text in `ink`: every channel within a quarter of the
-/// range of the ink's, so a stem's core counts and its blended edge does not.
+/// Whether `px` is text in `ink`: within a quarter of the range per channel, so a stem's core
+/// counts and its blended edge does not.
 pub fn inks(px: u32, ink: crate::theme::Color) -> bool {
     let want = ink.argb();
     [16, 8, 0]
@@ -318,8 +310,8 @@ pub fn inks(px: u32, ink: crate::theme::Color) -> bool {
         .all(|sh| ((px >> sh) & 0xFF).abs_diff((want >> sh) & 0xFF) <= 0x40)
 }
 
-/// Reports a test that cannot run on this machine: panics under `REPRISE_TEST_STRICT`, else
-/// prints `reason`. `reprisebus::testbus::skipped` is the same for crates that link reprisebus.
+/// For a test that cannot run on this machine: panics under `REPRISE_TEST_STRICT`, else prints
+/// `reason`. `reprisebus::testbus::skipped` is its twin.
 #[track_caller]
 pub fn skipped(reason: &str) {
     let strict = std::env::var_os("REPRISE_TEST_STRICT").is_some_and(|v| v != "0");
@@ -330,8 +322,8 @@ pub fn skipped(reason: &str) {
     eprintln!("skipped: {reason}");
 }
 
-/// Returns from the calling test after [`skipped`]. `skip!(face "Segoe UI")` is for a font CI does
-/// not install: it prints and returns even under `REPRISE_TEST_STRICT`.
+/// [`skipped`], then returns from the calling test. `skip!(face "Segoe UI")` is for a font CI does
+/// not install: it returns even under `REPRISE_TEST_STRICT`.
 #[cfg(test)]
 macro_rules! skip {
     (face $face:expr) => {{
@@ -346,8 +338,7 @@ macro_rules! skip {
 #[cfg(test)]
 pub(crate) use skip;
 
-/// A pin's value for a drawn canvas: the FNV-1a hash of its scale, device size and every device
-/// pixel.
+/// A pin's value: FNV-1a over scale, device size and every device px.
 pub fn fnv(c: &crate::raster::Canvas) -> u64 {
     let (w, h) = c.device_size();
     fnv_words(
@@ -357,7 +348,7 @@ pub fn fnv(c: &crate::raster::Canvas) -> u64 {
     )
 }
 
-/// [`fnv`] of the device pixels under logical rect `r` of `c`, 0 for those outside it.
+/// [`fnv`] of the device px under logical rect `r`, 0 for those outside `c`.
 pub fn fnv_in(c: &crate::raster::Canvas, r: crate::raster::Rect) -> u64 {
     let s = c.scale();
     let r = r.scaled(s);
@@ -385,8 +376,7 @@ fn fnv_words(words: impl Iterator<Item = u32>) -> u64 {
         })
 }
 
-/// The calling crate's directory as a `PathBuf`, for its pin files and test fixtures: the one
-/// cargo names to the running test or example, else the one the crate was compiled in.
+/// The calling crate's directory, for its pin files and fixtures.
 #[macro_export]
 macro_rules! crate_dir {
     () => {
@@ -397,12 +387,11 @@ macro_rules! crate_dir {
 /// [`crate_dir!`](crate::crate_dir) with the caller's compile-time directory as `compiled`.
 #[doc(hidden)]
 pub fn crate_dir(compiled: &str) -> PathBuf {
-    // Read at run time: cargo reuses a unit whose compiled-in CARGO_MANIFEST_DIR names another
-    // checkout when target/ was copied from it, and files would be read from and written there.
+    // At run time: a unit reused from a copied target/ has another checkout's CARGO_MANIFEST_DIR
+    // compiled in, and would read and write there.
     std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| compiled.into(), PathBuf::from)
 }
 
-/// [`check_file`] on `tests/pins/<name>.txt`.
 #[cfg(test)]
 #[track_caller]
 pub(crate) fn check(name: &str, got: &[(String, u64)]) {
@@ -412,8 +401,8 @@ pub(crate) fn check(name: &str, got: &[(String, u64)]) {
     check_file(&path, got);
 }
 
-/// Calls [`fonts`], then fails listing every key whose hash differs from the pin file at `path`, or
-/// rewrites the file with `got` when `REPRISE_BLESS` is set.
+/// Fails on every key whose hash differs from the pin file at `path`, or rewrites it with `got`
+/// under `REPRISE_BLESS`.
 #[track_caller]
 pub fn check_file(path: &Path, got: &[(String, u64)]) {
     use std::fmt::Write as _;

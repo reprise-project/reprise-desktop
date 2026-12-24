@@ -1,6 +1,4 @@
-//! The explorer bar's Blue parts: the title strip with its closing line
-//! ([`Part::ExplorerBarHeader`]) and the 20x17 close box in Normal, Hot and
-//! Pressed ([`Part::ExplorerBarClose`]), drawn from the scheme at the draw's scale.
+//! The explorer bar's title strip with its closing line, and its close box.
 
 use crate::blue::Tone;
 use crate::blue::scheme::{Face, stops};
@@ -36,8 +34,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     ]
 }
 
-/// [`Part::ExplorerBarClose`] `w` x `h` design px, its X grown as its height; the rim and corners
-/// keep their size.
+/// Its X grows as its height; the rim and corners keep their size.
 pub(super) fn close_sized(v: Tone, d: i32, w: i32, h: i32) -> PartImage {
     let faces = &v.scheme().explorer_bar_close;
     let ink = faces.hot.mark.unwrap_or(faces.normal.rim);

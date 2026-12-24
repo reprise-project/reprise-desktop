@@ -1,10 +1,10 @@
-//! The Sharing and Compatibility pages: controls that change nothing, greyed, and notes.
+//! The Sharing and Compatibility pages, greyed.
 
 use super::ICON_PX;
 use crate::controls::form::{Control, Form, Item};
 use crate::raster::{Canvas, Rect};
 
-/// A greyed paragraph broken into `lines` at `(x, y)`, `w` wide: it rewraps when a line is wider.
+/// `lines` rewrap when one is wider than `w`.
 fn greyed_note(
     items: &mut Vec<Item>,
     id: &'static str,
@@ -17,9 +17,8 @@ fn greyed_note(
 const SHARE_X: i32 = 71;
 const SHARE_W: i32 = 262;
 
-/// The Sharing page of a folder. Its controls are greyed: a folder is shared with other users by
-/// its permissions and on the network by a file server such as Samba, which Reprise does not set
-/// up. Its notes say so and stay readable.
+/// Greyed: a folder is shared with other users by its permissions and on the network by a file
+/// server, which Reprise does not set up. The notes say so and stay readable.
 pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::group(
@@ -97,10 +96,8 @@ pub fn sharing_page(local: Option<Canvas>, network: Option<Canvas>) -> Form {
     Form::new(items)
 }
 
-/// The Compatibility page of a set with a program in it, greyed: the
-/// paragraph, the compatibility mode box and its list, the display and
-/// input boxes. Programs here run on the system they were built for, so
-/// nothing maps to them and every box shows no state.
+/// Greyed, no box showing a state: programs run on the system they were built for, so nothing maps
+/// to these.
 pub fn compat_page() -> Form {
     let mut items = Vec::new();
     greyed_note(

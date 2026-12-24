@@ -1,4 +1,6 @@
-//! A list header's atlases per colour scheme: item (Normal, Hot, Pressed), filler past the last column, sort arrow (Normal rising, Checked falling). An item frame is 18x20 (8 px ends, 2 px tiled middle); each face shades down one design row at a time so rows stay crisp at every scale.
+//! A list header's atlases: item, filler past the last column, and sort arrow (Normal rising,
+//! Checked falling). Each face shades down one design row at a time, so rows stay crisp at every
+//! scale.
 
 use crate::blue::scheme::{Face, Grad};
 use crate::blue::{Tone, Variant};
@@ -24,7 +26,7 @@ const ARROW_W: i32 = 9;
 const ARROW_ROWS: (f64, f64) = (7.0, 12.0);
 const EDGE_IN: f64 = 1e-6;
 
-/// The title's box inside a column in `v`; the header's 6 px text margin applies inside it. Navy, olive green and silver: 3 px in on the left, rows 2 to 18. Slate, Sapphire, Obsidian and Cobalt start it at the left edge; Ember ends it on row 16.
+/// The title's box inside a column; the header's 6 px text margin applies inside it.
 fn title(v: Tone) -> Insets {
     match v.variant {
         Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel => {
@@ -39,7 +41,8 @@ fn title(v: Tone) -> Insets {
     }
 }
 
-/// Whether `v` draws the 2 px divider and the rounded hot band (navy, olive green, silver) rather than the 1 px divider and flat band.
+/// Whether `v` draws the 2 px divider and the rounded hot band rather than the 1 px divider and
+/// flat band.
 fn lined(v: Tone) -> bool {
     matches!(
         v.variant,
@@ -104,7 +107,7 @@ fn column(g: Grad, c: i32) -> Px {
     at(g, (f64::from(c) + 0.5) / f64::from(ITEM_W))
 }
 
-/// How much of the 1 px divider shows at `y`: none above `FADE_IN`, whole two rows on; with `tail`, whole until two rows before `FADE_OUT`, none past it.
+/// The share shown at `y`, with the lower fade only when `tail`.
 fn fade(y: f64, tail: bool) -> f64 {
     let head = ((y - FADE_IN) / 2.0).clamp(0.0, 1.0);
     if tail {
@@ -165,7 +168,6 @@ fn hot(v: Tone, f: &Face, d: i32) -> Canvas {
     })
 }
 
-/// A column held down: outline down both sides and along the bottom, two shadow rows and columns along the top and left, the face.
 fn pressed(f: &Face, d: i32) -> Canvas {
     let rim = shape::premul(f.rim, 255);
     let face = at(f.down, 0.5);
@@ -192,7 +194,8 @@ fn arrow(ink: Color, falling: bool, d: i32) -> Canvas {
     } else {
         ARROW_ROWS
     };
-    // The sides run at 45 degrees from a 1 px tip, so each row holds two more whole pixels than the one above. Both sides sit a hair inside their pixel corners so the arrow stays symmetric.
+    // At 45 degrees from a 1 px tip each row holds two more whole pixels than the one above. Both
+    // sides sit a hair inside their pixel corners so the arrow stays symmetric.
     let mid = f64::from(ARROW_W) / 2.0;
     let tip_half = 0.5 - EDGE_IN;
     let half = (base - tip).abs() + tip_half;

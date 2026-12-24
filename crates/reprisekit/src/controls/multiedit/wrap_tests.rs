@@ -393,8 +393,7 @@ fn a_row_that_starts_inside_a_joined_word_fits_drawn_alone() {
     crate::pins::fonts();
     let (text, m) = (font(), wrapping());
     let px = m.font_px;
-    // Each line's last cut row draws its first letter in an initial form wider than the medial
-    // one the line's widths hold, at some width.
+    // The last cut row draws its first letter in an initial form wider than the line's medial one.
     for line in [
         "قعنهس",
         "يمسمصقغهحنهعتفيي",

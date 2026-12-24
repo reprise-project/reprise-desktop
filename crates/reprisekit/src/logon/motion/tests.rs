@@ -13,7 +13,6 @@ fn users(n: usize) -> Vec<LogonUser> {
         .collect()
 }
 
-/// Glass on the tiles, moving.
 fn tiles() -> Logon {
     let mut m = Logon::new(Interface::Glass, users(3), true, None);
     m.click(Part::SwitchUser);

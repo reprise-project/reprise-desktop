@@ -1,49 +1,28 @@
-//! Molten's lens: near a shape's outer edge the glass reads the backdrop
-//! from farther out along the edge's normal, so what lies just past the
-//! edge bends into it, and the edge catches the light.
+//! Molten's lens: near a shape's outer edge the glass reads the backdrop from farther out along the
+//! edge's normal, so what lies just past the edge bends into it, and the edge catches the light.
 //!
-//! At depth `d` inside the edge the lookup moves out by
-//! `strength · profile(d)`, where `profile` is 1 at the edge and eases to
-//! 0 at the band's depth with zero slope at both ends. The band widens
-//! with the shape, up to [`BAND`], and never passes half its thinner
-//! side, so the bend is gone before the shape's middle where the normal
-//! turns. An edge on or past the output's border has nothing beyond it
-//! to bend and gets neither bend nor light: the shader's lens box is the
-//! shape pushed out past such edges.
+//! The band widens with the shape, up to [`BAND`], and never passes half its thinner side, so the
+//! bend is gone before the shape's middle where the normal turns. An edge on or past the output's
+//! border has nothing beyond it to bend and gets neither bend nor light: the shader's lens box is
+//! the shape pushed out past such edges.
 //!
-//! The glass shader's Molten branch is this module's arithmetic; the
-//! tests here pin it on the CPU.
+//! The glass shader's Molten branch is this module's arithmetic; the tests here pin it on the CPU.
 //!
 //! # Tuning
 //!
-//! Every knob is a constant below; the shader takes them by name. What
-//! each one does to the look, at the value it ships with:
+//! Lengths are logical pixels, scaled to the output; the shader takes the constants by name.
 //!
-//! - Bend. [`BAND`] 32 px deep, reaching [`BEND`] 1.25 of it out: a
-//!   window's whole caption bends; past the band the backdrop lies flat.
-//! - Dispersion. Red bends [`DISPERSION`] 6% farther than green, blue 6%
-//!   less: a faint red/blue fringe where the bend is strongest, nothing
-//!   past the band. Above ~0.15 it reads as a broken lens.
-//! - Vibrancy. [`VIBRANCE`] 1.4 pushes the backdrop's colours away from
-//!   their grey before the tint: what lies behind looks richer than it
-//!   does through Frosted. 1.0 turns it off.
-//! - Light. It comes from up and to the left, [`LIGHT_ANGLE`] 35° off
-//!   straight up. An edge facing it gets the full highlight, the edge
-//!   facing away [`SPEC_BACK`] 0.7 of it (light bounced inside the
-//!   glass), so the top-left and bottom-right corners shine brightest.
-//!   [`SPEC_POWER`] 2 narrows the bright arcs; an edge square to the
-//!   light keeps [`SPEC_FLOOR`] 0.2. A horizontal top edge gets ~0.74, a
-//!   left edge ~0.47.
-//! - Rim. [`RIM`] 0.8 at the brightest point, two layers: a crisp line
-//!   falling off as `exp(-d / RIM_FADE)` ([`RIM_FADE`] 1 px) and a soft
-//!   glow [`GLOW`] 10 px deep at [`GLOW_SHARE`] 0.3 of it. The light
-//!   screens over the glass rather than adding, so it never clips flat
-//!   white, and it leans [`SPEC_TINT`] 35% toward the backdrop's own hue.
-//! - Thickness. A dark band [`SHADE`] 12% deep, centred [`SHADE_AT`] 4 px
-//!   in and [`SHADE_WIDTH`] 2 px wide, just inside the rim: the edge reads
-//!   as rounded glass rather than a painted line. 0 turns it off.
-//!
-//! Lengths are logical pixels, scaled to the output.
+//! - [`BEND`]: how far out the edge reads, as a share of the band.
+//! - [`DISPERSION`]: red bends this much farther than green, blue this much less. Above about 0.15
+//!   it reads as a broken lens.
+//! - [`VIBRANCE`]: pushes the backdrop's colours away from their grey; 1.0 is off.
+//! - [`LIGHT_ANGLE`]: degrees left of straight up the light stands. An edge facing away from it
+//!   keeps [`SPEC_BACK`] of the highlight, one square to it [`SPEC_FLOOR`]; [`SPEC_POWER`] narrows
+//!   the bright arcs, and [`SPEC_TINT`] leans the light toward the backdrop's hue.
+//! - [`RIM`]: the brightest point, a line falling off as `exp(-d / RIM_FADE)` and a glow [`GLOW`]
+//!   deep at [`GLOW_SHARE`] of it.
+//! - [`SHADE`]: a dark band [`SHADE_AT`] in and [`SHADE_WIDTH`] wide, so the edge reads as rounded
+//!   glass; 0 is off.
 
 use reprisekit::glass::Material;
 use smithay::utils::{Physical, Rectangle, Size};
@@ -94,9 +73,7 @@ pub struct Lens {
 }
 
 impl Lens {
-    /// Molten's lens over `shape` (output-local physical pixels) on an
-    /// output of `output` pixels at `scale`. None for the other
-    /// materials, which do not bend.
+    /// `shape` is in output-local physical pixels. None for the materials that do not bend.
     pub fn new(
         material: Material,
         shape: Rectangle<i32, Physical>,
@@ -146,9 +123,7 @@ impl Lens {
         (self.strength * (1.0 + DISPERSION)).ceil() as i32
     }
 
-    /// The highlight at `depth` physical pixels inside an edge whose
-    /// outward normal is `n`: the crisp rim plus the soft glow, lit by
-    /// [`spec`].
+    /// The highlight at `depth` physical pixels inside an edge whose outward normal is `n`.
     pub fn light(&self, n: [f32; 2], depth: f32) -> f32 {
         let rim = (-depth / (RIM_FADE * self.scale)).exp();
         let glow = 1.0 - smoothstep(depth / (GLOW * self.scale));
@@ -166,9 +141,7 @@ pub fn light_dir() -> [f32; 2] {
     [-a.sin(), -a.cos()]
 }
 
-/// How much of the highlight an edge with outward normal `n` catches:
-/// 1 facing the light, [`SPEC_BACK`] facing straight away, [`SPEC_FLOOR`]
-/// (of either) square to it.
+/// How much of the highlight an edge with outward normal `n` catches: 1 facing the light.
 pub fn spec(n: [f32; 2]) -> f32 {
     let l = light_dir();
     let facing = n[0] * l[0] + n[1] * l[1];
@@ -197,15 +170,12 @@ fn smoothstep(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The band for a shape of `size` physical pixels at `scale`: [`BAND`],
-/// or half the shape's thinner side when that is less.
 pub fn band(size: Size<i32, Physical>, scale: f64) -> f32 {
     let half = size.w.min(size.h) as f32 / 2.0;
     (BAND * scale as f32).min(half).max(0.0)
 }
 
-/// The bend's profile: 1 at the edge, 0 from `band` in, easing with zero
-/// slope at both ends: `(1 - smoothstep(0, band, depth))²`.
+/// 1 at the edge, 0 from `band` in, with zero slope at both ends.
 pub fn profile(depth: f32, band: f32) -> f32 {
     let t = 1.0 - smoothstep(depth / band);
     t * t

@@ -1,7 +1,5 @@
 use super::*;
 
-/// A label wider than its column in the font drawn moves the field after it over, which
-/// keeps its right edge; hits and `rect` follow the draw. Text that fits moves nothing.
 #[test]
 fn a_label_wider_than_its_column_moves_the_field_after_it() {
     let theme = Theme::default();
@@ -62,8 +60,7 @@ fn a_cjk_line_without_kana_draws_and_measures_in_its_label_s_language() {
     assert_eq!(over, boxed.overflows(text.pinned(Some(Ja)), 11));
 }
 
-/// "漢字漢字" inks 28 px unhinted and 37 px in Japanese, so only the Japanese label outgrows
-/// its 30 px column and moves the field after it.
+/// "漢字漢字" inks 28 px unhinted and 37 px in Japanese, against a 30 px column.
 #[test]
 fn a_label_given_a_language_measures_and_draws_in_it() {
     use crate::fontfallback::Lang::Ja;
@@ -95,8 +92,7 @@ fn a_label_given_a_language_measures_and_draws_in_it() {
     assert!(plain.pixels != got.pixels);
 }
 
-/// "漢字漢字" runs 36 px unhinted and 48 px in Japanese: only in Japanese does it outrun its
-/// 40 px rect.
+/// "漢字漢字" runs 36 px unhinted and 48 px in Japanese, against a 40 px rect.
 #[test]
 fn a_note_given_a_language_wraps_and_draws_in_it() {
     use crate::fontfallback::Lang::Ja;
@@ -178,8 +174,6 @@ fn a_greyed_note_draws_its_ampersand_like_the_live_note() {
     });
 }
 
-/// A two-line check box label fits line by line: its second line is no overflow, and a second
-/// line too long for the group box is one.
 #[test]
 fn a_two_line_check_box_label_fits_each_line() {
     let theme = blue();
@@ -202,8 +196,6 @@ fn a_two_line_check_box_label_fits_each_line() {
     );
 }
 
-/// A two-line check box label is one control: one reader node named by both lines, and its
-/// second line takes the pointer for it.
 #[test]
 fn a_two_line_check_box_label_is_one_control() {
     use crate::access::{ROOT, Tree};
@@ -223,8 +215,6 @@ fn a_two_line_check_box_label_is_one_control() {
     assert_eq!(hit.map(|h| (h.item, h.part)), Some((0, Part::Body)));
 }
 
-/// In a view, the fit moves a field over first and a rewrapped note above it then moves it
-/// A focused check box with an empty label still shows its focus rectangle.
 #[test]
 fn a_focused_check_box_with_an_empty_label_keeps_its_focus_ring() {
     let t = tr();
@@ -244,7 +234,6 @@ fn a_focused_check_box_with_an_empty_label_keeps_its_focus_ring() {
     );
 }
 
-/// down; `overflows` still reports the note's extra row.
 #[test]
 fn a_fitted_field_under_a_rewrapped_note_moves_over_and_down() {
     let theme = Theme::default();
@@ -269,8 +258,6 @@ fn a_fitted_field_under_a_rewrapped_note_moves_over_and_down() {
     assert_eq!(f.overflows(&text, 11), vec![("note", LINE_H)]);
 }
 
-/// A note line with a word wider than its rect runs over by the word's excess, though it
-/// wraps to no more rows.
 #[test]
 fn a_note_word_wider_than_its_rect_breaks_inside_its_rect() {
     let text = TextRenderer::stub(11, |_| 8);
@@ -390,8 +377,6 @@ fn an_item_built_shorter_than_its_least_height_grows_and_moves_what_is_under_it(
     );
 }
 
-/// A note that rewraps past its rect and has a least height grows to the taller of the two, and
-/// what lies under it moves by that much.
 #[test]
 fn a_growing_note_with_a_least_height_grows_to_the_taller_of_the_two() {
     let theme = Theme::default();
@@ -425,8 +410,6 @@ fn a_growing_note_with_a_least_height_grows_to_the_taller_of_the_two() {
     }
 }
 
-/// A form set in the second dialog font draws its items in it; the
-/// same form in the UI font draws the UI font's.
 #[test]
 fn a_form_draws_in_its_dialog_font() {
     let theme = Theme::default();
@@ -451,9 +434,7 @@ fn a_form_draws_in_its_dialog_font() {
     );
 }
 
-/// A group box's label, and a label in a form that lays labels out at their ink, ink from
-/// the same column in the second dialog font as in the UI font. In the second font the line's
-/// break opens 7 px in, in the UI font 8.
+/// In the second font the line's break opens 7 px in, in the UI font 8.
 #[test]
 fn labels_at_their_ink_start_on_the_same_column_in_either_dialog_font() {
     let path = "/usr/share/wine/fonts/sserife.fon";
@@ -505,9 +486,6 @@ fn labels_at_their_ink_start_on_the_same_column_in_either_dialog_font() {
     assert_eq!(first_ink(&c, 95..115), Some(8), "a label at its pen");
 }
 
-/// A check box's label starts 5 px past the 13 px box: "Read-only"
-/// inks its first column 18 px right of the box's left edge, and a
-/// three-state box draws its indeterminate state with the checkerboard.
 #[test]
 fn a_check_boxs_label_starts_five_px_past_the_box() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -530,10 +508,7 @@ fn a_check_boxs_label_starts_five_px_past_the_box() {
     assert_eq!(form.check_state("ro"), Some(CheckState::Mixed));
 }
 
-/// A form hit-tests its radios at the sizes of the look it last drew
-/// in: after a Blue draw, the 13 px circle's first column, a pixel
-/// left of the item, hits the radio; before any draw, Classic's 12 px
-/// circle at the item leaves that column empty.
+/// A Blue circle's first column is a pixel left of the item; Classic's circle leaves it empty.
 #[test]
 fn a_form_hits_its_radios_at_its_last_draws_sizes() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -549,9 +524,6 @@ fn a_form_hits_its_radios_at_its_last_draws_sizes() {
     );
 }
 
-/// `access` and `hit` follow the look of the form's latest draw: a
-/// Blue draw ends the radio and the check box 2 px further left than
-/// Classic, and a later Classic draw puts their ends back.
 #[test]
 fn a_forms_access_and_hit_follow_its_latest_draw() {
     use crate::access::{ROOT, Tree};
@@ -563,8 +535,7 @@ fn a_forms_access_and_hit_follow_its_latest_draw() {
         Item::check("case", 10, 40, "Match &case"),
     ]);
     let (up, case) = (f.index_of("up"), f.index_of("case"));
-    // The right edge of the radio's and the check box's nodes, whose
-    // bounds run from the box to the end of the label.
+    // From the box to the end of the label.
     let right_edges = || {
         let mut tree = Tree::window("Find", (200, 80));
         f.access(&mut tree, ROOT, &text, PX);
@@ -600,8 +571,6 @@ fn a_forms_access_and_hit_follow_its_latest_draw() {
     assert_eq!(hit(k, 42), None, "past the Classic check box");
 }
 
-/// A reader hears that a shielded button or link asks for an administrator; a plain one has no
-/// description.
 #[test]
 fn a_shielded_button_or_link_tells_a_reader_it_needs_an_administrator() {
     use crate::access::{ROOT, Tree};
@@ -656,9 +625,6 @@ fn lines_wider_than_their_rect_wrap_inside_it() {
     );
 }
 
-/// In a form with a view, a note rewrapped onto a third line grows a line: what lies under it
-/// moves down a line, a group around it grows and a kept button stays. Without a view
-/// nothing moves.
 #[test]
 fn a_rewrapped_note_in_a_view_pushes_what_lies_under_it() {
     let theme = Theme::default();
@@ -716,8 +682,6 @@ fn a_rewrapped_note_in_a_view_pushes_what_lies_under_it() {
     assert_eq!(plain.rect("below").unwrap().y, 20 + 2 * LINE_H);
 }
 
-/// A combo whose value is wider than its field widens to the form's right edge; an eliding one
-/// keeps its field and cuts the value instead.
 #[test]
 fn an_eliding_combo_keeps_its_width_for_a_long_value() {
     let theme = Theme::default();
@@ -802,8 +766,6 @@ fn moving_an_item_keeps_each_items_fitted_rect() {
     assert_eq!(rects(&f), before);
 }
 
-/// An accent stacked above a capital, which rises past the line, adds nothing to the ink a label
-/// draws below its rect.
 #[test]
 fn an_accent_above_a_label_adds_no_ink_below_it() {
     crate::pins::fonts();

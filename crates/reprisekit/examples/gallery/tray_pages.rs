@@ -12,8 +12,7 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 use reprisekit::trayart::{MouseButton, NetIcon, Source, TrayArt, Updates, Volume};
 use reprisekit::trayflyout::{self, FlyoutLayout};
 
-/// Every Glass notification-area picture in its states on Sky glass light and dark, then on
-/// green and graphite glass, at scale `n`.
+/// Every notification-area picture in its states, on light and dark Sky, green and graphite glass.
 pub fn render_glass_tray(n: i32) -> Canvas {
     let looks = [
         (Color::rgb(116, 184, 252), Mode::Light),
@@ -32,8 +31,7 @@ pub fn render_glass_tray(n: i32) -> Canvas {
     render(Interface::Glass, &themes, n)
 }
 
-/// Every Blue notification-area picture in its states on four schemes and two dark twins, at
-/// scale `n`.
+/// Every notification-area picture in its states, on four schemes and two dark twins.
 pub fn render_blue_tray(n: i32) -> Canvas {
     let looks = [
         (Variant::Blue, false),
@@ -48,8 +46,7 @@ pub fn render_blue_tray(n: i32) -> Canvas {
     render(Interface::Blue, &themes, n)
 }
 
-/// Every Classic notification-area picture in its states on the Reprise Classic, Dracula and
-/// High Contrast Black schemes, at scale `n`.
+/// Every notification-area picture in its states, on three schemes.
 pub fn render_classic_tray(n: i32) -> Canvas {
     let themes = ["Reprise Classic", "Dracula", "High Contrast Black"].map(|name| Theme {
         colors: schemes::scheme(name).expect("a Classic scheme"),
@@ -58,8 +55,7 @@ pub fn render_classic_tray(n: i32) -> Canvas {
     render(Interface::Classic, &themes, n)
 }
 
-/// Interface `i`'s pictures in every state, a row of bars each, with the hidden icons' flyout
-/// beside them, in each of `themes`, at scale `n`.
+/// A row of bars for each of `themes`, with the hidden icons' flyout beside them.
 fn render(i: Interface, themes: &[Theme], n: i32) -> Canvas {
     let rows = rows();
     let text = TextRenderer::load(&FontConfig::default());

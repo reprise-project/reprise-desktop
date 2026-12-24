@@ -1,12 +1,10 @@
-//! No two labels side by side in a form, a menu or a button row share an access key.
+//! No two labels side by side in a form, a menu or a button row share an access key, in any shipped
+//! language.
 //!
-//! The test reads every prod source in the workspace. A label is a string literal with an `&`
-//! access key, or a `tr!`/`kit_tr!` id, read through its crate's `locale/en.ftl` and through
-//! each shipped `data/locale/<lang>` over it. Labels side by side are those in one array or
-//! `vec![]`; outside one, those a function adds to one receiver (`menu.row(..)`,
-//! `items.push(..)`) or builds in its own statements. Each `if`/`else` branch
-//! is apart, and `match` arms are left out: a branch's label replaces another's. Labels with the
-//! same text are one, and a menu's rows may share a letter with another menu's.
+//! A label is a string literal with an `&` access key, or a `tr!`/`kit_tr!` id. Labels side by side
+//! are those in one array or `vec![]`; outside one, those a function adds to one receiver or builds
+//! in its own statements. Each `if`/`else` branch is apart, and `match` arms are left out: a
+//! branch's label replaces another's.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -74,8 +72,8 @@ fn the_scan_finds_a_shared_key_in_one_list_and_keeps_menus_and_branches_apart() 
     assert_eq!(found, ["'r' on \"P&roperties\" (3), \"&Run Now\" (3)"]);
 }
 
-/// How many labels `text` has, and each access key labels side by side in it share, with their
-/// text and lines; `own` and `kit` hold the `tr!` and `kit_tr!` strings.
+/// How many labels `text` has, and each access key that labels side by side share, with their text
+/// and lines; `own` and `kit` hold the `tr!` and `kit_tr!` strings.
 fn shared_keys(
     text: &str,
     own: &BTreeMap<String, String>,
@@ -113,8 +111,6 @@ fn shared_keys(
     (labels, found)
 }
 
-/// Prod sources under `dir`: no `tests`, `examples` or `benches` directory, no `*_tests`
-/// module, no `target`.
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
@@ -138,8 +134,8 @@ fn crate_dir(file: &Path) -> PathBuf {
     dir.to_path_buf()
 }
 
-/// The strings of the crate at `dir` in `lang`: its English `locale/en.ftl` with the shipped
-/// `data/locale/<lang>/<domain>.ftl` over it, as a missing id falls back to English.
+/// English with the shipped `data/locale/<lang>/<domain>.ftl` over it, as a missing id falls back
+/// to English.
 fn locale_strings(root: &Path, dir: &Path, lang: Option<&str>) -> BTreeMap<String, String> {
     let mut all = strings(&dir.join("locale/en.ftl"));
     if let Some(lang) = lang
@@ -162,7 +158,6 @@ fn domain(dir: &Path) -> Option<String> {
     Some(rest[..rest.find('"')?].to_string())
 }
 
-/// The `id = value` lines of a Fluent file.
 fn strings(ftl: &Path) -> BTreeMap<String, String> {
     let text = std::fs::read_to_string(ftl).unwrap_or_default();
     text.lines()
@@ -183,7 +178,7 @@ enum Open {
     Test,
 }
 
-/// Where a label sits: the offset of its array or block, and the receiver its statement adds to.
+/// The offset of a label's array or block, and the receiver its statement adds to.
 type Group = (usize, Option<String>);
 
 enum Lookup {
@@ -199,12 +194,12 @@ struct Label {
     line: usize,
 }
 
-/// The labels of a Rust source, outside `#[cfg(test)]` items.
+/// Outside `#[cfg(test)]` items.
 fn scan(text: &str) -> Vec<Label> {
     let b = text.as_bytes();
     let mut stack: Vec<(Open, usize)> = Vec::new();
     let mut out = Vec::new();
-    // The start of the current statement: just past the last `;`, `{` or `}`.
+    // Just past the last `;`, `{` or `}`.
     let mut stmt = 0;
     let mut test_item = false;
     let mut i = 0;
@@ -303,8 +298,7 @@ fn block(head: &str) -> Open {
     }
 }
 
-/// The group of a label at the top of `stack`, `head` being its statement so far; `None` in a
-/// `match` arm or outside any function.
+/// `head` is the label's statement so far; `None` in a `match` arm or outside any function.
 fn group(stack: &[(Open, usize)], head: &str) -> Option<Group> {
     for &(open, at) in stack.iter().rev() {
         match open {
@@ -317,8 +311,7 @@ fn group(stack: &[(Open, usize)], head: &str) -> Option<Group> {
     None
 }
 
-/// The receiver a statement calls a method on: `file` in `file.row(..`, `self.items` in
-/// `self.items.push(..`.
+/// `file` in `file.row(..`, `self.items` in `self.items.push(..`.
 fn receiver(head: &str) -> Option<String> {
     let head = head
         .lines()
@@ -335,8 +328,8 @@ fn receiver(head: &str) -> Option<String> {
     ok.then(|| path[..path.len() - 1].join("."))
 }
 
-/// The value and source length of the string literal `s` starts with, if it starts one.
-/// `after_ident` says an identifier character comes right before (so `r"` is no raw string).
+/// Its value and source length. `after_ident` says an identifier character comes right before (so
+/// `r"` is no raw string).
 fn string(s: &str, after_ident: bool) -> Option<(String, usize)> {
     let raw = (!after_ident && s.starts_with('r'))
         .then(|| {
@@ -368,8 +361,7 @@ fn string(s: &str, after_ident: bool) -> Option<(String, usize)> {
     None
 }
 
-/// The length of the char literal `s` starts with (`'a'`, `'\n'`, `'\u{2026}'`), or `None`
-/// for a lifetime.
+/// Its length; `None` for a lifetime.
 fn char_literal(s: &str) -> Option<usize> {
     let body = &s[1..];
     let len = if let Some(esc) = body.strip_prefix('\\') {

@@ -12,8 +12,7 @@ use crate::textedit::{TextEdit, mask::BULLET};
 
 use super::{Control, Event, Form, Hit, Part};
 
-/// A form's focused edit control ([`Form::focused_edit`]): a one-line
-/// field or a memo's lines.
+/// See [`Form::focused_edit`].
 #[derive(Clone, Copy, Debug)]
 pub enum FocusedEdit<'a> {
     Line(&'a TextEdit),
@@ -21,8 +20,7 @@ pub enum FocusedEdit<'a> {
 }
 
 impl FocusedEdit<'_> {
-    /// The selection as Copy and Cut hand it to the clipboard: `None`
-    /// from a secret field, which never hands its text out.
+    /// For Copy and Cut. `None` from a secret field, which never hands its text out.
     pub fn copy_text(&self) -> Option<String> {
         match self {
             FocusedEdit::Line(e) if e.is_secret() => None,
@@ -40,8 +38,7 @@ pub(super) struct FieldDrop {
     pub(super) y: i32,
 }
 
-/// Where a drop on a form landed ([`Form::land_drop`]): the field and the byte its drop caret
-/// stood at.
+/// The field a drop landed on ([`Form::land_drop`]), and the byte its drop caret stood at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldLanding {
     item: usize,
@@ -61,7 +58,7 @@ impl Form {
         }
     }
 
-    /// The focused field's or memo's pick, once it settles ([`TextEdit::settle_pick`]).
+    /// See [`TextEdit::settle_pick`].
     pub fn settle_pick(&mut self) -> Option<String> {
         match &mut self.items.get_mut(self.focus?)?.control {
             Control::Edit { edit, .. } => edit.settle_pick(),
@@ -80,9 +77,8 @@ impl Form {
             .map(|i| (i, self.items[i].id));
     }
 
-    /// A host's clipboard text for the edit its paste was asked in ([`Form::ask_paste`]),
-    /// taken as [`TextEdit::paste`] takes it; nothing while the form no longer holds that field.
-    /// The text is zeroized once used, since the field may be a password.
+    /// Puts clipboard text in the edit [`Form::ask_paste`] noted; nothing when the form no longer
+    /// holds it. The text is zeroized once used, since the field may be a password.
     pub fn paste(&mut self, mut text: String) -> Event {
         let field = (self.paste_to)
             .filter(|&(i, id)| self.items.get(i).is_some_and(|it| it.id == id))
@@ -120,8 +116,7 @@ impl Form {
         ev
     }
 
-    /// A drag at (`x`, `y`): `true` with a drop caret there over an enabled, unmasked, writable
-    /// field or editable combo; anywhere else the drop caret goes.
+    /// `true`, with a drop caret, over an enabled, unmasked, writable field or editable combo.
     pub fn drag_over(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
         self.drag_leave();
         let Some(Hit { item, part, .. }) = self.hit(x, y, text, px) else {
@@ -145,7 +140,7 @@ impl Form {
         takes
     }
 
-    /// The drag left or ended: `true` when a drop caret was showing.
+    /// `true` when a drop caret was showing.
     pub fn drag_leave(&mut self) -> bool {
         let Some(d) = self.field_drop.take() else {
             return false;
@@ -156,8 +151,7 @@ impl Form {
         true
     }
 
-    /// The scroll offset one step on for the field under a resting drag
-    /// ([`crate::textedit::drag_scroll`], a [`LINE_H`] band at each side), None when it stays.
+    /// The scroll offset one step on for the field under a resting drag, None when it stays.
     pub fn drag_scroll(&self, text: &TextRenderer, px: u32) -> Option<usize> {
         let d = self.field_drop?;
         let it = self.items.get(d.item)?;
@@ -198,9 +192,8 @@ impl Form {
         true
     }
 
-    /// A drag dropped `line` on the field under it: it goes in at the drop caret as
-    /// [`TextEdit::drop_text`] puts it, and the field takes the focus. `Changed` with the field's
-    /// id, or `None` when no field was taking the drag or nothing went in.
+    /// `line` goes in at the drop caret, and the field takes the focus. `None` when no field was
+    /// taking the drag or nothing went in.
     pub fn drop_text(
         &mut self,
         line: &crate::textedit::DropLine,
@@ -213,9 +206,8 @@ impl Form {
         }
     }
 
-    /// A drag was dropped and ends: the field under its drop caret and the byte the caret stands
-    /// at, for the drop's data to go in at when it arrives ([`Form::drop_landed`]). None when no
-    /// field was taking the drag. The drop caret goes.
+    /// Ends the drag: where its data goes when it arrives ([`Form::drop_landed`]), None when no
+    /// field was taking it.
     pub fn land_drop(&mut self, text: &TextRenderer, px: u32) -> Option<FieldLanding> {
         let d = self.field_drop?;
         let hit = self.hit(d.x, d.y, text, px).filter(|h| h.item == d.item);
@@ -236,8 +228,7 @@ impl Form {
         Some(FieldLanding { item, id, at: at? })
     }
 
-    /// Field `id` names one file: a file dropped on it takes the place of its text
-    /// ([`Form::drop_file`]).
+    /// A file dropped on field `id` replaces its text ([`Form::drop_file`]).
     pub fn names_a_file(&mut self, id: &'static str) {
         self.file_field = Some(id);
     }
@@ -248,7 +239,6 @@ impl Form {
         on.is_some() && on == self.file_field
     }
 
-    /// The drop landed on the field that [`Form::names_a_file`].
     pub fn lands_on_file_field(&self, landed: FieldLanding) -> bool {
         self.file_field == Some(landed.id)
     }
@@ -272,9 +262,8 @@ impl Form {
         Some(self.drop_landed(landed, &line))
     }
 
-    /// `line` into the field a drop landed on, at the byte it landed at or the text's end, as
-    /// [`TextEdit::drop_text`] puts it; the field takes the focus. `Changed` with the field's id,
-    /// or `None` when the field is gone, no longer takes text, or nothing went in.
+    /// `line` goes in at the byte the drop landed at, or the text's end, and the field takes the
+    /// focus. `None` when the field is gone, no longer takes text, or nothing went in.
     pub fn drop_landed(&mut self, landed: FieldLanding, line: &crate::textedit::DropLine) -> Event {
         let FieldLanding { item, id, at } = landed;
         let Some(it) = self.items.get_mut(item).filter(|it| it.id == id) else {
@@ -299,9 +288,8 @@ impl Form {
     }
 }
 
-/// A field's scroll offset, guarded: `first` is a draw-time cache, and
-/// the value under it may have been replaced since the last frame set
-/// it. An offset past the end, or inside a character, starts again at 0.
+/// `first`, or 0 when the value was replaced since the last draw and `first` is past its end or
+/// inside a character.
 pub(crate) fn visible_from(edit: &TextEdit, first: &Cell<usize>) -> usize {
     let n = first.get();
     if n <= edit.text().len() && edit.text().is_char_boundary(n) {
@@ -311,8 +299,7 @@ pub(crate) fn visible_from(edit: &TextEdit, first: &Cell<usize>) -> usize {
     }
 }
 
-/// What a field draws of `edit`: its bullets when masked ([`TextEdit::is_masked`]), else the
-/// value.
+/// `edit`, or its bullets when masked.
 pub(super) fn as_shown(edit: &TextEdit) -> Cow<'_, TextEdit> {
     if edit.is_masked() {
         Cow::Owned(edit.masked())

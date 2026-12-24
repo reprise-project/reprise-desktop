@@ -1,8 +1,5 @@
-//! Glass's login screen over the host's wallpaper: a picture tile with a password field and round
-//! arrow, the user tiles, the error screen, the busy spinner, the mark and the power button. The
-//! lock's now-playing strip sits in a dark box centred over the mark. Under a High Contrast scheme
-//! the host shows the desktop colour instead of the wallpaper and the screen draws flat in the
-//! scheme: words in the window text, boxes outlined in the button text, lit parts highlighted.
+//! Glass's login screen over the host's wallpaper. Under a High Contrast scheme the host shows the
+//! desktop colour instead and the screen draws flat in the scheme's colours.
 
 use super::Settings;
 use super::panel::{self, Fade, LightBox};
@@ -26,8 +23,7 @@ use crate::textedit::{Caret, edit_first_visible};
 use crate::theme::{Color, ColorScheme, Theme};
 use std::ops::Range;
 
-/// Design px. Text rows, fields, buttons and tile cells grow with the text size; pictures, the
-/// arrow and the power button keep theirs.
+/// Design px. Text rows, fields, buttons and tile cells grow with the text size; the rest do not.
 const PICTURE: i32 = 128;
 const FRAME_PAD: i32 = 7;
 const FRAME_R: f64 = 7.0;
@@ -67,40 +63,38 @@ const MENU_W: i32 = 20;
 const POWER_H: i32 = 26;
 const MENU_ARROW: i32 = 7;
 const BADGE_W: i32 = 34;
-/// The Ease of Access button at the bottom left, and the gap to the badge right of it.
 const EASE_W: i32 = 36;
 const EASE_GAP: i32 = 8;
 const EASE_MARK: f64 = 7.0;
 const MARK: i32 = 32;
 const MARK_PX: u32 = 24;
 const MARK_GAP: i32 = 8;
-/// How far the block's middle sits above the screen's.
+/// The block's middle above the screen's.
 const LIFT: i32 = 24;
 /// The now-playing strip's gap over the mark.
 const MEDIA_GAP: i32 = 16;
-/// The wordmark beside the mark: the product's name, never translated.
+/// The product's name, never translated.
 const WORD: &str = "Reprise";
-/// The dark glow under white text on the wallpaper: its reach, its strength over the blurred ink
-/// and its peak alpha, dark enough that thin text reads on a pale wallpaper.
+/// The dark glow under white text: reach, strength over the blurred ink and peak alpha, dark enough
+/// that thin text reads on a pale wallpaper.
 const HALO: i32 = 4;
 const HALO_GAIN: f64 = 4.0;
 const HALO_ALPHA: f64 = 200.0;
 const HALO_INK: Color = Color::rgb(0x00, 0x00, 0x00);
-/// The white glow round a lit picture frame: its reach and its alpha at the frame.
+/// The white glow round a lit picture frame: reach, and alpha at the frame.
 const GLOW: i32 = 8;
 const GLOW_ALPHA: f64 = 110.0;
-/// The spinner's head at step 0, radians clockwise from the top.
+/// The head at step 0, radians clockwise from the top.
 const SPIN_HEAD: f64 = 0.8;
-/// The ring turns clockwise in steps: this many a turn, each shown this long.
+/// Steps a turn.
 pub const SPIN_STEPS: u32 = 60;
 pub const SPIN_STEP_MS: u32 = 20;
-/// Transitions, ms. A picked frame flies for `PICK_MS`, back for `BACK_MS` while the tiles come
-/// in `STAGGER_MS` apart from it outward.
+/// Transitions, ms. On the way back the tiles come in `STAGGER_MS` apart, from the picked one
+/// outward.
 const PICK_MS: u32 = 320;
 const BACK_MS: u32 = 300;
 const STAGGER_MS: u32 = 30;
-/// Coming forward, tiles rise into place one after another and a block rises whole; `RISE` is
-/// design px.
+/// Coming forward, the tiles or the block rise into place; `RISE` is design px.
 const ENTER_TILE_MS: u32 = 240;
 const ENTER_STAGGER_MS: u32 = 40;
 const ENTER_STAGGERED: usize = 4;
@@ -135,8 +129,6 @@ const SHEEN: [(f64, Px); 4] = [
 const CELL_FOCUS: LightBox = cell(150, (Color::rgb(0xFF, 0xFF, 0xFF), 60));
 const CELL_HOT: LightBox = cell(90, (Color::rgb(0xFF, 0xFF, 0xFF), 34));
 const CELL_PRESSED: LightBox = cell(150, (Color::rgb(0x33, 0x59, 0x8C), 40));
-/// The now-playing strip's box: a faint white outline round a dark wash, so its text reads as
-/// the player's.
 const MEDIA_BOX: LightBox = cell(90, (Color::rgb(0x00, 0x00, 0x00), 80));
 
 const RIM: Px = grey(230.0);
@@ -179,7 +171,7 @@ const SPIN: [(f64, Px); 3] = [
     (1.0, (255.0, [220.0, 240.0, 255.0])),
 ];
 
-/// A tile's light box on the tiles screen: a white outline at alpha `outline` round a flat fill.
+/// A white outline at alpha `outline` round a flat fill.
 const fn cell(outline: u8, fill: (Color, u8)) -> LightBox {
     LightBox {
         outline: (Color::rgb(0xFF, 0xFF, 0xFF), outline),
@@ -194,7 +186,7 @@ const fn ink(c: Color) -> Px {
     (255.0, [c.r as f64, c.g as f64, c.b as f64])
 }
 
-/// White at alpha `a`, premultiplied.
+/// Premultiplied.
 const fn grey(a: f64) -> Px {
     (a, [a, a, a])
 }
@@ -215,19 +207,17 @@ struct Geometry {
     name: Option<Rect>,
     note: Option<Rect>,
     notice: Option<Rect>,
-    /// Per tile in view: its part, its frame, its name and its note line.
+    /// Per tile in view: part, frame, name, note line.
     tiles: Vec<(Part, Rect, Rect, Rect)>,
     /// The error screen's icon and text, centred together across this row.
     message: Option<Rect>,
     /// The spinner and the busy text, centred together across this row.
     busy: Option<Rect>,
     mark: Rect,
-    /// The now-playing strip's box.
     media: Option<Rect>,
 }
 
-/// How many tiles fit across `output` at `theme`'s text size, Other user included: the host's
-/// [`Logon::column`].
+/// How many tiles fit across `output`, Other user included.
 pub fn column(theme: &Theme, output: Rect) -> usize {
     let cell = theme.text.len(CELL_W) + CELL_GAP;
     ((output.width - 2 * EDGE + CELL_GAP) / cell).max(1) as usize
@@ -236,9 +226,9 @@ pub fn column(theme: &Theme, output: Rect) -> usize {
 /// What [`layout`] measured that the geometry needs again.
 #[derive(Clone, Copy)]
 struct Laid {
-    /// The width of the screen's one centred button (Switch User or OK).
+    /// The one centred button's (Switch User or OK).
     button_w: i32,
-    /// The notice's lines: [`NOTICE_ROWS`], or more for a text shown whole.
+    /// [`NOTICE_ROWS`], or more for a notice shown whole.
     rows: usize,
 }
 
@@ -399,7 +389,7 @@ fn plain(label: &str) -> String {
     split_mnemonic(label).0
 }
 
-/// The UI font size in px at 100% scale.
+/// At 100% scale.
 fn ui_px(theme: &Theme) -> u32 {
     theme.fonts.size_px / theme.scale.max(1) as u32
 }
@@ -424,8 +414,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     }
 }
 
-/// The notice's lines: two, or a text shown whole under the Caps Lock notice's line, so neither
-/// replaces the other.
+/// A text shown whole gets a row over it for the Caps Lock notice, so neither replaces the other.
 fn notice_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
     let s = theme.scale.max(1);
     let width = theme.text.len(MESSAGE_W) * s;
@@ -435,8 +424,6 @@ fn notice_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
         .fold(NOTICE_ROWS, usize::max)
 }
 
-/// The notice's lines, `width` device px wide at `px`: the Caps Lock notice, else the standing
-/// text. One shown whole keeps its lines under the Caps Lock notice's.
 fn notice_lines(
     m: &Logon,
     text: &TextRenderer,
@@ -457,7 +444,7 @@ fn notice_lines(
     }
 }
 
-/// [`Laid`] as `l` was laid out: its centred button's width and the notice's lines.
+/// Reads [`Laid`] back from `l`.
 fn laid(theme: &Theme, l: &LogonLayout) -> Laid {
     let button_w = [Part::SwitchUser, Part::MessageOk]
         .into_iter()
@@ -556,17 +543,14 @@ pub fn draw_shown(
     }
 }
 
-/// The High Contrast scheme `theme` wears, which the screen then draws in.
 fn contrast(theme: &Theme) -> Option<&ColorScheme> {
     security::in_contrast(theme).then_some(&theme.colors)
 }
 
-/// Words in `glass` over a dark halo, or flat in the window text under a High Contrast scheme.
 fn pen(cs: Option<&ColorScheme>, glass: Color) -> Ink {
     cs.map_or(Ink::haloed(glass), |cs| Ink::flat(cs.window_text))
 }
 
-/// In a High Contrast scheme: the highlight while lit or focused, else the button face.
 fn contrast_fill(f: Face, cs: &ColorScheme) -> Color {
     if f == Face::Rest {
         cs.button_face
@@ -575,7 +559,6 @@ fn contrast_fill(f: Face, cs: &ColorScheme) -> Color {
     }
 }
 
-/// The words or mark on [`contrast_fill`].
 fn contrast_ink(f: Face, cs: &ColorScheme) -> Color {
     if f == Face::Rest {
         cs.button_text
@@ -584,8 +567,7 @@ fn contrast_ink(f: Face, cs: &ColorScheme) -> Color {
     }
 }
 
-/// The notice row and the row a second line runs into, or the error screen's text, and the badge
-/// on `l`, each grown by the text's halo.
+/// Each rect is grown by the text's halo.
 pub fn notes(l: &LogonLayout) -> Notes {
     Notes {
         said: l.said.map(|r| r.inset(-HALO)),
@@ -593,8 +575,7 @@ pub fn notes(l: &LogonLayout) -> Notes {
     }
 }
 
-/// Where `draw` paints from the model: the centre block grown by a lit frame's glow, and the power
-/// button, its menu, Ease of Access and the badge grown by the text's halo.
+/// Where `draw` paints from the model, each rect grown by its glow or halo.
 pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     let g = geometry(m, theme, l.output, laid(theme, l));
     let chrome = [
@@ -636,7 +617,6 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
         .collect()
 }
 
-/// `part`'s picture frame alone, as [`draw`] draws it.
 pub fn draw_frame(c: &mut Canvas, m: &Logon, l: &LogonLayout, theme: &Theme, s: i32, part: Part) {
     let g = geometry(m, theme, l.output, laid(theme, l));
     if let Some(f) = frames(&g).into_iter().find(|f| f.part == part) {
@@ -644,7 +624,6 @@ pub fn draw_frame(c: &mut Canvas, m: &Logon, l: &LogonLayout, theme: &Theme, s: 
     }
 }
 
-/// A picture frame on the screen: its part, design rect, padding and corner radius.
 struct FrameAt {
     part: Part,
     rect: Rect,
@@ -684,8 +663,8 @@ impl FrameAt {
     }
 }
 
-/// A picture frame's place on the canvas, its padding (device px), corner radius and look: what
-/// a transition moves between.
+/// A picture frame's place in device px, its corner radius and look: what a transition moves
+/// between.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub rect: Rect,
@@ -712,13 +691,13 @@ impl Pose {
         }
     }
 
-    /// The device rect the frame's drawing covers, its glow included.
+    /// Device px, the glow included.
     pub fn reach(&self, s: i32) -> Rect {
         self.rect.inset(-GLOW * s)
     }
 }
 
-/// `a` at `u` = 0 and `b` at 1, exactly.
+/// Exact at both ends.
 fn lerp(a: f64, b: f64, u: f64) -> f64 {
     (1.0 - u) * a + u * b
 }
@@ -728,9 +707,8 @@ fn lerp_px(a: Px, b: Px, u: f64) -> Px {
     (lerp(a.0, b.0, u), [c(0), c(1), c(2)])
 }
 
-/// A glass box's face as numbers a transition can ease: the glow's share, the outline, the
-/// light line, the sheen's lift and the pressed shade's share. Under a High Contrast scheme
-/// `flat` holds the outline and fill colours the box is drawn in instead.
+/// A glass box's face as numbers a transition can ease; `flat` holds the outline and fill of a High
+/// Contrast scheme's box instead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Look {
     glow: f64,
@@ -775,14 +753,13 @@ impl Look {
     }
 }
 
-/// `part`'s frame as [`draw`] lays it out on `m`'s screen.
 pub fn pose(m: &Logon, l: &LogonLayout, theme: &Theme, s: i32, part: Part) -> Option<Pose> {
     let g = geometry(m, theme, l.output, laid(theme, l));
     let f = frames(&g).into_iter().find(|f| f.part == part)?;
     Some(f.pose(m, l.output, contrast(theme), s))
 }
 
-/// `part`'s picture frame at `pose`, with no picture holding a person's outline.
+/// Without a picture, the frame holds a person's outline.
 pub fn draw_posed(c: &mut Canvas, m: &Logon, part: Part, pose: &Pose, s: i32) {
     if !c.reaches(pose.reach(s)) {
         return;
@@ -816,8 +793,7 @@ pub fn draw_posed(c: &mut Canvas, m: &Logon, part: Part, pose: &Pose, s: i32) {
             PICTURE_R * k,
         )
     };
-    // An opaque picture pixel over a whole pixel replaces what lies under it, so the box is not
-    // worked out there. The whole pixels of a row of the rounded picture run unbroken.
+    // Opaque picture pixels replace what lies under them, so the box is not worked out there.
     let opaque = (pic.as_ref()).is_none_or(|p| p.pixels.iter().all(|&v| v >> 24 == 0xFF));
     let whole: Vec<Range<i32>> = (0..h)
         .map(|y| {
@@ -868,7 +844,7 @@ pub fn plan(change: Change, m: &Logon, l: &LogonLayout, s: i32) -> Plan {
     };
     let share = |ms: u32, pct: u32| ms * pct / 100;
     let o = l.output;
-    // Each tile's columns run to the middle of the gaps either side.
+    // Columns run to the middle of the gaps either side.
     let cells: Vec<(Part, i32, i32)> = (l.parts.iter())
         .filter(|(p, _)| matches!(p, Part::Tile(_) | Part::OtherUser))
         .map(|&(p, r)| (p, (r.x - o.x) * s, (r.right() - o.x) * s))
@@ -955,7 +931,6 @@ fn user_of(m: &Logon, part: Part) -> Option<&LogonUser> {
     }
 }
 
-/// Everything but the chrome and the picture frames.
 fn draw_block(
     c: &mut Canvas,
     m: &Logon,
@@ -1046,7 +1021,7 @@ fn draw_block(
             crate::paint::draw_focus_ring(c, at(r.inset(-FOCUS_PAD)), s, ink);
         }
     }
-    // Under a High Contrast scheme `interfaces::logon` draws these as the look's push buttons.
+    // `interfaces::logon` draws these under a High Contrast scheme.
     for (part, caption) in [
         (Part::SwitchUser, plain(&strings::switch_user())),
         (Part::MessageOk, plain(&strings::ok())),
@@ -1088,7 +1063,7 @@ fn draw_block(
     }
 }
 
-/// The busy row in device px: the ring's square and the row it is centred in with the busy text.
+/// Device px. `row` centres the ring together with the busy text.
 struct Busy {
     ring: Rect,
     row: Rect,
@@ -1123,7 +1098,7 @@ fn busy_row(
     })
 }
 
-/// The busy ring's device rect on the canvas `draw` fills, while the screen is busy.
+/// In device px, while the screen is busy.
 pub fn spinner_rect(
     m: &Logon,
     l: &LogonLayout,
@@ -1135,7 +1110,7 @@ pub fn spinner_rect(
     busy_row(m, &g, theme, text, l.output, s).map(|b| b.ring)
 }
 
-/// The ring alone drawn again at `m.spin` over what `draw` left in its rect.
+/// Redraws the ring alone at `m.spin` over what `draw` left in its rect.
 pub fn draw_spinner(
     c: &mut Canvas,
     m: &Logon,
@@ -1150,7 +1125,6 @@ pub fn draw_spinner(
     }
 }
 
-/// The ring's step `busy_for` after the screen first showed busy.
 pub fn spin_step(busy_for: std::time::Duration) -> u32 {
     ((busy_for.as_millis() / u128::from(SPIN_STEP_MS)) % u128::from(SPIN_STEPS)) as u32
 }
@@ -1164,7 +1138,7 @@ fn lit_cell(c: &mut Canvas, r: Rect, face: Face, s: i32) {
     c.blit_over(r.x, r.y, &panel::light_box(b, r.width / s, r.height / s, s));
 }
 
-/// (`u`, `v`) in the unit square.
+/// A person's outline at (`u`, `v`) of the unit square.
 fn person(u: f64, v: f64) -> Px {
     let head = (u - 0.5).hypot(v - 0.40) < 0.17;
     let shoulders = ((u - 0.5) / 0.32).hypot((v - 0.95) / 0.30) < 1.0;
@@ -1176,12 +1150,12 @@ fn person(u: f64, v: f64) -> Px {
     }
 }
 
-/// `strength` of the glow, 1 for a lit frame's.
+/// `strength` is 1 for a lit frame.
 fn glow(c: &mut Canvas, r: Rect, radius: f64, strength: f64, s: i32) {
     let reach = GLOW * s;
     let k = f64::from(s);
     let (w, h) = (f64::from(r.width), f64::from(r.height));
-    // Pixels whose middle lies on the box's straight cross are inside it, where no glow shows.
+    // Pixels on the box's straight cross lie inside it, where no glow shows.
     let rk = radius * k;
     let cross = |v: f64, len: f64| v >= rk && v <= len - rk;
     for y in -reach..r.height + reach {
@@ -1202,7 +1176,6 @@ fn glow(c: &mut Canvas, r: Rect, radius: f64, strength: f64, s: i32) {
     }
 }
 
-/// The glass colour from `[glass]`'s defaults under an outline, a light line and a sheen.
 fn glass_box(c: &mut Canvas, r: Rect, radius: f64, face: Face, s: i32) {
     glass_box_look(c, r, radius, &Look::of(face, None), s);
 }
@@ -1211,8 +1184,8 @@ fn glass_box_look(c: &mut Canvas, r: Rect, radius: f64, look: &Look, s: i32) {
     glass_box_under(c, r, radius, look, s, |_| 0..0);
 }
 
-/// [`glass_box_look`] leaving out the columns `hidden(y)` of the box's row `y` (device px from its
-/// left), which opaque pixels cover afterwards.
+/// Leaves out the columns `hidden(y)` (device px from the box's left) that opaque pixels cover
+/// later.
 fn glass_box_under(
     c: &mut Canvas,
     r: Rect,
@@ -1255,7 +1228,6 @@ fn glass_box_under(
     shape::ringed_each(w, h, radius, 2, s, hidden, paint, put);
 }
 
-/// The round arrow, or under a High Contrast scheme a flat disc outlined in the button text.
 fn arrow(c: &mut Canvas, r: Rect, face: Face, cs: Option<&ColorScheme>, s: i32) {
     if !c.reaches(Rect::new(r.x, r.y, ARROW * s, ARROW * s)) {
         return;
@@ -1301,7 +1273,7 @@ fn arrow(c: &mut Canvas, r: Rect, face: Face, cs: Option<&ColorScheme>, s: i32) 
     c.blit_over(r.x, r.y, &img);
 }
 
-/// One bar for both parts, each half lit on its own.
+/// One bar, each half lit on its own.
 fn power_button(c: &mut Canvas, r: Rect, power: Face, menu: Face, s: i32) {
     let (w, h) = (POWER_W + MENU_W, POWER_H);
     if !c.reaches(Rect::new(r.x, r.y, w * s, h * s)) {
@@ -1332,8 +1304,6 @@ fn power_button(c: &mut Canvas, r: Rect, power: Face, menu: Face, s: i32) {
     power_marks(c, r, (WHITE, WHITE), s);
 }
 
-/// [`power_button`] in a High Contrast scheme: the face outlined and halved in the button text
-/// colour, a lit or focused half filled with the highlight, its mark in the highlight's text.
 fn contrast_power_button(
     c: &mut Canvas,
     r: Rect,
@@ -1360,7 +1330,6 @@ fn contrast_power_button(
     power_marks(c, r, (mark(power), mark(menu)), s);
 }
 
-/// The power symbol on the power button's left half and the up arrow on its right, in `inks`.
 fn power_marks(c: &mut Canvas, r: Rect, (power, menu): (Px, Px), s: i32) {
     let k = f64::from(s);
     let (cx, cy) = (f64::from(POWER_W) / 2.0 * k, f64::from(POWER_H) / 2.0 * k);
@@ -1376,8 +1345,7 @@ fn power_marks(c: &mut Canvas, r: Rect, (power, menu): (Px, Px), s: i32) {
     c.blit_over(ax, ay, &up);
 }
 
-/// The power symbol's ring round (`cx`, `cy`): `radius` across its middle, `width` wide, open
-/// over its top.
+/// `radius` runs to the middle of the stroke; the ring is open at its top.
 fn power_ring(x: f64, y: f64, cx: f64, cy: f64, radius: f64, width: f64) -> f64 {
     let (outer, inner) = (radius + width / 2.0, radius - width / 2.0);
     let ring = ellipse(x, y, cx, cy, outer, outer) - ellipse(x, y, cx, cy, inner, inner);
@@ -1407,8 +1375,7 @@ fn error_icon(c: &mut Canvas, x: i32, y: i32, s: i32) {
     c.blit_over(x, y, &img);
 }
 
-/// At device (`x`, `y`), turned `step` of [`SPIN_STEPS`]; the ring's light fades back from its
-/// head, in the window text under a High Contrast scheme.
+/// At device (`x`, `y`), turned `step` of [`SPIN_STEPS`].
 fn spinner(c: &mut Canvas, x: i32, y: i32, s: i32, step: u32, cs: Option<&ColorScheme>) {
     let k = f64::from(s);
     let half = f64::from(SPINNER) * k / 2.0;
@@ -1428,9 +1395,8 @@ fn spinner(c: &mut Canvas, x: i32, y: i32, s: i32, step: u32, cs: Option<&ColorS
     c.blit_over(x, y, &img);
 }
 
-/// `part`'s edit in Glass's edit border at device `r`, the text drawn as every line edit's. The
-/// field is white in both modes, so its text takes the light scheme's ink; a High Contrast scheme
-/// draws it in its window colours.
+/// The field is white in both modes, so its text takes the light scheme's ink; a High Contrast
+/// scheme draws it in its window colours.
 #[expect(clippy::too_many_arguments)]
 fn field(
     c: &mut Canvas,
@@ -1479,7 +1445,7 @@ fn field(
     paint::draw_edit(c, text, &edit, inner, px, p, caret, first);
 }
 
-/// Words' colour, and whether a dark halo lies under them to keep them readable on the wallpaper.
+/// `halo`: a dark one keeps the words readable on the wallpaper.
 #[derive(Clone, Copy)]
 struct Ink {
     color: Color,
@@ -1514,8 +1480,7 @@ fn label(c: &mut Canvas, text: &TextRenderer, r: Rect, words: &str, px: u32, ink
     );
 }
 
-/// `label` centred on `r` in `ink`, cut short to fit on its words, its access key underlined
-/// while `keys`.
+/// Cut on its words to fit; the access key is underlined while `keys`.
 #[expect(clippy::too_many_arguments)]
 fn keyed_label(
     c: &mut Canvas,
@@ -1568,8 +1533,7 @@ fn left_label(
     );
 }
 
-/// `words` from x `pen` on `r`'s baseline in `ink`. With `marked` they carry an access key's
-/// marker, drawn as its underline.
+/// `pen` is the first word's x. With `marked`, `words` carry an access key's marker.
 #[expect(clippy::too_many_arguments)]
 fn inked(
     c: &mut Canvas,
@@ -1607,8 +1571,6 @@ fn inked(
     halo_and_ink(c, area, &cov, ink, text.contrast(), s);
 }
 
-/// `ink`'s dark halo, where it has one, keeps white text readable on a light wallpaper. Text inks
-/// at `level`.
 fn halo_and_ink(c: &mut Canvas, area: Rect, cov: &[u8], ink: Ink, level: Contrast, s: i32) {
     let (w, h) = (area.width as usize, area.height as usize);
     let all = c.bounds();
@@ -1647,7 +1609,7 @@ fn blur(src: &[u8], w: usize, h: usize, reach: usize) -> Vec<u8> {
     down
 }
 
-/// The mark and its word, white over a dark halo, or flat in `flat` under a High Contrast scheme.
+/// Flat in `flat` under a High Contrast scheme.
 fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, flat: Option<Color>, s: i32) {
     let (mark, m) = (MARK * s, HALO * s);
     let w = text.measure(WORD, false, px);
@@ -1673,7 +1635,7 @@ fn wordmark(c: &mut Canvas, text: &TextRenderer, r: Rect, px: u32, flat: Option<
     }
 }
 
-/// The pixels `px`, `w` device px a row, laid over `c` from device (`x`, `y`).
+/// `px` is `w` device px a row.
 fn lay(c: &mut Canvas, x: i32, y: i32, w: i32, px: &[Px]) {
     for (i, &p) in px.iter().enumerate() {
         let i = i as i32;

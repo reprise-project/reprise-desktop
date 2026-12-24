@@ -3,7 +3,7 @@ use super::*;
 use crate::raster::Rect;
 
 impl TaskbarLayout {
-    /// Rows an auto-hidden bar leaves on its output: its inner edge, `REVEAL_LINE` thick.
+    /// What an auto-hidden bar leaves on its output.
     pub fn reveal_line(&self) -> Rect {
         let t = self.thickness();
         let h = REVEAL_LINE.min(t).max(0);
@@ -15,9 +15,8 @@ impl TaskbarLayout {
         }
     }
 
-    /// Where bar-local (x, y) lies along the task buttons, whatever its distance across the bar;
-    /// None before the first or past the last.
-    /// On a bar of rows, only the buttons in the row across from (x, y) count.
+    /// Whatever the distance across the bar, though on a bar of rows only the buttons in the row
+    /// across from (x, y) count; None before the first or past the last.
     pub fn along_tasks(&self, x: i32, y: i32) -> Option<AlongTasks> {
         let p = self.to_along(Rect::new(x, y, 1, 1));
         let rows = self.task_rows();
@@ -33,9 +32,8 @@ impl TaskbarLayout {
         (first..last).contains(&at).then_some(AlongTasks::Gap)
     }
 
-    /// The cell under (x, y); a point between the screen edge and a cell, with nothing between them, takes that cell.
-    /// On a bar of rows only the outermost row reaches the screen edge: an empty spot in a row
-    /// above it is empty.
+    /// A point between the screen edge and a cell, with nothing between them, takes that cell; on a
+    /// bar of rows only the outermost row reaches the edge.
     pub fn hit(&self, x: i32, y: i32) -> TaskbarHit {
         let hit = self.hit_drawn(x, y);
         let last_row = self.row.0 + (self.rows - 1) * self.row_pitch;
@@ -64,8 +62,8 @@ impl TaskbarLayout {
                 hit => return hit,
             }
         }
-        // Start stands in the first row, so the outermost row's empty spots under it, down to the
-        // screen's corner, still open it.
+        // Start stands in the first row, so the empty spots under it, down to the screen's corner,
+        // still open it.
         let along = self.to_along(Rect::new(x, y, 1, 1)).x;
         let start = self.to_along(self.start);
         if self.rows > 1 && along >= start.x && along < start.right() {
@@ -91,8 +89,7 @@ impl TaskbarLayout {
         if self.chevron.is_some_and(|r| r.contains(x, y)) {
             return TaskbarHit::Chevron;
         }
-        // A grip takes 2 px more each way along the bar, and the bar's
-        // thickness but 2 px each side across it.
+        // A grip takes 2 px more each way along the bar, and all but 2 px each side across it.
         let p = self.to_along(Rect::new(x, y, 1, 1));
         let t = self.thickness();
         for (i, g) in self.grips.iter().enumerate() {
@@ -139,7 +136,7 @@ impl TaskbarLayout {
         TaskbarHit::Nothing
     }
 
-    /// Disc rows past the bar's screen-side edge (`disc_hang`); None for a disc inside the bar.
+    /// None for a disc inside the bar.
     pub fn disc_past_bar(&self) -> Option<Rect> {
         let d = self.start_disc?;
         let y = match self.edge {
@@ -168,7 +165,7 @@ impl TaskbarLayout {
     }
 }
 
-/// Gap among `rects` that x falls in: 0 before the first, `rects.len()` after the last.
+/// 0 before the first, `rects.len()` after the last.
 pub fn slot_at(rects: &[Rect], x: i32) -> usize {
     rects.iter().filter(|r| x >= r.x + r.width / 2).count()
 }

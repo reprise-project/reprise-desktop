@@ -1,7 +1,5 @@
-//! The group box through [`Part::GroupBox`]: the part's frame drawn into the
-//! box's rect, the label on its top line where the style's [`GroupLabel`]
-//! puts it, the line broken behind it (Blue: from 3 px before the label to
-//! 1 px past it). Frame pixels are pinned in `blue::controls::groupbox`.
+//! The group box through [`Part::GroupBox`], its top line broken behind the label where the style's
+//! [`GroupLabel`] puts it.
 
 use crate::classic::widgets::draw_label;
 use crate::look::Paint;
@@ -27,7 +25,7 @@ pub fn draw_group_box(
     }
     let s = p.s;
     st.draw(c, g, Part::GroupBox, State::Normal, p.s);
-    // The break shows what sits behind the box: the dialog face, or the page's own pixels.
+    // The break shows what sits behind the box: the dialog face or the page's own pixels.
     let GroupLabel {
         nudge: (dx, dy),
         before,
@@ -102,8 +100,6 @@ mod tests {
         assert!(a == b, "a Classic look paints the Classic painter");
     }
 
-    /// The corner's outer tip is all but open, the diagonal pixel one step in
-    /// carries the line, two in it is closed; edges run straight, nothing paints behind.
     #[test]
     fn a_blue_group_box_turns_its_own_rounded_corner() {
         let theme = theme_for(Interface::Blue);
@@ -142,7 +138,6 @@ mod tests {
         v.scheme().group_box.normal.rim.argb()
     }
 
-    /// A disabled frame repeats Normal pixel for pixel.
     #[test]
     fn a_blue_group_box_disabled_frame_repeats_normal() {
         let theme = theme_for(Interface::Blue);
@@ -158,7 +153,6 @@ mod tests {
         );
     }
 
-    /// The top line breaks behind the label, which reads in the group box's own blue.
     #[test]
     fn a_blue_group_box_breaks_its_top_line_behind_a_blue_label() {
         let theme = theme_for(Interface::Blue);
@@ -191,7 +185,7 @@ mod tests {
             border,
             "the top line resumes past the label"
         );
-        // One pixel before the label text, still inside the break, no ink has painted.
+        // One pixel before the label text, still inside the break.
         assert_eq!(
             c.get(label_r.x - 1, g.y),
             face,
@@ -205,9 +199,7 @@ mod tests {
         );
     }
 
-    /// The break runs from 3 px before the label to 1 px past its drawn width
-    /// (2 px past the last glyph's ink); an access key's "&" doesn't widen it.
-    /// Checked on Find's 104x40 "Direction" box and a 357x72 "&Screen saver" box.
+    /// An access key's "&" doesn't widen the break.
     #[test]
     fn a_blue_group_box_breaks_its_line_3_px_before_and_2_px_past_the_label() {
         let theme = theme_for(Interface::Blue);
@@ -253,8 +245,7 @@ mod tests {
         }
     }
 
-    /// On a page the break shows the page's pixels, not the face: a 357x72
-    /// "&Screen saver" box on its 386x495 page, where row 241 is still in the page's fade.
+    /// Row 241 is still in the page's fade.
     #[test]
     fn a_blue_group_box_on_a_page_breaks_its_line_to_the_page() {
         let theme = theme_for(Interface::Blue);
@@ -299,8 +290,7 @@ mod tests {
         );
     }
 
-    /// A scale-2 canvas and paint scale 2 on a scale-1 canvas draw the same
-    /// pixels: the scale-2 frame, straight lines two whole pixels, smooth corners.
+    /// Drawn on a scale-2 canvas, and at paint scale 2 on a scale-1 canvas.
     #[test]
     fn a_blue_group_box_at_scale_2_is_painted_for_scale_2() {
         let mut theme = theme_for(Interface::Blue);
@@ -357,7 +347,6 @@ mod tests {
         c
     }
 
-    /// Every scheme draws the frame in its own line colour; disabled repeats enabled.
     #[test]
     fn each_scheme_draws_the_frame_in_its_own_line_colour() {
         let navy = variant_frame(Variant::Blue, State::Normal);

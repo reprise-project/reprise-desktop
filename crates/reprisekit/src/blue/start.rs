@@ -1,19 +1,15 @@
-//! Reprise Blue's Start pill, drawn from its scheme's faces at the
-//! output's scale: a bar flat on the left, its right end rounded over an
-//! elliptical curve, a 1 px rim round the top, the end and the bottom, and
-//! a face shaded down by the face's `down` gradient and across by its
-//! `across` gradient.
+//! Reprise Blue's Start pill: flat on the left, its right end rounded, shaded down and across by
+//! its scheme's faces.
 
 use crate::blue::scheme::{Face, Metrics, Scheme, stops};
 use crate::raster::{Canvas, Insets};
 use crate::shape::{self, CLEAR, Px, Stops};
 use crate::style::{Layout, PartImage, State};
 
-/// The pill's rounded right end on a 20 px right cap: how far each corner's curve reaches in from the right and down from the top (design px). It runs the whole height, so the end reads as a half round.
+/// How far in and down each right corner's curve reaches on a 20 px cap, design px.
 const END_NARROW: (f64, f64) = (5.5, 15.0);
 
-/// The rounded right end on a 22 px right cap: a little wider, with a
-/// short straight run in the middle.
+/// On a 22 px right cap: a short straight run is left in the middle.
 const END_WIDE: (f64, f64) = (6.0, 12.0);
 
 fn end(m: &Metrics) -> (f64, f64) {
@@ -26,17 +22,13 @@ fn end(m: &Metrics) -> (f64, f64) {
 
 const STATES: [State; 3] = [State::Normal, State::Hot, State::Pressed];
 
-/// The taskbar's Start pill in `s` at `d` device px per design px: one
-/// [`Metrics::start_width`] x `taskbar_height` frame per state (normal,
-/// hot, pressed). Its caps keep their shape and the middle, where the
-/// face varies only down the pill, stretches to fit a wider or narrower
-/// "start".
+/// One [`Metrics::start_width`] x `taskbar_height` frame per state, at `d` device px per design px.
 pub fn start_button(s: &Scheme, d: i32) -> PartImage {
     start_button_sized(s, d, s.metrics.start_width(), s.metrics.taskbar_height)
 }
 
-/// [`start_button`] drawn `w` x `h` design px, for a bar and label grown with the text: the
-/// middle takes the extra width, and the rounded end and the shading grow with the height.
+/// `w` x `h` design px, for a bar grown with the text: the middle takes the extra width; the
+/// rounded end and the shading grow with the height.
 pub fn start_button_sized(s: &Scheme, d: i32, w: i32, h: i32) -> PartImage {
     let m = s.metrics;
     let (rx, ry) = end(&m);
@@ -56,17 +48,15 @@ pub fn start_button_sized(s: &Scheme, d: i32, w: i32, h: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// One state's frame `w` x `h` design px: the rim where the outline and the face inset 1 px
-/// from the top, the end and the bottom part, the face inside. `(rx, ry)` is the end's curve.
-/// The caps shade across as they do at `m`'s own width, the extra width going to the middle.
+/// `(rx, ry)` is the end's curve. The caps shade across as they do at `m`'s own width; the middle
+/// takes the extra width.
 fn frame(f: &Face, m: &Metrics, (w, h): (i32, i32), (rx, ry): (f64, f64), d: i32) -> Canvas {
     let w0 = f64::from(m.start_width());
     let extra = f64::from(w) - w0;
     let k = f64::from(d);
     let (down, across) = (stops(f.down), stops(f.across));
     let (down, across) = (Stops(&down), Stops(&across));
-    // The face's colour across the stretchable middle: `across` shades the
-    // face relative to it, so the middle stays `down` alone.
+    // `across` shades the face relative to the middle, so the middle stays `down` alone.
     let mid = f64::from(m.start_left + m.start_middle / 2) + 0.5;
     let level = across.at(mid / w0);
     let (left, right) = (
@@ -90,8 +80,7 @@ fn frame(f: &Face, m: &Metrics, (w, h): (i32, i32), (rx, ry): (f64, f64), d: i32
         );
         let cx = shape::centre(x as i32, d) + 0.5;
         let cy = shape::centre(y as i32, d) + 0.5;
-        // The caps take `across` up to the column inside the rim (the rim
-        // draws the end itself); the middle takes none of it.
+        // The rim draws the end itself, so `across` stops at the column inside it.
         let side = if (left..=right).contains(&cx) {
             level
         } else {
@@ -110,10 +99,9 @@ fn shade(base: Px, across: Px, level: Px) -> Px {
     )
 }
 
-/// Coverage of the device pixel at (`x`, `y`) by a `w` x `h` bar at the
-/// origin, flat on the left, its two right corners rounded over ellipses
-/// `rx` across and `ry` down (all device px). A pixel with all four
-/// corners inside is whole (the bar is convex); any other is sampled 8x8.
+/// Coverage of the device pixel at (`x`, `y`) by a `w` x `h` bar flat on the left, its right
+/// corners ellipses of `rx` by `ry`. The bar is convex, so a pixel with four corners inside is
+/// whole.
 fn pill(x: f64, y: f64, w: f64, h: f64, rx: f64, ry: f64) -> f64 {
     if x >= w || y >= h || x + 1.0 <= 0.0 || y + 1.0 <= 0.0 {
         return 0.0;

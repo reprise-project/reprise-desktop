@@ -1,8 +1,5 @@
 //! Path completion for a single-line edit: the matches' common prefix inline, its tail selected,
 //! and a drop list of the matches. The host routes the edit's keys here and lists each [`Want`].
-//! Under [`Scope::Shell`] a line with no path lists the program names the host set
-//! ([`PathComplete::set_names`]) it starts, without case, in the list only: Enter runs the line as
-//! typed.
 
 use crate::access::{Tree, accesskit};
 use crate::completion::Inline;
@@ -20,27 +17,25 @@ pub use droplist::Layout;
 /// The most matches the list holds.
 pub const MAX_ROWS: usize = 10;
 
-/// One name in a listed folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
     pub dir: bool,
 }
 
-/// Which text completes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// The whole text is a path, relative ones from the host's folder (a file name box).
     Relative,
     /// Only a path from `/` or `~`: the whole text, else its last word (a path box).
     Rooted,
-    /// Rooted, for a line a shell runs: the path is the last word, a backslash-escaped space
-    /// stays in it, and names complete backslash-escaped (Run).
+    /// Rooted, for a line a shell runs (Run): the last word, backslash-escaped. A line with no path
+    /// lists the matching program names, and Enter runs the line as typed.
     Shell,
 }
 
-/// A folder the host lists for the model: `dir` is the folder part as typed (`~/`, `/usr/`,
-/// `sub/`, or empty for the host's folder), unescaped under [`Scope::Shell`].
+/// A folder for the host to list: `dir` as typed (`~/`, `sub/`, empty for the host's folder),
+/// unescaped under [`Scope::Shell`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Want {
     pub dir: String,
@@ -57,7 +52,6 @@ pub enum Key {
     Escape,
 }
 
-/// The completion's key for a form key, if it has one.
 fn nav_key(key: &form::Key) -> Option<Key> {
     Some(match key {
         form::Key::Up => Key::Up,
@@ -73,29 +67,23 @@ fn nav_key(key: &form::Key) -> Option<Key> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathComplete {
     scope: Scope,
-    /// The listed folder part and its entries, folders first, each run by name.
+    /// The folder part as typed, and its entries.
     listing: Option<(String, Vec<Entry>)>,
-    /// A folder part to list that the host has not taken yet.
     want: Option<String>,
-    /// The folder part the host is listing; no other is asked for until it lands, so a mount
-    /// that stopped answering holds one read, not one per key.
+    /// The folder part the host is listing. One at a time, so a dead mount holds one read.
     waiting: Option<String>,
-    /// Bumped by [`PathComplete::forget`]: a listing asked for before it is dropped.
+    /// Bumped by [`PathComplete::forget`]; a listing of an older era is dropped.
     era: u32,
-    /// The shown matches' labels, folders with their `/`.
     pub list: DropList,
     inline: Inline,
-    /// The edit's text as the model last left it: any other text was set from outside, and a
-    /// tail or list over it is stale.
+    /// The edit's text as the model left it; any other text was set from outside.
     seen: String,
-    /// The last key typed or pasted, so a listing that lands may still complete inline.
+    /// Whether a listing that lands may complete inline.
     typed: bool,
-    /// The list was closed: a listing that lands is kept but opens nothing until the next key,
-    /// paste or take refreshes it.
+    /// Closed: a listing that lands opens nothing until the next edit.
     shut: bool,
-    /// Program names a [`Scope::Shell`] line with no path completes to.
     names: Vec<String>,
-    /// The rows are [`PathComplete::names`]: taking one replaces the whole line.
+    /// The rows are `names`: taking one replaces the whole line.
     naming: bool,
 }
 
@@ -117,7 +105,7 @@ impl PathComplete {
         }
     }
 
-    /// The program names a [`Scope::Shell`] line with no path lists, in the order they show.
+    /// What a [`Scope::Shell`] line with no path completes to, in the order shown.
     pub fn set_names(&mut self, names: Vec<String>) {
         self.names = names;
     }
@@ -130,12 +118,10 @@ impl PathComplete {
         self.list.rows()
     }
 
-    /// The highlighted row.
     pub fn hot(&self) -> Option<usize> {
         self.list.hot()
     }
 
-    /// Whether `edit` shows a completed tail.
     pub fn shows_tail(&self) -> bool {
         self.inline.tail().is_some()
     }
@@ -160,21 +146,20 @@ impl PathComplete {
         self.close();
     }
 
-    /// The edit's text was set from outside: the list closes and nothing is completed.
+    /// The edit's text was set from outside.
     pub fn reset(&mut self) {
         self.inline.reset();
         self.typed = false;
         self.close();
     }
 
-    /// The folder the host should list now, if any.
     pub fn take_want(&mut self) -> Option<Want> {
         let dir = self.want.take()?;
         self.waiting = Some(dir.clone());
         Some(Want { dir, era: self.era })
     }
 
-    /// An editing key into `edit`; returns whether the text, the selection or the list changed.
+    /// Whether the text, the selection or the list changed.
     pub fn edit(&mut self, edit: &mut TextEdit, ek: EditKey) -> bool {
         self.sync(edit);
         let before = (
@@ -193,7 +178,6 @@ impl PathComplete {
             )
     }
 
-    /// A paste into `edit`, completed as typing is.
     pub fn paste(&mut self, edit: &mut TextEdit, text: &str) {
         self.sync(edit);
         self.inline.paste(edit, text);
@@ -201,8 +185,7 @@ impl PathComplete {
         self.refresh(edit);
     }
 
-    /// The host's listing of `want`. Names come in any order; `.` and `..` are left out. A list
-    /// closed since the last edit stays closed. Returns whether the field or the list changed.
+    /// `entries` in any order. Whether the field or the list changed.
     pub fn set_listing(
         &mut self,
         edit: &mut TextEdit,
@@ -227,9 +210,7 @@ impl PathComplete {
         before != (edit.text().to_string(), self.rows().to_vec())
     }
 
-    /// A key while the field has the focus; true when the completion took it. Tab takes the row Up
-    /// or Down lit or the shown tail; Enter with no such row, Tab with nothing to take, Shift+Tab
-    /// and Escape with nothing shown close the list and go on.
+    /// True when the completion took the key; otherwise the host acts on it.
     pub fn nav(&mut self, edit: &mut TextEdit, key: Key) -> bool {
         self.sync(edit);
         let open = self.is_open();
@@ -260,14 +241,11 @@ impl PathComplete {
         true
     }
 
-    /// Form key `key` while `edit` has the focus ([`PathComplete::nav`]): true when the
-    /// completion took it.
     pub fn nav_key(&mut self, edit: &mut TextEdit, key: &form::Key) -> bool {
         nav_key(key).is_some_and(|k| self.nav(edit, k))
     }
 
-    /// A press on the list: row `Some(i)` replaces the name being typed, the frame and the
-    /// scrollbar (`None`) close it.
+    /// A press on the list: `None` is its frame or scrollbar, which closes it.
     pub fn take_or_close(&mut self, edit: &mut TextEdit, row: Option<usize>) {
         match row {
             Some(i) => self.take(edit, i),
@@ -275,8 +253,7 @@ impl PathComplete {
         }
     }
 
-    /// The pointer over row `Some(i)` lights it; off the rows (`None`) a highlight the pointer
-    /// put there goes out, one Up or Down put there stays. Returns whether the highlight moved.
+    /// `None` is off the rows. Whether the highlight moved.
     pub fn hover(&mut self, row: Option<usize>) -> bool {
         self.list.hover(row)
     }
@@ -301,14 +278,12 @@ impl PathComplete {
         self.refresh(edit);
     }
 
-    /// The first row in view when `rows` show: where the wheel left it, moved as little as
-    /// keeping a highlight Up or Down moved in view needs.
+    /// The first row in view when `rows` show.
     pub fn top(&self, rows: usize) -> usize {
         self.list.top(rows)
     }
 
-    /// The wheel turned `lines` rows (down is positive) while `rows` show: true when the list
-    /// scrolls (it has more matches than rows), so the host keeps the wheel from what lies under it.
+    /// `lines` down is positive. True when the list scrolls, so the host keeps the wheel.
     pub fn wheel(&mut self, rows: usize, lines: i32) -> bool {
         self.list.wheel(rows, lines)
     }
@@ -320,7 +295,6 @@ impl PathComplete {
         self.inline.settle(edit);
     }
 
-    /// Lists the matches of the name before the caret and completes it inline after a typed key.
     fn refresh(&mut self, edit: &mut TextEdit) {
         let typed = std::mem::take(&mut self.typed);
         let at = self.list.list_at;
@@ -333,7 +307,6 @@ impl PathComplete {
         edit.text().clone_into(&mut self.seen);
     }
 
-    /// A listed name as the field holds it.
     fn written(&self, name: &str) -> String {
         match self.scope {
             Scope::Shell => shell_escape(name),
@@ -408,8 +381,7 @@ impl PathComplete {
             .set_rows(labels.into_iter().take(MAX_ROWS).collect());
     }
 
-    /// Lists the names that start with `query`, both [`crate::completion::folded`], unless
-    /// `query` is all of them.
+    /// No list when the names match only `query` itself.
     fn fill_names(&mut self, query: &str) {
         let folded = crate::completion::folded;
         let query = folded(query);
@@ -428,8 +400,8 @@ impl PathComplete {
     }
 }
 
-/// Where the path being completed starts in `text` and where its last name starts, or None when
-/// nothing completes: no path in `scope`, quoted names, a pattern, or a bare `~`.
+/// Where the path starts in `text` and where its last name starts; `None` when nothing completes
+/// (no path in `scope`, quotes, a pattern, a bare `~`).
 pub fn split(text: &str, scope: Scope) -> Option<(usize, usize)> {
     let rooted = |s: &str| s.starts_with('/') || s.starts_with('~');
     let start = match scope {
@@ -458,7 +430,7 @@ pub fn split(text: &str, scope: Scope) -> Option<(usize, usize)> {
     Some((start, start + stem))
 }
 
-/// Where the last word of `text` starts: after its last whitespace not escaped by a backslash.
+/// Whitespace after a backslash ends no word.
 fn last_word(text: &str) -> usize {
     let mut at = 0;
     let mut chars = text.char_indices();
@@ -474,7 +446,6 @@ fn last_word(text: &str) -> usize {
     at
 }
 
-/// `name` as one shell word: every char a shell would read as syntax backslash-escaped.
 pub fn shell_escape(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
@@ -492,8 +463,7 @@ pub fn shell_escape(name: &str) -> String {
     out
 }
 
-/// The text a shell reads `word` as when it is one plain word: backslash escapes undone. None
-/// when the shell would split, quote, expand or redirect it, or for a trailing backslash.
+/// The reverse of [`shell_escape`]; `None` when `word` is not one plain word to a shell.
 pub fn shell_word(word: &str) -> Option<String> {
     let mut out = String::with_capacity(word.len());
     let mut chars = word.chars();
@@ -525,12 +495,10 @@ fn common_prefix(labels: &[String]) -> &str {
     &first[..end]
 }
 
-/// The list under `field` ([`droplist::layout`]).
 pub fn layout(pc: &PathComplete, field: Rect, room: Option<Rect>, cm: &ControlMetrics) -> Layout {
     droplist::layout(&pc.list, field, room, cm)
 }
 
-/// The list's place under `field` while it shows ([`droplist::open_layout`]).
 pub fn open_layout(
     pc: &PathComplete,
     field: Rect,
@@ -540,17 +508,14 @@ pub fn open_layout(
     droplist::open_layout(&pc.list, field, room, cm)
 }
 
-/// The open list at (`x`, `y`) ([`droplist::list_hit`]).
 pub fn list_hit(pc: &PathComplete, lay: &Layout, x: i32, y: i32) -> Option<Option<usize>> {
     droplist::list_hit(&pc.list, lay, x, y)
 }
 
-/// The row at (`x`, `y`) ([`droplist::hit`]).
 pub fn hit(pc: &PathComplete, lay: &Layout, x: i32, y: i32) -> Option<usize> {
     droplist::hit(&pc.list, lay, x, y)
 }
 
-/// The list in the look's drop list frame ([`droplist::draw`]).
 pub fn draw(
     pc: &PathComplete,
     c: &mut Canvas,
@@ -562,7 +527,6 @@ pub fn draw(
     droplist::draw(&pc.list, c, text, p, lay, px);
 }
 
-/// The list as its owner draws it ([`droplist::draw_owned`]).
 pub fn draw_owned(
     pc: &PathComplete,
     c: &mut Canvas,
@@ -574,7 +538,6 @@ pub fn draw_owned(
     droplist::draw_owned(&pc.list, c, text, p, lay, px);
 }
 
-/// A list box of the matches under `parent` while open ([`droplist::access`]).
 pub fn access(pc: &PathComplete, lay: &Layout, tree: &mut Tree, parent: NodeId) {
     droplist::access(&pc.list, lay, tree, parent);
 }
@@ -593,7 +556,6 @@ impl Drops for PathComplete {
     }
 }
 
-/// The list for a host that shows it on a popup ([`droplist::Popped`]).
 pub type Popped<'a> = droplist::Popped<'a, PathComplete>;
 
 #[cfg(test)]

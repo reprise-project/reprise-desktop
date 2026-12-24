@@ -11,23 +11,22 @@ use crate::theme::Theme;
 
 use super::logon_layout;
 
-/// The host keeps one while a change plays and asks [`Transition::frame`] for each frame.
+/// Kept by the host while a change plays; it asks [`Transition::frame`] for each frame.
 pub struct Transition {
     pub change: Change,
     plan: Plan,
     s: i32,
-    /// The device rect of the screen's canvas that `under`, `was` and `now` hold; outside it the
-    /// screens before and after and the chrome are alike.
+    /// The device rect `under`, `was` and `now` hold; outside it the screens and the chrome are
+    /// alike.
     area: Rect,
-    /// What each frame starts from: the chrome of the screen after, or for a crossfade the screen
-    /// before.
+    /// What each frame starts from: the new screen's chrome, or the old screen for a crossfade.
     under: Canvas,
-    /// The screen before, faded out over `under`; None for a crossfade or when nothing fades out.
+    /// The old screen, faded out over `under`; None for a crossfade or when nothing fades out.
     was: Option<Canvas>,
     now: Canvas,
     rect: Rect,
-    /// How far below its place a slice starts, device px; the rect keeps this much under the
-    /// screen after.
+    /// How far below its place a slice starts, device px; `rect` reaches this far below the new
+    /// screen.
     rise: i32,
     flight: Option<Flight>,
 }
@@ -46,7 +45,6 @@ impl Flight {
     }
 }
 
-/// What a transition draws with: the screen after, its layout, and how it is drawn.
 pub struct Drawn<'a> {
     pub m: &'a Logon,
     pub l: &'a LogonLayout,
@@ -104,12 +102,11 @@ impl Drawn<'_> {
         }
     }
 
-    /// The screen after, as [`Drawn::draw_within`] takes it.
     fn after(&self) -> (&Logon, &LogonLayout) {
         (self.m, self.l)
     }
 
-    /// Design rects within the output as device rects on the screen's canvas, empty ones left out.
+    /// `rects`, design px within the output, in device px on the canvas; empty ones are left out.
     fn device(&self, rects: &[Rect]) -> Vec<Rect> {
         let o = self.l.output;
         (rects.iter())
@@ -119,7 +116,6 @@ impl Drawn<'_> {
             .collect()
     }
 
-    /// The screen a change began from, its ring at the current step, and its layout.
     fn before(&self, motion: &Motion) -> (Logon, LogonLayout) {
         let mut was = motion.was.model().clone();
         was.spin = self.m.spin;
@@ -128,7 +124,7 @@ impl Drawn<'_> {
     }
 }
 
-/// How `change` plays in `d.m`'s interface; None when it shows at once.
+/// None when the change shows at once in this interface.
 fn plan(change: Change, d: &Drawn) -> Option<Plan> {
     let plan = match d.m.interface {
         Interface::Classic => None,
@@ -138,8 +134,7 @@ fn plan(change: Change, d: &Drawn) -> Option<Plan> {
     (plan.ms() > 0).then_some(plan)
 }
 
-/// Whether `plan` fades the screen before into the screen after over one window, nothing flying:
-/// each frame then mixes the two screens alone, the chrome under both left out.
+/// Whether `plan` only fades one screen into the other; its frames then need no chrome.
 fn crossfade(plan: &Plan) -> bool {
     match (plan.out, plan.into.as_slice()) {
         (Some(out), [one]) => {
@@ -149,7 +144,6 @@ fn crossfade(plan: &Plan) -> bool {
     }
 }
 
-/// The frame `plan` carries, flying from where it is on `was_m`'s screen to its place on `d`'s.
 fn flight(plan: &Plan, d: &Drawn, (was_m, was_l): (&Logon, &LogonLayout)) -> Option<Flight> {
     let (part, ms) = plan.carried?;
     let from = glass::pose(was_m, was_l, d.theme, d.s, part)?;
@@ -157,12 +151,11 @@ fn flight(plan: &Plan, d: &Drawn, (was_m, was_l): (&Logon, &LogonLayout)) -> Opt
     Some(Flight { part, from, to, ms })
 }
 
-/// What the screen shows while `flight` flies: all of it but the frame flying.
 fn shown_under(flight: Option<&Flight>) -> Show {
     flight.map_or(Show::All, |f| Show::AllBut(f.part))
 }
 
-/// `r` of `c` (device px) set to `from`'s pixels there, `from`'s top-left lying at `at` in `c`.
+/// Copies device rect `r`; `from`'s top-left lies at `(ax, ay)` in `c`.
 fn paste(c: &mut Canvas, from: &Canvas, (ax, ay): (i32, i32), r: Rect) {
     debug_assert_eq!((c.scale(), from.scale()), (1, 1));
     let (w, fw, n) = (
@@ -177,7 +170,7 @@ fn paste(c: &mut Canvas, from: &Canvas, (ax, ay): (i32, i32), r: Rect) {
     }
 }
 
-/// The smallest rect holding every pixel where `a` and `b`, the same size, differ inside `r`.
+/// The smallest rect in `r` holding every pixel where `a` and `b`, the same size, differ.
 fn differing(a: &Canvas, b: &Canvas, r: Rect) -> Rect {
     let r = r.intersect(&a.bounds());
     let (w, n) = (a.width as usize, r.width.max(0) as usize);
@@ -203,12 +196,10 @@ fn differing(a: &Canvas, b: &Canvas, r: Rect) -> Rect {
     Rect::new(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
 }
 
-/// The smallest rect holding all of `rects`.
 fn hull(rects: &[Rect]) -> Rect {
     rects.iter().fold(Rect::default(), |a, b| a.join(b))
 }
 
-/// `r` reaching `rise` further down, cut to `bounds`.
 fn risen(r: Rect, rise: i32, bounds: Rect) -> Rect {
     Rect {
         height: r.height + rise,
@@ -217,8 +208,7 @@ fn risen(r: Rect, rise: i32, bounds: Rect) -> Rect {
     .intersect(&bounds)
 }
 
-/// What a transition is built from: the canvases of `area`, the rect a frame must at least cover,
-/// and the flight.
+/// `area` is what the canvases hold, `also` what a frame must at least cover.
 struct Parts {
     area: Rect,
     base: Option<Canvas>,
@@ -229,13 +219,13 @@ struct Parts {
 }
 
 impl Transition {
-    /// `motion` on the screen `d` draws; None when it shows at once or changes nothing.
+    /// None when the change shows at once or changes nothing.
     pub fn begin(motion: &Motion, d: &Drawn) -> Option<Transition> {
         Transition::begin_over(motion, d, None)
     }
 
-    /// [`Transition::begin`] with `shown`, the canvas the screen before showed, standing in for
-    /// that screen where no frame flies off it.
+    /// [`Transition::begin`] with `shown`, what the old screen's canvas holds, in its place where
+    /// no frame flies off it.
     pub fn begin_over(motion: &Motion, d: &Drawn, shown: Option<Canvas>) -> Option<Transition> {
         let plan = plan(motion.change, d)?;
         let (was_m, was_l) = d.before(motion);
@@ -258,11 +248,9 @@ impl Transition {
         Transition::build(motion.change, plan, d.s, parts)
     }
 
-    /// [`Transition::begin_over`] on `c`, the canvas the screen before shows, when the screens
-    /// before and after differ from it only inside `rects` ([`super::logon_region`], design px
-    /// within the output): each is drawn into `c` there alone, and `c` is left showing the
-    /// first frame, or the screen after when nothing plays. Returns the device rects of `c` that
-    /// changed.
+    /// [`Transition::begin_over`] on `c`, which shows the old screen; the screens differ from it
+    /// only inside `rects` ([`super::logon_region`]) and are drawn there alone. Leaves `c` at the
+    /// first frame, or at the new screen when nothing plays, and returns its changed device rects.
     pub fn begin_within(
         motion: &Motion,
         d: &Drawn,
@@ -278,7 +266,7 @@ impl Transition {
         let flight = plan.carried.and_then(|_| {
             let was = d.before(motion);
             let flight = flight(&plan, d, (&was.0, &was.1))?;
-            // The screen before, its frame lifted off to fly, is drawn from its model.
+            // Redrawn from its model, since the frame that flies must be lifted off.
             d.draw_within(c, (&was.0, &was.1), shown_under(Some(&flight)), &dev);
             Some(flight)
         });
@@ -286,9 +274,8 @@ impl Transition {
         Transition::first(t, c, d.m)
     }
 
-    /// `motion` begun `at` ms into `prev`: the screen before is `prev`'s frame then, composed over
-    /// `shown`, the canvas `prev`'s frames draw into, and a frame flying in both flies on from
-    /// where it is.
+    /// `motion` begun `at` ms into `prev`: it starts from `prev`'s frame then, composed over
+    /// `shown` (the canvas `prev` draws into), and a frame flying in both flies on.
     pub fn then(
         prev: &Transition,
         at: u32,
@@ -314,10 +301,8 @@ impl Transition {
         Transition::build(motion.change, plan, d.s, parts)
     }
 
-    /// [`Transition::then`] on `c`, the canvas `prev`'s frames draw into, when the screen after
-    /// differs from `prev`'s only inside `rects` ([`super::logon_region`]): both are drawn into
-    /// `c` only there and where `prev` holds the screens. `c` is left showing the first frame, or
-    /// the screen after when nothing plays; returns the device rects of `c` that changed.
+    /// [`Transition::then`] on `c`, the canvas `prev` draws into, when the new screen differs from
+    /// `prev`'s only inside `rects`. Leaves and returns what [`Transition::begin_within`] does.
     pub fn then_within(
         prev: &Transition,
         at: u32,
@@ -333,7 +318,6 @@ impl Transition {
             return (None, dev);
         };
         debug_assert_eq!((c.width, c.height), d.size());
-        // A frame flying on is lifted off the screen before.
         prev.compose(c, d.m, at, flight.is_none());
         match Transition::build_within(motion.change, plan, d, &dev, c, prev.rect, flight) {
             Some(t) => Transition::first(Some(t), c, d.m),
@@ -341,11 +325,9 @@ impl Transition {
         }
     }
 
-    /// A transition over `c`, which shows the screen before (without `flight`'s frame) and differs
-    /// from the screen after and the chrome only inside device rects `dev`: `c` is held there, then
-    /// the chrome and the screen after are drawn into it there and held. `c` is left showing the
-    /// screen after, the frame flying left out; the canvases kept cover only the rect the frames
-    /// draw into.
+    /// `c` shows the old screen without `flight`'s frame and differs from the new one and the
+    /// chrome only inside device rects `dev`. Leaves `c` at the new screen without the flying
+    /// frame; the canvases kept cover only what the frames draw into.
     fn build_within(
         change: Change,
         plan: Plan,
@@ -403,13 +385,11 @@ impl Transition {
         Transition::build(change, plan, d.s, parts)
     }
 
-    /// `t`'s first frame drawn into `c`, and the rect drawn.
     fn first(t: Option<Transition>, c: &mut Canvas, m: &Logon) -> (Option<Transition>, Vec<Rect>) {
         let r = t.as_ref().map(|t| t.frame(c, m, 0));
         (t, r.into_iter().collect())
     }
 
-    /// How `motion` plays begun `at` ms into `prev`, with the frame flying in both carried on.
     fn carried(
         prev: &Transition,
         at: u32,
@@ -469,8 +449,7 @@ impl Transition {
         })
     }
 
-    /// The canvases cover all of `c`, whose pixels outside [`Transition::rect`] are those of the
-    /// screen after.
+    /// Grows the held canvases to cover `to`; `c`'s pixels outside `area` are the new screen's.
     fn widen(&mut self, c: &Canvas, to: Rect) {
         let to = self.area.join(&to).intersect(&c.bounds());
         if to == self.area {
@@ -489,8 +468,7 @@ impl Transition {
         self.area = to;
     }
 
-    /// Draw the screen after again, as it changed while this plays (a key typed, a part lit);
-    /// `shown` is the canvas the frames draw into.
+    /// Draws the new screen again after a change while this plays; the frames draw into `shown`.
     pub fn refresh_now(&mut self, d: &Drawn, shown: &Canvas) {
         self.widen(shown, shown.bounds());
         self.now = d.canvas(d.m, d.l, shown_under(self.flight.as_ref()));
@@ -503,9 +481,8 @@ impl Transition {
         self.grow_rect(changed);
     }
 
-    /// [`Transition::refresh_now`] when the screen after changed only inside `rects` (design px
-    /// within the output): it is drawn there alone into `c`, the canvas the frames draw into.
-    /// Returns the device rect of `c` drawn; the frame for now still has to be drawn over it.
+    /// [`Transition::refresh_now`] for a change inside `rects` alone, drawn into `c`, the frames'
+    /// canvas. Returns the device rect drawn; the caller still draws the frame for now over it.
     pub fn refresh_within(&mut self, c: &mut Canvas, d: &Drawn, rects: &[Rect]) -> Rect {
         let dev = d.device(rects);
         let within = hull(&dev);
@@ -530,7 +507,6 @@ impl Transition {
         within
     }
 
-    /// The rect takes in `changed`, a rect of the held canvases, and the rise under it.
     fn grow_rect(&mut self, changed: Rect) {
         if changed.is_empty() {
             return;
@@ -545,36 +521,34 @@ impl Transition {
         self.rect = self.rect.join(&risen(changed, self.rise, a));
     }
 
-    /// The device rect of the screen's canvas the transition holds its screens over.
     #[cfg(test)]
     pub(super) fn held(&self) -> Rect {
         self.area
     }
 
-    /// How long it plays, ms.
     pub fn ms(&self) -> u32 {
         self.plan.ms()
     }
 
-    /// The device rect every frame draws into; the rest of the canvas stays as it was.
+    /// The device rect every frame draws into; the rest of the canvas never changes.
     pub fn rect(&self) -> Rect {
         self.rect
     }
 
-    /// Where the flying frame is `at` ms in, device px.
+    /// The flying frame's rect `at` ms in, device px.
     pub fn carried_at(&self, at: u32) -> Option<Rect> {
         self.flight.as_ref().map(|f| f.at(at).rect)
     }
 
-    /// The frame `at` ms in, drawn into [`Transition::rect`] of `c` (the canvas of the whole
-    /// screen); `m` is the screen after. Returns the rect drawn.
+    /// Draws the frame `at` ms into `c`, the whole screen's canvas; `m` is the new screen. Returns
+    /// [`Transition::rect`].
     pub fn frame(&self, c: &mut Canvas, m: &Logon, at: u32) -> Rect {
         self.compose(c, m, at, true);
         self.rect
     }
 
-    /// The screen after at rest, the canvas a host shows under the frames; only for a transition
-    /// holding the whole screen (built whole, or after [`Transition::refresh_now`]).
+    /// The new screen at rest; only for a transition that holds the whole screen (built whole, or
+    /// after [`Transition::refresh_now`]).
     pub fn rest(&self, m: &Logon) -> Canvas {
         debug_assert_eq!(self.area, self.now.bounds(), "built over the whole screen");
         let mut c = self.now.clone();
@@ -584,8 +558,8 @@ impl Transition {
         c
     }
 
-    /// The screen after at rest, drawn into [`Transition::rect`] of `c` (the canvas the frames
-    /// drew into), its changes since `refresh_now` included. Returns the rect drawn.
+    /// Draws the new screen at rest, its later changes included, over the last frame in `c`;
+    /// returns the rect drawn.
     pub fn settle(&self, c: &mut Canvas, m: &Logon) -> Rect {
         paste(c, &self.now, (self.area.x, self.area.y), self.rect);
         if let Some(f) = &self.flight {

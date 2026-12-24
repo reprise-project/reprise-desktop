@@ -1,6 +1,5 @@
-//! A document tab's parts in a styled look: a glass tab over the frame's glass
-//! ([`Part::GlassTab`]) or a tab off it ([`Part::DocTab`]), the wash of a lit close box or
-//! new-tab part, and the glyphs.
+//! A document tab's parts in a styled look: over the frame's glass ([`Part::GlassTab`]) or off it
+//! ([`Part::DocTab`]).
 
 use crate::look::Paint;
 use crate::look::styled::tab::label_rect;
@@ -10,13 +9,13 @@ use crate::shape::{self, Glyph};
 use crate::style::{Part, State, Style};
 use crate::theme::Color;
 
-/// How much of the ink a lit close box or new-tab part lays under its glyph, out of FF.
+/// Alpha of the ink under a lit close box's or new-tab part's glyph.
 const WASH_HOT: u8 = 0x26;
 const WASH_HELD: u8 = 0x4C;
 const WASH_RADIUS: f64 = 2.0;
 
-/// Tab `part` over `r` (device px), its frame run down to `page`'s bottom when open so it meets
-/// what lies under the strip; returns the rect its label is centred in.
+/// `r` and `page` are device px; an open tab's frame runs down to `page`'s bottom, to meet what
+/// lies under the strip. Returns the rect its label is centred in.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_tab_frame(
     st: &Style,
@@ -40,8 +39,7 @@ pub fn draw_tab_frame(
     label_rect(st, part, r, open, p.s)
 }
 
-/// The wash under a close box or new-tab part `b` (device px) the pointer is on or holds: `ink`
-/// laid over a box rounded by 2 px.
+/// `b` is in device px.
 pub fn draw_wash(c: &mut Canvas, b: Rect, ptr: Interaction, ink: Color, s: i32) {
     let alpha = match ptr {
         Interaction::Idle => return,
@@ -58,7 +56,7 @@ pub fn draw_wash(c: &mut Canvas, b: Rect, ptr: Interaction, ink: Color, s: i32) 
     c.blit_over(b.x, b.y, &wash);
 }
 
-/// `g`, `size` design px square with 2 px strokes, centred in `b` (device px).
+/// `size` is in design px, `b` in device px.
 pub fn draw_glyph(c: &mut Canvas, b: Rect, g: Glyph, size: i32, ink: Color, s: i32) {
     let img = shape::glyph(g, size, s, 2.0, shape::premul(ink, 0xFF));
     let n = size * s;

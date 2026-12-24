@@ -11,7 +11,7 @@ use crate::theme::Theme;
 
 use super::notify_look;
 
-/// The chip's metrics, design px at 100% text; its font and height grow with the text size.
+/// Design px at 100% text.
 const CHIP_H: i32 = 28;
 const CHIP_PX: u32 = 12;
 const CHIP_PAD: i32 = 12;
@@ -49,7 +49,7 @@ pub fn draw_chip(theme: &Theme, text: &TextRenderer, more: usize, hot: bool) -> 
     c
 }
 
-/// A top-left, logical px.
+/// Logical px.
 pub type Point = (i32, i32);
 
 const STACK_GAP: i32 = 8;
@@ -160,14 +160,13 @@ pub fn drip_pose(k: f64, rest: Rect, tray_right: bool) -> (Rect, f32) {
     (Rect::new(x, cy - h / 2, w, h), opacity)
 }
 
-/// How much of a drip `k` of the way in shows as the bead, the sheet showing the rest.
+/// The bead's opacity; the sheet shows the rest.
 pub fn drip_bead_share(k: f64) -> f32 {
     let swell = (k - BEAD_UNTIL) / (1.0 - BEAD_UNTIL);
     (1.0 - smooth(swell / BEAD_FADE)) as f32
 }
 
-/// The bead's body for a drip posed at `p` ([`drip_pose`]): round, as tall as `p`, at its
-/// tray-side end.
+/// The bead for a drip posed at `p`: round, as tall as `p`, at its tray-side end.
 pub fn drip_bead_at(p: Rect, tray_right: bool) -> Rect {
     let side = p.height.min(p.width);
     let x = if tray_right { p.right() - side } else { p.x };

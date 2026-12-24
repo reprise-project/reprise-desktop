@@ -57,10 +57,9 @@ pub fn access_row(item: &MenuItem, r: Rect, open: bool) -> Option<Node> {
     Some(n)
 }
 
-/// Adds a menu level under `parent`, named after it when `parent` is the title that opens it.
-/// A submenu row is itself a `Menu` and takes the level's rows as its children, so a reader
-/// hears a row that opens one as a menu. Returns the menu's id, the id each row got (the menu's
-/// own for a separator, so a submenu hung there has a parent), and the highlighted row's id.
+/// Adds a menu level under `parent`. A submenu row is itself a `Menu` with the level's rows as its
+/// children, so a reader hears it as one. Returns the menu's id, each row's id (the menu's own for
+/// a separator, so a submenu hung there has a parent), and the highlighted row's id.
 #[allow(clippy::too_many_arguments)]
 pub fn access_menu(
     tree: &mut Tree,
@@ -134,8 +133,8 @@ impl PopupMenu {
     }
 }
 
-/// The `access` part of row `row`'s rename box ([`super::draw_row_rename`]), under the row's node
-/// `parent`, the menu laid out as `layout` at `rect`. Returns the box's node, which has the focus.
+/// The rename box of [`super::draw_row_rename`] under the row's node `parent`. Returns its node,
+/// which has the focus.
 #[allow(clippy::too_many_arguments)]
 pub fn access_row_rename(
     tree: &mut Tree,

@@ -20,7 +20,7 @@ pub struct Row {
     pub level: Level,
 }
 
-/// The night light line: `enabled` in the config, `on` (warming, not paused), and the text on its right.
+/// `enabled` is the config's, `on` whether it is warming, `state` the text on its right.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Night {
     pub enabled: bool,
@@ -61,8 +61,7 @@ pub enum Key {
     Escape,
 }
 
-/// What the host does after an input: `Set` a display's level (already shown), `Step` one by
-/// wheel notches at the host's step, tick or untick night light, open Settings, or close.
+/// `Set` a display's level (already shown), or `Step` one by wheel notches at the host's step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     None,
@@ -78,7 +77,7 @@ pub struct DisplayPanel {
     pub rows: Vec<Row>,
     pub night: Night,
     pub focus: Focus,
-    /// The part under the pointer, set by the host from [`hit`].
+    /// Set by the host from [`hit`].
     pub hot: Hit,
     held: Option<usize>,
     /// Whether the keyboard has moved the focus, so focus rectangles show.
@@ -109,7 +108,6 @@ const BOX_GAP: i32 = 6;
 const FOOT: i32 = 4;
 const RING_PAD: i32 = 1;
 
-/// The slider for a display at `level`: 0 to 100, paging by 10, no ticks.
 fn track(level: u8) -> TrackBar {
     TrackBar::new(level.into(), 101).untick().paged(10, 10)
 }
@@ -157,8 +155,8 @@ impl DisplayPanel {
             .position(|r| r.label == label && matches!(r.level, Level::At(_)))
     }
 
-    /// New rows from the host. The focus and a held slider follow their display by label; a held
-    /// display that went or stopped being adjustable ends the drag.
+    /// The focus and a held slider follow their display by label; a held display that went or
+    /// stopped being adjustable ends the drag.
     pub fn set_rows(&mut self, rows: Vec<Row>) {
         let label = |i: Option<usize>| i.and_then(|i| self.rows.get(i)).map(|r| r.label.clone());
         let focused = label(match self.focus {
@@ -242,8 +240,7 @@ impl DisplayPanel {
         Event::Night(self.night.on)
     }
 
-    /// A press at (`x`, `y`): a channel press jumps the thumb there and holds it, a thumb press
-    /// holds it where it is.
+    /// A channel press jumps the thumb there and holds it, a thumb press holds it where it is.
     pub fn press(&mut self, lay: &Layout, x: i32, y: i32) -> Event {
         match hit(lay, x, y) {
             Hit::Slider(i, part) if self.is_at(i) => {
@@ -267,7 +264,6 @@ impl DisplayPanel {
         }
     }
 
-    /// The pointer at `x` while a slider is held.
     pub fn drag(&mut self, lay: &Layout, x: i32) -> Event {
         let Some(i) = self.held else {
             return Event::None;
@@ -282,7 +278,7 @@ impl DisplayPanel {
         self.held = None;
     }
 
-    /// `steps` wheel notches at (`x`, `y`), for the adjustable display whose row is there.
+    /// For the adjustable display whose row is at (`x`, `y`).
     pub fn wheel(&mut self, lay: &Layout, x: i32, y: i32, steps: i32) -> Event {
         match hit(lay, x, y) {
             Hit::Slider(i, _) | Hit::Row(i) if steps != 0 && self.is_at(i) => {
@@ -299,7 +295,7 @@ pub struct RowLayout {
     pub block: Rect,
     pub icon: Rect,
     pub label: Rect,
-    /// The percentage, or "Not adjustable" on a display that is not.
+    /// Or "Not adjustable".
     pub percent: Rect,
     pub slider: Option<trackbar::Layout>,
 }
@@ -315,7 +311,7 @@ pub struct Layout {
     pub settings: Rect,
 }
 
-/// The panel's parts at scale 1, for controls `cm` and text at `px`.
+/// At scale 1.
 pub fn layout(cm: &ControlMetrics, panel: &DisplayPanel, text: &TextRenderer, px: u32) -> Layout {
     let u = cm.text;
     let e = cm.flyout_border;
@@ -407,8 +403,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
     }
 }
 
-/// The panel at `theme`'s scale on the flyout's panel, with the look's shadow round it as
-/// [`flyout::shadowed`] gives.
+/// At `theme`'s scale, with the look's shadow round the panel ([`flyout::shadowed`]).
 pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas {
     let p = &theme.paint();
     let (cs, s) = (p.cs, p.s);
@@ -427,8 +422,8 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
     let ring = |c: &mut Canvas, r: Rect| {
         draw_focus_ring(c, p, r.inset(-RING_PAD).scaled(s), cs.button_text);
     };
-    // The layout measures text at scale 1, and a run at scale 2 can be wider than twice that: each
-    // run is laid out again at the device size and kept on its rect's left or right edge.
+    // A run at scale 2 can be wider than twice its scale 1 measure, so each is laid out again at
+    // the device size and kept on its rect's left or right edge.
     let fit = |r: Rect, t: &str, right: bool| {
         let (r, w) = (r.scaled(s), text.measure(t, false, px));
         Rect::new(if right { r.right() - w } else { r.x }, r.y, w, r.height)
@@ -503,8 +498,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
     flyout::shadowed(theme, c)
 }
 
-/// The panel's `access` part: a slider per adjustable display named by its label, a label for
-/// the rest, the night light check box and the Settings... link. Returns the focused node.
+/// Returns the focused node. A display that is not adjustable is a label.
 pub fn access(panel: &DisplayPanel, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let mut focused = parent;
     for (i, (row, rl)) in panel.rows.iter().zip(&lay.rows).enumerate() {

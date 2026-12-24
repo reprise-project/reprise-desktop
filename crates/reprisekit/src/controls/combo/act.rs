@@ -1,5 +1,4 @@
-//! A plain combo a host fills with names and acts on: building and syncing it, the presses and
-//! keys on its field and open list, and its list laid out above the field.
+//! A plain combo a host fills with names and acts on, and its list laid out above the field.
 
 use super::{Combo, Hit, Layout, ListItem, rows_need, widen_to};
 use crate::classic::widgets::BarHit;
@@ -7,18 +6,16 @@ use crate::controls::form::Key;
 use crate::raster::Rect;
 use crate::text::TextRenderer;
 
-/// What a press or key on a combo asks of its host.
+/// What a press or key asks of the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     None,
     Redraw,
-    /// Row `.0` is the new pick.
     Picked(usize),
 }
 
 impl Combo {
-    /// A plain combo over `items`, `picked` (`None`: the first) selected, its list `rows` tall at
-    /// most; greyed when there are no items.
+    /// `picked` `None` selects the first; no items grey the combo.
     pub fn names(items: &[String], picked: Option<usize>, rows: usize) -> Combo {
         let names: Vec<&str> = items.iter().map(String::as_str).collect();
         let mut c = Combo::new(&names, picked.unwrap_or(0), items.len().min(rows));
@@ -26,8 +23,8 @@ impl Combo {
         c
     }
 
-    /// Take `items` and `picked` from the host. The same rows keep the open list and its scroll;
-    /// other rows rebuild the combo closed, and the result is true.
+    /// The same rows keep the open list and its scroll; other rows rebuild the combo closed, and
+    /// the result is true.
     pub fn sync_names(&mut self, items: &[String], picked: Option<usize>, rows: usize) -> bool {
         let same = self.items.len() == items.len()
             && self.items.iter().zip(items).all(|(a, b)| a.text == *b);
@@ -40,8 +37,8 @@ impl Combo {
         false
     }
 
-    /// A press on the open list: a row is picked (`Picked` when the pick changed), an arrow or the
-    /// track scrolls, the field or drop button closes it.
+    /// `Picked` when the pick changed; an arrow or the track scrolls, the field or drop button
+    /// closes the list.
     pub fn press_list(&mut self, h: Hit) -> Act {
         let page = self.rows as i32;
         let rows = match h {
@@ -69,8 +66,8 @@ impl Combo {
         }
     }
 
-    /// A key on the focused combo, its list open or closed; `None` leaves it to the host. An
-    /// editable combo leaves characters, Left / Right and Home / End to its field.
+    /// `None` leaves the key to the host. An editable combo leaves characters, Left / Right and
+    /// Home / End to its field.
     pub fn key(&mut self, key: Key) -> Act {
         let edit = self.edit.is_some();
         if self.open.is_some() {
@@ -133,8 +130,7 @@ impl Combo {
     }
 }
 
-/// The rows' names for type-ahead, its text and [`ListItem::also`]; a greyed row has none so no
-/// letter lands on it.
+/// A row's text and [`ListItem::also`]; a greyed row has none, so no letter lands on it.
 fn live_names(items: &[ListItem]) -> impl Iterator<Item = Vec<&str>> {
     items.iter().map(|it| match it.greyed {
         true => Vec::new(),
@@ -144,8 +140,7 @@ fn live_names(items: &[ListItem]) -> impl Iterator<Item = Vec<&str>> {
     })
 }
 
-/// Move `lay`'s list from under its field to above it, widened to its longest row and kept inside
-/// `inner`.
+/// Widens the list to its longest row and keeps it inside `inner`.
 pub fn list_above(combo: &Combo, lay: &mut Layout, inner: Rect, text: &TextRenderer, px: u32) {
     widen_within(combo, lay, inner, text, px);
     let list = &mut lay.list;
@@ -155,13 +150,13 @@ pub fn list_above(combo: &Combo, lay: &mut Layout, inner: Rect, text: &TextRende
     }
 }
 
-/// Widen `lay`'s open list to its longest row, as far as `bounds` is wide, moved left as far as
-/// it must to stay inside `bounds`. It never gets narrower than its field.
+/// Widens the open list to its longest row, moved left as far as it must to stay inside `bounds`,
+/// and never narrower than its field.
 pub fn widen_within(combo: &Combo, lay: &mut Layout, bounds: Rect, text: &TextRenderer, px: u32) {
     widen_within_to(lay, rows_need(combo, lay.row_h, text, px, 1), bounds);
 }
 
-/// [`widen_within`] to rows `need` px wide ([`rows_need`]).
+/// `need` is in px ([`rows_need`]).
 pub fn widen_within_to(lay: &mut Layout, need: i32, bounds: Rect) {
     let field_w = lay.list.width;
     widen_to(lay, need, lay.list.x + bounds.width);

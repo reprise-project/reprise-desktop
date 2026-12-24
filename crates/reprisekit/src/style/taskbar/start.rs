@@ -18,9 +18,8 @@ fn draw_start_mark(canvas: &mut Canvas, x: i32, top: i32, box_px: i32, s: i32, i
     logo::draw(canvas, x + off, top + off, 16 * s, ink);
 }
 
-/// The pill's flag and label in `st`, a pill `grow` design px taller than at 100% text: the flag
-/// keeps its size and stays centred down the pill, the label grows with the text. A pill a side
-/// bar cuts too short for the label holds the flag alone, centred.
+/// The flag keeps its size and stays centred down a pill `grow` design px taller than at 100% text.
+/// A pill a side bar cuts too short for the label holds the flag alone.
 pub(super) fn draw_start_pill(
     canvas: &mut Canvas,
     style: &Style,
@@ -142,8 +141,7 @@ pub(super) fn draw_orb(
     }
 }
 
-/// The orb's mark: white, or under a High Contrast scheme the orb's ink for `look`, else the
-/// button text.
+/// White, or under a High Contrast scheme the orb's ink for `look`, else the button text.
 fn mark_ink(style: &Style, look: State) -> Color {
     match style.high_contrast {
         false => START_MARK,
@@ -151,9 +149,9 @@ fn mark_ink(style: &Style, look: State) -> Color {
     }
 }
 
-/// The orb's art at its own height in `st`, a bar's Start box that may have grown with the text:
-/// from the top when the disc stands past the bar ([`TaskbarLayout::start_disc`]), else centred
-/// down it on a whole design pixel.
+/// The orb's art at its own height in `st`, which may have grown with the text: from the top when
+/// the disc stands past the bar ([`TaskbarLayout::start_disc`]), else centred on a whole design
+/// pixel.
 fn orb_box(style: &Style, layout: &TaskbarLayout, st: Rect, look: State, s: i32) -> Rect {
     let Some(h) = style
         .part(Part::StartButton)
@@ -169,7 +167,7 @@ fn orb_box(style: &Style, layout: &TaskbarLayout, st: Rect, look: State, s: i32)
 }
 
 /// The disc standing whole inside a bar of rows or a side bar, and the design size of its
-/// [`Part::StartDisc`] art, drawn round the disc from its top row.
+/// [`Part::StartDisc`] art.
 fn whole_disc(style: &Style, layout: &TaskbarLayout, look: State) -> Option<(Rect, (i32, i32))> {
     let disc = layout.start_disc.filter(|_| layout.start_above.is_none())?;
     Some((disc, design_size(style.part(Part::StartDisc)?, look)))
@@ -178,8 +176,8 @@ fn whole_disc(style: &Style, layout: &TaskbarLayout, look: State) -> Option<(Rec
 const START_MARK: Color = Color::rgb(0xff, 0xff, 0xff);
 pub(super) const ORB_MARK_SHARE: (i32, i32) = (5, 6);
 
-/// Where the orb's icon goes, in the bar's device px: centred on the disc, the icon theme's logo at
-/// its own size, else the mark at [`ORB_MARK_SHARE`] of the shape's `start_icon` size.
+/// In the bar's device px, centred on the disc: the icon theme's logo at its own size, else the
+/// mark ([`ORB_MARK_SHARE`]).
 pub(super) fn start_icon_box(
     style: &Style,
     layout: &TaskbarLayout,
@@ -194,7 +192,7 @@ pub(super) fn start_icon_box(
     Rect::new(d.x + (d.width - w) / 2, d.y + (d.height - h) / 2, w, h)
 }
 
-/// The side of the orb's mark at scale `s`, device px.
+/// Device px.
 fn mark_px(style: &Style, s: i32) -> i32 {
     style.taskbar.start_icon * s * ORB_MARK_SHARE.0 / ORB_MARK_SHARE.1
 }
@@ -205,8 +203,7 @@ fn mark_icon(px: i32) -> Canvas {
     c
 }
 
-/// The bloom round the orb's `icon` (the mark when None) at scale `s` in `state` at `strength`,
-/// painted unless kept.
+/// Round the mark when `icon` is None; painted unless kept.
 pub(crate) fn orb_bloom(
     style: &Style,
     s: i32,
@@ -224,7 +221,6 @@ pub(crate) fn orb_bloom(
     })
 }
 
-/// Whether `style` keeps [`orb_bloom`]'s bloom.
 pub(crate) fn keeps_orb_bloom(
     style: &Style,
     s: i32,
@@ -239,7 +235,6 @@ pub(crate) fn keeps_orb_bloom(
     (style.start_bloom.as_ref()).is_some_and(|b| b.keeps(key, s, state, strength))
 }
 
-/// The glow is painted once per icon, scale, state and strength; here it is only laid on.
 #[allow(clippy::too_many_arguments)]
 fn draw_bloom(
     canvas: &mut Canvas,
@@ -262,9 +257,8 @@ fn draw_bloom(
     canvas.blit_screen_clipped(i.x + dx + bloom.x, i.y + dy + bloom.y, &bloom.canvas, clip);
 }
 
-/// Draws the orb's own buffer (sized to `layout.start_orb(..)`): the rows reaching past the bar,
-/// and while the menu is open the whole orb, which `draw_taskbar` omits so the host can stand it
-/// over the menu.
+/// The orb's own buffer (sized to `layout.start_orb(..)`): the rows reaching past the bar, and
+/// while the menu is open the whole orb, which the host stands over the menu.
 pub fn draw_start_above(
     canvas: &mut Canvas,
     style: &Style,

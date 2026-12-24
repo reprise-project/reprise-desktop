@@ -15,9 +15,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::textedit::{Caret, EditKey, Preedit, TextEdit};
 use reprisekit::theme::{Color, FontConfig, Theme};
 
-/// Glass notification sheets over the stripes: Lozenge, Halo and Droplet, each in its states and in
-/// a stack with its chip; the Droplet also half open, in three arrival frames and with a title
-/// too long for its head row, shut and open.
+/// Lozenge, Halo and Droplet, each in its states and in a stack with its chip.
 pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     use reprisekit::art::{logo, userpic};
     use reprisekit::controls::notifysheet::{
@@ -368,7 +366,6 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     c
 }
 
-/// The Glass clock popup at `pct` text over the stripes, at 10:09:30.
 pub fn render_glass_clock_popup(pct: u32) -> Canvas {
     use reprisekit::controls::calendar;
     let theme = cued(interfaces::theme_for(Interface::Glass)).with_text_size(pct);
@@ -384,8 +381,7 @@ pub fn render_glass_clock_popup(pct: u32) -> Canvas {
     c
 }
 
-/// The Date and Time sheet's clock in its 132x100 rect at 10:09:30, light and dark Glass, at
-/// scale `n`.
+/// In its 132x100 rect, light and dark, at scale `n`.
 pub fn render_glass_sheet_clock(n: i32) -> Canvas {
     use reprisekit::art::clockface::Face;
     use reprisekit::glass::{Mode, Settings};
@@ -413,7 +409,6 @@ pub fn render_glass_sheet_clock(n: i32) -> Canvas {
     c
 }
 
-/// The flyouts as windows over the stripes: calendar, notification history, clipboard history, emoji panel and a colour button's popup.
 pub fn render_glass_flyouts(theme: &Theme) -> Canvas {
     use reprisekit::controls::cliphistory::{self, ClipHistory, Row};
     use reprisekit::controls::{calendar, emojipicker};
@@ -488,7 +483,7 @@ pub fn render_glass_flyouts(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's item boxes on white: Details list, Folders tree, icon view and desktop icons over dark and light wallpapers.
+/// Views on white, and desktop icons over dark and light wallpapers.
 pub fn render_glass_items(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
@@ -595,8 +590,7 @@ pub fn render_glass_items(theme: &Theme) -> Canvas {
     c
 }
 
-/// Desktop labels at `scale` in Classic, Blue and Glass (one row each) over the default teal,
-/// a cream paper, a pale sky and white: unselected over their shadow, then selected.
+/// One row per look over teal, cream, pale sky and white: unselected, then selected.
 pub fn render_desktop_labels(scale: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let grounds = [
@@ -718,10 +712,7 @@ pub fn render_glass_popup_parts(theme: &Theme) -> Canvas {
     c
 }
 
-/// The volume popup's now-playing strip in each look: playing with an artist, Pause focused (top); paused with a long title, Previous greyed and Next held (bottom).
-/// The clock popup with a day's events in each look at `scale`: five events, the first row lit,
-/// the 20th picked with no events and the 24th under the pointer, and a list still being read
-/// with today under the pointer.
+/// A day with five events and a list still being read, in each look.
 pub fn render_calendar_events(scale: i32) -> Canvas {
     use reprisekit::controls::calendar::{self, Agenda, DayEvent, PopupHit};
     let event = |all_day, start, when: &str, summary: &str| DayEvent {
@@ -776,9 +767,7 @@ pub fn render_calendar_events(scale: i32) -> Canvas {
     c
 }
 
-/// The Sound sheet's device rows in Classic, Blue and Glass at `scale`: a tall list box with each
-/// row's icon, name and state, and a peak meter at its end (playing, silent, a muted device's flat
-/// and greyed one); under it the same list greyed.
+/// A tall list box with peak meters, and the same list greyed under it.
 pub fn render_device_rows(scale: i32) -> Canvas {
     use reprisekit::controls::listbox::{self, ListBox, TALL_ROW_H};
     use reprisekit::controls::peakmeter::PeakMeter;
@@ -829,8 +818,7 @@ pub fn render_device_rows(scale: i32) -> Canvas {
     c
 }
 
-/// The clipboard history in Classic, Blue and Glass at `scale` with two pictures copied between
-/// text: each picture's row is three text rows high, the picture beside its size.
+/// Two pictures copied between text: a picture's row is three text rows high.
 pub fn render_clip_pictures(scale: i32) -> Canvas {
     use reprisekit::controls::cliphistory::{self, ClipHistory, Row};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -894,7 +882,6 @@ pub fn render_clip_pictures(scale: i32) -> Canvas {
     c
 }
 
-/// A track a media player plays, every button live.
 pub fn sample_now_playing() -> reprisekit::controls::volumepopup::NowPlaying {
     reprisekit::controls::volumepopup::NowPlaying {
         title: "Evening Mix".into(),
@@ -907,9 +894,7 @@ pub fn sample_now_playing() -> reprisekit::controls::volumepopup::NowPlaying {
     }
 }
 
-/// The task preview's media buttons in Classic, Blue and Glass over the striped backdrop: a
-/// playing window with the pointer on Next, beside a paused one with no track before it and the
-/// keyboard on Play.
+/// A playing window with the pointer on Next, beside a paused one with no track before it.
 pub fn render_preview_media() -> Canvas {
     use reprisekit::controls::taskpreview::{Cell, Media, TaskPreviewLayout};
     use reprisekit::controls::volumepopup::Transport;
@@ -1072,8 +1057,7 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
     }
 }
 
-/// The volume popup in `theme` at scale `n`, 620x460, metering master and four programs: each
-/// meter fell from a louder peak whose hold still shows, and mpv's greys as it is muted.
+/// Each meter fell from a louder peak whose hold still shows; mpv's greys as it is muted.
 fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = &Theme {
@@ -1112,9 +1096,8 @@ fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
     c
 }
 
-/// The speaker's volume popup in `theme` at scale `n`, 950x880: seven programs scrolled by one
-/// with a player's strip (the call on Headphones), then two programs running past 100 % with
-/// master at 120 %, the focus ring on a thumb and mpv's output list open, and the Output list open.
+/// Seven programs scrolled by one with a player's strip, two running past 100 % with mpv's output
+/// list open, and the Output list open.
 fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     // As a program draws: logical lengths on a canvas `n` device px each, the look's parts at `n`.
@@ -1180,8 +1163,7 @@ fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
     c
 }
 
-/// The volume popup in `theme` at scale `n`, 520x460: programs named with what they play, the
-/// pointer resting on the cut one's name with its tip up, as the sound program shows it.
+/// The pointer rests on a cut name with its tip up.
 fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = &Theme {
@@ -1216,7 +1198,7 @@ fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
     c
 }
 
-/// The volume popup in `theme` at scale `n`, 360x380, its border drawn translucent, as over glass.
+/// Its border drawn translucent, as over glass.
 fn render_volume_popup_blurred(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = &Theme {
@@ -1239,7 +1221,6 @@ fn render_volume_popup_blurred(theme: &Theme, n: i32) -> Canvas {
     c
 }
 
-/// The volume popup's pages at scale `n`: Classic, and Blue and Glass `with_blue`.
 pub fn write_volume_popups(with_blue: bool, n: i32) {
     let at = if n == 1 {
         String::new()
@@ -1272,7 +1253,7 @@ pub fn write_volume_popups(with_blue: bool, n: i32) {
     }
 }
 
-/// The monitor icon at `s` device px per icon px, for the icon buttons.
+/// At `s` device px per icon px.
 pub fn monitor_icon(s: i32) -> Canvas {
     let side = (BUTTON_ICON * s) as u32;
     let mut icon = Canvas::new(side, side);
@@ -1308,7 +1289,7 @@ pub fn display_lines() -> osd::Lines {
     }
 }
 
-/// The displays flyout for [`display_lines`] with night light on, after `tabs` presses of Tab.
+/// For [`display_lines`] with night light on, after `tabs` presses of Tab.
 pub fn display_panel(tabs: usize) -> displaypanel::DisplayPanel {
     let rows = display_lines()
         .lines
@@ -1331,8 +1312,7 @@ pub fn display_panel(tabs: usize) -> displaypanel::DisplayPanel {
     p
 }
 
-/// The media keys' panel, a lock key's and the displays' lines, then notification history,
-/// clipboard history and the emoji panel, one column per look, at `pct` percent text.
+/// One column per look, at `pct` percent text.
 pub fn render_popups_text_size(pct: u32) -> Canvas {
     use reprisekit::controls::cliphistory::{self, ClipHistory, Row};
     use reprisekit::controls::emojipicker;
@@ -1393,7 +1373,6 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
     c
 }
 
-/// The media keys' panel, the displays flyout and the launcher in Glass over the stripes.
 pub fn render_glass_popups() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::theme_for(Interface::Glass));
@@ -1435,8 +1414,6 @@ pub fn render_glass_popups() -> Canvas {
     c
 }
 
-/// The launcher with an answer, programs, a setting, a file found by name and one by its
-/// contents, the answer lit.
 fn launcher_sample() -> launcher::Launcher {
     let mut small = Canvas::new(16, 16);
     small.fill_rect(Rect::new(1, 1, 14, 14), Color::rgb(40, 120, 220));
@@ -1493,7 +1470,6 @@ fn launcher_sample() -> launcher::Launcher {
     l
 }
 
-/// The Glass launcher with every kind of row at `pct` text over the stripes.
 pub fn render_glass_launcher(pct: u32) -> Canvas {
     let theme = cued(interfaces::theme_for(Interface::Glass)).with_text_size(pct);
     let text = TextRenderer::load(&FontConfig::default());
@@ -1508,7 +1484,6 @@ pub fn render_glass_launcher(pct: u32) -> Canvas {
     c
 }
 
-/// The Glass launcher in dark Glass at scale `n`, its second row lit.
 pub fn render_glass_launcher_dark(n: i32) -> Canvas {
     let g = reprisekit::glass::Settings {
         mode: reprisekit::glass::Mode::Dark,
@@ -1540,7 +1515,6 @@ pub fn render_glass_launcher_dark(n: i32) -> Canvas {
     c
 }
 
-/// The Classic and Blue launchers side by side with every kind of row at `pct` text.
 pub fn render_launchers(pct: u32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let l = launcher_sample();
@@ -1577,7 +1551,7 @@ pub fn render_launchers(pct: u32) -> Canvas {
     c
 }
 
-/// Classic and Blue notification balloons with no picture, a wide screenshot and a tall photo.
+/// With no picture, a wide screenshot and a tall photo.
 pub fn render_balloon_pictures(scale: i32) -> Canvas {
     use reprisekit::controls::tooltip;
     let photo = |w: u32, h: u32| {

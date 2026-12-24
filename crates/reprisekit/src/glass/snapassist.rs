@@ -1,5 +1,4 @@
-//! Snap assist in Reprise Glass: the zone's glass panel over the blurred backdrop, with a card per
-//! window, its sheet lighter while lit. The layout is the shared `crate::overview`.
+//! Snap assist in Reprise Glass. The layout is the shared `crate::overview`.
 
 use super::overview::draw_stand_in;
 use crate::overview::{Cell, ICON_GAP, ICON_PX, OverviewLayout, assist_panel};

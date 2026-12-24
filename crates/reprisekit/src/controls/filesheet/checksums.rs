@@ -1,5 +1,4 @@
-//! A file's Checksums page: SHA-256 and MD5 with Copy, Calculate with its progress, and a field
-//! a pasted hash is compared from.
+//! A file's Checksums page: SHA-256 and MD5, and a field to compare a pasted hash.
 
 use super::{button, sep};
 use crate::classic::widgets::BUTTON_H;
@@ -30,7 +29,6 @@ const FIELD_DY: i32 = 17;
 const FIELD_H: i32 = 21;
 const VERDICT_DY: i32 = 29;
 
-/// What the page shows of the sums.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SumsState {
     Idle,
@@ -43,7 +41,7 @@ pub enum SumsState {
     Failed(String),
 }
 
-/// The page with nothing calculated.
+/// With nothing calculated.
 pub fn checksums_page() -> Form {
     Form::new(vec![
         Item::label_at(
@@ -98,7 +96,7 @@ fn copy(id: &'static str, y: i32, label: &str) -> Item {
     )
 }
 
-/// Put `state` on `page`. A SHA-256 goes on two lines of 32 digits, which the page's width fits.
+/// A SHA-256 goes on two lines of 32 digits, which the page's width fits.
 pub fn show_sums(page: &mut Form, state: &SumsState) {
     let (sha, md5) = match state {
         SumsState::Done { sha256, md5 } => {
@@ -128,12 +126,10 @@ pub fn show_sums(page: &mut Form, state: &SumsState) {
     page.set_text(SUMS_STATUS, &status);
 }
 
-/// What the page says of the hash in its Compare field.
 pub fn show_verdict(page: &mut Form, text: &str) {
     page.set_text(SUMS_VERDICT, text);
 }
 
-/// The text in the Compare field.
 pub fn compare_text(page: &Form) -> &str {
     page.edit_text(SUMS_COMPARE)
 }

@@ -20,7 +20,7 @@ use super::{
     VolumePopup, combo_focus, input, output, settings,
 };
 
-/// The panel, top to bottom, its border drawn over `under`; the focus ring shows once a key was pressed, the link underlines while lit, and an open device list draws last, over the columns.
+/// The border draws over `under`; an open device list draws last, over the columns.
 pub fn draw(
     c: &mut Canvas,
     theme: &Theme,
@@ -67,8 +67,8 @@ pub fn draw(
     if let Some(d) = lay.divider {
         c.etched_vline_t(d.x, d.y, d.bottom(), cs, 1);
     }
-    // Names are told apart across every live program, scrolled out or not, so one keeps its cut
-    // as its twin scrolls in and out of view. Program columns share one width.
+    // Cut names are told apart across every live program, shown or not, so one keeps its cut as its
+    // twin scrolls.
     let live_program = |col: &Column| col.key.is_some() && col.volume.enabled;
     let room = (vp.columns.iter().zip(&lay.columns))
         .filter(|(col, _)| live_program(col))
@@ -150,14 +150,12 @@ fn draw_combo(
     );
 }
 
-/// The width a program's name is cut to, inside its name row's text box.
 fn name_room(label: Rect) -> i32 {
     label.width - 2 * NAME_PAD
 }
 
-/// The whole name of the program column whose name row holds (`x`, `y`), when the column cuts
-/// it to fit: the host shows it in a tip once the pointer rests there. `None` on master, on a
-/// name drawn whole and while a list is open.
+/// The whole name when the column under (`x`, `y`) cuts it, for a tip once the pointer rests there.
+/// `None` on master and while a list is open.
 pub fn cut_name(
     vp: &VolumePopup,
     theme: &Theme,
@@ -181,13 +179,12 @@ pub fn cut_name(
         .then(|| (i, col.label.clone()))
 }
 
-/// A column's level in percent.
 pub(super) fn level_text(col: &Column) -> String {
     let percent = (col.volume.pos * 100 / (STEPS - 1)) as i64;
     tr!("volumepopup-level", percent = percent)
 }
 
-/// Column `i`, a live program's `name` cut to its row.
+/// `name` is a live program's, cut to its row.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn draw_column(
     c: &mut Canvas,
@@ -292,16 +289,15 @@ pub(super) fn draw_column(
     }
 }
 
-/// A moving meter asks for its next frame [`METER_FRAME`] on, until it rests on its last level.
+/// The next frame is [`METER_FRAME`] on, until the meter rests on its last level.
 fn ask_meter_frame(c: &mut Canvas, m: &Ballistics, r: Rect) {
     if !m.resting() {
         c.ask_frame(METER_FRAME, r);
     }
 }
 
-/// Redraws only the shown meters' lights over the panel drawn last, for a frame that moves
-/// them alone ([`Canvas::motion_only`]), and reports each as the frame's damage. False, drawing
-/// nothing, while a list lies over the columns: the host draws the whole panel then.
+/// Redraws only the meters' lights, for a frame that moves them alone ([`Canvas::motion_only`]),
+/// and reports each as damage. False, drawing nothing, while a list lies over the columns.
 pub fn draw_meters(c: &mut Canvas, theme: &Theme, vp: &VolumePopup, lay: &Layout) -> bool {
     if vp.open_list().is_some() {
         return false;

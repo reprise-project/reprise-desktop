@@ -6,7 +6,7 @@ use crate::theme::{Color, Theme};
 const FIELD: Rect = Rect::new(10, 4, 400, HEIGHT);
 const PX: u32 = 11;
 
-/// Every character 6 px wide, so a label's width is 6 per character.
+/// Every character is 6 px wide.
 fn stub() -> TextRenderer {
     TextRenderer::stub(PX, |_| 6)
 }
@@ -119,8 +119,7 @@ fn a_leaf_crumb_has_no_chevron_to_press_or_name() {
 #[test]
 fn narrow_crumbs_fold_leading_segments_into_the_overflow_menu() {
     let b = home_music();
-    // The stub's segments with their chevrons take 48, 54 and 60 px; the icon, the lead chevron,
-    // the history drop and Refresh take 80.
+    // The segments with their chevrons take 48, 54 and 60 px; the rest of the field takes 80.
     assert_eq!(
         lay(
             &b,
@@ -239,8 +238,6 @@ fn a_lit_chevron_greys_its_segment_and_a_lit_segment_lights_its_chevron() {
     assert_eq!(lit(&b, Part::Segment(1)), None);
 }
 
-/// A crumb with no target is part of the field: never lit or pressed, read as text, while its
-/// chevron still opens its menu.
 #[test]
 fn a_crumb_without_a_target_is_inert_but_keeps_its_chevron() {
     let mut b = Breadcrumb::new();
@@ -421,7 +418,6 @@ fn a_crumb_access_name_keeps_its_ampersand() {
     }
 }
 
-/// The states the pins draw: the name, then how to bring the breadcrumb there.
 fn states() -> Vec<(&'static str, Breadcrumb)> {
     let with = |f: &dyn Fn(&mut Breadcrumb)| {
         let mut b = home_music();

@@ -1,5 +1,3 @@
-//! The login screen in the interface in force.
-
 use crate::interface::Interface;
 use crate::logon::{COLUMN, Logon, LogonLayout, Part, Touched, media, text as strings};
 use crate::look::Paint;
@@ -27,9 +25,8 @@ pub fn logon_layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect)
     l
 }
 
-/// [`logon_layout`] after dropping `m`'s player when its strip does not fit `output`, so Tab and
-/// a reader skip the buttons that don't show. A host lays out with it, after giving the model its
-/// player.
+/// [`logon_layout`], dropping `m`'s player when its strip does not fit, so Tab and a reader skip
+/// the buttons that don't show. A host calls it after giving the model its player.
 pub fn logon_fit_media(
     m: &mut Logon,
     theme: &Theme,
@@ -103,8 +100,7 @@ pub(crate) fn draw_contrast_buttons(
     }
 }
 
-/// The now-playing strip's buttons in the look's push buttons, greyed where the player can't do
-/// what they do; the interface's painter drew the strip's text.
+/// The now-playing strip's buttons; the interface's painter drew its text.
 pub(crate) fn draw_media(
     c: &mut Canvas,
     m: &Logon,
@@ -133,8 +129,7 @@ pub(crate) fn draw_media(
     }
 }
 
-/// Drops what the painters keep between repaints (Blue's whole-output backdrops); a host calls it
-/// once its last login or lock screen is gone.
+/// Drops the backdrops kept between repaints; a host calls it once its last logon screen is gone.
 pub fn forget_logon_art() {
     blue::logon::forget_art();
 }
@@ -167,8 +162,7 @@ pub fn logon_changed(
         .map_or_else(|| logon_region(m, l, was, was_l, theme), |_| None)
 }
 
-/// Where screens drawn for `was` on `was_l` and for `m` on `l` can differ, design px within the
-/// output; None when their backdrops differ (interface, output, picture under the screen).
+/// Where the two screens can differ, design px within the output; None when their backdrops do.
 pub fn logon_region(
     m: &Logon,
     l: &LogonLayout,
@@ -183,14 +177,13 @@ pub fn logon_region(
     let mut rects = logon_live(was, was_l, theme);
     rects.extend(logon_live(m, l, theme));
     if l.dialog != was_l.dialog {
-        // A dialog that moves takes all it draws along.
         rects.extend([was_l.dialog, l.dialog].into_iter().flatten());
     }
     Some(joined(rects))
 }
 
-/// Where the interface in force paints from `m`, design px within the output; the rest of the
-/// screen is its backdrop, its marks and the frame of a dialog it lays out.
+/// Where the interface in force paints from `m`, design px within the output; the rest is its
+/// backdrop, its marks and a dialog's frame.
 fn logon_live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     match m.interface {
         Interface::Classic => classic::logon::live(theme, l),
@@ -199,7 +192,7 @@ fn logon_live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     }
 }
 
-/// `rects` with every two that meet made one, so no pixel is painted twice.
+/// Merges rects that meet, so no pixel is painted twice.
 fn joined(rects: Vec<Rect>) -> Vec<Rect> {
     let mut out: Vec<Rect> = Vec::new();
     for mut r in rects.into_iter().filter(|r| !r.is_empty()) {
@@ -211,8 +204,6 @@ fn joined(rects: Vec<Rect>) -> Vec<Rect> {
     out
 }
 
-/// Where `t` lies on `l`, design px within the output: the fields, the notes and the badge it
-/// touched.
 fn logon_touched(m: &Logon, l: &LogonLayout, theme: &Theme, t: Touched) -> Vec<Rect> {
     let notes = match m.interface {
         Interface::Classic => classic::logon::notes(theme, l),
@@ -255,7 +246,7 @@ pub fn redraw_logon_within(
     drawn
 }
 
-/// How many tiles the interface in force shows across `output`: the host's [`Logon::column`].
+/// The host's [`Logon::column`]: how many tiles fit across `output`.
 pub fn logon_column(m: &Logon, theme: &Theme, output: Rect) -> usize {
     match m.interface {
         Interface::Classic => COLUMN,
@@ -264,8 +255,7 @@ pub fn logon_column(m: &Logon, theme: &Theme, output: Rect) -> usize {
     }
 }
 
-/// The busy ring's device rect on the canvas [`draw_logon`] fills; None while not busy or in an
-/// interface without one.
+/// Device px on the canvas [`draw_logon`] fills; None while not busy or in a look without a ring.
 pub fn spinner_rect(
     m: &Logon,
     l: &LogonLayout,
@@ -279,7 +269,7 @@ pub fn spinner_rect(
     }
 }
 
-/// The busy ring alone drawn again at `m.spin` over a canvas [`draw_logon`] filled.
+/// The busy ring alone at `m.spin`, over a canvas [`draw_logon`] filled.
 pub fn draw_spinner(
     c: &mut Canvas,
     m: &Logon,
@@ -293,12 +283,11 @@ pub fn draw_spinner(
     }
 }
 
-/// How long the ring takes to turn from step 0 to `step`.
 pub fn spin_elapsed(step: u32) -> std::time::Duration {
     std::time::Duration::from_millis(u64::from(step) * u64::from(glass::logon::SPIN_STEP_MS))
 }
 
-/// The ring's step `busy_for` after the screen first showed busy, and when the next step is due.
+/// The ring's step `busy_for` into being busy, and when the next one is due.
 pub fn spin_step(busy_for: std::time::Duration) -> (u32, std::time::Duration) {
     let step_ms = u64::from(glass::logon::SPIN_STEP_MS);
     let next = (busy_for.as_millis() as u64 / step_ms + 1) * step_ms;
@@ -335,8 +324,6 @@ mod tests {
             .collect()
     }
 
-    /// Each interface's screens with a field focused: the login screen typed and on a tile, and
-    /// the lock.
     fn on_a_field() -> Vec<(String, Logon)> {
         let mut out = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -366,7 +353,6 @@ mod tests {
         LogonKey::Edit(k)
     }
 
-    /// What lays out and draws a screen over an 800x600 output at scale `s`.
     struct Bench {
         s: i32,
         theme: Theme,
@@ -400,8 +386,8 @@ mod tests {
             c
         }
 
-        /// `c`, drawn whole for `was` on `was_l`, brought up to `m` on `l` by repainting what
-        /// [`logon_changed`] names; None when only a whole draw will do.
+        /// `c`, drawn whole for `was`, brought up to `m` by [`logon_changed`]; None when only a
+        /// whole draw will do.
         fn within(
             &self,
             c: &mut Canvas,
@@ -557,7 +543,6 @@ mod tests {
 
     type Step = (&'static str, fn(&mut Logon));
 
-    /// Changes a login or lock goes through, from a check to the administrator's form.
     const LIVED: [Step; 20] = [
         ("busy", |m| m.set_busy(true)),
         ("ring turned", |m| m.spin = 7),
@@ -604,8 +589,7 @@ mod tests {
         }),
     ];
 
-    /// Each interface's screens to start [`LIVED`] from: those of [`on_a_field`], the listed
-    /// users, and the typed screen over a picture, each with its badge.
+    /// The screens to start [`LIVED`] from, each with its badge.
     fn lived_from() -> Vec<(String, Logon)> {
         let mut screens = on_a_field();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -673,7 +657,6 @@ mod tests {
         }
     }
 
-    /// Changes that play from a screen at rest, from a check to a reopened screen.
     const MOVING: [Step; 5] = [
         ("busy", |m| m.set_busy(true)),
         ("failed", |m| m.fail(crate::logon::text::incorrect())),
@@ -688,8 +671,7 @@ mod tests {
         }),
     ];
 
-    /// From a screen at rest, Glass's frame flies back to the tiles, and each next change lands
-    /// while the one before flies.
+    /// Each change lands while the flight of the one before still plays.
     const FLIGHTS: [Step; 4] = [
         ("at rest", |_| {}),
         ("back", |m| {
@@ -715,7 +697,6 @@ mod tests {
         }
     }
 
-    /// `whole` and `within` give the same rect and the same frames over the canvases they play on.
     fn same_frames(
         at: &str,
         (whole, a): (&Transition, &Canvas),
@@ -809,8 +790,6 @@ mod tests {
                 m.moves = crate::logon::Moves::Full;
                 let screen = Bench::at(m.interface, s);
                 let mut l = screen.laid(&mut m);
-                // The canvases the frames draw into and what plays on them: drawn whole, and
-                // within the region.
                 let (mut a, mut b) = (screen.whole(&m, &l), screen.whole(&m, &l));
                 let mut playing: Option<(Transition, Transition)> = None;
                 for &(step, change) in MOVING.iter().chain(&FLIGHTS) {

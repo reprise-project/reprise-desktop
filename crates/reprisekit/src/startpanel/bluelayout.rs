@@ -1,5 +1,5 @@
-//! Where the Blue Start menu's parts go at 100% text, the band's top-left at (0, 0); the columns are
-//! as tall as the taller one needs. [`super::layout::layout`] grows it with the text size.
+//! The Blue Start menu at 100% text, the band's top-left at (0, 0); [`super::layout::layout`] grows
+//! it.
 
 use super::layout::Layout;
 use super::{Spot, StartPanel};
@@ -9,10 +9,8 @@ pub const W: i32 = 380;
 /// The band over the columns, its accent line included.
 pub const BAND_H: i32 = 64;
 pub const FOOT_H: i32 = 40;
-/// The frame left and right of the columns.
 pub const EDGE: i32 = 2;
 const LEFT_W: i32 = 188;
-/// The frequent programs shown under the pinned ones.
 pub const FREQUENT: usize = 6;
 
 const PICTURE_FRAME: Rect = Rect::new(6, 5, 52, 52);
@@ -21,7 +19,6 @@ const PAD: i32 = 6;
 const ROW_X: i32 = EDGE + 2;
 const ROW_W: i32 = LEFT_W - 4;
 pub const PROGRAM_H: i32 = 40;
-/// A rule's room in either column, its line in the middle.
 const RULE_ROOM: i32 = 9;
 const RULE_H: i32 = 1;
 const ALL_H: i32 = 26;
@@ -59,8 +56,8 @@ fn right_height(p: &StartPanel) -> i32 {
     PAD + p.places.len() as i32 * PLACE_H + rules * RULE_ROOM + PAD
 }
 
-/// The program rows shown: every pinned row and [`FREQUENT`] frequent ones at most, less the rows
-/// that come off the bottom so the panel stands in [`StartPanel::room`] at its text size.
+/// Every pinned row and [`FREQUENT`] frequent ones at most, less those [`StartPanel::room`] is too
+/// short for.
 pub fn programs_shown(p: &StartPanel) -> usize {
     let all = p.pinned.len() + shown_frequent(p);
     let Some((_, room)) = p.room else {
@@ -73,8 +70,7 @@ pub fn programs_shown(p: &StartPanel) -> usize {
         .unwrap_or(0)
 }
 
-/// The panel's height at 100% text with every program row taken off: what the places column and
-/// All Programs need.
+/// At 100% text with no program row: what the places column and All Programs need.
 pub fn least_height(p: &StartPanel) -> i32 {
     BAND_H + left_height(p, 0).max(right_height(p)) + FOOT_H
 }

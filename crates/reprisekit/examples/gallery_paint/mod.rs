@@ -1,6 +1,5 @@
 //! A raster editor's tool box, colour box, sizing handles, work area and a marquee over a dark
-//! picture in Classic, Blue and Glass light and dark, written to
-//! `target/reprisekit-gallery-paint@<scale>.png`.
+//! picture.
 
 use crate::interfaces::{self, theme_for};
 use reprisekit::controls::palette::{self, Palette};
@@ -135,9 +134,7 @@ fn colours() -> Palette {
     }
 }
 
-/// Per look (Classic, Blue, Glass light and dark): the tool box with Brush current, Line hot and
-/// the focus on the fifth tool, the colour box beside it with the focus on Red, and below that
-/// the work area holding a sheet with its sizing handles and the outline of a drag that grows it.
+/// The outline is of a drag that grows the sheet.
 pub fn render(scale: i32) -> Canvas {
     let dark = reprisekit::glass::Settings {
         mode: reprisekit::glass::Mode::Dark,

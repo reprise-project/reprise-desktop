@@ -1,6 +1,5 @@
-//! Blue's colour variants side by side, written to `target/reprisekit-gallery-blue-variants.png`
-//! and their dark twins to `target/reprisekit-gallery-blue-variants-dark.png`: one column per
-//! variant, one band per surface. Each band is a file here with a `HEIGHT` and a `draw`.
+//! Blue's colour variants side by side, then their dark twins: one column per variant, one band per
+//! surface. Each band is a file here with a `HEIGHT` and a `draw`.
 
 mod chrome;
 mod controls;

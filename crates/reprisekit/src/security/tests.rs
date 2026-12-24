@@ -142,7 +142,6 @@ fn hover_redraws_only_on_a_change() {
     assert_eq!(m.lit, None);
 }
 
-/// Each look's theme: Classic, Blue, Glass, and Glass in its Onyx style.
 fn looks() -> Vec<(&'static str, Interface, Settings)> {
     let onyx = Settings {
         style: Style::Onyx,
@@ -165,9 +164,8 @@ fn drawn(m: &Security, g: &Settings, s: i32) -> (Canvas, SecurityLayout) {
     (c, l)
 }
 
-/// The page at rest, with Cancel under the pointer and Task Manager focused, with Switch User
-/// and Change a password greyed, with the focus on Cancel and on the power button, and with the
-/// access keys underlined; and with Disconnect in Switch User's place.
+/// Each hover, focus and greyed state, the access keys underlined, and Disconnect in Switch User's
+/// place.
 fn states(i: Interface) -> Vec<(&'static str, Security)> {
     let rest = Security::new(i, Vec::new());
     let mut lit = rest.clone();
@@ -198,7 +196,6 @@ fn states(i: Interface) -> Vec<(&'static str, Security)> {
     ]
 }
 
-/// Glass in High Contrast Black and White, and dark Blue.
 fn more_looks() -> Vec<(&'static str, Interface, Settings, bool)> {
     use crate::glass::contrast::Contrast;
     let hc = |c| Settings {

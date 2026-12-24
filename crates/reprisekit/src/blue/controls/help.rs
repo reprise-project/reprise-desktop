@@ -1,5 +1,5 @@
-//! The dialog caption's ? box, [`Part::HelpButton`]: 21x21, drawn at the style's scale. It never
-//! disables, so it carries no Disabled frame. Sizes below are design px.
+//! The dialog caption's ? box, [`Part::HelpButton`], which never disables, so it carries no
+//! Disabled frame. Sizes below are design px.
 
 use crate::blue::Tone;
 use crate::blue::scheme::{Face, stops};
@@ -42,7 +42,6 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
     parts_sized(v, scale, S)
 }
 
-/// [`parts`] with the box `side` design px square, for a caption grown with the text size.
 pub(super) fn parts_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
     let frames = frames(v);
     let px = side * scale;
@@ -56,8 +55,7 @@ pub(super) fn parts_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImag
     vec![(Part::HelpButton, img)]
 }
 
-/// One frame of the box, `side` design px square, at `d` device px per design px. The mark and
-/// the corners grow with `side`, the rim stays 1 px.
+/// `side` design px square: the mark and the corners grow with it, the rim stays 1 px.
 fn help_box(face: &Face, d: i32, side: i32) -> Canvas {
     let rim = shape::premul(face.rim, 255);
     let down = stops(face.down);
@@ -104,7 +102,7 @@ impl<'a> Fill<'a> {
     }
 }
 
-/// The "?" curl, neck and stem as one line through device px at `k` device px per design px.
+/// One line through device px at `k` device px per design px.
 fn question_line(k: f64) -> Vec<(f64, f64)> {
     let (cx, cy) = CURL_CENTRE;
     let mut pts: Vec<(f64, f64)> = (0..=CURL_STEPS)
@@ -205,8 +203,6 @@ mod tests {
         }
     }
 
-    /// At 2 the rounded corners are smooth: partly covered pixels along every curve, never a
-    /// doubled scale-1 corner.
     #[test]
     fn the_corners_shade_smoothly_at_scale_2() {
         for (v, state, c) in each(2) {
@@ -225,8 +221,6 @@ mod tests {
         }
     }
 
-    /// The "?" holds solid ink in its curl, its stem and its dot at 1, so it never smudges into the
-    /// glass.
     #[test]
     fn the_question_mark_is_solid_at_scale_1() {
         let curl = question_line(1.0);
@@ -242,8 +236,8 @@ mod tests {
         assert!(!full(9, 14) && !full(10, 14), "a gap between stem and dot");
     }
 
-    /// The rim and the glass share the pixels along the curve: a pixel on the curve is never darker
-    /// than both its neighbours along the diagonal into the box.
+    /// A pixel on the curve is never darker than both its neighbours along the diagonal into the
+    /// box.
     #[test]
     fn no_dark_fringe_along_the_corners() {
         let lum = |p: u32| {

@@ -1,6 +1,5 @@
 use super::*;
 
-/// A Lozenge whose app line reads `when`, expanded to its reply row with `reply`.
 fn reply_sheet(theme: &Theme, when: &str, body: &str, reply: bool) -> SheetLayout {
     let c = SheetContent {
         when,

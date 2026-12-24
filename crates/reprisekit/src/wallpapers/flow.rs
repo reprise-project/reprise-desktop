@@ -1,7 +1,6 @@
-//! Flow: evenly spaced streamlines of a smooth noise-angle field, drawn as
-//! tapered strokes weighted by a tone field. Inside a disc the field turns a
-//! quarter turn, so the disc shows by stroke direction alone; strokes are cut
-//! at its edge, and those outside run at partial opacity so the disc leads.
+//! Flow: evenly spaced streamlines of a smooth noise-angle field, drawn as tapered strokes. Inside
+//! a disc the field turns a quarter turn; strokes are cut at its edge, and those outside run at
+//! partial opacity so the disc leads.
 
 use std::f32::consts::PI;
 
@@ -12,7 +11,6 @@ use super::tone::{
 };
 use super::{Variant, par_bands};
 
-/// Rows drawn at a time.
 const BAND_ROWS: usize = 32;
 
 pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
@@ -29,8 +27,7 @@ fn dist(x: f32, y: f32, cx: f32, cy: f32) -> f32 {
     ((x - cx).powi(2) + (y - cy).powi(2)).sqrt()
 }
 
-/// A palette from an OKLCH hue: light has a mid-tone ground with pale ink and a warm disc;
-/// dark a near-black ground with ink in the hue and a brighter warm disc.
+/// From an OKLCH hue: light has a mid-tone ground with pale ink, dark a near-black one.
 fn from_hue(hue: f32, dark: bool) -> FlowPalette {
     let s = |l: f32, c: f32, h: f32| oklch(l, c, h).map(to_srgb);
     // The disc is gold, unless the hue is near gold: then its opposite.
@@ -247,8 +244,8 @@ fn draw(w: usize, h: usize, pal: &FlowPalette, seed: u32) -> Vec<u32> {
         strokes.push(Stroke { pts, in_disc: side });
     }
 
-    // Per pixel, the strongest stroke coverage and its colour. Every band of rows
-    // walks the segments in the same order, so ties resolve alike at any thread count.
+    // Every band of rows walks the segments in the same order, so ties resolve alike at any thread
+    // count.
     let scale = h as f32; // picture units -> px
     let ink = Ramp::new(&pal.ink);
     let disc_r = Ramp::new(&pal.disc);

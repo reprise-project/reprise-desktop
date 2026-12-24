@@ -1,17 +1,12 @@
-//! The up-down (spinner) edit: a 50x20 sunken field with the number
-//! right-aligned in its white part and two 15x8 raised arrow buttons at the
-//! right. Up / Down and the buttons step the value inside `min..=max`; typed
+//! The up-down (spinner) edit. Up / Down and the buttons step the value inside `min..=max`; typed
 //! digits edit the number at the caret and the value follows, clamped.
 //!
-//! The field edits only while it has the focus. The form opens the edit when
-//! the focus arrives ([`UpDown::enter`]): by keyboard the whole number is
-//! selected so typing replaces it, and a click puts the caret under the pointer
-//! ([`UpDown::place`]). [`UpDown::leave`] drops the edit.
+//! The field edits only while it has the focus. The form opens the edit when the focus arrives
+//! ([`UpDown::enter`]): by keyboard the whole number is selected so typing replaces it, and a click
+//! puts the caret under the pointer ([`UpDown::place`]). [`UpDown::leave`] drops the edit.
 //!
-//! A `buddy` spinner (the Date and Time sheet's year) left-aligns the number and
-//! uses the look's `buddy_spin` column of two buttons: in Classic 16 px, flush
-//! against the field's right edge, outside it and one pixel shorter. A look with
-//! `buddy_spin_inside` puts it inside the field's frame at the right.
+//! A `buddy` spinner (the Date and Time sheet's year) left-aligns the number and takes its buttons
+//! from the look's `buddy_spin` column, beside the field or inside its frame (`buddy_spin_inside`).
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::Arrow;
@@ -37,10 +32,10 @@ pub struct UpDown {
     pub min: i32,
     pub max: i32,
     pub enabled: bool,
-    /// The digits being edited, open only while the field has the focus.
+    /// Open only while the field has the focus.
     edit: Option<TextEdit>,
     pub buddy: bool,
-    /// Shows no number and takes no typing: a field with nothing to count yet.
+    /// Nothing to count yet: no number, and no typing.
     pub blank: bool,
 }
 
@@ -73,15 +68,13 @@ impl UpDown {
         self.value
     }
 
-    /// `v` inside `min..=max`; an empty range (min > max) pins it to `max` rather
-    /// than panicking like `i32::clamp`.
+    /// An empty range (min > max) pins to `max`, where `i32::clamp` panics.
     fn bound(&self, v: i32) -> i32 {
         v.max(self.min).min(self.max)
     }
 
-    /// Put `v` in the field, clamped. An open edit shows a new value all selected;
-    /// the same value leaves the edit alone, so a host refreshing the page does not
-    /// disturb it. Returns whether the value changed.
+    /// An open edit shows a new value all selected; the same value leaves it alone, so a host
+    /// refreshing the page does not disturb it. Whether the value changed.
     pub fn set(&mut self, v: i32) -> bool {
         let next = self.bound(v);
         let changed = next != self.value;
@@ -92,8 +85,7 @@ impl UpDown {
         changed
     }
 
-    /// Up / Down or an arrow button: step the value and show it all selected, even
-    /// at a bound.
+    /// Shows the value all selected, even at a bound.
     pub fn step(&mut self, delta: i32) -> bool {
         if self.blank {
             return false;
@@ -124,7 +116,7 @@ impl UpDown {
         self.edit_mut().place(at, extend);
     }
 
-    /// A double click on the number: all of it is selected, its sign too, so typing replaces it.
+    /// Selects its sign too, so typing replaces it all.
     pub fn select_number(&mut self) {
         if self.blank {
             return;
@@ -136,18 +128,16 @@ impl UpDown {
         self.edit.is_some()
     }
 
-    /// The edit, opened on the value first if the focus arrived without `enter`.
+    /// Opened on the value first if the focus arrived without `enter`.
     fn edit_mut(&mut self) -> &mut TextEdit {
         let value = self.value;
         self.edit
             .get_or_insert_with(|| TextEdit::new(value.to_string(), true))
     }
 
-    /// An editing key: digits go in at the caret (over the selection), caret keys and
-    /// Backspace / Delete work the number, and the value follows, clamped. Typed digits
-    /// drop the leading zeros (a lone 0 stays), which a deletion leaves until then. `None`
-    /// for a key the field does not take, which the form reads as a dialog key.
-    /// `Some(changed)` says whether the value changed.
+    /// Digits go in at the caret and the value follows, clamped. They drop the leading zeros (a
+    /// lone 0 stays), which a deletion leaves until then. `None` for a key the field does not take,
+    /// which the form reads as a dialog key; `Some(changed)` says whether the value changed.
     pub fn key(&mut self, key: &EditKey) -> Option<bool> {
         if self.blank {
             return match key {
@@ -213,8 +203,8 @@ impl UpDown {
         changed
     }
 
-    /// Clipboard text: a number (blanks around it dropped) goes in at the caret as typed digits
-    /// would; anything else is refused. Whether the value changed.
+    /// A number, blanks round it dropped, goes in as typed digits would; anything else is refused.
+    /// Whether the value changed.
     pub fn paste(&mut self, text: &str) -> bool {
         let t = text.trim();
         !t.is_empty()
@@ -222,24 +212,22 @@ impl UpDown {
             && self.key(&EditKey::Insert(t.to_string())) == Some(true)
     }
 
-    /// The digits being edited, while the field has the focus.
     pub fn edit(&self) -> Option<&TextEdit> {
         self.edit.as_ref()
     }
 
-    /// A middle press at byte `at`: the caret moves there for the primary selection's text
-    /// ([`UpDown::paste`]).
+    /// Moves the caret to byte `at` for the primary selection's text ([`UpDown::paste`]).
     pub fn press_middle(&mut self, at: usize) -> bool {
         self.edit_mut().press_middle(at)
     }
 
-    /// The digits a pick by the pointer or Shift left, once it settles ([`TextEdit::settle_pick`]).
+    /// See [`TextEdit::settle_pick`].
     pub fn settle_pick(&mut self) -> Option<String> {
         self.edit.as_mut()?.settle_pick()
     }
 
-    /// A right press at byte `at`, ahead of the edit menu: inside the selection it stays,
-    /// anywhere else the caret moves there.
+    /// Ahead of the edit menu: a press inside the selection keeps it, anywhere else the caret moves
+    /// there.
     pub fn press_for_menu(&mut self, at: usize) {
         if self.blank {
             return;
@@ -280,8 +268,7 @@ pub fn layout(x: i32, y: i32) -> Layout {
     layout_in(Rect::new(x, y, WIDTH, HEIGHT), HEIGHT, BUTTON_W)
 }
 
-/// A plain spinner at `r`'s top-left, `field_h` tall, its buttons splitting the `button_w` px
-/// column inside the frame.
+/// At `r`'s top-left, the `button_w` px column inside the frame.
 fn layout_in(r: Rect, field_h: i32, button_w: i32) -> Layout {
     let field = Rect::new(r.x, r.y, r.width, field_h);
     let inner = field.inset(2);
@@ -295,11 +282,8 @@ fn layout_in(r: Rect, field_h: i32, button_w: i32) -> Layout {
     }
 }
 
-/// A buddy spinner filling `r`, its button column `cm.buddy_spin` wide.
-/// Beside the field, the field is `r` less the column and the buttons
-/// split the column's top `r.height - 1` px. Inside it, the field is all
-/// of `r` and the column stands inside its 2 px frame at the right, split
-/// by [`split_gapped`].
+/// Filling `r`. The buttons' column stands beside the field, a pixel shorter, or inside its 2 px
+/// frame, split by [`split_gapped`].
 pub fn buddy_layout(r: Rect, cm: &ControlMetrics) -> Layout {
     if cm.buddy_spin_inside {
         let inner = r.inset(2);
@@ -328,8 +312,7 @@ pub fn buddy_layout(r: Rect, cm: &ControlMetrics) -> Layout {
     }
 }
 
-/// `ud` filling `r`, a plain one as tall as `u` grows its 20 px field and its button column by
-/// [`TextUnits::small`].
+/// A plain spinner's 20 px field grows by `u`, its button column by [`TextUnits::small`].
 pub fn layout_for(ud: &UpDown, r: Rect, cm: &ControlMetrics, u: TextUnits) -> Layout {
     if ud.buddy {
         buddy_layout(r, cm)
@@ -338,8 +321,7 @@ pub fn layout_for(ud: &UpDown, r: Rect, cm: &ControlMetrics, u: TextUnits) -> La
     }
 }
 
-/// A button column cut into its up and down halves; an odd pixel goes to
-/// the down button.
+/// An odd pixel goes to the down button.
 pub fn split_buttons(col: Rect) -> (Rect, Rect) {
     let up_h = col.height / 2;
     (
@@ -348,10 +330,8 @@ pub fn split_buttons(col: Rect) -> (Rect, Rect) {
     )
 }
 
-/// A button column with one gap row held out between its two halves, so
-/// a 17 px column is 8, a gap row, then 8, and a 16 px column (no pixel to
-/// spare for the gap) is 7, a gap row, then 8: the same rule
-/// [`split_buttons`] uses, an odd pixel goes to the down button.
+/// With one gap row between the halves; an odd pixel goes to the down button, as in
+/// [`split_buttons`].
 pub fn split_gapped(col: Rect) -> (Rect, Rect) {
     let up_h = (col.height - 1) / 2;
     let down_h = col.height - 1 - up_h;
@@ -401,8 +381,7 @@ fn text_rect(ud: &UpDown, edit: Rect, s: i32) -> (Rect, Align) {
     }
 }
 
-/// The pen of `shown` in `tr`: aligned, then moved so the caret at byte `caret` stays inside `tr`
-/// when the number is wider than it.
+/// Aligned, then moved so the caret at byte `caret` stays inside `tr` when the number is wider.
 fn text_x(
     text: &TextRenderer,
     shown: &str,
@@ -420,7 +399,7 @@ fn text_x(
     x0.max(tr.x - before).min(tr.right() - before)
 }
 
-/// Draw it; `caret` is whether the field has the focus. Its caret does not blink.
+/// `caret` is whether the field has the focus; it does not blink.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -470,8 +449,7 @@ fn draw_with(
         });
         let hls: Vec<_> = (boxes.into_iter())
             .map(|(sel, a, b)| {
-                // One text line tall, centred in the field, like the time
-                // field's current part.
+                // One text line tall, as the time field's current part.
                 let lh = p.text.len(LINE_H) * s;
                 let hl = Rect::new(x0 + a, tr.y + (tr.height - lh) / 2, b - a, lh);
                 text.highlight(hl, &shown, sel, x0, tr, false, px, c.scale())
@@ -522,8 +500,7 @@ fn draw_with(
     draw_spin_buttons(c, p, lay.up, lay.down, ud.enabled, spin);
 }
 
-/// The spin button with its numeric range and, as a reader reads an edit, the digits it shows
-/// where `draw` puts them.
+/// A spin button with its range and, as a reader reads an edit, its digits where `draw` puts them.
 pub fn access(
     ud: &UpDown,
     lay: &Layout,
@@ -594,7 +571,6 @@ mod tests {
         assert_eq!(r.x1, right, "right-aligned as drawn");
     }
 
-    /// The Date and Time sheet's greyed 79x21 year spinner on its page.
     #[test]
     fn a_blue_spin_gap_row_on_a_page_shows_the_page() {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -839,9 +815,8 @@ mod tests {
             c
         };
         let render = |ud: &UpDown| render_with(ud, true);
-        // "10" ends 2 px inside the white part's right edge, with the
-        // caret at x 92; the highlight runs from the number's left edge,
-        // 13 px tall from row 285, a pixel under the white part's top.
+        // "10" ends 2 px inside the white part's right edge; the highlight is 13 px tall from row
+        // 285.
         let w = text.measure("10", false, 11);
         let c = render(&ud);
         let x0 = 92 - w;
@@ -857,8 +832,7 @@ mod tests {
         assert_eq!(c.get(92, 290), cs.button_text.argb(), "caret after it");
         let ink = (x0..92).any(|x| (284..300).any(|y| c.get(x, y) == cs.hilight_text.argb()));
         assert!(ink, "the digits are drawn in the highlight text colour");
-        // A click drops the selection and puts the caret between the
-        // digits.
+        // A click drops the selection.
         ud.place(1, false);
         let c = render(&ud);
         assert_eq!(c.get(x0, 285), cs.window.argb());
@@ -915,8 +889,6 @@ mod tests {
         assert!(!lit(x0 + (boxes[0].2 + boxes[1].1) / 2), "ل stays unlit");
     }
 
-    /// The caret before, between or after the digits of "8605" and "1047" flips none of their
-    /// ink, at Tahoma's and DejaVu Sans' 11 and 13 px, scale 1 and 2.
     #[test]
     fn the_caret_beside_digits_leaves_their_ink_as_it_was() {
         crate::pins::fonts();
@@ -1026,9 +998,7 @@ mod tests {
         assert_eq!(c.get(61, 282), cs.button_shadow.argb());
         assert_eq!(c.get(110, 282), cs.button_hilight.argb());
         assert_eq!(c.get(70, 290), cs.window.argb());
-        // Up button: face then dark shadow on its top row, the inner
-        // hilight under it; the arrow tip 40 px right of the field's left
-        // edge and 5 px below its top, the base row under it.
+        // The up button's face, dark shadow and hilight, then its arrow.
         assert_eq!(c.get(94, 284), cs.button_face.argb());
         assert_eq!(c.get(108, 284), cs.button_dk_shadow.argb());
         assert_eq!(c.get(95, 285), cs.button_hilight.argb());
@@ -1037,8 +1007,7 @@ mod tests {
         assert_eq!(c.get(100, 288), cs.button_text.argb());
         assert_eq!(c.get(102, 288), cs.button_text.argb());
         assert_eq!(c.get(101, 286), cs.button_face.argb());
-        // Down button: base row 13 px below the field's top, tip 14; its
-        // dark shadow row 17.
+        // The down button's arrow, then its dark shadow.
         assert_eq!(c.get(100, 295), cs.button_text.argb());
         assert_eq!(c.get(101, 296), cs.button_text.argb());
         assert_eq!(c.get(100, 299), cs.button_dk_shadow.argb());
@@ -1072,13 +1041,11 @@ mod tests {
             None,
             11,
         );
-        // The field's sunken edge ends at x 174, the buttons start at 175:
-        // outer face column, inner hilight, dark outer right edge at 190.
+        // The field's edge, then the buttons' inner hilight and dark right edge.
         assert_eq!(c.get(174, 60), cs.button_hilight.argb());
         assert_eq!(c.get(176, 60), cs.button_hilight.argb());
         assert_eq!(c.get(190, 60), cs.button_dk_shadow.argb());
-        // Up arrow: tip (182, 59), base 181..=183 on row 60; down arrow:
-        // base on row 69, tip (182, 70).
+        // The up arrow, then the down arrow.
         assert_eq!(c.get(182, 59), cs.button_text.argb());
         assert_eq!(c.get(181, 60), cs.button_text.argb());
         assert_eq!(c.get(183, 60), cs.button_text.argb());
@@ -1093,9 +1060,6 @@ mod tests {
         );
     }
 
-    /// Blue's greyed Wait spinner on a tab page: the field keeps its
-    /// line and shows the page through it, and its buttons sit in
-    /// a white well.
     #[test]
     fn a_greyed_blue_spinner_shows_the_page_and_wells_its_buttons() {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -1158,9 +1122,6 @@ mod tests {
         }
     }
 
-    /// Blue's year field at the Date and Time sheet's 79x21: the buttons
-    /// stand inside the field's line, 15 px wide, 8 px each with a face
-    /// row between them, in a white well.
     #[test]
     fn a_blue_buddy_spinner_puts_its_buttons_inside_the_field() {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -1229,16 +1190,14 @@ mod tests {
             None,
             11,
         );
-        // Up arrow: shadow tip (101, 287) and base 100..=102 on row 288,
-        // over a hilight copy one pixel down and right.
+        // The up arrow, over a hilight copy one pixel down and right.
         assert_eq!(c.get(101, 287), cs.button_shadow.argb());
         assert_eq!(c.get(100, 288), cs.button_shadow.argb());
         assert_eq!(c.get(102, 288), cs.button_shadow.argb());
         assert_eq!(c.get(102, 287), cs.button_face.argb());
         assert_eq!(c.get(101, 289), cs.button_hilight.argb());
         assert_eq!(c.get(103, 289), cs.button_hilight.argb());
-        // Down arrow: shadow base on row 295 and tip (101, 296), the
-        // hilight copy under and right of them.
+        // The down arrow, likewise.
         assert_eq!(c.get(100, 295), cs.button_shadow.argb());
         assert_eq!(c.get(101, 296), cs.button_shadow.argb());
         assert_eq!(c.get(103, 296), cs.button_hilight.argb());
@@ -1301,9 +1260,6 @@ mod tests {
         );
     }
 
-    /// A selection holds the selected glyphs' ink, descenders included, in its highlight and
-    /// changes nothing off it, so a neighbour's tail under a selected char keeps its ink, at
-    /// scale 1 and 2.
     #[test]
     fn a_selection_holds_its_descenders_and_leaves_its_neighbours_tail() {
         crate::pins::fonts();
@@ -1359,8 +1315,6 @@ mod tests {
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 
-    /// A caret at a selection's start sits beside the selected ink, so a selected 8 keeps its
-    /// left stroke lit, at scale 1 and 2.
     #[test]
     fn a_caret_at_a_selections_start_leaves_its_ink_lit() {
         crate::pins::fonts();
@@ -1510,8 +1464,7 @@ mod tests {
         crate::pins::check("controls/updown_selected_descenders", &got);
     }
 
-    /// "21047" in a 0..=99999 field is wider than the field: the caret stays inside it, at the
-    /// end the last digit shows whole and Home brings the first back whole, at scale 1 and 2.
+    /// "21047" is wider than the field.
     #[test]
     fn an_overflowing_number_follows_its_caret() {
         crate::pins::fonts();

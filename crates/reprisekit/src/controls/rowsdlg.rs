@@ -1,5 +1,4 @@
-//! A dialog of labelled rows: labels in a column at the left margin, each field running to the
-//! right margin, OK and Cancel at the bottom right.
+//! A dialog of labelled rows: labels at the left margin, fields to the right one, OK and Cancel.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
 use crate::controls::form::Item;
@@ -28,7 +27,6 @@ impl Rows {
         self.client.0 - MARGIN - self.field_x()
     }
 
-    /// The width inside both margins.
     pub const fn inner_w(self) -> i32 {
         self.client.0 - 2 * MARGIN
     }
@@ -63,12 +61,10 @@ impl Rows {
         Item::edit(id, self.field(y, EDIT_H), text, enabled)
     }
 
-    /// A push button with its top left at (`x`, `y`).
     pub fn button(id: &'static str, x: i32, y: i32, text: &str, default: bool) -> Item {
         Item::button(id, Rect::new(x, y, BUTTON_W, BUTTON_H), text, true, default)
     }
 
-    /// OK, the default, and Cancel.
     pub fn ok_cancel(self, ok: &'static str, cancel: &'static str) -> [Item; 2] {
         let y = self.button_y();
         [

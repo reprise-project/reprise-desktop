@@ -38,8 +38,7 @@ const LOOK: BalloonLook = BalloonLook {
     shadow: Some(SHADOW),
 };
 
-/// Half black, softened over 1.2 px, 2 px right and down of the outline: the menus' shadow cast
-/// by the balloon's own shape.
+/// The menus' shadow, cast by the balloon's own shape.
 const SHADOW: BalloonShadow = BalloonShadow {
     opacity: 0.5,
     blur: 1.2,
@@ -101,7 +100,7 @@ mod tests {
         TextRenderer::load(&theme.fonts)
     }
 
-    /// The opaque pixels of row `y`: `#` the frame, `.` anything else; the shadow is blank.
+    /// `#` is the frame, `.` any other opaque pixel; the shadow is blank.
     fn frame_row(c: &Canvas, y: i32, xs: std::ops::Range<i32>) -> String {
         xs.map(|x| match c.get(x, y) {
             v if v >> 24 < 255 => ' ',

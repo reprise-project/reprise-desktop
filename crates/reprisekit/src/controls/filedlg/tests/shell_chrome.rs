@@ -27,7 +27,6 @@ fn crumb(id: FolderId, label: &str, depth: usize) -> Crumb {
     }
 }
 
-/// Documents under Home, with Computer and its disk after them, as Look in lists them.
 fn docs(entries: Vec<shellview::Entry>) -> Folder {
     Folder {
         id: DOCS,
@@ -99,7 +98,7 @@ fn dialog(mode: DlgMode) -> FileDlg {
     d
 }
 
-/// A Glass dialog at its opening size, drawn once so its layout holds the text's.
+/// Drawn once, so that its layout holds the text's.
 fn glass(mode: DlgMode) -> (FileDlg, Theme, TextRenderer) {
     let theme = glass_theme(crate::glass::Mode::Light);
     let text = TextRenderer::load(&theme.fonts);
@@ -128,7 +127,7 @@ fn mid(r: Rect) -> (i32, i32) {
     (r.x + r.width / 2, r.y + r.height / 2)
 }
 
-/// Presses and releases at `at` as a host does: the chrome first, then the dialog's own.
+/// As a host does: the chrome first, then the dialog's own.
 fn click(d: &mut FileDlg, text: &TextRenderer, at: (i32, i32)) -> Vec<String> {
     let r = client(d);
     let hit = d.hit(text, 12, r, at.0, at.1);
@@ -317,7 +316,7 @@ fn the_last_chevron_lists_the_view_and_another_asks_the_host() {
     assert_eq!(menu_labels(&d), ["Desktop", "Documents"]);
 }
 
-/// The host's first folder has id 0: its chevron row and its « row still go there.
+/// The host's first folder has id 0.
 #[test]
 fn a_chevron_row_and_a_folded_crumb_go_to_the_folder_with_id_zero() {
     const START: FolderId = 0;
@@ -350,7 +349,6 @@ fn a_chevron_row_and_a_folded_crumb_go_to_the_folder_with_id_zero() {
     ));
 }
 
-/// File name's completion list takes a press on its row before the chrome closes anything.
 #[test]
 fn a_completion_row_pressed_under_the_chrome_fills_file_name() {
     let (mut d, _, text) = glass(DlgMode::Open);
@@ -373,7 +371,6 @@ fn a_completion_row_pressed_under_the_chrome_fills_file_name() {
     assert!(d.file_name().starts_with("Letters"), "{}", d.file_name());
 }
 
-/// The band's fields keep F4 for their own lists; elsewhere it edits the address.
 #[test]
 fn f4_drops_the_type_list_and_edits_the_address_elsewhere() {
     let (mut d, _, _) = glass(DlgMode::Save);
@@ -390,8 +387,7 @@ fn f4_drops_the_type_list_and_edits_the_address_elsewhere() {
     assert!(d.chrome.nav.crumbs.editing());
 }
 
-/// Blue and Classic have no search field, so leaving the chrome ends a search and keeps the
-/// selection; a refresh and a relist then show the whole folder.
+/// Blue and Classic have no search field to clear a filter with.
 #[test]
 fn leaving_the_chrome_ends_a_search() {
     let (mut d, _, _) = glass(DlgMode::Open);
@@ -637,7 +633,6 @@ fn new_folder_ends_the_search_and_a_relist_keeps_it() {
     assert!(d.chrome.unsearched.is_none());
 }
 
-/// A search result in `folder`, its In Folder text.
 fn found(name: &str, folder: &str, is_dir: bool) -> shellview::Entry {
     let e = if is_dir { dir(name) } else { file(name) };
     shellview::Entry {
@@ -646,7 +641,7 @@ fn found(name: &str, folder: &str, is_dir: bool) -> shellview::Entry {
     }
 }
 
-/// Types `text` into the search and presses Enter: the search's serial.
+/// Returns the search's serial.
 fn search(d: &mut FileDlg, text: &str) -> u64 {
     d.shortcut(client(d), u32::from('e'), true, false, false);
     typed(d, text);
@@ -1124,12 +1119,6 @@ fn a_search_waits_out_a_look_without_the_field_and_its_enter_runs_again() {
     assert_eq!(d.take_rerun(), None, "without Enter nothing is asked");
 }
 
-/// The dialog under the chrome, light and dark at scale 1 and 2: Open at rest in Details, Save
-/// As with a name typed, a folder pick, a crumb hot with its chevron's menu open, Organize open,
-/// the Views menu open, the pane with a row hot, a search, its results below the folder, the
-/// dialog at its narrowest, text at
-/// 200%, and names holding a line break and a right-to-left mark in the crumbs, the view, the
-/// pane and a chevron's menu.
 #[test]
 fn the_chrome_is_drawn_as_pinned() {
     crate::pins::fonts();
@@ -1359,7 +1348,7 @@ fn shift_home(d: &mut FileDlg) {
     key(d, form::Key::Edit(EditKey::Home { select: true }));
 }
 
-/// A middle press at `at` as a host does: the hit, then the dialog.
+/// As a host does: the hit, then the dialog.
 fn middle(d: &mut FileDlg, text: &TextRenderer, at: (i32, i32)) -> bool {
     let r = client(d);
     let hit = d.hit(text, 12, r, at.0, at.1);
@@ -1427,8 +1416,6 @@ fn a_middle_press_off_the_text_fields_takes_nothing() {
     );
 }
 
-/// Under Glass, Details' Name divider takes the press past the chrome and sizes Name as the
-/// pointer drags; Esc puts the width back and leaves the dialog open.
 #[test]
 fn a_glass_details_divider_drags_and_esc_puts_it_back() {
     let (mut d, theme, text) = glass(DlgMode::Open);

@@ -1,8 +1,6 @@
-//! The security page Ctrl+Alt+Delete opens over the desktop: Lock, Switch User or Disconnect,
-//! Log Off, Change a password and Task Manager, Cancel, and the power button. Its model, hit and
-//! access; each interface's `logon::security` lays it out and paints it, `interfaces::security`
-//! picks the one in force. An item the machine cannot do is greyed: drawn, never focused or
-//! picked.
+//! The security page Ctrl+Alt+Delete opens: model, hit and access. Each interface's
+//! `logon::security` lays it out and paints it. An item the machine cannot do is greyed: drawn,
+//! never focused or picked.
 
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self as ax, Tree};
@@ -11,7 +9,6 @@ use crate::pointer::Interaction;
 use crate::raster::Rect;
 use crate::text::access_key;
 
-/// The page's strings, one accessor per Fluent id.
 pub mod text {
     pub fn title() -> String {
         tr!("security-title")
@@ -51,7 +48,7 @@ pub enum Item {
 }
 
 impl Item {
-    /// The item's words, with its access key marked.
+    /// With its access key marked.
     pub fn label(self) -> String {
         match self {
             Item::Lock => text::lock(),
@@ -68,9 +65,9 @@ impl Item {
 pub enum Part {
     Item(Item),
     Cancel,
-    /// Opens the same power choices as the lock's power button.
+    /// Opens the lock's power choices.
     Power,
-    /// Glass's arrow half of the power button, its own part as on the lock.
+    /// Glass's arrow half of the power button.
     PowerMenu,
 }
 
@@ -83,9 +80,9 @@ pub enum Key {
     },
     Enter,
     Escape,
-    /// A letter typed alone, or with Alt: picks the item it is the access key of.
+    /// Typed alone, or with Alt.
     Letter(char),
-    /// Alt pressed, alone or before a key: the labels underline their access keys.
+    /// Alone or before a key: the labels underline their access keys.
     Alt,
 }
 
@@ -93,7 +90,7 @@ pub enum Key {
 pub enum Event {
     None,
     Redraw,
-    /// Cancel or Escape: the page goes and nothing else happens.
+    /// The page goes and nothing else happens.
     Close,
     Pick(Item),
     Power,
@@ -102,19 +99,18 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Security {
     pub interface: Interface,
-    /// Disconnect stands in Switch User's place.
+    /// In Switch User's place.
     pub disconnect: bool,
-    /// The items the machine cannot do.
+    /// What the machine cannot do.
     pub greyed: Vec<Item>,
     pub focus: Part,
     pub lit: Option<(Part, Interaction)>,
-    /// The labels underline their access keys: the host sets it for a page opened from the
-    /// keyboard, and Alt brings the underlines out for the page's life.
+    /// Whether labels underline their access keys: set by the host for a page opened from the
+    /// keyboard, and by Alt for the page's life.
     pub underlined: bool,
 }
 
 impl Security {
-    /// Focused on its first item that is not greyed.
     pub fn new(interface: Interface, greyed: Vec<Item>) -> Security {
         let mut m = Security {
             interface,
@@ -128,7 +124,6 @@ impl Security {
         m
     }
 
-    /// The page's items, in order.
     pub fn items(&self) -> [Item; 5] {
         let second = match self.disconnect {
             true => Item::Disconnect,
@@ -150,8 +145,8 @@ impl Security {
         }
     }
 
-    /// The parts Tab visits, in order: the live items, Cancel, the power button and, on Glass,
-    /// its arrow. Classic's power button stands in its rows of items, so it comes before Cancel.
+    /// What Tab visits, in order. Classic's power button stands among its items, so it comes before
+    /// Cancel.
     pub fn stops(&self) -> Vec<Part> {
         let end: &[Part] = match self.interface {
             Interface::Classic => &[Part::Power, Part::Cancel],
@@ -164,7 +159,7 @@ impl Security {
             .collect()
     }
 
-    /// The part's name, for a reader and the painters.
+    /// For a reader and the painters.
     pub fn name_of(&self, part: Part) -> String {
         match part {
             Part::Item(i) => i.label(),
@@ -201,7 +196,7 @@ impl Security {
         self.focus_on(to)
     }
 
-    /// The pointer over `part`, or off the page's parts.
+    /// `None` is off the page's parts.
     pub fn hover(&mut self, part: Option<Part>) -> Event {
         let lit = part
             .filter(|&p| self.live(p))
@@ -213,7 +208,6 @@ impl Security {
         Event::Redraw
     }
 
-    /// A press on `part`: it takes the focus and does what it does.
     pub fn click(&mut self, part: Option<Part>) -> Event {
         match part.filter(|&p| self.live(p)) {
             Some(p) => {
@@ -242,7 +236,7 @@ impl Security {
     }
 }
 
-/// The power button's name in `interface`: the words the lock's power button says.
+/// The words the lock's power button says.
 fn power_name(interface: Interface) -> String {
     use crate::logon::text as logon;
     match interface {
@@ -252,7 +246,7 @@ fn power_name(interface: Interface) -> String {
     }
 }
 
-/// The page's parts on its output, design px in the output's space; `dialog` is Classic's box.
+/// Design px in the output's space; `dialog` is Classic's box.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SecurityLayout {
     pub output: Rect,
@@ -274,7 +268,7 @@ pub fn hit(l: &SecurityLayout, x: i32, y: i32) -> Option<Part> {
         .map(|&(p, _)| p)
 }
 
-/// The page's buttons under `parent`, greyed ones disabled; the focused one's id.
+/// Greyed buttons are disabled. Returns the focused one's id.
 pub fn access(m: &Security, l: &SecurityLayout, tree: &mut Tree, parent: NodeId) -> Option<NodeId> {
     let parent = match l.dialog {
         Some(r) => tree.push(

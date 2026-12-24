@@ -1,6 +1,5 @@
 use super::*;
 
-/// At 200% the field doubles and the list starts the doubled gap below it.
 #[test]
 fn the_search_field_grows_with_the_text() {
     let theme = Theme::default();
@@ -57,7 +56,6 @@ fn a_press_in_the_search_field_takes_the_keyboard_and_edits_report_the_text() {
     assert!(!s.search_focused);
 }
 
-/// Tab runs field, list, the page's controls, its buttons, and back to the field.
 #[test]
 fn tab_runs_from_the_field_through_the_list_and_page_back_to_the_field() {
     let mut s = list_sheet();
@@ -112,8 +110,6 @@ fn a_reader_hears_the_search_field_before_the_list() {
 
 use crate::pins::fnv;
 
-/// Rest: the empty field showing its cue, the page focused. Typed: "mo" in the focused field,
-/// caret shown. The field's pixels are `searchfield::draw`'s at the layout's rect.
 #[test]
 fn the_search_field_draws_in_every_look() {
     use crate::controls::searchfield;
@@ -141,7 +137,6 @@ fn the_search_field_draws_in_every_look() {
                 let field = l.search.expect("a list sheet's field");
                 let mut want = Canvas::new(w, h);
                 want.fill_rect(want.bounds(), theme.colors.button_face);
-                // Under a look with page inks the field stands on the side pane.
                 let paned = crate::look::widgets::page::inks(&p).is_some();
                 if paned {
                     let fr = l.list.as_ref().unwrap().frame.scaled(sc);
@@ -705,8 +700,6 @@ fn the_list_takes_the_keyboard_on_the_first_shown_row_when_the_open_page_hides()
     );
 }
 
-/// A search that matches nothing leaves the list no row to hold the keyboard: Tab and Shift+Tab
-/// pass over it between the field and the page.
 #[test]
 fn tab_passes_over_a_list_that_shows_no_row() {
     let focused = |s: &PropSheet| s.open().focus().map(|f| s.open().items[f].id);

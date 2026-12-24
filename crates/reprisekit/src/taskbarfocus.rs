@@ -107,8 +107,7 @@ pub fn step(items: &[TaskbarHit], at: TaskbarHit, key: BarKey) -> TaskbarHit {
     }
 }
 
-/// `at` kept on a bar whose items are now `items`: itself if present, else the
-/// last item of its kind, else the item before it; None when empty.
+/// Itself if present, else the last item of its kind, else the item before it; None when empty.
 pub fn fit(items: &[TaskbarHit], at: TaskbarHit) -> Option<TaskbarHit> {
     if items.contains(&at) {
         return Some(at);
@@ -126,8 +125,7 @@ pub fn fit(items: &[TaskbarHit], at: TaskbarHit) -> Option<TaskbarHit> {
         .copied()
 }
 
-/// Where Super+B lands: the ^ cell, else the first tray cell, else the clock or what follows it;
-/// None on a bar with none of them.
+/// Where Super+B lands: the ^ cell, else the first tray cell, else the clock or what follows it.
 pub fn tray_entry(items: &[TaskbarHit]) -> Option<TaskbarHit> {
     let mut at = items.iter().copied();
     (at.clone())
@@ -135,10 +133,9 @@ pub fn tray_entry(items: &[TaskbarHit]) -> Option<TaskbarHit> {
         .or_else(|| at.find(|&h| group(h) >= group(TaskbarHit::Clock)))
 }
 
-/// Where Super+T moves the keyboard from `at` (None while the bar does not have it): first onto
-/// Start, then along the task buttons and the » holding the rest, wrapping. `back` (Shift) steps
-/// the other way and, from off the bar, lands on the last of them. Without task buttons it stays
-/// put.
+/// Super+T from `at` (None while the bar does not have the keyboard): first onto Start, then along
+/// the task buttons and the », wrapping. `back` (Shift) steps the other way. Without task buttons
+/// it stays put.
 pub fn hop(items: &[TaskbarHit], at: Option<TaskbarHit>, back: bool) -> TaskbarHit {
     let tasks: Vec<TaskbarHit> = (items.iter().copied())
         .filter(|h| matches!(h, TaskbarHit::Task(_) | TaskbarHit::More))
@@ -156,8 +153,7 @@ pub fn hop(items: &[TaskbarHit], at: Option<TaskbarHit>, back: bool) -> TaskbarH
     }
 }
 
-/// The rect of item `h` on `layout` at scale `s`, and its focus ring: 3 px
-/// inside a button's bevel, on the edge of an icon cell.
+/// 3 px inside a button's bevel, on the edge of an icon cell.
 pub fn focus_ring(layout: &TaskbarLayout, h: TaskbarHit, s: i32) -> Option<Rect> {
     let s = s.max(1);
     let get = |v: &[Rect], i: usize| v.get(i).copied();

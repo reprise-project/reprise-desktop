@@ -1,5 +1,4 @@
-//! The launcher finding open windows and the keyboard shortcut sheet in each look, written to
-//! `target/reprisekit-gallery-launcher-windows@<scale>.png` and `...-key-sheet@<scale>.png`.
+//! The launcher finding open windows, and the keyboard shortcut sheet.
 
 use crate::interfaces::{theme_for, theme_with};
 use reprisekit::controls::keysheet::{self, Binding, Group, KeySheet};
@@ -41,7 +40,6 @@ fn windows_first(scale: i32) -> Launcher {
     l
 }
 
-/// Each look's panel side by side over the stripes, at `scale`.
 fn side_by_side(scale: i32, draw: impl Fn(&Theme, &TextRenderer) -> Canvas) -> Canvas {
     let panels: Vec<(Canvas, i32, i32)> = LOOKS
         .iter()
@@ -128,8 +126,7 @@ fn key_sheet_sample() -> KeySheet {
     }
 }
 
-/// The sheet laid out for a short output, so it takes columns: each look over the stripes,
-/// then Glass light and dark over white.
+/// Laid out for a short output, so it takes columns; last, Glass over white.
 pub fn key_sheet(scale: i32) -> Canvas {
     let k = key_sheet_sample();
     let sheet = |theme: &Theme, text: &TextRenderer| {

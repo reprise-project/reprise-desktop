@@ -211,7 +211,6 @@ fn the_description_keeps_room_for_the_longest_choice_as_each_scale_and_text_size
     }
 }
 
-/// The three boxes in Classic's default scheme, a High Contrast one and a dark one.
 #[test]
 fn the_boxes_pin_in_each_scheme_family_at_scale_1_and_2() {
     crate::pins::fonts();
@@ -279,8 +278,6 @@ fn the_box_wears_the_schemes_colours() {
     }
 }
 
-/// Writes target/powerbox-preview.png for a visual check: Turn Off with the update check box and
-/// Restart Into..., Log Off and the login screen's box.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_powerbox() {

@@ -1,10 +1,7 @@
-//! The document strip off the frame's glass ([`Part::DocStrip`], [`Part::DocTab`]) under a
-//! command bar: a pale band closed by a line and a white row, soft tabs rounded at the top, a
-//! hot tab in the style's hover blue, and the open tab white down through the line so it joins
-//! the page under the strip. The tab is Glass's document tab shape ([`doctab::tab`]) in a
-//! [`Palette`]'s inks: [`GLASS`] continues Glass's pale blue command bar, [`ONYX`] sits under
-//! Onyx's dark band. Dark mode remaps the strip and the closed and open tabs as dark Glass remaps
-//! its control art; the hot tab has dark inks of its own.
+//! The document strip off the frame's glass ([`Part::DocStrip`], [`Part::DocTab`]), under a command
+//! bar: Glass's document tab shape ([`doctab::tab`]) in a [`Palette`]'s inks. Dark mode remaps the
+//! strip and the closed and open tabs as dark Glass remaps its control art; the hot tab has dark
+//! inks of its own.
 
 use super::{Mode, commandbar, dark, doctab};
 use crate::raster::Insets;
@@ -12,14 +9,14 @@ use crate::shape::{Px, Stops, centre, draw, premul};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-/// The strip at 100% text: its tabs' row with the open tab's 2 px over it, then [`LIP`] rows,
-/// the line the closed tabs stand on and the page's top row. The band over the lip stretches.
+/// At 100% text: the tabs' row with the open tab's 2 px over it, [`LIP`] rows, the closed tabs'
+/// line and the page's top row. The band over the lip stretches.
 const STRIP_H: i32 = 22;
 const STRIP_W: i32 = 1;
 const LIP: i32 = 2;
 const PAGE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
-/// One state's line round the tab, the light line inside it and its body's top and foot.
+/// The line round the tab, the light line inside it and its body's top and foot.
 #[derive(Clone, Copy)]
 struct Inks {
     outline: Color,
@@ -28,9 +25,8 @@ struct Inks {
     foot: Color,
 }
 
-/// A style's strip: the band's top and foot, the lip's line, the close box's and new-tab part's
-/// glyphs, and its tabs closed, hot, open, and hot in dark mode, where the remap would carry the
-/// pale hot faces to the closed tab's lightness.
+/// `dark_hot` is there because the remap would carry the pale hot faces to the closed tab's
+/// lightness.
 pub(super) struct Palette {
     band: [Color; 2],
     lip_line: Color,
@@ -41,9 +37,6 @@ pub(super) struct Palette {
     dark_hot: Inks,
 }
 
-/// Glass: pale blues shading down from the command bar, the bar's foot line under the tabs, a
-/// hot tab in the selection's blue (in dark mode a deep blue between the closed and open tabs'
-/// lightness).
 pub(super) const GLASS: Palette = Palette {
     band: [Color::rgb(0xF3, 0xF7, 0xFC), Color::rgb(0xDC, 0xE6, 0xF2)],
     lip_line: commandbar::FOOT_LINE,
@@ -76,8 +69,6 @@ pub(super) const GLASS: Palette = Palette {
 
 const ONYX_LINE: Color = Color::rgb(0x9D, 0xB4, 0xC2);
 
-/// Onyx: a pale blue-grey band, a hot tab in the item boxes' pale cyan (in dark mode a slate
-/// blue between the closed and open tabs' lightness), glyphs a slate grey lighter than the labels.
 pub(super) const ONYX: Palette = Palette {
     band: [Color::rgb(0xE9, 0xF0, 0xF4), Color::rgb(0xD5, 0xE2, 0xEA)],
     lip_line: ONYX_LINE,
@@ -128,8 +119,8 @@ impl Inks {
     }
 }
 
-/// A tab's inks in `mode`: dark mode remaps the closed and open tabs as it remaps the strip,
-/// so the open tab still joins the page.
+/// Dark mode remaps the closed and open tabs as it remaps the strip, so the open tab still joins
+/// the page.
 fn inks(p: &Palette, mode: Mode, state: State) -> Inks {
     let light = match state {
         State::Hot => p.hot,
@@ -147,7 +138,6 @@ fn solid(c: Color) -> Px {
     premul(c, 0xFF)
 }
 
-/// [`Part::DocStrip`] and [`Part::DocTab`] in `p`'s inks in `mode` at `d`.
 pub(super) fn parts(p: &Palette, mode: Mode, d: i32) -> [(Part, PartImage); 2] {
     let strip = match mode {
         Mode::Light => strip(p, d),
@@ -157,7 +147,7 @@ pub(super) fn parts(p: &Palette, mode: Mode, d: i32) -> [(Part, PartImage); 2] {
     [(Part::DocStrip, strip), (Part::DocTab, tabs)]
 }
 
-/// The close box's and the new-tab part's glyph ink in `mode`.
+/// For the close box and the new-tab part.
 pub(super) fn glyph_ink(p: &Palette, mode: Mode) -> Color {
     match mode {
         Mode::Light => p.glyph,

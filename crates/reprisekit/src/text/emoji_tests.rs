@@ -11,13 +11,12 @@ fn tahoma() -> TextRenderer {
 
 use crate::pins::fnv;
 
-/// Whether device pixel `p` has hue: its channels differ.
 fn hued(p: u32) -> bool {
     let (r, g, b) = ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
     r.abs_diff(g) > 24 || g.abs_diff(b) > 24 || r.abs_diff(b) > 24
 }
 
-/// The device columns and rows of `c` that are not `paper`, as (x0, x1, y0, y1).
+/// The bounds of what is not `paper`, as (x0, x1, y0, y1).
 fn ink(c: &Canvas, paper: u32) -> Option<(i32, i32, i32, i32)> {
     let (w, h) = c.device_size();
     let mut out: Option<(i32, i32, i32, i32)> = None;
@@ -247,8 +246,7 @@ fn emoji_text_pins_at_scale_1_and_2() {
 
 const SEQUENCES: [&str; 3] = ["👍🏽", "👨‍👩‍👧", "🇭🇺"];
 
-/// `text` drawn white on white at scale `s`, only the glyphs starting at bytes `part`, so only
-/// its emoji show.
+/// White on white, so only the emoji among the glyphs starting at bytes `part` show.
 fn emoji_of(r: &TextRenderer, text: &str, part: std::ops::Range<usize>, s: i32) -> Canvas {
     let line = Rect::new(0, 0, 40, 20);
     let mut c = Canvas::with_scale(40, 20, s);

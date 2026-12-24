@@ -18,7 +18,7 @@ use crate::theme::{Color, Theme};
 mod buttons;
 mod start;
 
-/// Where a Start pill's label starts, design px in from the pill's left.
+/// Design px in from the pill's left.
 pub(crate) const START_LABEL_X: i32 = 35;
 
 pub(crate) use buttons::pager_tile_rect;
@@ -41,7 +41,7 @@ const GRIP_ROW: i32 = 27;
 /// A Glass bar's dark and light edge lines along its inner edge, design px.
 pub(crate) const GLASS_BAR_EDGE_ROWS: i32 = 2;
 
-/// Draws the bar into `canvas` (sized to `layout`) through `style`.
+/// `canvas` is sized to `layout`.
 pub fn draw_taskbar(
     canvas: &mut Canvas,
     style: &Style,
@@ -54,8 +54,8 @@ pub fn draw_taskbar(
     draw_taskbar_on(canvas, style, theme, text, start_text, layout, state, false);
 }
 
-/// [`draw_taskbar`]; with `replace` the bar replaces what the canvas holds inside its clip, its
-/// background copied from the one kept for the bar's size.
+/// With `replace` the bar replaces what the canvas holds inside its clip, its background copied
+/// from the kept one.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_taskbar_on(
     canvas: &mut Canvas,
@@ -94,8 +94,7 @@ pub(crate) fn draw_taskbar_on(
     if let Some(bar) = style.part(Part::Taskbar) {
         let f = bar.frame(State::Normal);
         let row = |y: i32| bar.atlas.get(f.x, f.y + y * bar.scale);
-        // A Glass bar is one colour inside its edge lines, so its grips take the bar's dark and
-        // light edge rows instead.
+        // A Glass bar is one colour inside its edge lines, so its grips take those rows' colours.
         let inks = if style.glass.is_some() {
             (0..GLASS_BAR_EDGE_ROWS).map(row).collect()
         } else {
@@ -406,8 +405,7 @@ pub(crate) fn draw_taskbar_on(
             r.x + lb.icon_x * s + (lb.icon_box * s - task_px) / 2
         };
         let icon_at = (icon_x + o, r.y + (r.height - task_px) / 2 + o);
-        // A look may ink the label per button state (dark on a light face,
-        // light on a dark checked one); the bar's own ink otherwise.
+        // A look may ink the label per button state; the bar's own ink otherwise.
         let ink = style
             .text_color(Part::TaskButton, button_state)
             .unwrap_or(style.bar_text);
@@ -500,7 +498,7 @@ pub(crate) fn draw_taskbar_on(
     }
 }
 
-/// A bar cell `r` drawn as a lone task button in `state`, ringed when hovered ([`ring_hovered`]).
+/// As a lone task button, ringed when hovered ([`ring_hovered`]).
 fn draw_cell(canvas: &mut Canvas, style: &Style, r: Rect, state: State, s: i32) {
     style.draw(canvas, r, Part::TaskButton, state, s);
     if state == State::Hot {
@@ -508,7 +506,6 @@ fn draw_cell(canvas: &mut Canvas, style: &Style, r: Rect, state: State, s: i32) 
     }
 }
 
-/// The bar's band, its task row's label band and the tray's well.
 fn draw_background(
     canvas: &mut Canvas,
     style: &Style,
@@ -530,8 +527,8 @@ fn draw_background(
     });
 }
 
-/// Under a see-through disc standing past the bar, a Glass bar's edge rows give way to the glass
-/// just inside them by the disc's cover, so the orb covers the edge instead of showing it through.
+/// The edge rows give way to the glass inside them by a see-through disc's cover, so the orb covers
+/// the edge instead of showing it through.
 fn clear_edge_under_disc(canvas: &mut Canvas, layout: &TaskbarLayout, s: i32) {
     let Some(d) = layout
         .start_disc
@@ -563,8 +560,7 @@ fn label_row(layout: &TaskbarLayout, labelled: bool, s: i32) -> Option<(i32, i32
     labelled.then(|| (layout.tasks_x() - 5 * s, layout.tasks_limit() + 7 * s))
 }
 
-/// What a bar's background is drawn from: the parts' art, held so it stays theirs alone, and the
-/// bar's size and cells.
+/// Holds the parts' art, so no other art can take its address.
 struct BackKey {
     art: [Option<Art>; 3],
     scale: (i32, i32),
@@ -576,8 +572,7 @@ struct BackKey {
 
 impl BackKey {
     /// The same bar and look, its label row and notification area aside. Bars of one size on two
-    /// screens count as one, so where their notification areas differ each paints its background
-    /// again after the other.
+    /// screens count as one, so where those differ each repaints after the other.
     fn same_bar(&self, o: &BackKey) -> bool {
         let art = self.art.iter().zip(&o.art).all(|pair| match pair {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
@@ -593,7 +588,7 @@ impl PartialEq for BackKey {
     }
 }
 
-/// Backgrounds kept per thread, one per bar size and look.
+/// Per thread, one per bar size and look.
 const BACKGROUNDS: usize = 4;
 
 thread_local! {
@@ -605,8 +600,8 @@ pub(crate) fn forget_backgrounds() {
     KEPT.take();
 }
 
-/// [`draw_background`] on a clear canvas the size and scale of `canvas`, painted once per
-/// [`BackKey`]; one laid out for another tray or row goes when its bar's next one comes.
+/// Painted once per [`BackKey`]; one laid out for another tray or row goes when its bar's next one
+/// comes.
 fn background(
     canvas: &Canvas,
     style: &Style,
@@ -638,8 +633,8 @@ fn background(
     })
 }
 
-/// Blits `image` at `at`, a symbolic one in `ink` (the label ink over that cell), or the theme's
-/// chrome fallback at `px`, built once into `fallback`.
+/// A symbolic image takes `ink`; without an image the theme's chrome fallback at `px` is built once
+/// into `fallback`.
 fn blit_icon(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -696,7 +691,7 @@ fn task_state(style: &Style, state: &TaskbarState, i: usize) -> State {
     }
 }
 
-/// A lit attention button's state: [`State::Attention`] where the look draws one, else checked.
+/// [`State::Attention`] where the look draws one, else checked.
 fn attention_state(style: &Style) -> State {
     let has = style
         .part(Part::TaskButton)
@@ -708,8 +703,8 @@ fn attention_state(style: &Style) -> State {
     }
 }
 
-/// A round tray arrow in cell `r`: the look's button frame (19 x 19 px times `s` at 100% text)
-/// centred in the cell, ‹ while the hidden icons are folded away and › while shown.
+/// The look's button frame centred in cell `r`: ‹ while the hidden icons are folded away, › while
+/// shown.
 fn draw_blue_tray_arrow(
     canvas: &mut Canvas,
     r: Rect,

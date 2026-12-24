@@ -6,9 +6,7 @@ use crate::controls::form::{Form, Item};
 use crate::raster::{Canvas, Rect};
 use crate::text::escape_mnemonic;
 
-/// What the General page of an item in the Recycle Bin says, already
-/// worded. Nothing on it can be changed: the item is renamed or edited
-/// only once Restore has put it back.
+/// Already worded. Nothing on the page can be changed until Restore has put the item back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BinFacts {
     pub type_name: String,
@@ -34,9 +32,7 @@ const BIN_CHECK_X: [i32; 2] = [112, 204];
 const BIN_CHECK_Y: [i32; 4] = [258, 277, 297, 316];
 const BIN_RESTORE: Rect = Rect::new(265, 344, BUTTON_W, BUTTON_H);
 
-/// Read-only and Hidden show the item's own state. Archive, Compressed
-/// and Encrypt contents stand for attributes nothing maps to here, so
-/// they are drawn unchecked.
+/// Archive, Compressed and Encrypt contents stand for nothing here, so they are never ticked.
 pub fn bin_page(facts: &BinFacts, name: &str, icon: Option<Canvas>) -> Form {
     let mut items = vec![
         Item::picture(
@@ -55,7 +51,6 @@ pub fn bin_page(facts: &BinFacts, name: &str, icon: Option<Canvas>) -> Form {
     for (id, y) in SEP_IDS.iter().zip(BIN_SEPS) {
         items.push(sep(id, y, SEP_RIGHT));
     }
-    // A row that wraps holds two lines; Size keeps one.
     let mut row = |(l, v): (&'static str, &'static str), label: &str, value: &str, x, y, wraps| {
         items.push(Item::label_at(l, LABEL_X, y, x - LABEL_X, label));
         let w = SEP_RIGHT - x;

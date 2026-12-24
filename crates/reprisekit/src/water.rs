@@ -1,7 +1,7 @@
-//! Desktop water's model: the `[wallpaper] water` value and presets, the splashes the desktop's events
-//! make in the height field, the estimate of motion left in it, the step rate and clock, and Rain's
-//! drops. Field coordinates are texels of a field 1/[`FIELD_DIV`] of the output's physical size; heights
-//! run -1..1, negative pushing the water down. `reprisefx::water` steps the field itself.
+//! Desktop water's model: presets, the splashes the desktop's events make, the estimate of motion
+//! left in the field, the step clock and Rain's drops. Field coordinates are texels of a field
+//! 1/[`FIELD_DIV`] of the output's physical size; heights run -1..1, negative pushing the water
+//! down. `reprisefx::water` steps the field itself.
 
 use crate::saver::Rng;
 
@@ -90,7 +90,7 @@ impl Water {
     }
 }
 
-/// `[wallpaper] water_rate`: how often the field steps.
+/// `[wallpaper] water_rate`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rate {
     #[default]
@@ -118,7 +118,7 @@ impl Rate {
     }
 }
 
-/// How the field moves and looks. The numbers are for steps at [`REFERENCE_HZ`]; [`Step::new`] scales them to any rate.
+/// The numbers are for steps at [`REFERENCE_HZ`]; [`Step::new`] scales them to any rate.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preset {
     pub damping: f32,
@@ -136,7 +136,7 @@ pub const REFERENCE_HZ: f32 = 60.0;
 pub const MAX_CATCH_UP: u32 = 4;
 pub const SPLASHES_PER_STEP: usize = 4;
 /// The frames a second rain draws while nothing else stirs the water; each runs the steps owed
-/// since the last, so the ripples keep their speed.
+/// since the last.
 pub const RAIN_FPS: f32 = 30.0;
 /// Seconds after a wake, click or dragged edge during which rain draws every step again.
 pub const STIRRED_SECS: f32 = 2.0;
@@ -144,12 +144,11 @@ pub const QUEUE_MAX: usize = 32;
 
 pub const WAKE_RADIUS: f32 = 3.0;
 pub const WAKE_DEPTH_MAX: f32 = 0.35;
-/// The longest pointer move, in logical px, that lays a wake: 256 px between two motion events is over
-/// 15000 px/s at 60 reports a second. A longer move is a jump (a touch, a tablet coming near, a warp)
-/// with no path between, and lays nothing.
+/// Logical px. A longer pointer move between two motion events is a jump (a touch, a tablet coming
+/// near, a warp) with no path between, and lays no wake.
 pub const WAKE_JUMP: f64 = 256.0;
-/// A wake's depth per square root of its length in texels, one reference step long: a slow pointer
-/// still shows, a fast one nears the cap slowly.
+/// Per square root of the wake's length in texels, one reference step long: a slow pointer still
+/// shows, a fast one nears the cap slowly.
 const WAKE_PER_ROOT_TEXEL: f32 = 0.05;
 const CLICK_RADIUS: f32 = 6.0;
 const CLICK_DEPTH: f32 = -0.8;
@@ -185,7 +184,7 @@ impl Splash {
         }
     }
 
-    /// A pointer's wake: [`Queue::take`] sets its depth for the step rate.
+    /// [`Queue::take`] sets a wake's depth for the step rate.
     fn is_wake(&self) -> bool {
         self.radius == WAKE_RADIUS && self.from != self.to
     }
@@ -201,7 +200,7 @@ impl Splash {
     }
 }
 
-/// An output-local logical point in field texels, for an output at `scale`.
+/// From an output-local logical point, for an output at `scale`.
 pub fn field_point(local: (f64, f64), scale: f64) -> (f32, f32) {
     let k = scale / f64::from(FIELD_DIV);
     ((local.0 * k) as f32, (local.1 * k) as f32)
@@ -212,8 +211,8 @@ pub fn field_size(physical: (i32, i32)) -> (i32, i32) {
     (up(physical.0), up(physical.1))
 }
 
-/// The pointer's wake from `from` to `to` (output-local logical); None when it did not move or jumped
-/// further than [`WAKE_JUMP`]. Faster motion presses deeper, as the square root of the distance, up to [`WAKE_DEPTH_MAX`].
+/// `from` and `to` are output-local logical; None when the pointer did not move or jumped further
+/// than [`WAKE_JUMP`].
 pub fn wake(from: (f64, f64), to: (f64, f64), scale: f64) -> Option<Splash> {
     if (to.0 - from.0).hypot(to.1 - from.1) > WAKE_JUMP {
         return None;
@@ -231,9 +230,9 @@ pub fn wake(from: (f64, f64), to: (f64, f64), scale: f64) -> Option<Splash> {
     })
 }
 
-/// The depth of a wake `len` texels long, the pointer's travel over one step at `hz`. A texel on the
-/// path collects about `(WAKE_RADIUS + len) / len` wakes, so depth is scaled to collect as much at any
-/// rate as at [`REFERENCE_HZ`] for the same pointer speed.
+/// For a wake `len` texels long, the pointer's travel over one step at `hz`. A texel on the path
+/// collects about `(WAKE_RADIUS + len) / len` wakes, so the depth is scaled to collect as much as
+/// at [`REFERENCE_HZ`].
 fn wake_depth(len: f32, hz: f32) -> f32 {
     let at_ref = len * (hz / REFERENCE_HZ);
     let depth = (at_ref.sqrt() * WAKE_PER_ROOT_TEXEL).min(WAKE_DEPTH_MAX);
@@ -244,7 +243,7 @@ pub fn click(at: (f64, f64), scale: f64) -> Splash {
     Splash::disc(field_point(at, scale), CLICK_RADIUS, CLICK_DEPTH)
 }
 
-/// A window's frame `(x, y, w, h)` appearing or going: a shallow line along each edge.
+/// A window's frame appearing or going: a shallow line along each edge.
 pub fn ring(rect: (f64, f64, f64, f64), scale: f64) -> [Splash; 4] {
     let (x, y, w, h) = rect;
     let p = |px, py| field_point((px, py), scale);
@@ -257,12 +256,13 @@ pub fn ring(rect: (f64, f64, f64, f64), scale: f64) -> [Splash; 4] {
     ]
 }
 
-/// The longest gap, seconds, [`edge`] counts between two frames of a drag: a window held still then moved moved over one frame.
+/// Seconds [`edge`] counts at most between two frames of a drag: a window held still, then moved,
+/// moved over one frame.
 const EDGE_GAP_MAX: f32 = 0.05;
 
-/// A window frame dragged from `from` to `to` (both `(x, y, w, h)`) over the `dt` seconds since the
-/// last: a wake along the leading edge, the pointer's wake for the same speed times the reference steps
-/// `dt` spans, so a swept texel collects as much at any frame rate. None when it did not move.
+/// A window frame dragged over the `dt` seconds since the last frame: a wake along the leading
+/// edge, as deep as the pointer's at that speed times the reference steps `dt` spans, so a swept
+/// texel collects as much at any frame rate. None when it did not move.
 pub fn edge(
     from: (f64, f64, f64, f64),
     to: (f64, f64, f64, f64),
@@ -289,9 +289,9 @@ pub fn edge(
     ))
 }
 
-/// Splashes waiting for the next step, oldest first. A wake starting where the last ended and not
-/// turning a right angle or more joins it, as deep as a wake that long, so a 1000 Hz mouse queues one
-/// segment per step. A dragged window's edge waits on its own: frames between steps add up into one.
+/// Splashes waiting for the next step, oldest first. A wake that starts where the last ended,
+/// turning less than a right angle, joins it, so a 1000 Hz mouse queues one segment per step. A
+/// dragged window's edges add up into one.
 #[derive(Clone, Debug, Default)]
 pub struct Queue {
     splashes: Vec<Splash>,
@@ -318,13 +318,14 @@ impl Queue {
         self.splashes.push(s);
     }
 
-    /// A dragged window's [`edge`] for one frame, as deep as every frame's since the last step together.
+    /// As deep as every frame's since the last step together.
     pub fn push_edge(&mut self, s: Splash) {
         let depth = self.edge.map_or(0.0, |e| e.depth) + s.depth;
         self.edge = Some(Splash { depth, ..s });
     }
 
-    /// The waiting edge, then the oldest of the rest, `n` in all, removed for a step at `hz`: each wake as deep as its length makes it at that rate.
+    /// The waiting edge, then the oldest of the rest, `n` in all, each wake as deep as its length
+    /// makes it at `hz`.
     pub fn take(&mut self, n: usize, hz: f32) -> Vec<Splash> {
         let edge = self.edge.take_if(|_| n > 0);
         let rest = (n - usize::from(edge.is_some())).min(self.splashes.len());
@@ -357,8 +358,9 @@ fn runs_on(last: &Splash, s: &Splash) -> bool {
     a.0 * b.0 + a.1 * b.1 > 0.0
 }
 
-/// An estimate of the motion left in the field, kept without reading it back: splashes add their
-/// energy, each step takes its damping squared. It ignores `preset.gain` so each preset settles in its own time.
+/// The motion left in the field, estimated without reading it back: splashes add their energy, each
+/// step takes its damping squared. It ignores `preset.gain`, so each preset settles in its own
+/// time.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Energy(pub f32);
 
@@ -384,8 +386,9 @@ impl Energy {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Step {
     pub damping: f32,
-    /// The wave speed squared, texels a step: 0.5 at the reference rate, falling with the square of the
-    /// rate above it; below it stays at 0.5 (past 0.75 the field is unstable) and waves slow with the rate.
+    /// The wave speed squared, texels a step: falls with the square of the rate above the
+    /// reference. Below it stays at 0.5 (past 0.75 the field is unstable) and waves slow with the
+    /// rate.
     pub c2: f32,
 }
 
@@ -399,8 +402,8 @@ impl Step {
     }
 }
 
-/// The step clock: how many steps at `hz` a frame `dt` seconds after the last runs. It keeps half a
-/// step in hand, so frames at the step rate with up to half a frame of jitter each run one step.
+/// How many steps at `hz` a frame `dt` seconds after the last runs. It keeps half a step in hand,
+/// so frames at the step rate with up to half a frame of jitter each run one step.
 #[derive(Clone, Copy, Debug)]
 pub struct Clock {
     owed: f32,
@@ -425,8 +428,8 @@ impl Clock {
         n as u32
     }
 
-    /// As `steps`, for a sim too costly to catch up: up to the steps a frame at `refresh` Hz runs
-    /// at `hz`, at most two; a frame owing more runs one and drops the rest.
+    /// For a sim too costly to catch up: up to the steps a frame at `refresh` Hz runs at `hz`, at
+    /// most two; a frame owing more runs one and drops the rest.
     pub fn steps_no_catch_up(&mut self, dt: f32, hz: f32, refresh: f32) -> u32 {
         let most = ((hz / refresh).ceil() as u32).clamp(1, 2);
         match self.steps(dt, hz) {
@@ -438,7 +441,6 @@ impl Clock {
         }
     }
 
-    /// Seconds from the last `steps` until a frame there runs a step at `hz`.
     pub fn until_step(&self, hz: f32) -> f32 {
         self.until_steps(1, hz)
     }
@@ -449,7 +451,7 @@ impl Clock {
     }
 }
 
-/// The steps at `hz` each frame of rain runs: as many as keep it at [`RAIN_FPS`] or above.
+/// As many as keep it at [`RAIN_FPS`] or above.
 pub fn rain_steps_per_frame(hz: f32) -> u32 {
     ((hz / RAIN_FPS).floor() as u32).max(1)
 }
@@ -808,7 +810,7 @@ mod tests {
         assert!(fast >= -0.12, "a fast one 0.12 or less: {fast}");
     }
 
-    /// What `splashes` lay into the texel at `p`: the step program's capsule profile, summed.
+    /// Into the texel at `p`: the step program's capsule profile, summed.
     fn laid(splashes: &[Splash], p: (f32, f32)) -> f32 {
         splashes
             .iter()
@@ -828,8 +830,8 @@ mod tests {
             .sum()
     }
 
-    /// The depth a pointer moving right at `speed` px/s for half a second, reported at 1000 Hz, lays
-    /// into the texels along its path, averaged over the middle; the queue drained by steps at `hz`.
+    /// The depth a pointer moving right at `speed` px/s, reported at 1000 Hz, lays into the texels
+    /// along its path, averaged over the middle.
     fn wake_at(speed: f64, hz: f64) -> f32 {
         let mut q = Queue::default();
         let mut all = Vec::new();
@@ -870,8 +872,8 @@ mod tests {
         }
     }
 
-    /// The depth a window frame dragged right at 600 px/s for half a second lays into the texels its
-    /// leading edge sweeps, averaged over the middle, with frames `gaps` seconds apart (repeating).
+    /// The depth a frame dragged right at 600 px/s lays into the texels its leading edge sweeps,
+    /// averaged over the middle, with frames `gaps` seconds apart (repeating).
     fn edge_wake_at(gaps: &[f64]) -> f32 {
         let speed = 600.0;
         let frame = |t: f64| (100.0 + speed * t, 100.0, 80.0, 60.0);
@@ -911,7 +913,7 @@ mod tests {
         }
     }
 
-    /// [`edge_wake_at`] with every frame's edge queued and the queue drained by steps at `step_hz`, as the compositor does.
+    /// The queue is drained by steps at `step_hz`, as the compositor does.
     fn queued_edge_wake_at(frame_hz: f64, step_hz: f64) -> f32 {
         let speed = 600.0;
         let frame = |t: f64| (100.0 + speed * t, 100.0, 80.0, 60.0);

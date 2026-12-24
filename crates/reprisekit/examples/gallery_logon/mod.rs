@@ -1,7 +1,5 @@
-//! The login screen's states and locks in each interface at 800x600, some over a picture, the
-//! locks again with a player playing, each login screen with Ease of Access focused, Glass under
-//! High Contrast last, written to
-//! `target/reprisekit-gallery-logon@<scale>.png`.
+//! The login screen's states and locks in each interface, the locks again with a player playing,
+//! and Glass under High Contrast.
 
 mod glass;
 pub mod motion;
@@ -113,10 +111,8 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
         .collect()
 }
 
-/// Blue's tiles with one hot, a tile open empty, with a message, Caps Lock and the badge, and
-/// busy, the typed screen plain and with Alt's underlines, then the open tile with its message
-/// and the badge focused in Olive Green and Silver, and the hot tile and the open tile with its
-/// message in Blue's dark twin.
+/// The tiles and an open tile in each state, then the open tile in the other schemes and the dark
+/// twin.
 fn blue_screens() -> Vec<(Logon, Tone)> {
     let rest = Logon::new(Interface::Blue, users(), true, Some("carol"));
     let mut hot = rest.clone();

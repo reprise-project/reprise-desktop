@@ -1,5 +1,4 @@
-//! The display switcher in Reprise Glass: the snap layouts sheet with the Alt+Tab switcher's
-//! selection and hot boxes.
+//! The display switcher in Reprise Glass.
 
 use super::switcher::{draw_title, title_ink};
 use crate::projection::Projection;
@@ -13,9 +12,7 @@ const MARK: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 /// A greyed tile's opacity, of 255.
 const GREYED: u32 = 96;
 
-/// Draws the switcher into `canvas` (sized to `layout`, device px) in `style`: the lit tile in
-/// the switcher's selection box, the hot one in its hot box, each picture's lit screens in
-/// `hilight`, captions in `text` at `size_px` over the caption glow, a greyed tile faded.
+/// `canvas` is sized to `layout`, device px; each picture's lit screens are in `hilight`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,

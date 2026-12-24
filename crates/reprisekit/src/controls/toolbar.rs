@@ -1,7 +1,7 @@
-//! Flat icon toolbar strip in two sizes: the file dialog's 23 px icon-only strip and Explorer's 30 px strip (24 px icon with a label beside it; one button can latch down).
-//! On Explorer's strip, 1 px in, items chain flush: Back 73 px, Forward 46, Up 30, a 6 px separator, Folders 74, a separator, Views 39.
-//! Forward is a labelled drop button with an empty label: `Item::DropButton { label: Some(String::new()), .. }` drops [`LABEL_GAP`] but keeps [`LABEL_PAD`].
-//! `layout` and `hit` work in the caller's unscaled coordinates; `draw` scales each rect by its `Paint`'s scale.
+//! A flat icon toolbar in two sizes: the file dialog's small icon-only strip, and Explorer's big
+//! strip with a label beside each icon. A labelled drop button with an empty label (Forward) drops
+//! [`LABEL_GAP`] but keeps [`LABEL_PAD`]. `layout` and `hit` work in the caller's unscaled
+//! coordinates; `draw` scales each rect by its `Paint`'s scale.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{self};
@@ -23,61 +23,56 @@ pub const VIEWS: &str = "views";
 
 pub const BUTTON: i32 = widgets::BUTTON_H;
 
-/// Drop arrow width added to a small-strip `DropButton`: 30 px in all.
+/// Added to a small-strip `DropButton`.
 pub const DROP_W: i32 = 7;
 
-/// Small strip height; a hot button's ring is 22 rows.
+/// The small strip's height.
 pub const HEIGHT: i32 = 22;
 
 /// The contrast to a look's face below which a glass band's ink belongs to another ground.
 const GLASS_INK_CONTRAST: f64 = 3.0;
 
-/// Small drop arrow: rows of 5, 3 and 1 px, top row 10 px under the button's top, left edge 9 px in from its right.
+/// The small drop arrow: its top row under the button's top, its left edge in from the right.
 const ARROW_DY: i32 = 10;
 const ARROW_RIGHT: i32 = 9;
 
-/// Small-strip separator width: a centred 1 px etched line in an 8 px gap.
+/// The small strip's separator slot.
 pub const SEP_W: i32 = 8;
 
 pub use crate::classic::toolbar::BIG_SEP_INSET;
 
-/// Classic's big strip height; a look sets its own in [`ToolbarMetrics::height`].
+/// Classic's; a look sets its own in [`ToolbarMetrics::height`].
 pub const BIG_HEIGHT: i32 = ToolbarMetrics::CLASSIC.height;
 
-/// The big strip's icon box at 100% text; the art varies within the 24x24 icons, so the box
-/// lays out.
+/// At 100% text. The art varies within the 24x24 icons, so the box lays out.
 pub const BIG_ICON: i32 = 24;
 
-/// The big strip's icon box at text `u`: [`BIG_ICON`] grown as far as the strip's label line
-/// grows ([`TextUnits::icon_within`]). Hosts fetch the strip's icons at it.
+/// [`BIG_ICON`] grown only as far as the strip's label line. Hosts fetch the strip's icons at it.
 pub fn big_icon(u: TextUnits) -> i32 {
     let line = ToolbarMetrics::LINE;
     u.icon_within(BIG_ICON, u.len(line) - line)
 }
 
-/// [`big_icon`] in a strip `strip_h` px tall whose look stands `h100` px at 100% text: held to
-/// the strip's own growth, so `layout` and `draw` agree when a host lays a strip out at 100%
-/// and paints it at a grown text size.
+/// [`big_icon`] held to the strip's own growth, so `layout` and `draw` agree when a host lays a
+/// strip out at 100% and paints it at a grown text size. `h100` is the look's strip at 100% text.
 fn icon_side(u: TextUnits, strip_h: i32, h100: i32) -> i32 {
     u.icon_within(BIG_ICON, strip_h - h100)
 }
 
-/// A big button's left inset, from its frame to its icon box.
+/// From a big button's frame to its icon box.
 pub const BIG_PAD: i32 = 3;
 
-/// Icon box right edge to the label's pen.
 pub const LABEL_GAP: i32 = 5;
 
-/// Label advance end to the frame's right edge: 74 - `BIG_PAD` - `BIG_ICON` - `LABEL_GAP` - `measure("Folders")` (35) = 7.
+/// From the label's advance end to the frame's right edge.
 pub const LABEL_PAD: i32 = 7;
 
-/// Drop arrow width on the big strip: Views' 39 px less its 27 px icon part.
+/// Of an unlabelled drop button; a split one's is the look's.
 pub const BIG_DROP_W: i32 = 12;
 
-/// Big strip separator slot: 6 px, etched line 2 px in.
 pub const BIG_SEP_W: i32 = 6;
 
-/// One item in the strip. `id` names it in reports; `label` is drawn right of the icon in big mode and ignored in small mode.
+/// `label` is drawn right of the icon on the big strip and ignored on the small one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Button {
@@ -95,14 +90,14 @@ pub enum Item {
     Separator,
 }
 
-/// Which half of a `DropButton` the pointer is on: the icon (invokes) or the arrow (drops the menu).
+/// The icon invokes, the arrow drops the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Main,
     Drop,
 }
 
-/// The strip's state: items, `hot`, `pressed`, `latched` (held down while its pane is open: Explorer's Folders), and `big` (the 30 px labelled strip).
+/// `latched` is held down while its pane is open (Explorer's Folders); `big` is the labelled strip.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolBar {
     pub items: Vec<Item>,
@@ -110,14 +105,14 @@ pub struct ToolBar {
     pub pressed: Option<usize>,
     pub latched: Option<usize>,
     pub big: bool,
-    /// The » button [`fold`] puts at the strip's end: under the pointer, and held while its
-    /// menu is open (a host keeping it here hands it to [`draw_fit`] and [`draw_more`]).
+    /// The » button [`fit`] puts at the strip's end; `more_held` while its menu is open. The host
+    /// passes `more_held` to [`draw_fit`] and [`draw_more`], which do not read it here.
     pub more_hot: bool,
     pub more_held: bool,
 }
 
 impl ToolBar {
-    /// Whether item `i` is an enabled button the keyboard can stop on.
+    /// An enabled button, which the keyboard can stop on.
     pub fn live(&self, i: usize) -> bool {
         matches!(
             self.items.get(i),
@@ -129,7 +124,7 @@ impl ToolBar {
         (0..self.items.len()).find(|&i| self.live(i))
     }
 
-    /// The next live item past `from`, or before it when `back`, without wrapping.
+    /// Without wrapping.
     pub fn step(&self, from: usize, back: bool) -> Option<usize> {
         match back {
             true => (0..from.min(self.items.len()))
@@ -140,7 +135,7 @@ impl ToolBar {
     }
 }
 
-/// The dotted focus box inside a button's `layout` rect `r` (logical px), at `p`'s scale.
+/// `r` is a button's [`layout`] rect, in logical px.
 pub fn draw_focus(c: &mut Canvas, p: &Paint, r: Rect) {
     let ring = Rect::new(r.x + 3, r.y + 3, r.width - 6, r.height - 6);
     crate::look::widgets::draw_focus_ring(c, p, ring.scaled(p.s), p.cs.button_text);
@@ -153,14 +148,14 @@ fn label_of(item: &Item) -> Option<&str> {
     }
 }
 
-/// Pads of an unlabelled drop button (Views): no trailing space, its drop part carries one.
+/// No trailing space: the drop part carries one.
 const VIEWS_PADS: ButtonPads = ButtonPads {
     inset: BIG_PAD,
     gap: 0,
     trail: 0,
 };
 
-/// Arrow offset below the strip's middle for an unlabelled drop button.
+/// Below the strip's middle.
 const VIEWS_ARROW_DY: i32 = 1;
 
 fn pads(drop: bool, label: Option<&str>, m: &ToolbarMetrics) -> ButtonPads {
@@ -203,8 +198,6 @@ fn drop_width(big: bool, item: &Item, m: &ToolbarMetrics, u: TextUnits) -> i32 {
     }
 }
 
-/// The strip's height: the big one's from the look, the small one's [`HEIGHT`] grown with the
-/// text, as its buttons are.
 pub fn height(big: bool, cm: &ControlMetrics) -> i32 {
     if big {
         cm.toolbar.height
@@ -213,7 +206,7 @@ pub fn height(big: bool, cm: &ControlMetrics) -> i32 {
     }
 }
 
-/// Each item's rect inside `r`, flush left to right from the look's lead on the big strip. All share `r.height`.
+/// Flush left to right; all share `r.height`.
 pub fn layout(
     tb: &ToolBar,
     text: &TextRenderer,
@@ -251,11 +244,10 @@ pub fn layout(
         .collect()
 }
 
-/// The » button's width, where a strip folds the items it has no room for.
+/// The » button's width.
 pub const MORE_W: i32 = 14;
 
-/// A strip cut to its room: the rects of the items it shows, and the » button the rest fold
-/// into.
+/// A strip cut to its room; the items past `rects` fold into `more`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fit {
     pub rects: Vec<Rect>,
@@ -263,8 +255,8 @@ pub struct Fit {
 }
 
 impl Fit {
-    /// `rects` (from [`layout`], as the host placed them) cut to `r`: those past the last that
-    /// fits fold into a » at `r`'s right end, and a separator left last goes with them.
+    /// `rects` (from [`layout`]) cut to `r`: items past the last that fits fold into a » at `r`'s
+    /// right end, and a separator left last goes with them.
     pub fn new(tb: &ToolBar, mut rects: Vec<Rect>, r: Rect) -> Fit {
         if rects.last().is_none_or(|l| l.right() <= r.right()) {
             return Fit { rects, more: None };
@@ -281,12 +273,11 @@ impl Fit {
         }
     }
 
-    /// The buttons in the » menu, by index, in strip order.
+    /// The buttons in the » menu, in strip order.
     pub fn folded<'a>(&self, tb: &'a ToolBar) -> impl Iterator<Item = usize> + 'a {
         (self.rects.len()..tb.items.len()).filter(|&i| !matches!(tb.items[i], Item::Separator))
     }
 
-    /// [`hit`] on the items shown, or the ».
     pub fn hit(&self, tb: &ToolBar, x: i32, y: i32) -> Option<Hit> {
         if self.more.is_some_and(|m| m.contains(x, y)) {
             return Some(Hit::More);
@@ -294,7 +285,7 @@ impl Fit {
         hit(tb, &self.rects, x, y).map(Hit::Item)
     }
 
-    /// The right edge of what the strip shows, the » included; `x` when it shows nothing.
+    /// The » included; `x` when the strip shows nothing.
     pub fn right(&self, x: i32) -> i32 {
         (self.more.iter().chain(&self.rects))
             .map(|r| r.right())
@@ -302,13 +293,10 @@ impl Fit {
     }
 }
 
-/// [`layout`] in `r`, cut to it by [`Fit::new`].
 pub fn fit(tb: &ToolBar, text: &TextRenderer, px: u32, r: Rect, cm: &ControlMetrics) -> Fit {
     Fit::new(tb, layout(tb, text, px, r, cm), r)
 }
 
-/// The items `f` shows, as [`draw`] or, with `glass_ink`, [`draw_over_glass`] draw them, and its
-/// » after them, held while `more_held`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_fit(
     c: &mut Canvas,
@@ -327,8 +315,7 @@ pub fn draw_fit(
     }
 }
 
-/// The » button in `r` (logical px), hot as `tb` has it and down while `held`; at rest its glyph
-/// takes `glass_ink` over glass.
+/// `r` is in logical px.
 pub fn draw_more(
     c: &mut Canvas,
     p: &Paint,
@@ -349,7 +336,6 @@ pub fn draw_more(
     crate::taskbar::draw_more(c, at, ink, p.s);
 }
 
-/// [`access`] of the items `f` shows, and its » as a button with a menu.
 pub fn access_fit(
     tb: &ToolBar,
     r: Rect,
@@ -368,7 +354,6 @@ pub fn access_fit(
     bar
 }
 
-/// What the pointer is on in a strip [`Fit`] may have folded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     Item(usize),
@@ -384,12 +369,11 @@ impl Hit {
     }
 }
 
-/// The item under `(x, y)`, or `None` over a separator, a disabled item or empty space.
+/// `None` over a separator or a disabled item.
 pub fn hit(tb: &ToolBar, rects: &[Rect], x: i32, y: i32) -> Option<usize> {
     hit_part(tb, rects, x, y, &ControlMetrics::CLASSIC).map(|(i, _)| i)
 }
 
-/// The item under `(x, y)` and which half: the drop part along its right edge is [`Part::Drop`], the rest [`Part::Main`].
 pub fn hit_part(
     tb: &ToolBar,
     rects: &[Rect],
@@ -421,8 +405,7 @@ pub fn hit_part(
         })
 }
 
-/// The icon centred in `r`, shifted `off` (a held button's content moves a pixel), in greys
-/// faded by `greyed` (num, den) when disabled.
+/// `off` moves a held button's content; `greyed` (num, den) fades a disabled icon.
 fn draw_icon(
     c: &mut Canvas,
     r: Rect,
@@ -443,19 +426,18 @@ fn draw_icon(
     }
 }
 
-/// The big strip's drop arrow, centred in the drop part and `dy` px below the vertical centre.
+/// Centred in the drop part, `dy` px below its middle.
 fn draw_big_arrow(c: &mut Canvas, r: Rect, s: i32, dy: i32, color: crate::theme::Color) {
     let x0 = r.x + (r.width - 5 * s) / 2;
     let y0 = r.y + (r.height - 3 * s) / 2 + dy * s;
     widgets::draw_small_arrow(c, x0, y0, s, color);
 }
 
-/// Whether `item` is a split button (a labelled drop button); an unlabelled one keeps its arrow in one frame.
+/// An unlabelled drop button keeps its arrow in one frame.
 fn is_split(item: &Item) -> bool {
     matches!(item, Item::DropButton { label: Some(_), .. })
 }
 
-/// The strip: background over `r`, then each item in its `layout` rect.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -468,10 +450,9 @@ pub fn draw(
     draw_strip(c, text, p, tb, r, rects, px, None);
 }
 
-/// [`draw`] for a strip over its frame's glass, without its separators: the host lays the
-/// label glow under the rest, then draws them ([`draw_glass_separators`]). Labels and arrows
-/// at rest take `ink`, the glass's own ([`crate::look::ink_on_glass`]), greyed when disabled
-/// ([`crate::look::greyed_on_glass`]).
+/// [`draw`] over the frame's glass, without the separators: the host lays the label glow under the
+/// rest, then draws them ([`draw_glass_separators`]). `ink` is the glass's own
+/// ([`crate::look::ink_on_glass`]).
 #[expect(clippy::too_many_arguments)]
 pub fn draw_over_glass(
     c: &mut Canvas,
@@ -486,7 +467,6 @@ pub fn draw_over_glass(
     draw_strip(c, text, p, tb, r, rects, px, Some(ink));
 }
 
-/// The separators of a strip over its frame's glass, each in its `layout` rect.
 pub fn draw_glass_separators(c: &mut Canvas, p: &Paint, tb: &ToolBar, rects: &[Rect]) {
     for (item, &rect) in tb.items.iter().zip(rects) {
         if matches!(item, Item::Separator) {
@@ -617,8 +597,8 @@ fn spoken_name(id: &str) -> String {
     }
 }
 
-/// Item `i`'s name, its accessible name and tip: its label, else `names[i]` when the host gives
-/// one, else what its id stands for; `None` for a separator.
+/// The accessible name and tip: the label, else `names[i]`, else what the id stands for; `None` for
+/// a separator.
 pub fn name(tb: &ToolBar, i: usize, names: &[String]) -> Option<String> {
     let (Item::Button { id, label, .. } | Item::DropButton { id, label, .. }) = tb.items.get(i)?
     else {
@@ -629,8 +609,7 @@ pub fn name(tb: &ToolBar, i: usize, names: &[String]) -> Option<String> {
     Some(label.map_or_else(|| spoken_name(id), str::to_string))
 }
 
-/// The toolbar's `access` part over `rects` (from [`layout`]); an icon-only button is named
-/// `names[i]` when the host gives one, else by what its id stands for.
+/// `rects` are [`layout`]'s; each button is named by [`name`].
 pub fn access(
     tb: &ToolBar,
     r: Rect,
@@ -758,9 +737,6 @@ mod tests {
         assert_eq!(rects[1].x, rects[0].right());
     }
 
-    /// At 200% text the small strip doubles: 46 px buttons, a 14 px drop part and a 44 px
-    /// strip, a 32 px icon centred in its button and the drop arrow's middle 13 px in from the
-    /// right.
     #[test]
     fn at_200_percent_the_small_strip_doubles() {
         use crate::theme::Color;
@@ -954,8 +930,6 @@ mod tests {
         assert_eq!(inked.len(), 5, "the arrow is 5 px at its widest row");
     }
 
-    /// The big strip grows with its labels' line, 13 px at 100%, and its icons grow as far,
-    /// centred down it 3 px from either edge. The small strip grows with the text.
     #[test]
     fn a_big_strip_grows_to_fit_its_grown_labels_and_icons() {
         const EXPECTED: [(u32, i32, i32); 3] = [(100, 30, 24), (150, 37, 31), (200, 43, 37)];
@@ -1495,8 +1469,7 @@ mod tests {
         }
     }
 
-    /// A label inked onto the clear strip keeps its anti-aliased edges as partial ink, so the
-    /// glow laid under it shows through them.
+    /// So the glow laid under the label shows through its edges.
     #[test]
     fn over_glass_a_light_labels_edges_are_partial_ink() {
         crate::pins::fonts();
@@ -1786,7 +1759,6 @@ mod tests {
         assert!(inked.iter().all(|&p| p == grey));
     }
 
-    /// Writes `target/toolbar-preview.png` for a visual check.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_toolbar() {

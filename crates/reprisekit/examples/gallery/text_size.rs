@@ -14,10 +14,8 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, Theme};
 
-/// A message box over a property sheet (a combo beside a colour button among its controls) over a
-/// window's controls (a menu bar with its File menu open, a list view, a tree and a calendar),
-/// then a window's and a dialog's frame, in each look, laid out for 100% text and drawn at `pct`;
-/// under them each look's taskbar with four windows.
+/// A message box, a property sheet, a window's controls, frames and a taskbar in each look, laid
+/// out for 100% text and drawn at `pct`.
 pub fn render_text_size(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let themes: Vec<Theme> = looks
@@ -140,8 +138,7 @@ pub fn render_text_size(pct: u32) -> Canvas {
     c
 }
 
-/// `theme`'s taskbar `width` px wide with four windows, their buttons as wide as its text size
-/// lets them grow.
+/// Four windows, their buttons as wide as `theme`'s text size lets them grow.
 fn text_size_taskbar(theme: &Theme, text: &TextRenderer, width: i32) -> Canvas {
     use reprisekit::taskbar::{Attention, TaskEntry, TaskbarCounts, TaskbarLayout, TaskbarState};
     let start_text = theme.look.style().map_or_else(
@@ -212,11 +209,9 @@ fn text_size_taskbar(theme: &Theme, text: &TextRenderer, width: i32) -> Canvas {
     c
 }
 
-/// The shell views' panel in `render_text_size`, 100% px.
 const TEXT_SIZE_VIEWS: (i32, i32) = (700, 250);
 
-/// Explorer's big toolbar over the shell view in Icons, grouped Tiles and Thumbnails, laid out
-/// with `theme`'s controls grown by its text.
+/// Explorer's big toolbar over the shell view in Icons, grouped Tiles and Thumbnails.
 fn text_size_views(theme: &Theme, text: &TextRenderer) -> Canvas {
     let px = theme.fonts.size_px;
     let cm = theme.controls();
@@ -278,11 +273,9 @@ fn text_size_views(theme: &Theme, text: &TextRenderer) -> Canvas {
     c
 }
 
-/// The panes' panel in `render_text_size`, 100% px.
 const TEXT_SIZE_PANES: (i32, i32) = (600, 330);
 
-/// A grouped tile list over a task pane, beside a mixer, laid out with `theme`'s controls grown by
-/// its text.
+/// A grouped tile list over a task pane, beside a mixer.
 fn text_size_panes(theme: &Theme, text: &TextRenderer) -> Canvas {
     use reprisekit::controls::mixer;
     use reprisekit::controls::taskpane::{self, Row, Section, TaskPane};
@@ -354,11 +347,9 @@ fn text_size_panes(theme: &Theme, text: &TextRenderer) -> Canvas {
     c
 }
 
-/// The window controls' panel in `render_text_size`, 100% px.
 const TEXT_SIZE_CONTROLS: (i32, i32) = (420, 330);
 
-/// A menu bar with its File menu open over a grouped list view, a tree and a calendar, laid out
-/// with `theme`'s controls grown by its text.
+/// A menu bar with its File menu open over a grouped list view, a tree and a calendar.
 fn text_size_controls(theme: &Theme, text: &TextRenderer) -> Canvas {
     use reprisekit::controls::calendar;
     use reprisekit::controls::menubar::Bar;
@@ -423,8 +414,8 @@ fn text_size_controls(theme: &Theme, text: &TextRenderer) -> Canvas {
     c
 }
 
-/// A Start submenu and a context menu with icons in each look, a look a row, at `pct` text and
-/// at scale 1 and 2: the icon column grows with the text.
+/// A Start submenu and a context menu with icons, a look a row: the icon column grows with the
+/// text.
 pub fn render_menu_icons(pct: u32) -> Canvas {
     use reprisekit::controls::menu::{ContextBitmaps, MenuLayout, MenuStyle, draw_menu_at};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -474,8 +465,7 @@ pub fn render_menu_icons(pct: u32) -> Canvas {
     c
 }
 
-/// Twenty program folders in a Start submenu wrapped into columns to fit a 720x410 work area, in
-/// each look, a look a row, at `pct` text and at scale 1, the second column's fourth row lit.
+/// Twenty folders in a Start submenu wrapped into columns to fit the work area, a look a row.
 pub fn render_menu_columns(pct: u32) -> Canvas {
     use reprisekit::controls::menu::{MenuStyle, draw_menu_at};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -507,9 +497,7 @@ pub fn render_menu_columns(pct: u32) -> Canvas {
     c
 }
 
-/// Sixty long-named programs in a Start submenu too wide for columns in a 720x410 work area, so
-/// it scrolls in one column, in each look, a look a column, at `pct` text and at scale 1: scrolled
-/// to its twentieth row, the row under the top arrow lit.
+/// Sixty long names in a Start submenu too wide for columns, so it scrolls in one, a look a column.
 pub fn render_menu_scroll(pct: u32) -> Canvas {
     use reprisekit::controls::menu::{MenuStyle, draw_menu_at};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -543,8 +531,7 @@ pub fn render_menu_scroll(pct: u32) -> Canvas {
     c
 }
 
-/// A list box with icons, one with check boxes and icons, and a checked one with its detail in a
-/// right column, in each look, a look a row, at `pct` text and at scale 1 and 2: the icon column
+/// List boxes with icons, with check boxes, and with a right column, a look a row: the icon column
 /// grows with the text.
 pub fn render_list_icons(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -605,8 +592,7 @@ pub fn render_list_icons(pct: u32) -> Canvas {
     c
 }
 
-/// The list view's tree sample with an icon per row in each look, a look a row, at `pct` text
-/// and at scale 1 and 2.
+/// The list view's tree sample with an icon per row, a look a row.
 pub fn render_list_tree(pct: u32) -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let frame = |cm: &ControlMetrics| {
@@ -648,8 +634,7 @@ pub fn render_list_tree(pct: u32) -> Canvas {
     c
 }
 
-/// A task pane's links with icons in each look, a look a row, at `pct` text and at scale 1 and 2:
-/// the icon column grows with the text.
+/// A task pane's links with icons, a look a row: the icon column grows with the text.
 pub fn render_taskpane_icons(pct: u32) -> Canvas {
     use reprisekit::controls::taskpane::{self, Row, Section, TaskPane};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -699,8 +684,8 @@ pub fn render_taskpane_icons(pct: u32) -> Canvas {
     c
 }
 
-/// A Start menu tree, an Open With list and a list view of programs, each with icons, in each
-/// look, a look a row, at `pct` text and at scale 1 and 2: the icon columns grow with the text.
+/// A Start menu tree, an Open With list and a list view, a look a row: the icon columns grow with
+/// the text.
 pub fn render_tree_icons(pct: u32) -> Canvas {
     use reprisekit::controls::grouplist::{self, GroupList, Row};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -847,8 +832,7 @@ pub fn render_tree_icons(pct: u32) -> Canvas {
     c
 }
 
-/// Trackbars in each look, a look a row, at `pct` text and at scale 1 and 2: ticked, at rest,
-/// focused, greyed, and a flat and an upright volume slider past 100%, each grown with the text.
+/// Ticked, at rest, focused, greyed, and two volume sliders past 100%, a look a row.
 pub fn render_trackbars(pct: u32) -> Canvas {
     use reprisekit::look::widgets::draw_trackbar;
     use reprisekit::pointer::Interaction;
@@ -916,8 +900,7 @@ pub fn render_trackbars(pct: u32) -> Canvas {
     c
 }
 
-/// Explorer's Views button over a task pane's fold chevrons, open and folded, in each look, a look
-/// a row, at `pct` text and at scale 1 and 2.
+/// Explorer's Views button over a task pane's fold chevrons, open and folded, a look a row.
 pub fn render_views_chevrons(pct: u32) -> Canvas {
     use reprisekit::controls::taskpane::{self, Row, Section, TaskPane};
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];

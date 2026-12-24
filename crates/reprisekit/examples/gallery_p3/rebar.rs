@@ -1,5 +1,4 @@
-//! The rebar Explorer hangs its menu bar, toolbar and address bar from:
-//! three bands (22, 38 and 22 px) across the column, empty, then the same stack 792 px wide, clipped at the column's edge.
+//! Explorer's three-band rebar, empty: across the column, then wider and clipped at its edge.
 
 use reprisekit::controls::rebar;
 use reprisekit::controls::toolbar;

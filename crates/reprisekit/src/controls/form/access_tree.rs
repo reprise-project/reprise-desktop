@@ -25,12 +25,10 @@ use super::layout::{check_parts, choice_area, icon_list_layout, radio_parts};
 use super::{Control, Form, Indent};
 
 impl Form {
-    /// The form's `access` part: one node per control under `parent`, each inside the group box
-    /// whose rect holds it. A field without a name is labelled by the static text before it (a
-    /// note under a check box only when the field sits under it too or beside it), else by the
-    /// check box or radio just before it, left of it on its row in the same group (a "Lock after
-    /// [5] minutes" line). An editable combo's field carries its combo's name. Decoration is left
-    /// out. Returns the node that has the focus.
+    /// Each control is inside the group box whose rect holds it. A field without a name is labelled
+    /// by the static text before it (a note under a check box only names a field under or beside
+    /// it), else by the check box or radio left of it on its row. Decoration is left out. Returns
+    /// the focused node.
     pub fn access(
         &self,
         tree: &mut Tree,
@@ -41,9 +39,8 @@ impl Form {
         self.access_in(tree, parent, None, text, px)
     }
 
-    /// [`Form::access`] for a form scrolled under a [`View`](super::View): the controls it
-    /// scrolls go under `view`, the scroll view node a host made for it, when there is one, and
-    /// the ones it keeps under `parent`. A scrolled control's nodes are cut to the view.
+    /// [`Form::access`] for a scrolled form: the controls it scrolls go under the scroll view node
+    /// `view`, cut to the view, and the ones it keeps under `parent`.
     pub fn access_in(
         &self,
         tree: &mut Tree,
@@ -55,8 +52,7 @@ impl Form {
         self.access_only(tree, parent, view, text, px, &|_| true)
     }
 
-    /// [`Form::access_in`] with only the items `keep` passes, as [`draw_only`](super::draw_only)
-    /// draws them.
+    /// [`Form::access_in`] with only the items `keep` passes.
     pub fn access_only(
         &self,
         tree: &mut Tree,
@@ -69,8 +65,7 @@ impl Form {
         let mut groups: Vec<(Rect, NodeId)> = Vec::new();
         let mut clip: Option<(usize, Rect)> = None;
         let mut label: Option<NodeId> = None;
-        // The label's rect when it is indented under a check box: it names only a field indented
-        // with it or beside it on its row.
+        // An indented label names only a field indented with it or beside it on its row.
         let mut noted: Option<Rect> = None;
         let mut beside: Option<(NodeId, accesskit::Rect, NodeId)> = None;
         let mut focus = None;
@@ -114,7 +109,7 @@ impl Form {
                 }
                 Control::Lines(lines) | Control::GreyedLines(lines) => {
                     let enabled = matches!(it.control, Control::Lines(_));
-                    // Drawn as written: an `&` in it is no access key.
+                    // An `&` in a note is no access key.
                     let n = access::static_text(r, &lines.join(" "), enabled);
                     label = Some(tree.push(up, key, said(it, n)));
                     noted = None;
@@ -379,8 +374,7 @@ impl Form {
     }
 }
 
-/// `n` as a polite live region when `it` is [`live`](super::Item::live).
-/// `n` under the item's [`Item::named`](super::Item::named) name, when it has one.
+/// An [`Item::named`](super::Item::named) name replaces the control's own.
 fn renamed(it: &super::Item, mut n: accesskit::Node) -> accesskit::Node {
     if let Some(name) = &it.name {
         n.set_label(name.as_str());

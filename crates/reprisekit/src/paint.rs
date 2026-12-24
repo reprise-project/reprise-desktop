@@ -1,7 +1,4 @@
-//! What a widget paints with: the [`Look`] a theme draws in (Classic's own
-//! code, or a skinned [`Style`]), the [`Paint`] a widget gets (colours,
-//! look, scale, what sits behind it) and the theme's accessors for them.
-//! [`crate::look`] dispatches each surface on these and re-exports them.
+//! What a widget paints with: the [`Look`] a theme draws in and the [`Paint`] a widget gets.
 
 use crate::raster::{Canvas, Rect};
 use crate::style::{GlassSpec, Style};
@@ -33,17 +30,13 @@ impl Look {
         }
     }
 
-    /// The look's control sizes with every row at 100% text, whatever the text size: for art and
-    /// fixed sizes. A row that holds a line of text takes [`Theme::controls`] instead.
+    /// For art and fixed sizes: every row at 100% text. A row that holds text takes
+    /// [`Theme::controls`].
     pub fn controls_at_100(&self) -> crate::metrics::ControlMetrics {
         self.style().map(|s| s.controls).unwrap_or_default()
     }
 
-    /// Whether this look draws a control under the pointer or held apart
-    /// from one at rest: a style with a Hot or Pressed frame for any of
-    /// the common widgets, a list header or the dialog's ? box. A host redraws for a
-    /// change of the part the pointer lights only then; Classic and a
-    /// style with no control art redraw nothing for hover.
+    /// Whether any control has a Hot or Pressed frame; a host redraws for hover only then.
     pub fn lights_pointer(&self) -> bool {
         use crate::style::{Part, State};
         const LIT: [Part; 19] = [
@@ -98,9 +91,8 @@ impl std::fmt::Debug for Look {
     }
 }
 
-/// What sits behind a control: the dialog face, a property sheet's
-/// page drawn into the given rect (the one [`crate::look::widgets::draw_page`] got), or the
-/// window colour across a dialog's content above its button band.
+/// What sits behind a control: the face, a sheet's page drawn into the given rect, or a dialog's
+/// content above its button band.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Backdrop {
     #[default]
@@ -109,29 +101,26 @@ pub enum Backdrop {
     Content(Rect),
 }
 
-/// What a widget or control needs to paint: the colours, the look, the
-/// scale, what sits behind it and whether its window is the active one.
-/// [`Theme::paint`] builds one; a caller painting with another scheme or
-/// scale overrides a field: `&Paint { s: 2 * p.s, ..*p }`.
+/// Built by [`Theme::paint`]; a caller painting with another scheme or scale overrides a field:
+/// `&Paint { s: 2 * p.s, ..*p }`.
 #[derive(Clone, Copy)]
 pub struct Paint<'a> {
     pub cs: &'a ColorScheme,
     pub look: &'a Look,
     pub s: i32,
     pub back: Backdrop,
-    /// Whether the window painted into has the keyboard. While it is false
-    /// a default push button draws as a plain one.
+    /// Whether the window has the keyboard; without it a default push button draws as a plain one.
     pub active: bool,
-    /// How a form laid out for 100% text grows ([`Theme::text`]).
+    /// [`Theme::text`].
     pub text: crate::theme::TextUnits,
-    /// Whether labels underline their access keys ([`Theme::access_keys`]).
+    /// [`Theme::access_keys`].
     pub access_keys: bool,
-    /// Whether the window painted into is maximized ([`Theme::maximized`]).
+    /// [`Theme::maximized`].
     pub maximized: bool,
 }
 
 impl<'a> Paint<'a> {
-    /// `label` as drawn: without its access key's marker while the underlines hide.
+    /// Without the access key's marker while the underlines hide.
     pub fn label<'l>(&self, label: &'l str) -> std::borrow::Cow<'l, str> {
         crate::cues::Cues {
             focus: false,
@@ -154,22 +143,19 @@ impl<'a> Paint<'a> {
         }
     }
 
-    /// The multiple a small control drawn with this paint grows by
-    /// ([`crate::theme::TextUnits::small`]).
+    /// [`crate::theme::TextUnits::small`].
     pub fn small_k(&self) -> i32 {
         self.text.small()
     }
 
-    /// The look a small control grown with the text draws in on `c`: a styled look built again at
-    /// the grown device scale, so the grown control is a fresh drawing. Hand it to
-    /// [`Paint::small`].
+    /// A styled look built at the grown device scale, so a grown small control is a fresh drawing.
+    /// Hand it to [`Paint::small`].
     pub fn small_look(&self, c: &Canvas) -> Look {
         self.look_grown(c, self.small_k())
     }
 
     /// [`Paint::small_look`] for a check box or radio button filling `b`, which grows with the text
-    /// ([`TextUnits::len`](crate::theme::TextUnits::len)): a styled look's boxes painted afresh at
-    /// `b`'s side when that isn't their own.
+    /// ([`TextUnits::len`](crate::theme::TextUnits::len)).
     pub fn choice_look(&self, c: &Canvas, b: Rect) -> Look {
         let look = self.small_look(c);
         if self.text.is_one() {
@@ -182,7 +168,7 @@ impl<'a> Paint<'a> {
         }
     }
 
-    /// [`Paint::small_look`] for a control laid out `k` times its 100% size.
+    /// `k` is the multiple of its 100% size a control is laid out at.
     pub fn look_grown(&self, c: &Canvas, k: i32) -> Look {
         match k {
             ..=1 => self.look.clone(),
@@ -190,8 +176,8 @@ impl<'a> Paint<'a> {
         }
     }
 
-    /// This paint for a small control: `s` times [`Paint::small_k`], drawing in `look` from
-    /// [`Paint::small_look`]. Its text is 100%, so a painter handed it grows nothing again.
+    /// Paint at `s` times [`Paint::small_k`] in a look from [`Paint::small_look`]. Its text is
+    /// 100%, so a painter handed it grows nothing again.
     pub fn small<'b>(&self, look: &'b Look) -> Paint<'b>
     where
         'a: 'b,
@@ -204,10 +190,7 @@ impl<'a> Paint<'a> {
         }
     }
 
-    /// Fill `r` with what sits behind a control there: the face, and over
-    /// it the page clipped to `r` when a styled page is under it, or the window colour where
-    /// `r` meets a dialog's content. Elsewhere, and under a look without its own page, this is
-    /// the face.
+    /// Fills `r` with what [`Paint::back`] says sits behind a control there.
     pub fn fill_back(&self, c: &mut Canvas, r: Rect) {
         c.fill_rect(r, self.cs.button_face);
         match self.back {
@@ -224,7 +207,7 @@ impl<'a> Paint<'a> {
     }
 }
 
-/// The dotted focus rectangle on `ring`'s edge, dots `s` px square.
+/// Dotted along `ring`'s edge, dots `s` px square.
 pub fn draw_focus_ring(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
     let s = s.max(1);
     for x in (ring.x..ring.right()).step_by(2 * s as usize) {
@@ -237,11 +220,9 @@ pub fn draw_focus_ring(c: &mut Canvas, ring: Rect, s: i32, ink: Color) {
     }
 }
 
-/// Draw `edit` left-aligned in `inner` from byte `first` (`edit_first_visible`): selection, caret
-/// and, focused, the canvas' preedit with its `TextSpot`, which a secret field never shows. An
-/// unfocused field hides its selection ([`TextEdit::unfocused`]). The caret goes where it covers
-/// the least ink ([`CaretBar`]). `inner` sits at least 1 px inside its field's frame: the first
-/// glyph's ink, and a caret before it, may draw there.
+/// Draws `edit` in `inner` from byte `first` (`edit_first_visible`); only a focused field shows its
+/// selection, caret and the canvas' preedit, which a secret one never shows. `inner` sits at least
+/// 1 px inside its frame: the first glyph's ink and a caret before it may draw there.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_edit(
     c: &mut Canvas,
@@ -256,8 +237,7 @@ pub fn draw_edit(
     edit_field(c, text, edit, inner, px, p, caret, first, None);
 }
 
-/// [`draw_edit`] while a drag over the field would drop its text at byte `at`: the caret's bar
-/// stands there instead, whatever the blink.
+/// While a drag would drop its text at byte `at`: the caret's bar stands there, whatever the blink.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_edit_dropping(
     c: &mut Canvas,
@@ -293,8 +273,7 @@ fn edit_field(
         unfocused = edit.unfocused();
         &*unfocused
     };
-    // With a preedit the text is drawn with it spliced in, selection gone (text-input-v3 removes
-    // it).
+    // A preedit is spliced into the text and the selection is gone (text-input-v3 removes it).
     let preedit = c
         .preedit()
         .filter(|_| caret.focused() && !own.is_secret())
@@ -335,8 +314,7 @@ fn edit_field(
                 .clear_of_ink(room)
         })
         .collect();
-    // The device pixels past the run are filled under the text, so a neighbour's ink there
-    // stays the text colour.
+    // Filled past the run too, so a neighbour's ink there stays the text colour.
     for hl in &hls {
         hl.fill(c, room, cs.hilight);
     }
@@ -411,8 +389,8 @@ pub(crate) fn classic_paint(cs: &ColorScheme, s: i32) -> Paint<'_> {
     }
 }
 
-/// The bar a caret drew over `off` to give `on`, every pixel of it `off`'s inverted, and whether
-/// it covers ink (a pixel other than `paper`).
+/// The caret's rect, all of it `off` inverted, and whether it covers ink (a pixel other than
+/// `paper`).
 #[cfg(test)]
 #[track_caller]
 pub(crate) fn inverted_bar(off: &Canvas, on: &Canvas, paper: u32) -> (Rect, bool) {
@@ -440,7 +418,7 @@ pub(crate) fn inverted_bar(off: &Canvas, on: &Canvas, paper: u32) -> (Rect, bool
 }
 
 impl Theme {
-    /// The look's bar shape at this theme's text size.
+    /// At this theme's text size.
     pub fn taskbar_shape(&self) -> TaskbarShape {
         let shape = self
             .look
@@ -454,9 +432,8 @@ impl Theme {
         .with_icon_grow(self.metrics.icon_grow / self.scale.max(1))
     }
 
-    /// [`Theme::with_text_size`] for a bar at the look's own height: a bar that sets the clock on
-    /// two lines at 100% text grows to hold both grown lines. A `[metrics] taskbar_height` takes
-    /// plain [`Theme::with_text_size`].
+    /// For a bar at the look's own height: one that holds two clock lines at 100% text grows to
+    /// hold both. A `[metrics] taskbar_height` takes [`Theme::with_text_size`].
     pub fn with_text_size_own_bar(&self, pct: u32) -> Theme {
         let mut t = self.with_text_size(pct);
         let two_lines = (self.taskbar_shape())
@@ -470,8 +447,7 @@ impl Theme {
         t
     }
 
-    /// This theme's colours and look, at its own scale, never below 1,
-    /// for a window as active as [`Theme::active`] says.
+    /// At the theme's own scale, never below 1.
     pub fn paint(&self) -> Paint<'_> {
         Paint {
             cs: &self.colors,
@@ -490,14 +466,10 @@ impl Theme {
     }
 }
 
-/// Where a selection of one char of a two-char text recolours wrongly at scale 2: a neighbour's
-/// ink outside the scale 1 highlight that changes colour from the text drawn unselected, a pixel
-/// changed in a device column outside both the scale 1 highlight and the selected glyph's ink
-/// with two columns either side (and, selected from the text's start, the column left of its
-/// pen), or a selected glyph `lit` whole at scale 1 but not across the highlight's rows at scale 2.
-/// `draw(s, text, sel)` returns the pixels of a `w` px wide canvas at scale `s`, any caret shown
-/// at `sel.start`; `geom(text)` gives its pen, the rect its text is laid in and the highlight's
-/// rows.
+/// Where selecting one char of a two-char text recolours wrongly at scale 2: a neighbour's ink
+/// outside the highlight, columns far from the selected glyph, or ink of that glyph left unlit.
+/// `draw(s, text, sel)` returns the pixels of a `w` px wide canvas, any caret at `sel.start`;
+/// `geom(text)` the pen, the text's rect and the highlight's rows.
 #[cfg(test)]
 pub(crate) fn selection_faults(
     text: &TextRenderer,
@@ -558,10 +530,9 @@ pub(crate) fn selection_faults(
     faults
 }
 
-/// Where a caret at the end of one selected char of a two-char text at scale 2 changes a pixel a
-/// glyph inks, or, with no ink in the two device columns right of the highlight's `hilight` fill,
-/// changes other columns than those. `draw(text, sel, shown)` returns the scale 2 pixels of a `w`
-/// px wide canvas with the caret at `sel.end`; `geom` as in [`selection_faults`].
+/// Where a caret after one selected char at scale 2 changes a glyph's ink, or misses the two free
+/// columns right of the highlight. `draw(text, sel, shown)` returns a `w` px wide canvas; `geom` as
+/// in [`selection_faults`].
 #[cfg(test)]
 pub(crate) fn caret_faults(
     text: &TextRenderer,
@@ -608,7 +579,7 @@ pub(crate) fn caret_faults(
     faults
 }
 
-/// Each char of `t` as its byte range and its scale 1 highlight over `rows`, drawn from `pen`.
+/// Each char's byte range and its scale 1 highlight over `rows`.
 #[cfg(test)]
 fn one_char_runs(
     text: &TextRenderer,
@@ -628,8 +599,7 @@ fn one_char_runs(
         .collect()
 }
 
-/// The device pixels the char of `t` at byte `at` inks alone at scale `s`, drawn in `line` as
-/// the text's run puts it.
+/// The device px the char at byte `at` inks alone, placed as the text's run puts it.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments)]
 fn glyph_mask(
@@ -653,13 +623,9 @@ fn glyph_mask(
     c.pixels.iter().map(|&p| p == ink.argb()).collect()
 }
 
-/// Where a selection of `t`'s bytes `sel` draws off its highlight at scale `s`: pixels outside
-/// the box of `hilight` pixels that differ from the text drawn unselected, pixels the selected
-/// glyphs ink alone that are not `lit`, and `lit` ink beside a pixel no glyph inks that is `lit`
-/// too, where the glyph's edge is lost: left or right of it in a column no other glyph inks in the
-/// highlight's rows, or above or below it in `line`'s rows.
-/// `plain` and `selected` are the pixels of a `w` px wide canvas; `pen` and `line` as in
-/// [`selection_faults`]'s `geom`.
+/// Where selecting `sel` of `t` draws off its highlight at scale `s`: pixels changed outside it,
+/// selected ink not `lit`, or `lit` ink that loses its edge against `lit` paper. `plain` and
+/// `selected` are `w` px wide; `pen` and `line` as in [`selection_faults`].
 #[cfg(test)]
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn off_highlight(
@@ -719,15 +685,12 @@ pub(crate) fn off_highlight(
     (off, unlit, merged)
 }
 
-/// A row of text for [`lost_selected_ink`]: its text, its selected bytes, its pen x and the rect
-/// its text is laid in.
+/// Text, selected bytes, pen x and the text's rect.
 #[cfg(test)]
 pub(crate) type SelectedRow<'a> = (&'a str, std::ops::Range<usize>, i32, Rect);
 
-/// Where a selection over `rows` loses a selected glyph's edge at scale `s`: the device pixels
-/// of its ink drawn `lit` beside (left, right, above or below) a pixel of `room` that is `lit`
-/// both drawn `plain` and `selected` and that no glyph of `rows` inks. `plain` and `selected`
-/// are the pixels of a `w` px wide canvas.
+/// Where a selection over `rows` loses a glyph's edge at scale `s`: its `lit` ink beside a pixel of
+/// `room` that no glyph inks and that is `lit` with and without the selection.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn lost_selected_ink(
@@ -773,7 +736,7 @@ pub(crate) fn lost_selected_ink(
         .collect()
 }
 
-/// The device pixels any char of `t` inks alone at scale `s`, as [`glyph_mask`] draws each.
+/// The device px any char of `t` inks alone, as [`glyph_mask`] draws each.
 #[cfg(test)]
 fn ink_mask(
     text: &TextRenderer,
@@ -792,10 +755,8 @@ fn ink_mask(
     ink
 }
 
-/// What a caret drawn over `off` to give `on` does to the glyphs of `t` drawn from `pen` in
-/// `line` at scale `s`: the pixels it changes that a glyph inks alone, and its pixels beside a
-/// glyph's `lit` ink that are near `lit` too, where that ink's edge is lost. `off` and `on` are
-/// the pixels of a `w` px wide canvas.
+/// What the caret `on` adds to `off` does to `t`'s glyphs: the ink it changes, and its pixels near
+/// `lit` beside `lit` ink, where that ink's edge is lost.
 #[cfg(test)]
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn caret_marks(
@@ -825,14 +786,12 @@ pub(crate) fn caret_marks(
     (flipped, faint)
 }
 
-/// Texts for [`caret_marks`]: digits inked from their first column, descenders, a `|` and a `j`
-/// whose tail runs under its neighbour.
+/// Digits inked from their first column, descenders, a `|`, and a `j` whose tail runs under its
+/// neighbour.
 #[cfg(test)]
 pub(crate) const CARET_CASES: [&str; 4] = ["8605", "gjpqy", "o|g@", "1j9"];
 
-/// Texts with descenders, a `|`, a `j` whose tail runs under its neighbour and digits inked from
-/// their first column, each with every one-char selection and the whole text selected, for
-/// [`off_highlight`].
+/// For [`off_highlight`]: each text with every one-char selection and the whole selected.
 #[cfg(test)]
 pub(crate) fn descender_cases() -> Vec<(&'static str, std::ops::Range<usize>)> {
     ["gypqj", "ajo", "o|g@", "1j9", "8605"]
@@ -845,7 +804,7 @@ pub(crate) fn descender_cases() -> Vec<(&'static str, std::ops::Range<usize>)> {
         .collect()
 }
 
-/// Every pair of printable ASCII chars, for [`selection_faults`].
+/// For [`selection_faults`].
 #[cfg(test)]
 pub(crate) fn ascii_pairs() -> impl Iterator<Item = String> {
     let chars = || ('!'..='~').filter(char::is_ascii_graphic);

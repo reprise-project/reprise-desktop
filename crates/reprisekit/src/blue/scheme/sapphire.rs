@@ -1,9 +1,6 @@
-//! Sapphire: Blue's sapphire scheme as named colours and metrics.
-
 use super::*;
 use crate::theme::Color;
 
-/// Sapphire's scheme.
 pub const SAPPHIRE: Scheme = Scheme {
     name: "sapphire",
     system: System {
@@ -2025,7 +2022,6 @@ pub const SAPPHIRE: Scheme = Scheme {
             mark: None,
         },
     },
-    // The tray arrow's round button: a white bead with a pale blue rim, deep blue lower half when lit and held, navy chevron.
     tray_arrow: ArrowRecipe {
         radius: 9.5,
         rim_width: 2.0,

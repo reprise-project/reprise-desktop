@@ -1,12 +1,10 @@
-//! The breadcrumb address: the place's icon, then a chevron and a button per segment of the
-//! place's path, the history drop and Refresh at the right end.
+//! The breadcrumb address: a chevron and a button per segment of the place's path, the history drop
+//! and Refresh.
 //!
-//! A segment goes to its target; the chevron after it opens a menu of that folder's subfolders,
-//! which the host fills. When the segments outgrow the field, the leading ones fold into the
-//! overflow button before the first segment, the last segment always showing. A press on the
-//! icon or the empty field (or the host's Alt+D, F4, Ctrl+L) swaps the crumbs for the editable
-//! path field ([`AddressBar`]) with its text selected; Enter goes, Esc and focus loss return to
-//! the crumbs with the place's text.
+//! The chevron after a segment opens a menu of that folder's subfolders, which the host fills. When
+//! the segments outgrow the field, the leading ones fold into the overflow button. A press on the
+//! icon or the empty field (or the host's Alt+D, F4, Ctrl+L) swaps the crumbs for the editable path
+//! field ([`AddressBar`]); Enter goes, Esc and focus loss return to the crumbs.
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::addressbar::{self, AddressBar};
@@ -25,10 +23,9 @@ use crate::textedit::{Caret, EditKey};
 use crate::theme::TextUnits;
 use accesskit::{NodeId, Role};
 
-/// The field's height at 100% text, Refresh's frame included.
+/// At 100% text, Refresh's frame included.
 pub const HEIGHT: i32 = 22;
 
-/// The field's height at text `u`.
 pub fn height(u: TextUnits) -> i32 {
     u.len(HEIGHT)
 }
@@ -37,8 +34,8 @@ pub fn height(u: TextUnits) -> i32 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Crumb {
     pub label: String,
-    /// Empty for a segment that opens nothing: its label is part of the field, never lit or
-    /// pressed, and a reader hears it as text. Its chevron still opens its menu.
+    /// Empty for a segment that opens nothing: it never lights or presses, and a reader hears it as
+    /// text. Its chevron still opens its menu.
     pub target: String,
 }
 
@@ -61,21 +58,19 @@ pub enum Part {
 #[derive(Clone, Debug)]
 pub struct Breadcrumb {
     pub crumbs: Vec<Crumb>,
-    /// The editable field edit mode shows, its drop list the typed-path history.
+    /// Its drop list is the typed-path history.
     pub edit: AddressBar,
     editing: bool,
-    /// The place's text, which the field takes back when an edit is cancelled.
+    /// The field takes it back when an edit is cancelled.
     place_text: String,
     pub hot: Option<Part>,
     pub pressed: Option<Part>,
-    /// The part whose menu is open, drawn pressed until [`Breadcrumb::menu_closed`].
+    /// Drawn pressed until [`Breadcrumb::menu_closed`].
     pub open_menu: Option<Part>,
-    /// The pointer is over the field, which brightens it.
     pub field_hot: bool,
-    /// The crumbs name a search: the magnifier stands in for the place's icon.
+    /// The magnifier stands in for the place's icon.
     pub searching: bool,
-    /// The last crumb has nothing under it, so no chevron follows it. [`Breadcrumb::set_place`]
-    /// clears it.
+    /// No chevron follows the last crumb. [`Breadcrumb::set_place`] clears it.
     pub leaf: bool,
 }
 
@@ -101,8 +96,7 @@ impl Breadcrumb {
         }
     }
 
-    /// A new place: its segments, its icon and the text edit mode starts from. Leaves edit
-    /// mode and closes any menu.
+    /// `text` is what edit mode starts from. Leaves edit mode and closes any menu.
     pub fn set_place(&mut self, crumbs: Vec<Crumb>, icon: Option<Canvas>, text: &str) {
         self.crumbs = crumbs;
         (self.searching, self.leaf) = (false, false);
@@ -113,7 +107,6 @@ impl Breadcrumb {
         (self.hot, self.pressed, self.open_menu) = (None, None, None);
     }
 
-    /// The place's icon, which the crumbs and the edit both show.
     pub fn icon(&self) -> Option<&Canvas> {
         self.edit.combo.icon.as_ref()
     }
@@ -122,7 +115,7 @@ impl Breadcrumb {
         self.edit.combo.icon = icon;
     }
 
-    /// The history drop's rows, newest first.
+    /// Newest first.
     pub fn set_history(&mut self, rows: Vec<ListItem>) {
         let n = rows.len().max(1);
         self.edit.combo.items = rows;
@@ -130,7 +123,7 @@ impl Breadcrumb {
         self.edit.combo.open = None;
     }
 
-    /// Swaps the crumbs for the editable field, its text selected.
+    /// The place's text is selected.
     pub fn start_edit(&mut self) {
         self.editing = true;
         (self.hot, self.pressed, self.open_menu) = (None, None, None);
@@ -139,14 +132,14 @@ impl Breadcrumb {
         }
     }
 
-    /// [`Breadcrumb::start_edit`] on `text` in place of the place's: the host answered the typed
-    /// `text` with a box, and typing again replaces it.
+    /// [`Breadcrumb::start_edit`] on `text`, which the host answered with a box; typing again
+    /// replaces it.
     pub fn retype(&mut self, text: &str) {
         self.edit.combo.set_text(text);
         self.start_edit();
     }
 
-    /// Back to the crumbs, the field holding the place's text again.
+    /// The field holds the place's text again.
     pub fn cancel_edit(&mut self) {
         self.editing = false;
         self.edit.combo.open = None;
@@ -159,7 +152,6 @@ impl Breadcrumb {
         self.editing
     }
 
-    /// The host closed the menu a press opened.
     pub fn menu_closed(&mut self) {
         self.open_menu = None;
     }
@@ -213,8 +205,7 @@ impl Breadcrumb {
         }
     }
 
-    /// The button is released over what [`hit`] returned: a segment or Refresh pressed and
-    /// released over itself fires.
+    /// A segment or Refresh fires when pressed and released over itself.
     pub fn release(&mut self, hit: Hit) -> Event {
         let Some(pressed) = self.pressed.take() else {
             return Event::None;
@@ -229,7 +220,7 @@ impl Breadcrumb {
         }
     }
 
-    /// The pointer at what [`hit`] returned. Returns whether anything lit or went out.
+    /// Returns whether anything lit or went out.
     pub fn hover(&mut self, hit: Hit) -> bool {
         let hot = match hit {
             Hit::Segment(i) => Some(Part::Segment(i)),
@@ -249,14 +240,12 @@ impl Breadcrumb {
         moved || listed
     }
 
-    /// The pointer left the field.
     pub fn leave(&mut self) -> bool {
         let lit = self.hot.is_some() || self.field_hot;
         (self.hot, self.field_hot) = (None, false);
         lit
     }
 
-    /// An editing key into the field while editing.
     pub fn key(&mut self, k: EditKey) -> Event {
         if !self.editing {
             return Event::None;
@@ -264,9 +253,8 @@ impl Breadcrumb {
         self.edit_event(|ab| ab.key(k))
     }
 
-    /// A key while editing ahead of the field's own editing: Enter goes, Esc closes an open list
-    /// or returns to the crumbs, the list and completion keys move their lists. `None` for a key
-    /// the field keeps or any key outside edit mode.
+    /// Ahead of the field's own editing: Enter goes, Esc closes an open list or returns to the
+    /// crumbs. `None` for a key the field keeps and for any key outside edit mode.
     pub fn list_key(&mut self, key: &Key) -> Option<Event> {
         if !self.editing {
             return None;
@@ -292,7 +280,7 @@ impl Breadcrumb {
         }
     }
 
-    /// Enter while editing: the history row picked, else the typed text.
+    /// The history row picked, else the typed text.
     pub fn enter(&mut self) -> Event {
         if !self.editing {
             return Event::None;
@@ -300,7 +288,7 @@ impl Breadcrumb {
         self.edit_event(AddressBar::enter)
     }
 
-    /// The window's keyboard focus left the field: edit mode ends. Returns whether it was on.
+    /// Ends edit mode; returns whether it was on.
     pub fn focus_lost(&mut self) -> bool {
         let was = self.editing;
         if was {
@@ -310,8 +298,7 @@ impl Breadcrumb {
         was
     }
 
-    /// A press anywhere outside the field's lists while editing; [`AddressBar::press_outside`].
-    /// Returns whether the press goes no further.
+    /// [`AddressBar::press_outside`] while editing; returns whether the press goes no further.
     pub fn press_outside(&mut self, hit: Hit) -> bool {
         match hit {
             Hit::Edit(h) => self.edit.press_outside(h),
@@ -335,10 +322,8 @@ impl Breadcrumb {
     }
 }
 
-/// A segment's button and the chevron after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Segment {
-    /// Index into [`Breadcrumb::crumbs`].
     pub crumb: usize,
     pub button: Rect,
     /// Zero wide after a [`Breadcrumb::leaf`].
@@ -347,25 +332,24 @@ pub struct Segment {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
-    /// The field's frame, Refresh outside it.
+    /// Refresh lies outside it.
     pub frame: Rect,
     pub icon: Rect,
-    /// The chevron before the first shown segment, « while segments are folded.
+    /// « while segments are folded.
     pub overflow: Rect,
-    /// How many leading crumbs fold into [`Layout::overflow`].
+    /// Leading crumbs in [`Layout::overflow`].
     pub folded: usize,
     pub segments: Vec<Segment>,
-    /// The field between the last chevron and the history drop.
+    /// Between the last chevron and the history drop.
     pub empty: Rect,
     pub history: Rect,
     pub refresh: Rect,
-    /// The editable field, laid over the frame.
+    /// Laid over the frame.
     pub edit: addressbar::Layout,
 }
 
-/// `field` is the whole control, Refresh included; `px` the font's size at scale 1. The
-/// segments that fit show from the last one back; the last one always shows, cut short when
-/// it alone outgrows the field.
+/// `field` is the whole control, Refresh included; `px` the font's size at scale 1. The segments
+/// that fit show from the last one back; the last always shows, cut short if it must.
 pub fn layout(
     b: &Breadcrumb,
     field: Rect,
@@ -392,7 +376,7 @@ pub fn layout(
     let overflow = Rect::new(icon.right() + u.len(ICON_GAP), y, chevron_w, h);
     let pad = u.len(SEG_PAD);
     let last = b.crumbs.len().saturating_sub(1);
-    // A segment's chevron starts on its button's last column; a leaf has none.
+    // A chevron starts on its button's last column.
     let chevron_of = |i: usize| match b.leaf && i == last {
         true => 0,
         false => chevron_w,
@@ -454,7 +438,6 @@ pub enum Hit {
     Empty,
     History,
     Refresh,
-    /// The editable field or its lists while editing.
     Edit(addressbar::Hit),
     None,
 }
@@ -468,8 +451,7 @@ impl Hit {
     }
 }
 
-/// The name of the part `h` that wears only a picture, its tip and its [`access`] name: Earlier
-/// Locations, Previous Locations and Refresh.
+/// The tip and [`access`] name of a part that wears only a picture.
 pub fn name(h: Hit) -> Option<String> {
     match h {
         Hit::Overflow => Some(tr!("breadcrumb-overflow")),
@@ -501,7 +483,7 @@ pub fn hit(b: &Breadcrumb, lay: &Layout, x: i32, y: i32) -> Hit {
     if x < lay.overflow.x {
         return Hit::Icon;
     }
-    // With nothing folded the lead arrow only leads into the crumbs: it is the field's blank.
+    // With nothing folded the lead arrow is the field's blank.
     if lay.overflow.contains(x, y) {
         return match lay.folded {
             0 => Hit::Empty,
@@ -524,22 +506,21 @@ pub fn hit(b: &Breadcrumb, lay: &Layout, x: i32, y: i32) -> Hit {
 pub enum Event {
     None,
     Redraw,
-    /// Go to this place text: a segment's target or the typed path.
+    /// A segment's target or the typed path.
     Go(String),
-    /// History row `i` picked from the drop list.
+    /// From the drop list.
     Pick(usize),
-    /// The chevron after crumb `i` opened: the host fills its menu with that folder's
-    /// subfolders.
+    /// The host fills crumb `i`'s menu with that folder's subfolders.
     OpenChevron(usize),
-    /// The overflow button opened: the host lists [`Layout::folded`]'s crumbs.
+    /// The host lists [`Layout::folded`]'s crumbs.
     OpenOverflow,
-    /// The history drop opened in edit mode.
+    /// In edit mode.
     OpenHistory,
     Refresh,
 }
 
-/// The field's closed part. The edit's lists are [`draw_list`], drawn last by the caller.
-/// `focus` and `caret` are the edit's while editing.
+/// The caller draws the edit's lists last ([`draw_list`]). `focus` and `caret` are the edit's while
+/// editing.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -656,8 +637,8 @@ pub fn draw(
     arrow(c, Glyph::ArrowDown, lay.history);
 }
 
-/// How the box behind `part` draws, if at all: a segment and its chevron light together, the
-/// one under the pointer blue and its partner grey when the chevron is the one lit.
+/// A segment and its chevron light together: the one under the pointer blue, its partner grey when
+/// the chevron is the one lit.
 fn lit(b: &Breadcrumb, part: Part) -> Option<State> {
     if let Part::Segment(i) = part
         && b.crumbs.get(i).is_some_and(Crumb::inert)
@@ -685,7 +666,7 @@ fn has(p: &Paint, part: StylePart) -> bool {
     p.look.style().is_some_and(|st| st.part(part).is_some())
 }
 
-/// The field's frame over `r`, the look's sunken field in a look without one.
+/// A look without one takes its sunken field.
 fn draw_frame(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     let r = r.scaled(p.s);
     match p.look.style().filter(|_| has(p, StylePart::CrumbField)) {
@@ -700,7 +681,7 @@ fn draw_frame(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     }
 }
 
-/// A lit box over `r`, a toolbar button's face in a look without one.
+/// A look without one takes its toolbar button's face.
 fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     let r = r.scaled(p.s);
     match p.look.style().filter(|_| has(p, StylePart::CrumbButton)) {
@@ -716,18 +697,16 @@ fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     }
 }
 
-/// `r` inside the field's top and bottom lines.
 fn inner(r: Rect) -> Rect {
     Rect::new(r.x, r.y + 1, r.width, (r.height - 2).max(0))
 }
 
-/// `art` centred in `r` (device px), an odd px left over going below.
+/// Device px; an odd px left over goes below.
 fn blit_centred(c: &mut Canvas, art: &Canvas, r: Rect) {
     let (w, h) = (art.width as i32, art.height as i32);
     c.blit_over(r.x + (r.width - w) / 2, r.y + (r.height - h + 1) / 2, art);
 }
 
-/// The edit's completion and history lists.
 pub fn draw_list(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -739,9 +718,8 @@ pub fn draw_list(
     addressbar::draw_list(c, text, p, &b.edit, &lay.edit, px);
 }
 
-/// A toolbar named Address of a button per shown segment and its chevron, the overflow,
-/// history and Refresh buttons; while editing, the edit as [`addressbar::access`] gives it.
-/// Returns the node that has the focus when the field does.
+/// While editing, the edit as [`addressbar::access`] gives it. Returns the node that has the focus
+/// when the field does.
 pub fn access(
     b: &Breadcrumb,
     lay: &Layout,
@@ -756,7 +734,7 @@ pub fn access(
         "address",
         access::named(Role::Toolbar, all, &addressbar::address()),
     );
-    // A crumb's label is a place name drawn as it is, so an `&` in it is no access key.
+    // A crumb's label is a place name, so an `&` in it is no access key.
     let button = |tree: &mut Tree, key: (&str, usize), r: Rect, title: &str| {
         let mut n = access::titled(Role::Button, r, title);
         access::focusable(&mut n, true);
@@ -819,18 +797,17 @@ pub fn access(
     focus
 }
 
-/// Sizes at 100% text, each grown with it.
+/// At 100% text, each grown with it.
 const ICON_X: i32 = 3;
 const ICON_GAP: i32 = 2;
-/// A chevron's box and the overflow's, both edges included.
+/// Both edges included.
 const CHEVRON_W: i32 = 15;
-/// A segment's edge and the room between it and the label, each side.
+/// A segment's edge and the room to its label, each side.
 const SEG_PAD: i32 = 5;
-/// The history drop's box, its right edge Refresh's left.
 const HISTORY_W: i32 = 20;
-/// Refresh, both edges included.
+/// Both edges included.
 const REFRESH_W: i32 = 25;
-/// The arrow glyphs' box, and the refresh arrow's and its stroke, grown by whole steps.
+/// These grow by whole steps.
 const GLYPH: i32 = 9;
 const REFRESH_GLYPH: i32 = 13;
 const REFRESH_WEIGHT: f64 = 2.0;

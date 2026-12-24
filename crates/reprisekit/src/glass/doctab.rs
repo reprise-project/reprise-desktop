@@ -1,6 +1,6 @@
-//! Glass's document tab over the frame's glass ([`Part::GlassTab`]), drawn from shapes at the
-//! style's scale: washes the glass shows through when closed or hot, a near-solid face when open.
-//! The document tab off the glass (`docstrip`) is the same shape in a style's own inks.
+//! Glass's document tab over the frame's glass ([`Part::GlassTab`]): washes the glass shows through
+//! when closed or hot, a near-solid face when open. `docstrip`'s is the same shape in a style's own
+//! inks.
 
 use crate::raster::Insets;
 use crate::shape::{Px, Stops, centre, draw, premul, rounded4, shares};
@@ -23,7 +23,7 @@ const PALE_BLUE: Color = Color::rgb(0xE6, 0xF2, 0xFD);
 const FACE_TOP: Color = Color::rgb(0xF6, 0xF9, 0xFC);
 const FACE_BOTTOM: Color = Color::rgb(0xDE, 0xE8, 0xF2);
 
-/// One state's line round the tab, the line inside it and its body's top and bottom.
+/// The line round the tab, the line inside it and its body's top and bottom.
 pub(super) struct Inks {
     pub rim: Px,
     pub inner: Px,
@@ -58,7 +58,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 1] {
     [(Part::GlassTab, tab(d, inks))]
 }
 
-/// A tab's [`STATES`] at `d`, rounded at the top and open at the foot, each in `inks(state)`.
+/// A tab's [`STATES`], rounded at the top and open at the foot, each in `inks(state)`.
 pub(super) fn tab(d: i32, inks: impl Fn(State) -> Inks) -> PartImage {
     let k = f64::from(d);
     let n = STATES.len() as i32;

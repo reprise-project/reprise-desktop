@@ -1,28 +1,24 @@
-//! Colour filters over the whole screen (`[accessibility] color_filter`):
-//! grayscale, invert, and three colour-blindness corrections. Each is one
-//! affine map `out = M · rgb + offset` on 0..1 channels, clamped. The
-//! compositor applies it on the GPU; the settings preview applies it here.
+//! Colour filters over the whole screen (`[accessibility] color_filter`): each is one affine map
+//! `out = M · rgb + offset`, clamped. The compositor applies it on the GPU; the settings preview
+//! applies it here.
 //!
-//! Corrections are daltonization in linear light: simulate the eye (`S`), take
-//! the lost colour (`rgb - S·rgb`) and add it into channels still told apart
-//! (`D`), so the matrix is `I + k·D·(I - S)`, `k` the intensity (0 no change, 1
-//! full correction). Neutral greys are unchanged. Grayscale and invert work on
-//! the sRGB-encoded values.
+//! Corrections are daltonization in linear light: simulate the eye (`S`), take the lost colour
+//! (`rgb - S·rgb`) and add it into channels still told apart (`D`), so the matrix is
+//! `I + k·D·(I - S)` with `k` the intensity.
 
 use crate::wallpapers::tone::{to_linear, to_srgb};
 
-/// One `[accessibility] color_filter` choice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
     #[default]
     None,
     Grayscale,
     Invert,
-    /// Red-green, green cones missing.
+    /// Green cones missing.
     Deuteranopia,
-    /// Red-green, red cones missing.
+    /// Red cones missing.
     Protanopia,
-    /// Blue-yellow, blue cones missing.
+    /// Blue cones missing.
     Tritanopia,
 }
 
@@ -70,11 +66,11 @@ impl Filter {
     }
 }
 
-/// An affine colour map, row by row: `out[i] = rows[i][0..3] · rgb + rows[i][3]`.
+/// `out[i] = rows[i][0..3] · rgb + rows[i][3]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Matrix {
     pub rows: [[f32; 4]; 3],
-    /// The map takes and gives linear light: channels are sRGB-decoded before it and encoded after.
+    /// Channels are sRGB-decoded before the map and encoded after.
     pub linear: bool,
 }
 
@@ -89,12 +85,12 @@ const RGB_TO_LMS: M3 = [
     [0.0299566, 0.184309, 1.46709],
 ];
 
-/// What an eye missing one kind of cone sees, in LMS: that response made from the other two.
+/// In LMS: the missing cone's response made from the other two.
 const PROTAN_LMS: M3 = [[0.0, 2.02344, -2.52581], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 const DEUTAN_LMS: M3 = [[1.0, 0.0, 0.0], [0.494207, 0.0, 1.24827], [0.0, 0.0, 1.0]];
 
-/// What a tritan eye sees, in linear RGB, at full severity
-/// ("A Physiologically-based Model for Simulation of Color Vision Deficiency").
+/// In linear RGB, at full severity ("A Physiologically-based Model for Simulation of Color Vision
+/// Deficiency").
 const TRITAN_RGB: M3 = [
     [1.255528, -0.076749, -0.178779],
     [-0.078411, 0.930809, 0.147602],
@@ -103,11 +99,11 @@ const TRITAN_RGB: M3 = [
 
 /// Where lost red-green colour goes: into green and blue.
 const RED_GREEN_SHIFT: M3 = [[0.0, 0.0, 0.0], [0.7, 1.0, 0.0], [0.7, 0.0, 1.0]];
-/// Where lost blue-yellow colour goes: into green, about half the blue mixed in. Every entry of the
-/// map stays non-negative, so no colour leaves the gamut.
+/// Lost blue-yellow colour goes into green. No entry of the map is negative, so no colour leaves
+/// the gamut.
 const BLUE_YELLOW_SHIFT: M3 = [[0.0, 0.0, 0.0], [0.0, 0.045, 0.72], [0.0, 0.0, 0.0]];
 
-/// Rec. 709 luma weights.
+/// Rec. 709.
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
 fn mul(a: &M3, b: &M3) -> M3 {
@@ -139,7 +135,7 @@ fn linear_light(m: M3) -> Matrix {
     }
 }
 
-/// The map `filter` draws with at `intensity` (0 to 1, corrections only); None for no filter.
+/// `intensity` (0 to 1) applies to the corrections only.
 pub fn matrix(filter: Filter, intensity: f64) -> Option<Matrix> {
     let k = intensity.clamp(0.0, 1.0);
     let correction = |eye: &M3, shift: &M3| {
@@ -170,7 +166,7 @@ pub fn matrix(filter: Filter, intensity: f64) -> Option<Matrix> {
 }
 
 impl Matrix {
-    /// `rgb` (0 to 1) through the map, clamped; what the shader computes.
+    /// What the shader computes.
     pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
         let v = if self.linear { rgb.map(to_linear) } else { rgb };
         let out =
@@ -267,12 +263,11 @@ mod tests {
         }
     }
 
-    /// What the eye sees of sRGB-encoded `rgb`, in linear light.
+    /// `rgb` is sRGB-encoded, the result linear.
     fn see_encoded(m: &M3, rgb: [f32; 3]) -> [f32; 3] {
         see(m, rgb.map(to_linear))
     }
 
-    /// Colours the eye confuses (red/green, blue/green-grey) come apart once corrected.
     #[test]
     fn corrections_separate_colours_the_eye_confuses() {
         let pairs = [
@@ -383,7 +378,6 @@ mod tests {
         }
     }
 
-    /// Pairs a tritan eye sees alike: a blue and a green, a yellow and a violet.
     #[test]
     fn tritan_separates_blue_from_green_and_yellow_from_violet() {
         let eye = TRITAN_RGB;

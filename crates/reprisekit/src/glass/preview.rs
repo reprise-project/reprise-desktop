@@ -34,8 +34,7 @@ pub const PANEL: Panel = Panel {
     }),
 };
 
-/// How many px of the popup at each side its part keeps fixed: past the
-/// corners and the shadow's rounding of them.
+/// Fixed at each side: past the corners and the shadow's rounding of them.
 const EDGE: i32 = 12;
 
 pub const THUMB_HOT: LightBox = LightBox {
@@ -53,8 +52,7 @@ pub fn frame_part(s: &Settings, d: i32) -> PartImage {
     nine_grid(&PANEL, s, d)
 }
 
-/// [`PANEL`] under black glass covering [`INK_DENSITY`] of what it lets through, for
-/// white text over a pale backdrop.
+/// [`PANEL`] over black glass, for white text over a pale backdrop.
 pub const INK_PANEL: Panel = Panel {
     density: INK_DENSITY,
     ..PANEL
@@ -62,13 +60,11 @@ pub const INK_PANEL: Panel = Panel {
 
 pub const INK_DENSITY: f64 = 0.45;
 
-/// [`INK_PANEL`] nine-gridded as the popup's frame.
 pub fn ink_part(s: &Settings, d: i32) -> PartImage {
     nine_grid(&INK_PANEL, s, d)
 }
 
-/// Drawn a row of cells tall and nine-gridded with `EDGE` px fixed at each
-/// side, so the glass keeps its fade on a panel of another height.
+/// Drawn a row of cells tall, so the glass keeps its fade on a panel of another height.
 fn nine_grid(p: &Panel, s: &Settings, d: i32) -> PartImage {
     let h = 2 * GRID.pad + GRID.cell.1;
     panel::part(
@@ -110,7 +106,7 @@ pub fn draw(
     draw_cells(canvas, style, text, size_px, layout, cells, hot);
 }
 
-/// The panel's glass frame and shadow, without its cells.
+/// Without the cells.
 pub fn draw_frame(canvas: &mut Canvas, style: &Style, layout: &TaskPreviewLayout) {
     let area = layout.canvas();
     let whole = Rect::new(0, 0, area.width, area.height);
@@ -118,7 +114,7 @@ pub fn draw_frame(canvas: &mut Canvas, style: &Style, layout: &TaskPreviewLayout
     style.draw(canvas, whole, Part::PreviewFrame, State::Normal, s);
 }
 
-/// The cells alone, over a frame drawn apart ([`draw_frame`]).
+/// Over a frame drawn apart ([`draw_frame`]).
 pub fn draw_cells(
     canvas: &mut Canvas,
     style: &Style,
@@ -173,14 +169,12 @@ pub fn draw_cells(
     }
 }
 
-/// The largest picture an Onyx cell holds; a window's picture keeps its aspect inside it.
+/// The largest picture; a window's keeps its aspect inside it.
 pub const ONYX_PICTURE: (i32, i32) = (160, 120);
 
-/// How far Onyx's shadow reaches past its panel; the 3 px at the bottom are the gap to the bar.
+/// The 3 px at the bottom are the gap to the bar.
 const ONYX_SHADOW: Insets = Insets::new(9, 8, 10, 3);
 
-/// Onyx's panel: the window frame's outline and light line round plain glass, with a close
-/// shadow.
 pub const ONYX_PANEL: Panel = Panel {
     corners: Corners::Round(5.0),
     lines: (1.0, 1.0),
@@ -198,7 +192,7 @@ pub const ONYX_PANEL: Panel = Panel {
     }),
 };
 
-/// The ring round an Onyx picture, in the well's edge: a light line outside a dark one.
+/// In the well's edge: a light line outside a dark one.
 pub const ONYX_WELL: LightBox = LightBox {
     outline: (Color::rgb(255, 255, 255), 150),
     line: Some(((Color::rgb(16, 24, 32), 170), (Color::rgb(16, 24, 32), 170))),
@@ -207,12 +201,12 @@ pub const ONYX_WELL: LightBox = LightBox {
     fade: Fade::Box,
 };
 
-/// Glass between Onyx's panel edge and a well, and between two wells.
+/// Between the panel's edge and a well, and between two wells.
 const ONYX_PAD: i32 = 5;
 const ONYX_GAP: i32 = 10;
 
-/// Onyx's grid: no title row or close button, each well holding a `picture`-sized window's
-/// picture inside [`ONYX_PICTURE`] (the whole of it when there is none), the panel sized to it.
+/// Each well holds a `picture`-sized window's picture inside [`ONYX_PICTURE`] (the whole of it for
+/// None).
 pub fn onyx_grid(picture: Option<(i32, i32)>) -> Grid {
     let e = WELL_EDGE;
     let (bw, bh) = ONYX_PICTURE;
@@ -238,8 +232,8 @@ pub fn onyx_grid(picture: Option<(i32, i32)>) -> Grid {
     }
 }
 
-/// Onyx's panel for `layout` (on [`onyx_grid`]) in `s`'s glass: each well ringed, its fallback
-/// picture centred, and with more than one cell the hot one lit. Titles are shown apart.
+/// `layout` is on [`onyx_grid`]. The hot cell is lit when there is more than one; titles are shown
+/// apart.
 pub fn draw_onyx(
     canvas: &mut Canvas,
     s: &Settings,
@@ -251,14 +245,14 @@ pub fn draw_onyx(
     draw_onyx_cells(canvas, layout, cells, hot);
 }
 
-/// Onyx's panel glass and shadow, without its wells.
+/// Without the wells.
 pub fn draw_onyx_frame(canvas: &mut Canvas, s: &Settings, layout: &TaskPreviewLayout) {
     let d = layout.scale.max(1);
     let (w, h) = (layout.rect.width / d, layout.rect.height / d);
     canvas.blit_over(0, 0, &panel::draw(&ONYX_PANEL, s, w, h, d));
 }
 
-/// Onyx's wells alone, over a frame drawn apart ([`draw_onyx_frame`]).
+/// Over a frame drawn apart ([`draw_onyx_frame`]).
 pub fn draw_onyx_cells(
     canvas: &mut Canvas,
     layout: &TaskPreviewLayout,

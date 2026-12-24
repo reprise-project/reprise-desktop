@@ -1,5 +1,5 @@
-//! Reprise's own pictures for theme icon names a theme lacks, one row per name at each size a
-//! host asks for, on a button-face ground. Writes `target/reprisekit-gallery-stand-ins@<scale>.png`.
+//! Reprise's own pictures for theme icon names a theme lacks, one row per name at each size a host
+//! asks for.
 
 use reprisekit::art::standin;
 use reprisekit::raster::Canvas;

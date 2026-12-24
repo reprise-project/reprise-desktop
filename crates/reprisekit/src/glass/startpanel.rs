@@ -1,6 +1,6 @@
-//! Reprise Glass's Start panel: [`parts`] makes the `Part::Start*` parts (the panel's glass here,
-//! the rest in [`super::startparts`], Onyx's own in [`super::onyxstart`]); [`draw`] lays them out
-//! per `crate::startpanel::layout`.
+//! Reprise Glass's Start panel. [`parts`] makes the `Part::Start*` parts, with those of
+//! [`super::startparts`] and [`super::onyxstart`]; [`draw`] lays them out per
+//! `crate::startpanel::layout`.
 
 use super::glyph;
 use super::panel::{Corners, Panel};
@@ -30,11 +30,9 @@ pub fn font() -> FontConfig {
 
 pub const INK_RIGHT: u32 = 0xFFFFFF;
 
-/// Dark Glass's cue and greyed text on the dark pane: dimmer than its text, still 4.7:1.
+/// Dimmer than the pane's text, still 4.7:1.
 const DARK_GREYED: Color = Color::rgb(0xA0, 0xA0, 0xA0);
 
-/// The left pane's and the launcher list's inks in `mode`. Dark Glass writes its text, programs and
-/// jump rows in [`super::DARK_TEXT`], greys in [`DARK_GREYED`], and remaps the blue titles.
 pub fn pane_inks(mode: super::Mode) -> PaneInks {
     match mode {
         super::Mode::Light => PaneInks::LIGHT,
@@ -53,10 +51,8 @@ pub const SHEEN_ROWS: i32 = 48;
 
 const PANEL_EDGE: i32 = PANEL_CORNER[0] + 1;
 
-/// The share of what the frame's plain glass lets through that the
-/// panel's second layer of glass covers, in black: in Sky at the default
-/// intensity the 62 of the plain glass becomes 160, and however dense the
-/// plain glass, the panel stays translucent.
+/// The share of what the plain glass lets through that black covers, so the panel stays translucent
+/// however dense the plain glass.
 pub const DENSITY: f64 = 0.51;
 
 pub(crate) const PANEL: Panel = Panel {
@@ -76,8 +72,7 @@ pub fn contrast(a: Color, b: Color) -> f64 {
     a.contrast(b)
 }
 
-/// The least contrast the right column's ink keeps against the glass: 3:1,
-/// the least that large text and user-interface parts take.
+/// The right column's: the least that large text and interface parts take.
 pub const INK_CONTRAST: f64 = 3.0;
 
 fn glass_px(s: &Settings) -> u32 {
@@ -128,7 +123,7 @@ fn panel(s: &Settings, d: i32) -> PartImage {
     .at_scale(d)
 }
 
-/// The parts [`parts`] paints.
+/// What [`parts`] paints.
 pub(crate) const PARTS: [Part; 25] = [
     Part::StartPanel,
     Part::StartPane,
@@ -205,8 +200,8 @@ mod at {
     pub const TREE_BASE: i32 = 15;
 }
 
-/// The panel's frame and left pane as drawn on a clear canvas for one size, scale and style.
-/// Kept across draws, it saves the two largest parts' blits on every later draw.
+/// The panel's frame and left pane on a clear canvas for one size, scale and style. Kept across
+/// draws, it saves the two largest parts' blits.
 #[derive(Default)]
 pub struct Backing(Option<Backed>);
 
@@ -224,7 +219,6 @@ struct Backed {
     canvas: Canvas,
 }
 
-/// The frame and left pane's rects on `l`'s canvas.
 fn backing_rects(l: &Layout) -> (Rect, Rect) {
     let o = l.canvas;
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height);
@@ -245,7 +239,6 @@ pub fn draw(
     draw_contents(canvas, style, text, p, l, pressed, caret);
 }
 
-/// The panel's frame and glass over `panel` and its left pane over `pane`, on `canvas`.
 fn draw_frame(canvas: &mut Canvas, style: &Style, shape: Shape, panel: Rect, pane: Rect, s: i32) {
     match shape {
         Shape::Onyx if !style.high_contrast => {
@@ -257,8 +250,7 @@ fn draw_frame(canvas: &mut Canvas, style: &Style, shape: Shape, panel: Rect, pan
     style.draw(canvas, pane, Part::StartPane, State::Normal, s);
 }
 
-/// [`draw`] onto a clear `canvas`, its frame and left pane copied from `back` when `back` holds
-/// them for this size and style, else drawn and kept there.
+/// [`draw`] onto a clear `canvas`, reusing `back` when it was drawn for this size and style.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_backed(
     back: &mut Backing,
@@ -294,7 +286,6 @@ pub fn draw_backed(
     draw_contents(canvas, style, text, p, l, pressed, caret);
 }
 
-/// Everything over the frame and left pane.
 fn draw_contents(
     canvas: &mut Canvas,
     style: &Arc<Style>,
@@ -309,8 +300,7 @@ fn draw_contents(
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height);
     let g = search::Grow { s, u: p.text };
     let off = |r: Rect, (dx, dy): (i32, i32)| (r.x - o.x + g.len(dx), r.y - o.y + g.len(dy));
-    // An arrow grows by whole steps with the text, drawn afresh at the grown scale; its centre
-    // moves with the rest.
+    // An arrow grows by whole steps with the text; its centre moves with the rest.
     let k = p.text.small();
     let arrows = match k {
         1 => style.clone(),
@@ -594,8 +584,7 @@ fn draw_contents(
                     None => {
                         d.part(at(r), Part::StartPictureFrame, State::Normal);
                         if let Some(c) = &p.user_picture {
-                            // On white, so a see-through picture hides
-                            // the panel's edge behind it.
+                            // On white, so a see-through picture hides the panel's edge behind it.
                             let (x, y) = (fx, fy);
                             let side = at::PICTURE_PX * s;
                             d.canvas
@@ -649,11 +638,9 @@ fn draw_contents(
 struct Draw<'a> {
     canvas: &'a mut Canvas,
     style: &'a Style,
-    /// The style the arrows draw from, at `s * k`.
     arrows: &'a Style,
     s: i32,
-    /// The whole multiple of their 100% size the arrows draw at
-    /// ([`crate::theme::TextUnits::small`]).
+    /// The arrows' whole multiple of their 100% size ([`crate::theme::TextUnits::small`]).
     k: i32,
 }
 
@@ -662,7 +649,7 @@ impl Draw<'_> {
         self.style.draw(self.canvas, r, part, state, self.s);
     }
 
-    /// A row's `icon`, one too dark for a dark pane drawn in the row's `ink`.
+    /// One too dark for a dark pane is drawn in the row's `ink`.
     fn icon(&mut self, at: (i32, i32), icon: &Canvas, ink: Color) {
         let shown = crate::icon::on_canvas(icon, self.canvas, at, ink, self.s);
         self.canvas.blit_over(at.0, at.1, &shown);
@@ -1205,8 +1192,8 @@ mod tests {
         (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| d.at(x, y) == 0xFF00_0000 | rgb))
     }
 
-    /// Whether a pixel in `r` is within 3 of `rgb` on every channel: a thin stem's coverage can
-    /// stop short of full, and the blend rounds down.
+    /// Within 3 of `rgb` on every channel: a thin stem's coverage can stop short of full, and the
+    /// blend rounds down.
     fn inks_near(d: &Drawn, r: Rect, rgb: u32) -> bool {
         let near = |px: u32| {
             [16, 8, 0]
@@ -1469,7 +1456,7 @@ mod tests {
     #[test]
     fn the_arrows_grow_by_whole_steps_with_the_text() {
         use crate::theme::TextUnits;
-        // The width and height of the pixels that differ between `a` and `b` in `r`.
+        // The size of the box of pixels that differ.
         let diff_box = |a: &Drawn, b: &Drawn, r: Rect| {
             let differ: Vec<(i32, i32)> = (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -1520,7 +1507,7 @@ mod tests {
         p
     }
 
-    /// The search field's column whose caret rows invert between the blink's two halves.
+    /// The column that inverts between the blink's two halves.
     fn caret_x(p: &StartPanel) -> Option<i32> {
         let style = super::super::style(&Settings::default());
         let text = TextRenderer::load(&font());
@@ -1572,7 +1559,7 @@ mod tests {
             "the caret at the end stands near the field's right, inside it: {x}"
         );
         let home = EditKey::Home { select: false };
-        // The a inks its pen's column, so the caret stands left of it.
+        // The a inks its pen's column.
         assert_eq!(
             caret_x(&typed(long, Some(home))),
             Some(field.x + at::CARET.0 - 1)
@@ -1657,7 +1644,7 @@ mod tests {
         }
     }
 
-    /// Shut down's two halves in `p` at scale `d`: the button, then the arrow.
+    /// The button, then the arrow.
     fn shut_down_halves(
         s: &Settings,
         p: &StartPanel,
@@ -1804,9 +1791,6 @@ mod tests {
         }
     }
 
-    /// Dark Glass's panel at scale 1 and 2: Home with a program lit, the tree with a row lit,
-    /// Search "no" with its first result lit, a jump list with a row lit, Shut down keyed in
-    /// Search. The pane holds no white, and the lit row's name is in dark Glass's text.
     #[test]
     fn dark_panels_pin_at_scale_1_and_2() {
         crate::pins::fonts();
@@ -1987,8 +1971,6 @@ mod tests {
         }
     }
 
-    /// Tasks stand under their own title and rule below the recent files, a lit task boxed as a
-    /// lit file is; pinned at scale 1 and 2, at rest and with the last task lit.
     #[test]
     fn a_jump_lists_tasks_draw_under_their_own_title() {
         crate::pins::fonts();
@@ -2144,8 +2126,6 @@ mod tests {
         }
     }
 
-    /// At 200% the rows double with their text: the lit row's box runs down the grown row, a
-    /// name's ink stands twice as tall and the panel is twice the size.
     #[test]
     fn at_200_percent_the_rows_and_their_text_grow() {
         let ink_rows = |d: &Drawn, r: Rect| {
@@ -2185,8 +2165,6 @@ mod tests {
         }
     }
 
-    /// A kept frame drawn at 100% is not reused for the grown panel: the backed draw at 200%
-    /// matches a fresh one.
     #[test]
     fn a_backed_draw_follows_the_text_size() {
         let text = TextRenderer::load(&font());
@@ -2343,7 +2321,7 @@ mod tests {
         }
     }
 
-    /// [`sample`] as the Onyx menu: no jump lists, a grey line under each pinned name.
+    /// No jump lists, and a grey line under each pinned name.
     fn onyx_sample(mode: Mode, hot: Option<Spot>) -> StartPanel {
         let mut p = sample(mode, None);
         p.shape = Shape::Onyx;
@@ -2358,9 +2336,6 @@ mod tests {
         p
     }
 
-    /// The Onyx panel at scale 1 and 2: Home with a program lit, a place lit (its picture in the
-    /// frame's place), the tree, Search beside the places, the power button hot, the lock button
-    /// keyed with the arrow held. Its place text is white and its pinned names bold over grey.
     #[test]
     fn onyx_panels_pin_at_scale_1_and_2() {
         crate::pins::fonts();

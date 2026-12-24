@@ -35,17 +35,14 @@ impl Space {
         }
     }
 
-    /// The framebuffer's size.
     pub fn fb_size(self) -> Size<i32, Physical> {
         self.frame.transform_size(self.size)
     }
 
-    /// `r` of the frame, in the framebuffer.
     pub fn in_fb(self, r: Rectangle<i32, Physical>) -> Rectangle<i32, Physical> {
         self.frame.transform_rect_in(r, &self.size)
     }
 
-    /// `r` of the framebuffer, in the frame.
     pub fn in_frame(self, r: Rectangle<i32, Physical>) -> Rectangle<i32, Physical> {
         // As rect maps, the quarter turns undo each other and every flip undoes itself.
         let back = match self.frame {

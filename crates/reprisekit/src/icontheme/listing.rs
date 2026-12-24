@@ -4,32 +4,30 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// A file listing's icon sizes in logical px at 100% text: List and Details, Icons, Tiles, then
-/// Thumbnails' icon for an item without a picture, filling the frame inside its 1 px border.
+/// Logical px at 100% text: List and Details, Icons, Tiles, then Thumbnails' icon for an item
+/// without a picture, filling the frame inside its 1 px border.
 pub const LISTING_PX: [i32; 4] = [16, 32, 48, 94];
 
 /// One icon name's canvases at [`ListingIcons::sizes`].
 pub type ListingSizes = [Option<std::rc::Rc<Canvas>>; 4];
 
-/// A file listing's icons by name at [`ListingIcons::sizes`]: each name is loaded once and its
-/// canvases shared by every entry wearing it.
+/// A file listing's icons by name: each is loaded once and shared by every entry wearing it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListingIcons {
     by_name: HashMap<String, ListingSizes>,
     device: i32,
-    /// The sizes at the text size; None is [`LISTING_PX`].
+    /// None is [`LISTING_PX`].
     px: Option<[i32; 4]>,
     /// The sizes theme icons are fetched at; None is all four. Icon files always hold all four.
     drawn: Option<[bool; 4]>,
-    /// Fetched with [`IconCache::get_unread`] ([`ListingIcons::unread`]).
+    /// See [`ListingIcons::unread`].
     unread: bool,
-    /// Names wearing a blank stand-in at some size until [`ListingIcons::landed`].
+    /// Names wearing a blank stand-in at some size.
     waiting: HashSet<String>,
 }
 
 impl ListingIcons {
-    /// For a host that draws on device pixels at `scale` from a scale-1 cache: every size is
-    /// fetched `scale` times as large.
+    /// For a host that draws device px at `scale` from a scale-1 cache.
     pub fn device(scale: i32) -> ListingIcons {
         ListingIcons {
             device: scale,
@@ -37,21 +35,21 @@ impl ListingIcons {
         }
     }
 
-    /// Icons fetched at `px`, [`LISTING_PX`] grown with the text.
+    /// `px` is [`LISTING_PX`] grown with the text.
     pub fn with_sizes(self, px: [i32; 4]) -> ListingIcons {
         let px = Some(px);
         ListingIcons { px, ..self }
     }
 
-    /// Theme icons fetched only at the sizes a view draws, by index into
-    /// [`ListingIcons::sizes`]; [`ListingIcons::draw`] adds sizes.
+    /// Theme icons are fetched only at these of [`ListingIcons::sizes`]; [`ListingIcons::draw`]
+    /// adds sizes.
     pub fn drawing(self, drawn: [bool; 4]) -> ListingIcons {
         let drawn = Some(drawn);
         ListingIcons { drawn, ..self }
     }
 
-    /// For a host whose loop decodes no SVG: icons come from [`IconCache::get_unread`], and a size
-    /// not ready yet wears a blank canvas until [`ListingIcons::landed`] swaps it.
+    /// For a host whose loop decodes no SVG: a size not ready yet wears a blank canvas until
+    /// [`ListingIcons::landed`] swaps it.
     pub fn unread(self) -> ListingIcons {
         ListingIcons {
             unread: true,
@@ -59,9 +57,8 @@ impl ListingIcons {
         }
     }
 
-    /// `name` from `cache` at the sizes it is held at: a theme icon at the drawn ones, an icon
-    /// file at all four. A theme name the theme lacks wears Reprise's own picture
-    /// ([`standin`](crate::art::standin)), unless `own` is false.
+    /// A theme icon at the drawn sizes, an icon file at all four. With `own`, a name the theme
+    /// lacks wears Reprise's own picture ([`standin`](crate::art::standin)).
     fn fetch(&mut self, cache: &mut IconCache, name: &str, own: bool) -> ListingSizes {
         let (k, sizes, file) = (self.device.max(1), self.sizes(), name.starts_with('/'));
         let drawn = self.drawn;
@@ -82,8 +79,8 @@ impl ListingIcons {
         })
     }
 
-    /// A view now draws the `drawn` sizes too: every theme icon is fetched at those it lacked, and
-    /// each name's old and new canvases are returned for the entries to swap at once.
+    /// A view now draws the `drawn` sizes too: each name's old and new canvases, for the entries to
+    /// swap at once.
     pub fn draw(
         &mut self,
         cache: &mut IconCache,
@@ -121,13 +118,12 @@ impl ListingIcons {
         swaps
     }
 
-    /// The sizes each name is fetched at, in logical px.
+    /// Logical px.
     pub fn sizes(&self) -> [i32; 4] {
         self.px.unwrap_or(LISTING_PX)
     }
 
-    /// Fetches icons at `px` from now on; [`ListingIcons::refetch`] swaps the names already
-    /// held. False when they already were.
+    /// False when unchanged; [`ListingIcons::refetch`] swaps the names already held.
     pub fn set_sizes(&mut self, px: [i32; 4]) -> bool {
         let old = self.sizes();
         self.px = Some(px);
@@ -143,9 +139,9 @@ impl ListingIcons {
         held
     }
 
-    /// Fetches every name again from `cache`, now at another scale or list size: each name's old
-    /// and new canvases. An icon file `cache` lacks at some size keeps its old ones and is
-    /// returned second, for the host to decode off its loop and hand to [`ListingIcons::put`].
+    /// Each name's old and new canvases, after `cache` changed scale or size. An icon file `cache`
+    /// lacks at some size keeps its old ones and is returned second, for the host to decode off its
+    /// loop and hand to [`ListingIcons::put`].
     pub fn refetch(
         &mut self,
         cache: &mut IconCache,
@@ -174,14 +170,13 @@ impl ListingIcons {
         (swaps, files)
     }
 
-    /// Whether a name still wears a blank stand-in.
     pub fn waits(&self) -> bool {
         !self.waiting.is_empty()
     }
 
-    /// Fetches the names wearing a stand-in again, once their icons landed in `cache`: each
-    /// changed name's old and new canvases, and the names that decode at no size, for the host
-    /// to pick again. `cache` refuses those ([`IconCache::refuse`]), so the pick moves on.
+    /// Fetches the names wearing a stand-in again: each changed name's old and new canvases, and
+    /// the names that decode at no size, which `cache` refuses ([`IconCache::refuse`]) so the
+    /// host's next pick moves on.
     pub fn landed(
         &mut self,
         cache: &mut IconCache,
@@ -189,7 +184,7 @@ impl ListingIcons {
         let mut swaps = Vec::new();
         let mut broken = Vec::new();
         for name in std::mem::take(&mut self.waiting) {
-            // A name that landed broken stays empty here, so the host picks the next one.
+            // A name that landed broken stays empty, so the host picks the next one.
             let new = self.fetch(cache, &name, false);
             if self.waiting.contains(&name) && new == self.by_name[&name] {
                 continue;
@@ -204,7 +199,7 @@ impl ListingIcons {
         (swaps, broken)
     }
 
-    /// The name whose canvases include `worn`.
+    /// `worn` is one of the name's canvases.
     pub fn name_of(&self, worn: &std::rc::Rc<Canvas>) -> Option<&str> {
         self.by_name
             .iter()
@@ -212,8 +207,8 @@ impl ListingIcons {
             .map(|(name, _)| name.as_str())
     }
 
-    /// Icon file `path` as the host decoded it at [`ListingIcons::sizes`]: its old and new canvases, or
-    /// None when no entry wears it.
+    /// Takes icon file `path`'s canvases; returns the old and new ones, None when no entry wears
+    /// it.
     pub fn put(
         &mut self,
         path: &str,
@@ -225,8 +220,8 @@ impl ListingIcons {
     }
 }
 
-/// `name` at `px` from `cache`; with `unread`, a blank canvas while it is not ready, `name` noted
-/// in `waiting`. With `own`, a name the cache has no icon for wears Reprise's own picture.
+/// With `unread`, blank while `name` is not ready, which `waiting` notes. With `own`, a name the
+/// cache has no icon for wears Reprise's own picture.
 fn one(
     cache: &mut IconCache,
     unread: bool,

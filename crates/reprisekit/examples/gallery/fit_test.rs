@@ -1,8 +1,7 @@
 use super::{collect_pages, write_pages, write_scale};
 use reprisekit::pins;
 
-/// Every page at scale 1 and 2, drawn with Tahoma and as on a machine without it, lists each
-/// line DejaVu Sans cuts or ellipsizes more often than Tahoma against
+/// Lists each line that DejaVu Sans cuts or ellipsizes more often than Tahoma, against
 /// `tests/pins/text_fit_without_tahoma.txt`.
 #[test]
 fn every_page_without_tahoma_fits_the_text_it_fits_with_tahoma() {

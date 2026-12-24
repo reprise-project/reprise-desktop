@@ -1,6 +1,4 @@
-//! Where an analog clock's hands point.
-
-/// The hour, minute and second hands at `(h, m, s)`, in turns clockwise from 12.
+/// The hour, minute and second hands, in turns clockwise from 12.
 pub fn turns((h, m, s): (u32, u32, u32)) -> (f64, f64, f64) {
     let (h, m, s) = (f64::from(h % 12), f64::from(m), f64::from(s));
     (

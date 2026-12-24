@@ -16,7 +16,6 @@ void main() {
 }
 "#;
 
-/// A linked pass program, its `position` attribute and its uniforms' locations.
 #[derive(Clone, Debug)]
 pub(crate) struct Prog {
     id: u32,
@@ -88,7 +87,6 @@ pub(crate) fn link(gl: &ffi::Gles2, frag: &str) -> Result<Prog, GlesError> {
     })
 }
 
-/// Every active uniform of program `id` and its location.
 fn uniforms(gl: &ffi::Gles2, id: u32) -> Vec<(String, i32)> {
     let mut count = 0;
     // SAFETY: the context is current and `id` a linked program of it.
@@ -137,7 +135,6 @@ fn shader(gl: &ffi::Gles2, kind: ffi::types::GLenum, src: &str) -> Result<u32, G
     Ok(id)
 }
 
-/// A framebuffer for the passes, made once per renderer.
 pub(crate) fn framebuffer(gl: &ffi::Gles2) -> u32 {
     let mut fbo = 0;
     // SAFETY: the context is current.
@@ -145,7 +142,6 @@ pub(crate) fn framebuffer(gl: &ffi::Gles2) -> u32 {
     fbo
 }
 
-/// One texture of a pass: its GL name and texels.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Tex {
     pub(crate) id: u32,
@@ -278,7 +274,6 @@ unsafe fn set(gl: &ffi::Gles2, prog: &Prog, name: &str, value: &Value<'_>) {
     }
 }
 
-/// True when `fbo` can draw to `to`.
 pub(crate) fn renders(gl: &ffi::Gles2, fbo: u32, to: Tex) -> bool {
     target(gl, fbo, to);
     // SAFETY: the context is current and `fbo` bound.
@@ -303,7 +298,6 @@ fn release(gl: &ffi::Gles2, fbo: u32) {
     }
 }
 
-/// Clears `to` to zero.
 pub(crate) fn zero(gl: &ffi::Gles2, fbo: u32, to: Tex) {
     target(gl, fbo, to);
     // SAFETY: the context is current and `fbo` draws to `to`.
@@ -314,8 +308,7 @@ pub(crate) fn zero(gl: &ffi::Gles2, fbo: u32, to: Tex) {
     }
 }
 
-/// Ends a run of passes on `fbo`: released (`release`) and the program unbound. No flush: every
-/// reader of the fluid textures is this context, which runs the passes in order.
+/// No flush: every reader of the fluid textures is this context, which runs the passes in order.
 pub(crate) fn done(gl: &ffi::Gles2, fbo: u32) {
     release(gl, fbo);
     // SAFETY: the context is current.

@@ -1,9 +1,4 @@
-//! The check box through [`Part::CheckBox`]: the part's frame for the check
-//! and state, stretched over the box's rect (13x13 at scale 1). Greyed boxes
-//! use the Disabled frame, else Pressed, Hot or Normal by pointer. The label
-//! and focus ring stay the caller's. Blue pixel pins are in the tests below,
-//! at scale 1, and doubled at scale 2 (on a scale-2 canvas and on a scale-1
-//! canvas with paint scale 2).
+//! The check box through [`Part::CheckBox`]; the label and focus ring stay the caller's.
 
 use crate::classic::widgets::CheckState;
 use crate::look::Paint;

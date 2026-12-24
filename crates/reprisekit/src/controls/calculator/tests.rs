@@ -6,8 +6,7 @@ use crate::raster::Canvas;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
-/// Feeds `keys` as typed: each char through [`input_for`], `\n` as Enter, `\x1b` as Escape,
-/// `\x08` as Backspace.
+/// Each char goes through [`input_for`]; `\n` is Enter, `\x1b` Escape, `\x08` Backspace.
 fn typed(calc: &mut Calc, keys: &str) {
     for ch in keys.chars() {
         let sym = match ch {

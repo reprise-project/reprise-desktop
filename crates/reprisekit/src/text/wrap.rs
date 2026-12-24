@@ -4,7 +4,7 @@ pub fn wrap(text: &TextRenderer, body: &str, max_w: i32, size: u32) -> Vec<Cut<'
     wrap_bold(text, body, max_w, size, false)
 }
 
-/// `body` broken into lines `max_w` wide, each carrying `body`'s language ([`Cut`]).
+/// Each line carries `body`'s language ([`Cut`]).
 pub fn wrap_bold(
     text: &TextRenderer,
     body: &str,
@@ -21,8 +21,8 @@ pub fn wrap_bold(
     cuts(lines, lang)
 }
 
-/// `body` wrapped as [`wrap_bold`] does, at most `max` lines, the last kept ending in "...". The
-/// wrap stops one line past `max`, so a long body costs only the lines shown.
+/// At most `max` lines, the last ending in "...". Stops one line past `max`, so a long body costs
+/// only the lines shown.
 pub fn wrap_capped(
     text: &TextRenderer,
     body: &str,
@@ -64,7 +64,7 @@ pub fn wrap_chars(body: &str, cols: usize) -> Vec<String> {
     })
 }
 
-/// `body` broken into lines `max_w` wide, stopping once it holds `cap` lines.
+/// Stops once it holds `cap` lines.
 fn wrap_by(
     body: &str,
     max_w: i32,
@@ -119,14 +119,13 @@ fn wrap_by(
     lines
 }
 
-/// Whitespace a line may break at: all but the no-break spaces.
+/// All white space but the no-break spaces.
 fn breaks(c: char) -> bool {
     c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}')
 }
 
-/// The byte length of the head of `word` that goes on a line `max_w` wide:
-/// through the last `/`, `\`, `-`, `_` or `.` past its first char that fits,
-/// else the widest prefix, never less than one char.
+/// Bytes of `word` that go on a line: through the last `/`, `\`, `-`, `_` or `.` past its first
+/// char that fits, else the widest prefix, never less than one char.
 fn word_break(word: &str, max_w: i32, measure: impl Fn(&str) -> i32) -> usize {
     let mut fits = 0;
     let mut after_sep = 0;

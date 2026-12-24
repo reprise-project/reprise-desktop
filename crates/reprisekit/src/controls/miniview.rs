@@ -8,7 +8,6 @@ use crate::raster::{Canvas, EdgeStyle, Insets, Rect};
 use crate::style::{Part as StylePart, State as StyleState};
 use crate::theme::{Color, Theme};
 
-/// The frame's width as it opens.
 pub const DEFAULT_W: i32 = 320;
 pub const MIN_W: i32 = 120;
 /// The gap to the usable area's edges as it opens.
@@ -17,13 +16,11 @@ pub const EDGE: i32 = 16;
 pub const GRIP: i32 = 16;
 /// The close box's gap to the picture's top and right edges.
 const CLOSE_INSET: i32 = 4;
-/// Behind the picture where its aspect leaves the frame uncovered.
 const LETTERBOX: Color = Color::rgb(0, 0, 0);
 
-/// How the interface draws the frame, at scale 1.
+/// At scale 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Look {
-    /// The frame's width on every side of the picture.
     pub border: i32,
     pub close: (i32, i32),
     /// How far the canvas reaches past the frame: the glass panel's shadow.
@@ -50,7 +47,7 @@ pub fn look(theme: &Theme) -> Look {
     }
 }
 
-/// Where its parts lie, from the frame's top-left.
+/// From the frame's top-left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub size: (i32, i32),
@@ -76,7 +73,6 @@ pub fn layout(look: Look, (w, h): (i32, i32)) -> Layout {
     }
 }
 
-/// The room a frame has in `work`: the area less [`EDGE`] on each side.
 pub fn room(work: Rect) -> (i32, i32) {
     (
         (work.width - 2 * EDGE).max(1),
@@ -99,8 +95,7 @@ pub fn size_for(look: Look, w: i32, aspect: (i32, i32), max: (i32, i32)) -> (i32
     (pw as i32 + 2 * b, max_ph as i32 + 2 * b)
 }
 
-/// A new mini view of `size` in `work`: its lower-right corner [`EDGE`] in from the area's, and
-/// stepped up past each of the `taken` rects it would cover.
+/// In `work`'s lower-right corner, stepped up past each of the `taken` rects it would cover.
 pub fn place(work: Rect, size: (i32, i32), taken: &[Rect]) -> Rect {
     let x = work.right() - EDGE - size.0;
     let mut r = Rect::new(x, work.bottom() - EDGE - size.1, size.0, size.1);
@@ -114,9 +109,8 @@ pub fn place(work: Rect, size: (i32, i32), taken: &[Rect]) -> Rect {
     r
 }
 
-/// The frame a drag of the grip by (`dx`, `dy`) gives the one at `start`: its top-left stays,
-/// its width follows whichever way the pointer went further, its picture keeps `aspect`, and it
-/// stays between [`MIN_W`] and the right and bottom edges of `work`.
+/// The top-left stays, the width follows whichever way the pointer went further, and the picture
+/// keeps `aspect`.
 pub fn resized(
     look: Look,
     start: Rect,
@@ -162,10 +156,8 @@ pub fn hit(l: &Layout, hot: bool, x: i32, y: i32) -> Option<Part> {
     })
 }
 
-/// The frame at the theme's scale: under glass a glass panel with its shadow ([`Look::margin`]
-/// past the frame), the glass running on under the picture as it runs under a glass window's
-/// translucent client; else Classic's raised window edge in `button_face` round a letterbox black
-/// picture rect.
+/// At the theme's scale. The glass runs on under the picture, as under a window's translucent
+/// client.
 pub fn draw_frame(theme: &Theme, l: &Layout) -> Canvas {
     let p = theme.paint();
     let s = p.s;
@@ -181,8 +173,7 @@ pub fn draw_frame(theme: &Theme, l: &Layout) -> Canvas {
     c
 }
 
-/// What shows over the picture while the pointer is on the mini view: the close box, on a
-/// clear canvas the frame's size.
+/// The close box on a clear canvas the frame's size.
 pub fn draw_controls(theme: &Theme, l: &Layout) -> Canvas {
     let p = theme.paint();
     let s = p.s;
@@ -191,13 +182,11 @@ pub fn draw_controls(theme: &Theme, l: &Layout) -> Canvas {
     c
 }
 
-/// What a reader calls the mini view of the window titled `title`.
 pub fn title(title: &str) -> String {
     tr!("miniview-title", title = title)
 }
 
-/// Its screen reader nodes under `parent`, a window named by [`title`]: its close button while it
-/// shows.
+/// The close button while it shows, under `parent`, a window named by [`title`].
 pub fn access(l: &Layout, hot: bool, tree: &mut Tree, parent: NodeId) {
     if hot {
         tree.push(

@@ -352,8 +352,7 @@ fn at_scale_1_5_100_percent_draws_each_picture_pixel_on_one_device_pixel() {
     );
 }
 
-/// A layer on a half device px is its logical size times the scale, rounded; a scrolled picture
-/// fills its last row and column.
+/// The layer's size is its logical size times the scale, rounded.
 #[test]
 fn at_scale_1_5_a_scrolled_picture_fills_a_layer_on_a_half_device_px() {
     let mut v = ImageView::new((1000, 800));

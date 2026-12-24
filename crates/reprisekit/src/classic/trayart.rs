@@ -1,7 +1,5 @@
-//! Classic's notification-area pictures: pixel art on a small palette, each body outlined in
-//! black and lit from the top left like the 3D chrome. Each is a base picture with badges laid
-//! over its corners, all drawn by `scripts/classic-tray/build.py` into the strips under
-//! `art/icons/classic/`.
+//! Classic's notification-area pictures: a base picture with badges laid over its corners, drawn by
+//! `scripts/classic-tray/build.py` into the strips under `art/icons/classic/`.
 
 use crate::raster::Canvas;
 use crate::trayart::TrayArt;
@@ -19,7 +17,6 @@ pub(crate) static SET: TraySet = tray_set!(
     pixel_art: true
 );
 
-/// `art` in a `px` square.
 pub fn draw(art: TrayArt, px: i32) -> Canvas {
     SET.draw(art, px)
 }

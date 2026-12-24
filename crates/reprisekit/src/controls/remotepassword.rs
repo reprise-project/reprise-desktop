@@ -1,7 +1,5 @@
-//! The Remote Desktop password section of an account's Password page: whether you have one,
-//! the actions on it and a note saying why one is greyed or, when none is, that yours may be too
-//! short. [`section`] reads the [`Facts`], [`items`] lays a [`Section`] out in a group box, and
-//! [`action`] reads a press on it.
+//! The Remote Desktop password section of an account's Password page. [`section`] reads the
+//! [`Facts`], [`items`] lays the [`Section`] out and [`action`] reads a press on it.
 
 use crate::classic::widgets::{BUTTON_H, LINE_H};
 use crate::controls::form::{Event, Item};
@@ -64,13 +62,11 @@ pub enum Manager {
 pub enum Answer {
     /// No answer came; the host asks again.
     Silent,
-    /// Whether you have one.
     Has(bool),
     /// You have one, set under a lower minimum length than today's.
     TooShort,
 }
 
-/// Whether you may set a Remote Desktop password, as the login manager answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Access {
     Allowed,
@@ -80,7 +76,6 @@ pub enum Access {
     Root,
 }
 
-/// What decides the section.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub manager: Manager,
@@ -100,7 +95,6 @@ pub enum Action {
 }
 
 impl Action {
-    /// The id of the action's button.
     pub fn id(self) -> &'static str {
         match self {
             Action::Create => CREATE,
@@ -118,7 +112,6 @@ impl Action {
     }
 }
 
-/// What the section shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Section {
     pub status: Option<String>,
@@ -128,8 +121,7 @@ pub struct Section {
     pub note_greyed: bool,
 }
 
-/// The section for `f`; `None` hides it. Removing a password you have is never greyed but by a
-/// change under way: the login manager lets anyone drop their own.
+/// `None` hides it. Remove never greys for a missing right: anyone may drop their own.
 pub fn section(f: &Facts) -> Option<Section> {
     let shown = |status, actions, note: Option<String>| {
         Some(Section {
@@ -187,8 +179,7 @@ pub fn section(f: &Facts) -> Option<Section> {
     shown(Some(status), actions, note)
 }
 
-/// The longest group name `groupadd` takes; a longer one from a directory is cut to it, so the
-/// note keeps to its lines.
+/// The longest `groupadd` takes; a directory's longer name is cut, so the note keeps its lines.
 const GROUP_CHARS: usize = 32;
 
 fn cut_short(group: &str) -> std::borrow::Cow<'_, str> {
@@ -199,7 +190,6 @@ fn cut_short(group: &str) -> std::borrow::Cow<'_, str> {
     format!("{kept}...").into()
 }
 
-/// The action a press on the section asks for.
 pub fn action(ev: &Event) -> Option<Action> {
     match ev {
         Event::Pressed(CREATE) => Some(Action::Create),
@@ -209,9 +199,7 @@ pub fn action(ev: &Event) -> Option<Action> {
     }
 }
 
-/// Inset of the group box's contents from its sides.
 const INSET: i32 = 12;
-/// From the group box's top to its first row, under the title.
 const TOP: i32 = 20;
 const BOTTOM: i32 = 10;
 const ACTION_W: i32 = 260;

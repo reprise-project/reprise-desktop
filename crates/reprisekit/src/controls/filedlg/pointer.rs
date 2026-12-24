@@ -19,8 +19,6 @@ use crate::selection::Mods;
 use crate::text::TextRenderer;
 
 impl FileDlg {
-    /// The pointer over `hit`: the I-beam on File name and the rename box, the column arrow on a
-    /// Details divider and through its drag, and the extra controls' own ([`form::Form::shape`]).
     pub fn shape(&self, hit: Option<Hit>) -> Shape {
         match hit {
             _ if self.resizing.is_some() => Shape::ColResize,
@@ -110,8 +108,8 @@ impl FileDlg {
         if let Some(i) = placesbar::hit(&lay.places_rects, x, y) {
             return Some(Hit::Places(i));
         }
-        // A dropped Look in list overhangs the shell view, whose `hit` answers
-        // `Background` anywhere in its frame, so test the list first.
+        // An open Look in list overhangs the shell view, whose `hit` answers `Background` anywhere
+        // in its frame.
         if self.lookin.open.is_some()
             && let Some(h) = combo::hit(&self.lookin, &lay.lookin, x, y)
         {
@@ -127,8 +125,8 @@ impl FileDlg {
         None
     }
 
-    /// A reader asked to see entry `row` of the list at (`x`, `y`): the shell view, an open drop
-    /// list, or a list on the extra rows, scrolls it in and nothing is picked.
+    /// A reader asked to see entry `row` of the list at (`x`, `y`): it scrolls in, and nothing is
+    /// picked.
     pub fn reveal(
         &mut self,
         text: &TextRenderer,
@@ -155,8 +153,8 @@ impl FileDlg {
         if moved { Event::Redraw } else { Event::None }
     }
 
-    /// A reader's Focus on the control at (`x`, `y`): the keyboard moves there as Tab or the
-    /// access key would, without opening, accepting or cancelling anything.
+    /// A reader's Focus on the control at (`x`, `y`): the keyboard moves there, and nothing opens,
+    /// accepts or cancels.
     pub fn focus_at(&mut self, text: &TextRenderer, px: u32, r: Rect, (x, y): (i32, i32)) -> Event {
         let focus = match self.hit(text, px, r, x, y) {
             Some(Hit::FileName) => Focus::FileName,
@@ -199,8 +197,7 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// Dispatches a hit from `hit` into the sub-control it named and
-    /// returns the resulting `Event`. `r` is what `hit` was given.
+    /// `r` is what [`FileDlg::hit`] was given.
     pub fn click(&mut self, r: Rect, hit: Option<Hit>, mods: Mods) -> Event {
         let before = self.filetype.selected;
         let cm = self.drawn.0.get();
@@ -208,8 +205,8 @@ impl FileDlg {
         self.filter_event(before, ev)
     }
 
-    /// [`FileDlg::click`] pressed at `at`: in a dialog that picks several, a press on the list's
-    /// background arms a marquee that the pointer drags out ([`FileDlg::motion`]).
+    /// [`FileDlg::click`] pressed at `at`, where a press on the list's background arms a marquee in
+    /// a dialog that picks several.
     pub fn click_at(&mut self, r: Rect, hit: Option<Hit>, mods: Mods, at: (i32, i32)) -> Event {
         let before = self.filetype.selected;
         let cm = self.drawn.0.get();
@@ -302,7 +299,6 @@ impl FileDlg {
             }
             Some(Hit::Shell(h)) => {
                 match (h, at) {
-                    // The release on the same title sorts by it.
                     (shellview::Hit::Header(i), _) => {
                         self.shell.header.press(Some(i), false);
                     }
@@ -344,9 +340,8 @@ impl FileDlg {
         }
     }
 
-    /// Whether Look in's or Files of type's list, or an extra row's list or colour popup, is
-    /// open and `hit` is off its control. A press there only closes it and the pointer there
-    /// lights nothing; an extra row's form judges its own rows ([`form::Form::click`]).
+    /// A list is open and `hit` is off its control: a press only closes it, and the pointer lights
+    /// nothing.
     fn off_list(&self, hit: Option<Hit>) -> bool {
         let extra = self.extra.as_ref().is_some_and(|(f, _)| f.popup_open());
         let open = self.lookin.open.is_some() || self.filetype.open.is_some() || extra;
@@ -462,12 +457,10 @@ impl FileDlg {
     fn shell_click(&mut self, h: shellview::Hit, lay: &shellview::Layout, mods: Mods) -> Event {
         self.focus = Focus::Shell;
         match h {
-            // A hit taken before `set_listing` shrank the folder names no
-            // entry, and lands as one on the background.
+            // A hit taken before `set_listing` shrank the folder may name no entry.
             shellview::Hit::Entry(i) => {
-                // Whatever is selected goes into File name, directory or not:
-                // `activate` prefers the field, so a stale name there would
-                // accept that file instead of entering the folder.
+                // A folder's name goes into the field too: `activate` prefers the field, so a stale
+                // name there would be accepted instead of entering the folder.
                 if i < self.shell.entries.len() {
                     let mods = self.sel_mods(mods);
                     self.shell.selection.click(i, mods);
@@ -493,9 +486,8 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// A double click at `at`: on an entry it enters a folder, or accepts a file (outside folder
-    /// mode); on a Details divider it fits the column to its title and cells, and the press still
-    /// drags from there; anywhere else it is one more press ([`FileDlg::click_at`]).
+    /// On a folder it enters, on a file it accepts (outside folder mode), on a Details divider it
+    /// fits the column and the held press still drags; anywhere else it is one more press.
     pub fn double_click(
         &mut self,
         text: &TextRenderer,
@@ -532,8 +524,7 @@ impl FileDlg {
         Event::Accept(vec![pick])
     }
 
-    /// Fits Details' column `col` to its title and cells, from there on the width a held divider
-    /// drags from. Whether the width changed.
+    /// A held divider drags on from the fitted width. Whether the width changed.
     fn fit_column(&mut self, text: &TextRenderer, px: u32, col: usize) -> bool {
         let theme = self.menu_theme(self.drawn.0.get().text);
         if !shellview::fit_column(&mut self.shell, col, text, &theme.paint(), px, theme.text) {
@@ -545,10 +536,8 @@ impl FileDlg {
         true
     }
 
-    /// The wheel turned `rows` rows (down is positive) over `hit`. An open
-    /// list scrolls wherever the pointer is (extra rows' lists go to their
-    /// form); otherwise the shell view scrolls, and a focused closed Look in
-    /// or Files of type under the pointer steps per notch like Down and Up.
+    /// `rows` down is positive. An open list scrolls wherever the pointer is; a focused closed Look
+    /// in or Files of type under it steps like Down and Up.
     pub fn wheel(&mut self, r: Rect, hit: Option<Hit>, rows: i32) -> Event {
         let before = self.filetype.selected;
         let at = self.shell_offset();
@@ -561,15 +550,14 @@ impl FileDlg {
         (self.shell.top, self.shell.left)
     }
 
-    /// The files moved under the pointer: none is hot until it moves again.
+    /// Nothing is hot until the pointer moves again.
     fn shell_scrolled(&mut self, from: (usize, i32)) {
         if self.shell_offset() != from {
             self.shell.hot = None;
         }
     }
 
-    /// A sideways scroll of `cols` columns (right is positive) over `hit`: the shell view
-    /// scrolls, unless a list or menu is open.
+    /// `cols` right is positive. Does nothing while a list or menu is open.
     pub fn wheel_across(&mut self, r: Rect, hit: Option<Hit>, cols: i32) -> Event {
         let open = self.lookin.open.is_some() || self.filetype.open.is_some();
         if self.views_open || self.context.is_some() || open || self.extra_list_open() {
@@ -655,8 +643,7 @@ impl FileDlg {
         }
     }
 
-    /// A press on the list's background at `at`: the selection clears (unless Ctrl is held)
-    /// and a marquee waits for the pointer to move.
+    /// Clears the selection unless Ctrl is held; the marquee waits for the pointer to move.
     fn marquee_press(&mut self, lay: &shellview::Layout, at: (i32, i32), mods: Mods) -> Event {
         self.focus = Focus::Shell;
         if !mods.ctrl {
@@ -672,7 +659,6 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// The marquee follows the pointer at `at`.
     fn marquee_motion(&mut self, text: &TextRenderer, px: u32, r: Rect, at: (i32, i32)) -> Event {
         let cm = self.drawn.0.get();
         let lay = self.shell_layout(r, &cm);
@@ -696,8 +682,7 @@ impl FileDlg {
         m.edge(&self.shell, &lay).is_some()
     }
 
-    /// A host's tick while [`FileDlg::marquee_scrolls`]: the list scrolls a step toward the
-    /// pointer and the band takes what scrolled in. True when it scrolled.
+    /// Scrolls the list a step toward the pointer. True when it scrolled.
     pub fn marquee_tick(&mut self, text: &TextRenderer, px: u32, r: Rect) -> bool {
         let cm = self.drawn.0.get();
         let lay = self.shell_layout(r, &cm);
@@ -715,7 +700,7 @@ impl FileDlg {
         true
     }
 
-    /// Escape during a marquee: the selection the press found comes back.
+    /// The selection the press found comes back.
     pub(super) fn cancel_marquee(&mut self) -> bool {
         let Some(m) = self.marquee.take() else {
             return false;
@@ -725,8 +710,8 @@ impl FileDlg {
         true
     }
 
-    /// Escape during a divider drag or with a column title held: the column's width at the
-    /// press comes back, or the title lets go without sorting.
+    /// Escape during a divider drag or with a title held: the width at the press comes back, and
+    /// nothing sorts.
     pub(super) fn cancel_column(&mut self) -> bool {
         if let Some((col, _, width)) = self.resizing.take() {
             if let Some(c) = self.shell.columns.get_mut(col) {
@@ -740,9 +725,8 @@ impl FileDlg {
         }
     }
 
-    /// Let go of the pointer outright, for a host whose window will not see the release: a
-    /// marquee keeps the selection it reached and a divider drag its width, as a release does,
-    /// and no button, title or place stays held.
+    /// For a host whose window will not see the release: ends every press, keeping the selection a
+    /// marquee reached and the width a divider was dragged to.
     pub fn cancel_pointer(&mut self) {
         if let Some(m) = self.marquee.take() {
             m.release(&mut self.shell);
@@ -927,7 +911,7 @@ impl FileDlg {
         }
     }
 
-    /// (`x`, `y`) in `r` as the extra rows' form takes it.
+    /// In the extra form's coordinates.
     fn extra_point(&self, r: Rect, x: i32, y: i32) -> (i32, i32) {
         let (ox, oy) = self.extra_origin(r);
         (x - ox, y - oy)
@@ -943,10 +927,8 @@ impl FileDlg {
         (r.x + shift, rows(r, &cm).y + self.grow(r, &cm))
     }
 
-    /// One caret blink went by: the focused field's caret flips as the canvas says
-    /// ([`Canvas::set_caret_on`](crate::raster::Canvas::set_caret_on)), and it times the tip of a
-    /// cut label in the extra rows ([`form::Form::tip_tick`]), which [`FileDlg::draw`] reports to
-    /// its canvas.
+    /// A caret blink: flips the focused field's caret and times the tip of a cut label in the extra
+    /// rows.
     pub fn blink(&mut self) -> Event {
         let tip = (self.extra.as_mut()).is_some_and(|(f, _)| f.tip_tick());
         if tip || self.keyboard && self.caret_shows() {
@@ -957,7 +939,6 @@ impl FileDlg {
     }
 
     /// [`FileDlg::motion`] for a host that hit-tested the point already.
-    /// An open combo's highlight follows the pointer down its list.
     pub fn hover(&mut self, hit: Option<Hit>) -> Event {
         if self.context.is_some() {
             return self.context_hover(hit);

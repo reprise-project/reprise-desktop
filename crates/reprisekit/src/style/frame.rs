@@ -88,10 +88,9 @@ pub fn draw_frame(
     canvas.clear_rect(geom.client);
 }
 
-/// Replace `band`, a client's top rows, and the client edges its outset covers with `style`'s
-/// [`Part::ClientGlass`] (or [`Part::MaxClientGlass`]), its top rows on the band's top however
-/// deep the band; a restored window's sides turn into its side borders down a client
-/// `client_h` tall. Nothing in a style without it.
+/// Replaces `band` and the client edges its outset covers with `style`'s [`Part::ClientGlass`] (or
+/// [`Part::MaxClientGlass`]); a restored window's sides turn into its side borders down a client
+/// `client_h` tall.
 pub(crate) fn draw_client_glass(
     canvas: &mut Canvas,
     style: &Style,
@@ -126,9 +125,9 @@ pub(crate) fn draw_client_glass(
     });
 }
 
-/// Where a title may run in `style`'s caption beside an icon `grow` px past its 100% edge: from
-/// its left edge to the first caption button the frame has (its ? box included). In a joined
-/// group, a dialog's title runs past the empty cells to its close box.
+/// From the caption's left edge, beside an icon `grow` px past its 100% edge, to the first caption
+/// button the frame has. In a joined group, a dialog's title runs past the empty cells to its close
+/// box.
 pub(crate) fn title_span(style: &Style, geom: &FrameGeometry, s: i32, grow: i32) -> (i32, i32) {
     let drawn = (CaptionButton::ALL.into_iter().zip(geom.buttons))
         .filter(|&(b, _)| geom.chrome.buttons.has(b))
@@ -139,7 +138,7 @@ pub(crate) fn title_span(style: &Style, geom: &FrameGeometry, s: i32, grow: i32)
 }
 
 /// How far a fixed caption baseline moves at the text size: as far as a line centred in the
-/// caption moves when both the caption and the text grow.
+/// caption.
 fn grown_baseline_shift(
     style: &Style,
     theme: &Theme,
@@ -303,8 +302,8 @@ struct TitleRun<'a> {
     baseline: i32,
 }
 
-/// A translucent title's coverage, its colour glyphs drawn as their coverage for the glow, and,
-/// when it has any, its coverage without them for the ink.
+/// `coverage` has colour glyphs too, for the glow; `ink_coverage` leaves them out, when there are
+/// any.
 struct TitleMask {
     coverage: Vec<u8>,
     ink_coverage: Option<Vec<u8>>,
@@ -417,8 +416,8 @@ impl TitleMask {
         );
     }
 
-    /// Inks the title at `level`: the mask was drawn white on clear pixels, which take coverage
-    /// as it is, so the contrast curve applies here.
+    /// The mask was drawn white on clear pixels, which take coverage as it is, so the contrast
+    /// curve applies here.
     fn ink(&self, canvas: &mut Canvas, ink: Color, level: Contrast) {
         let all = canvas.bounds();
         let mask = self.ink_coverage.as_ref().unwrap_or(&self.coverage);
@@ -495,8 +494,7 @@ fn draw_buttons(
     }
 }
 
-/// `geom` and the point are logical, at scale 1: a frame at scale `s` is
-/// this one with every pixel an `s` x `s` block.
+/// `geom` and the point are logical: a frame at scale `s` is this one in `s` x `s` blocks.
 pub fn frame_opaque_at(
     style: &Style,
     geom: &FrameGeometry,

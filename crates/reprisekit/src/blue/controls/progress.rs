@@ -1,6 +1,6 @@
-//! The progress bar's `ProgressBar` and `ProgressChunk` atlases: Normal then Disabled (the scheme gives both one face).
-//! The styled drawer in [`crate::look::styled::progress`] steps the chunk across the fill and stretches it
-//! to the bar's height, since a nine-grid atlas cannot repeat one axis while stretching the other.
+//! The progress bar's `ProgressBar` and `ProgressChunk` atlases. [`crate::look::styled::progress`]
+//! steps the chunk across the fill and stretches it to the bar's height, since a nine-grid atlas
+//! cannot repeat one axis while stretching the other.
 
 use crate::blue::scheme::{Face, stops};
 use crate::blue::{Tone, Variant};
@@ -15,8 +15,7 @@ const TROUGH_H: i32 = 19;
 const RADIUS: f64 = 3.0;
 const RINGS: usize = 3;
 
-/// Where the fill's own content rect sits inside the bar: flush with the
-/// left border, the top and bottom borders above and below it, and two
+/// The fill's content rect: flush with the left border, between the top and bottom ones, and two
 /// columns into the right border, painting over it wherever it runs there.
 const FILL_LEFT: i32 = SIDE;
 const FILL_TOP: i32 = END;
@@ -26,8 +25,7 @@ const FILL_BOTTOM: i32 = END;
 const BLOCK_W: i32 = 6;
 const BLOCK_H: i32 = 7;
 
-/// The gap after each of `v`'s blocks, where the trough shows: 1 px in
-/// Slate, Sapphire, Obsidian and Cobalt, 2 px in the others.
+/// After each of `v`'s blocks, where the trough shows.
 fn gap(v: Tone) -> i32 {
     match v.variant {
         Variant::Slate
@@ -67,11 +65,9 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     vec![(Part::ProgressBar, bar), (Part::ProgressChunk, chunk)]
 }
 
-/// One trough frame at `d`. Ring `i` on the top and left takes row `i`'s
-/// colour from the face's profile down the trough; on the bottom and right
-/// it takes the colour of row `i` counted up from the bottom. Near the
-/// top-right and bottom-left corners the two blend by which side is
-/// closer.
+/// Ring `i` on the top and left takes row `i`'s colour from the face's profile down the trough, on
+/// the bottom and right that of row `i` from the bottom. Near the top-right and bottom-left corners
+/// the two blend by which side is closer.
 fn trough(f: &Face, d: i32) -> Canvas {
     let down = stops(f.down);
     let down = Stops(&down);

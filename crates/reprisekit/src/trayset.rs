@@ -1,15 +1,13 @@
-//! An interface's own notification-area pictures: one [`Strip`] per base picture and badge, and
-//! how a [`TrayArt`] lays them. A state is a base picture with badges over its bottom-right
-//! corner; when a network shows both, the VPN lock moves to [`TraySet::lock_aside`] and the
-//! do-not-disturb moon to [`TraySet::moon_up`] above an unseen count. A pixel-art set is never
-//! filtered: a size between its strip's draws the largest strip size that fits, centred, and
-//! past twice the largest, a whole enlargement of it.
+//! An interface's own notification-area pictures: one [`Strip`] per base picture and badge, badges
+//! over the base's bottom-right corner. A pixel-art set is never filtered: a size between its
+//! strip's draws the largest strip size that fits, centred, and past twice the largest, a whole
+//! enlargement of it.
 
 use crate::art::icons::{STRIP_PX, Strip};
 use crate::raster::Canvas;
 use crate::trayart::{MouseButton, NetIcon, Source, TrayArt, Updates, Volume};
 
-/// Each strip is named for the picture it holds; `tray_set!` loads them from one directory.
+/// `tray_set!` loads the strips from one directory by field name.
 pub struct TraySet {
     pub net_wired: Strip,
     /// Signal bars, none to four lit.
@@ -64,15 +62,14 @@ pub struct TraySet {
     pub lock_aside: (i32, i32),
     /// The do-not-disturb moon's offset up the 16-unit grid above an unseen count.
     pub moon_up: i32,
-    /// Every pixel opaque or clear, drawn on the pixel grid.
+    /// Every pixel opaque or clear.
     pub pixel_art: bool,
 }
 
 /// A strip and its offset in the 16-unit grid the strips are drawn on.
 pub(crate) type Layer = (&'static Strip, i32, i32);
 
-/// A badge's offset above the bottom-right corner badge: the moon over a count in Glass and Blue,
-/// and Blue's lock.
+/// Above the bottom-right corner badge: the moon over a count in Glass and Blue, and Blue's lock.
 pub const UP: i32 = -7;
 
 macro_rules! strip {
@@ -82,8 +79,8 @@ macro_rules! strip {
 }
 pub(crate) use strip;
 
-/// A [`TraySet`] from the strips in `$dir` (relative to the calling file), written by an
-/// interface's `scripts/*-tray/build.py`.
+/// From the strips in `$dir` (relative to the calling file), written by an interface's
+/// `scripts/*-tray/build.py`.
 macro_rules! tray_set {
     ($dir:literal, lock_aside: $aside:expr) => {
         crate::trayset::tray_set!($dir, lock_aside: $aside, moon_up: crate::trayset::UP, pixel_art: false)
@@ -181,7 +178,6 @@ macro_rules! tray_set {
 pub(crate) use tray_set;
 
 impl TraySet {
-    /// `art` in a `px` square.
     pub fn draw(&'static self, art: TrayArt, px: i32) -> Canvas {
         let px = px.max(1);
         let (side, k) = if self.pixel_art {
@@ -322,14 +318,13 @@ impl TraySet {
         }
     }
 
-    /// Drops the strips' decoded pictures; the next draw decodes the ones it needs.
+    /// The next draw decodes the ones it needs.
     pub(crate) fn forget(&'static self) {
         for s in self.strips() {
             s.forget();
         }
     }
 
-    /// Every strip in the set.
     fn strips(&'static self) -> Vec<&'static Strip> {
         let mut all = vec![
             &self.net_wired,
@@ -379,8 +374,8 @@ impl TraySet {
     }
 }
 
-/// The largest strip size that fits in `px` and the whole enlargement of it that still fits; `px`
-/// itself below the smallest strip.
+/// The largest strip size that fits in `px` and its whole enlargement that still fits; `px` itself
+/// below the smallest strip.
 fn whole_fit(px: i32) -> (i32, i32) {
     (STRIP_PX.iter().rev().map(|&s| s as i32))
         .find(|&s| s <= px)

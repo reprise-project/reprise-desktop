@@ -1,6 +1,5 @@
 use super::*;
 
-/// [`form`] with a trackbar under its buttons.
 fn lit_form() -> Form {
     let mut f = form();
     f.items.push(Item::new(
@@ -11,7 +10,7 @@ fn lit_form() -> Form {
     f
 }
 
-/// A point on `part` of item `i`, scanning the item's rect.
+/// Scans item `i`'s rect for a point on `part`.
 fn point_on(f: &Form, i: usize, part: Part) -> (i32, i32) {
     let r = f.items[i].rect;
     (r.y..r.bottom())
@@ -40,9 +39,6 @@ fn under_blue_a_motion_lights_the_control_under_it_and_a_leave_clears_it() {
     assert_eq!(f.leave(), Event::None, "nothing left to clear");
 }
 
-/// An editable Blue combo lights its drop button only from the button:
-/// with the pointer on its field the button draws at rest, on the
-/// button it draws hot.
 #[test]
 fn an_editable_blue_combo_lights_its_drop_only_from_the_drop() {
     let mut cb = Combo::new(&["a", "b"], 0, 4);
@@ -104,8 +100,6 @@ fn under_classic_hover_asks_no_redraw_but_a_held_button_dragged_off_does() {
     assert_eq!(f.release(), Event::Pressed("ok"));
 }
 
-/// Hot outranks the default ring; a held button dragged off draws as
-/// at rest, and pushed again back on.
 #[test]
 fn a_blue_form_draws_the_hot_button_and_a_held_one_dragged_off_at_rest() {
     let theme = blue();
@@ -134,9 +128,6 @@ fn a_blue_form_draws_the_hot_button_and_a_held_one_dragged_off_at_rest() {
     assert!(drawn(&f, &theme) == held, "back on, it is pushed again");
 }
 
-/// A Blue check box lights from its label; held, it draws its Pressed
-/// frame with no tick yet, and the release over it ticks it and leaves
-/// it hot.
 #[test]
 fn a_blue_check_box_draws_pressed_while_held_and_ticks_on_the_release() {
     let theme = blue();
@@ -186,11 +177,6 @@ fn a_blue_check_box_draws_pressed_while_held_and_ticks_on_the_release() {
     );
 }
 
-/// Check boxes and radios act on the release, as push buttons do, in
-/// every look: the press holds one, a release over it toggles it, a
-/// release after dragging off changes nothing, and dragging back on
-/// arms it again. A radio already picked stays picked; a greyed box
-/// takes neither the press nor the release.
 #[test]
 fn a_check_box_and_a_radio_toggle_on_the_release_over_them_in_every_look() {
     use crate::interface::Interface;
@@ -271,7 +257,6 @@ fn the_gap_between_a_choice_mark_and_its_label_takes_the_click_in_every_look() {
     }
 }
 
-/// A spinner's button lights alone, hot then pressed while held.
 #[test]
 fn a_blue_spin_button_lights_hot_and_pressed() {
     let theme = blue();
@@ -317,7 +302,6 @@ fn a_blue_spin_button_lights_hot_and_pressed() {
     assert_eq!(f.spin_lit(i), Some((Arrow::Up, Interaction::Hot)));
 }
 
-/// A held trackbar thumb stays pressed wherever the pointer drags it.
 #[test]
 fn a_held_thumb_stays_pressed_off_it_until_the_release() {
     let mut f = lit_form();
@@ -347,8 +331,7 @@ fn a_trackbar_thumb_moved_by_keys_or_the_host_follows_the_pointer() {
     let (x, y) = point_on(&f, i, Part::TrackBar(trackbar::Hit::Thumb));
     f.motion(x, y, at(&f, x, y));
     assert_eq!(f.lit(i, Light::Thumb), Interaction::Hot);
-    // A position is 9 or 10 px; the pointer is on the thumb's left
-    // column.
+    // A position is 9 or 10 px; the pointer is on the thumb's left column.
     assert_eq!(f.key(Key::Right), Event::Changed("track"));
     assert_eq!(f.lit(i, Light::Thumb), Interaction::Idle, "moved off it");
     assert_eq!(f.key(Key::Left), Event::Changed("track"));
@@ -385,9 +368,6 @@ fn carry_keeps_the_controls_and_focus_and_takes_the_new_text() {
     );
 }
 
-/// A host rebuilds the open page's `Form` on every model change. `carry_pointer` puts back
-/// what the old one held, so a held check box, spin button or thumb keeps drawing pressed,
-/// a held thumb still follows the pointer, and its release still resolves.
 #[test]
 fn carry_pointer_keeps_a_held_check_spin_and_thumb_pressed_and_dragging_across_a_rebuild() {
     let theme = blue();
@@ -412,8 +392,7 @@ fn carry_pointer_keeps_a_held_check_spin_and_thumb_pressed_and_dragging_across_a
     f.motion(x, y, at(&f, x, y));
     assert_eq!(f.click(at(&f, x, y)), Event::Changed("spin"));
     assert_eq!(spin(&f).value(), 11);
-    // A real host rebuilds the page from the model the press just
-    // changed, so the rebuilt spin already reads the stepped value.
+    // A real host rebuilds the page from the model the press just changed.
     let mut rebuilt = lit_form();
     rebuilt.items[spin_i].control = f.items[spin_i].control.clone();
     rebuilt.carry_pointer(&f);
@@ -526,8 +505,6 @@ fn an_edit_sweep_survives_carry_but_not_carry_pointer() {
     assert_eq!(kept.drag, Some(Drag::Edit(0)));
 }
 
-/// A page rebuilt under the pointer (a keystroke in one of its
-/// edits) keeps a hot edit and an editable combo's hot field lit.
 #[test]
 fn carry_pointer_keeps_a_hot_edit_and_an_editable_combo_field_lit() {
     let form = || {
@@ -569,9 +546,6 @@ fn carry_pointer_keeps_a_hot_edit_and_an_editable_combo_field_lit() {
     }
 }
 
-/// A rebuild that drops the held item (its id is gone, or its part no
-/// longer exists on it) leaves the new form with nothing held, rather
-/// than pointing the pressed look at a different control.
 #[test]
 fn carry_pointer_drops_a_held_item_the_rebuild_no_longer_has() {
     let mut f = lit_form();

@@ -1,6 +1,4 @@
-//! Calculator's window: the display over a pad of push buttons, the Scientific keys and angle
-//! units to their left, the history list to their right. The pad is a [`Form`]; the display
-//! draws over its blank item.
+//! Calculator's window. The pad is a [`Form`]; the display draws over its blank item.
 
 use super::{Angle, Calc, Error, Func, Input, Mode, with_decimal};
 use crate::access::accesskit::{Live, NodeId, Role};
@@ -29,15 +27,13 @@ const PAD_Y: i32 = MARGIN + DISPLAY_H + 8;
 const ROWS: i32 = 6;
 const PAD_H: i32 = ROWS * (KEY_H + GAP) - GAP;
 const HEIGHT: i32 = PAD_Y + PAD_H + MARGIN;
-/// The Scientific keys' columns, left of the standard pad's five.
 const SCI_COLS: i32 = 3;
 const HISTORY_W: i32 = 180;
 const RADIO_PITCH: i32 = 21;
-/// The expression line's height in the display, above the number.
+/// Above the number in the display.
 const EXPR_H: i32 = 16;
 
-/// A pad key: its id, label, input, and cell (column, row, columns spanned, rows spanned) in
-/// the standard pad.
+/// Id, label, input, and (column, row, columns spanned, rows spanned) in the pad.
 type Key = (&'static str, &'static str, Input, (i32, i32, i32, i32));
 
 const STANDARD: &[Key] = &[
@@ -71,7 +67,7 @@ const STANDARD: &[Key] = &[
     ("add", "+", Input::Op('+'), (3, 5, 1, 1)),
 ];
 
-/// The Scientific keys, in cells of their own columns (0 to 2) under the angle units.
+/// In columns of their own (0 to 2), under the angle units.
 const SCIENTIFIC: &[Key] = &[
     ("sin", "sin", Input::Func(Func::Sin), (0, 2, 1, 1)),
     ("cos", "cos", Input::Func(Func::Cos), (1, 2, 1, 1)),
@@ -87,7 +83,6 @@ const SCIENTIFIC: &[Key] = &[
     ("close", ")", Input::Close, (2, 5, 1, 1)),
 ];
 
-/// What a pad press means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
     Input(Input),
@@ -95,7 +90,6 @@ pub enum Press {
     ClearHistory,
 }
 
-/// The pad item `id` stands for.
 pub fn press_of(id: &str) -> Option<Press> {
     let key = STANDARD.iter().chain(SCIENTIFIC).find(|k| k.0 == id);
     if let Some(k) = key {
@@ -110,7 +104,7 @@ pub fn press_of(id: &str) -> Option<Press> {
     })
 }
 
-/// The client size at 100% text for `mode`, with the history list or not.
+/// At 100% text.
 pub fn client(mode: Mode, history: bool) -> (i32, i32) {
     let w = pad_x(mode) + pad_w() + MARGIN;
     let h = if history { HISTORY_W + MARGIN } else { 0 };
@@ -156,8 +150,7 @@ fn key_item(x0: i32, k: &Key) -> Item {
     }
 }
 
-/// What a screen reader says for a key drawn as a symbol or an abbreviation; None for a digit,
-/// which a reader speaks as drawn.
+/// What a reader says for a key drawn as a symbol or an abbreviation; None for a digit.
 fn spoken(input: Input) -> Option<String> {
     Some(match input {
         Input::Digit(_) => return None,
@@ -195,7 +188,6 @@ fn spoken(input: Input) -> Option<String> {
     })
 }
 
-/// The pad for `calc` laid out for its mode, the history list shown or not.
 pub fn form(calc: &Calc, history: bool) -> Form {
     let (w, _) = client(calc.mode, false);
     let x0 = pad_x(calc.mode);
@@ -271,7 +263,7 @@ pub fn follow(f: &mut Form, calc: &Calc) {
     }
 }
 
-/// The history line the list's pick stands for, once picked.
+/// The history line the list picks.
 pub fn picked_line(f: &Form, calc: &Calc) -> Option<usize> {
     match &f.item(HISTORY_LIST)?.control {
         Control::ListBox { list, .. } => calc.history.len().checked_sub(list.selected? + 1),
@@ -279,7 +271,6 @@ pub fn picked_line(f: &Form, calc: &Calc) -> Option<usize> {
     }
 }
 
-/// The message the display shows for `e`.
 pub fn error_text(e: Error) -> String {
     match e {
         Error::DivideByZero => tr!("calc-divide-by-zero"),
@@ -288,7 +279,7 @@ pub fn error_text(e: Error) -> String {
     }
 }
 
-/// The number line's text and the expression line's, with the decimal separator of `seps`.
+/// The number line, then the expression line.
 pub(super) fn shown(calc: &Calc, seps: &Separators) -> (String, String) {
     match calc.error {
         Some(e) => (error_text(e), String::new()),
@@ -299,9 +290,8 @@ pub(super) fn shown(calc: &Calc, seps: &Separators) -> (String, String) {
     }
 }
 
-/// Draws the look's face below the form's origin, the pad, and over it the display: the
-/// expression line, the number right-aligned at twice the text size (smaller when it would not
-/// fit), and an M while the memory holds a value.
+/// The display draws over the pad's blank item. A number too long for twice the text size is drawn
+/// smaller.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, calc: &Calc, px: u32) {
     let s = p.s;
     let all = c.bounds();
@@ -335,8 +325,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, calc: &Cal
     }
 }
 
-/// The access part: the form's nodes, the display's text as a status under `parent`. Returns
-/// the focused node.
+/// Adds the display's text as a status under `parent`. Returns the focused node.
 pub fn access(
     f: &Form,
     calc: &Calc,

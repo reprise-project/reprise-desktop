@@ -1,10 +1,6 @@
-//! The push button through [`Part::PushButton`]: the part's frame for the
-//! button's state, the label centred in the part's content rect, and a
-//! dotted focus ring, XORed on a light face and in the label's ink on a dark one.
-//!
-//! The frame goes Disabled, Pressed, Hot, Default, Focused, Normal, the
-//! first that holds: the pointer outranks the default and focus rings
-//! only while it is on the button.
+//! The push button through [`Part::PushButton`]. Its frame is the first that holds of Disabled,
+//! Pressed, Hot, Default, Focused and Normal: the pointer outranks the rings only while on the
+//! button.
 
 use crate::classic::widgets::{RingInk, draw_button_label, draw_focus_ring_screen, draw_label};
 use crate::look::Paint;
@@ -14,13 +10,13 @@ use crate::style::{Part, State, Style};
 use crate::text::{Align, TextRenderer};
 
 const FOCUS_INSET: i32 = 3;
-/// A High Contrast default push button's inner ring runs on the [`FOCUS_INSET`] line, so its dots
-/// sit this far in.
+/// A High Contrast default button's inner ring runs on the [`FOCUS_INSET`] line, so its dots sit
+/// further in.
 const CONTRAST_DEFAULT_FOCUS_INSET: i32 = 4;
-/// Relative luminance above which a label is light, the face under it dark: mid-grey's.
+/// Relative luminance above which a label is light, so the face under it is dark.
 const LIGHT_INK: f64 = 0.18;
 
-/// The push button, the administrator shield before its label while `shield`.
+/// `shield` puts the administrator shield before the label.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_button(
     st: &Style,
@@ -42,9 +38,8 @@ pub fn draw_button(
     )
 }
 
-/// [`draw_button`] through `part`, a push button's stand-in with frames for some of its states:
-/// a state the part lacks draws its first frame, and its label takes the part's Normal text
-/// colour when the style names one (held, its Pressed one first).
+/// [`draw_button`] through `part`, which may lack some states (they draw its first frame) and may
+/// name its own label ink.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_part_button(
     st: &Style,
@@ -122,11 +117,10 @@ fn draw_part_button_with_shield(
     };
     let ring = r.inset(inset * p.s);
     if focus && !ring.is_empty() {
-        // The origin puts the button's own top-left on an even dot.
+        // Puts the button's own top-left on an even dot.
         let s = p.s.max(1);
         let origin = (-r.x.div_euclid(s), -r.y.div_euclid(s));
-        // High Contrast dots take the label's ink, so every pixel stays a scheme colour. So do
-        // they over a dark face, which the light label shows, where XOR leaves them dark too.
+        // High Contrast dots stay a scheme colour, and XOR would leave them dark on a dark face.
         let ink = match st.high_contrast || ink.luminance() > LIGHT_INK {
             true => RingInk::Solid(ink),
             false => RingInk::Xor(p.cs.button_face),
@@ -136,15 +130,14 @@ fn draw_part_button_with_shield(
     true
 }
 
-/// The ink `st` names for `part`'s label or glyph while the pointer holds it.
 pub fn held_ink(st: &Style, part: Part, ptr: Interaction) -> Option<crate::theme::Color> {
     (ptr == Interaction::Pressed)
         .then(|| st.text_color(part, State::Pressed))
         .flatten()
 }
 
-/// A default button's face breathing towards its style's [`State::Pulse`] frame while the
-/// host's clock runs ([`Canvas::pulse_light`]); a style without that frame keeps it still.
+/// A default button breathing towards its style's [`State::Pulse`] frame while the host's clock
+/// runs ([`Canvas::pulse_light`]).
 fn pulse(st: &Style, c: &mut Canvas, r: Rect, part: Part, s: i32) {
     let Some((light, next)) = c.pulse_light() else {
         return;
@@ -841,9 +834,6 @@ mod tests {
         );
     }
 
-    /// Glass's default button at rest, a quarter and half way through its pulse, at scale 1 and
-    /// 2: the face moves to the lit peak and back while each frame asks for the next. Without
-    /// a clock, or with the window inactive, it draws at rest and asks nothing.
     #[test]
     fn a_glass_default_button_pulses_at_the_clock() {
         use crate::anim::{PULSE_PERIOD, pulse_frame};
@@ -922,8 +912,7 @@ mod tests {
         crate::pins::check("glass/default_pulse", &got);
     }
 
-    /// Following a Glass default button's own asks through one breath from rest: it draws each
-    /// frame once its light has moved a step, so the slow ends of the breath take few frames.
+    /// It draws a frame once the light has moved a step, so the slow ends take few.
     #[test]
     fn a_glass_default_button_draws_a_breath_in_sixteen_frames_a_light_step_apart() {
         use crate::anim::{PULSE_PERIOD, pulse};
@@ -968,8 +957,6 @@ mod tests {
         assert!(peak > 0.999, "the peak is drawn, got {peak}");
     }
 
-    /// A Glass default button whose pulse has rested holds the lit peak's face, asks no frame
-    /// and reports where it rests; a stir sets it breathing again.
     #[test]
     fn a_rested_glass_default_button_holds_the_lit_peak_until_stirred() {
         use crate::anim::{PULSE_PERIOD, Pulse};

@@ -7,15 +7,14 @@ use crate::style::{Part, State, Style};
 use crate::text::TextRenderer;
 use crate::theme::Color;
 
-/// How much of the screen the dim behind the overview hides.
+/// How much of the screen the dim hides.
 pub const DIM_ALPHA: f32 = 0.8;
-/// The plate under a title, in design pixels: how far it reaches past the icon and text, and its
-/// corner radius.
+/// The plate under a title: design px past the icon and text, and corner radius.
 const PLATE_PAD: i32 = 6;
 const PLATE_RADIUS: i32 = 4;
 const PLATE_ALPHA: u8 = 176;
 
-/// The dim behind the overview (premultiplied RGBA): Smoked glass's colour for `s`'s glass colour.
+/// Smoked glass's colour, premultiplied RGBA.
 pub fn dim(s: &Settings) -> [f32; 4] {
     let smoked = Settings {
         material: Material::Smoked,
@@ -26,8 +25,7 @@ pub fn dim(s: &Settings) -> [f32; 4] {
     [r, g, b, DIM_ALPHA]
 }
 
-/// The plate a title in `ink` sits on, so it reads over whatever lies under the dim: the title
-/// glow's colour, else white under dark ink and smoke under light.
+/// The plate under a title, so it reads over whatever lies under the dim.
 fn plate_colour(style: &Style) -> Color {
     if let Some(g) = style.caption_title.glow {
         return g.color;
@@ -40,7 +38,7 @@ fn plate_colour(style: &Style) -> Color {
     }
 }
 
-/// Draws the plate over `run` (the icon and text, device pixels) of a title `row`.
+/// `run` is the x span of the icon and text, device px.
 fn draw_plate(canvas: &mut Canvas, style: &Style, row: Rect, run: (i32, i32), s: i32) {
     let pad = PLATE_PAD * s;
     let plate = Rect::new(run.0 - pad, row.y, run.1 - run.0 + 2 * pad, row.height);
@@ -104,8 +102,7 @@ pub fn draw(
         let Some(base) = text.baseline(row, bold, size_px) else {
             continue;
         };
-        // A band as wide as the text, so `draw_title` centres it where
-        // the title row put it.
+        // As wide as the text, so `draw_title` centres it where the title row put it.
         let text = text.pinned(title.lang);
         let band = Rect::new(tx, row.y, w, row.height);
         draw_title(
@@ -145,8 +142,7 @@ mod tests {
         sample_at(selected, hot, 1)
     }
 
-    /// Three cells (a picture with an icon, an icon alone, a picture alone) at `d` device pixels
-    /// per design pixel.
+    /// Three cells: a picture with an icon, an icon alone, a picture alone.
     fn sample_at(selected: usize, hot: Option<usize>, d: i32) -> (Canvas, OverviewLayout) {
         let theme = crate::interfaces::theme_for(Interface::Glass);
         let style = theme.look.style().unwrap();

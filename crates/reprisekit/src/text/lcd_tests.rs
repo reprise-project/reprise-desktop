@@ -28,10 +28,9 @@ pub(crate) fn target(lcd: Option<Lcd>) -> Target {
     Target::screen(setting, Order::Unknown, Turn::Normal, 1.0, false)
 }
 
-/// Fails unless a black hard shadow under light text draws grey with a subpixel order set.
-/// `draw(lcd, ground, text)` draws on a canvas filled with opaque `ground`, the text left out
-/// when `text` is false. The pixels the text touches are found on black, where the shadow cannot
-/// show; outside them the drawing must not change with the order, and the shadow must show.
+/// `draw(lcd, ground, text)` draws on a canvas filled with opaque `ground`, without the text when
+/// `text` is false. The pixels the text touches are found on black, where the shadow cannot show;
+/// outside them the drawing must not change with the order.
 pub(crate) fn assert_shadow_grey(draw: impl Fn(Option<Lcd>, u32, bool) -> Vec<u32>) {
     let (black, grey) = (0xFF00_0000, 0xFF80_8080);
     let lit = (draw(Some(Lcd::Rgb), black, true), draw(None, black, true));
@@ -49,8 +48,6 @@ pub(crate) fn assert_shadow_grey(draw: impl Fn(Option<Lcd>, u32, bool) -> Vec<u3
     assert!(shadow_seen, "the shadow shows past the text");
 }
 
-/// A canvas for `lcd` filled with premultiplied `ground`, `text` drawn on it in `ink`; its
-/// pixels.
 fn line(t: &TextRenderer, lcd: Option<Lcd>, ground: u32, ink: Color, text: &str) -> Vec<u32> {
     let mut c = Canvas::with_target(W, H, target(lcd));
     c.pixels.fill(ground);

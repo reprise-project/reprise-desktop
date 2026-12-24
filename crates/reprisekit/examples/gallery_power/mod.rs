@@ -1,6 +1,5 @@
-//! Log Off and Turn off panels in three Blue schemes, Olive's dark twin and with Classic's Cancel:
-//! at rest, hot, pressed, Shift held, offering Disconnect, offering Restart Into... with the focus,
-//! with the Install updates check box, and with both. Writes `target/reprisekit-gallery-power@<scale>.png`.
+//! Log Off and Turn off panels in three Blue schemes, Olive's dark twin and with Classic's Cancel,
+//! in each state.
 
 use reprisekit::blue::{Tone, Variant};
 use reprisekit::cues::Cues;

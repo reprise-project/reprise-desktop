@@ -267,7 +267,7 @@ fn layout_puts_the_button_inside_the_edge_and_the_list_under_the_field() {
     );
     assert_eq!(l.list.height, 8 * 13 + 2);
     assert_eq!(l.scrollbar, Some(Rect::new(83, 22, 16, 104)));
-    // Hits: the list only counts while open.
+    // The list only counts while open.
     assert_eq!(hit(&many, &l, 90, 30), None);
     assert_eq!(hit(&many, &l, 90, 10), Some(Hit::Drop));
     assert_eq!(hit(&many, &l, 10, 10), Some(Hit::Field));
@@ -275,20 +275,16 @@ fn layout_puts_the_button_inside_the_edge_and_the_list_under_the_field() {
     assert_eq!(hit(&many, &l, 10, 22 + 13 + 3), Some(Hit::Row(1)));
     assert_eq!(hit(&many, &l, 90, 25), Some(Hit::Bar(BarHit::Back)));
     assert_eq!(hit(&many, &l, 90, 122), Some(Hit::Bar(BarHit::Forward)));
-    // 30 items, 8 in view: a 19 px thumb at the top of a 72 px
-    // track, and the rest of the track pages.
+    // 30 items, 8 in view: a 19 px thumb at the top of a 72 px track.
     assert_eq!(hit(&many, &l, 90, 45), Some(Hit::Bar(BarHit::Thumb(7))));
     assert_eq!(hit(&many, &l, 90, 70), Some(Hit::Bar(BarHit::PageForward)));
-    // Dragging the thumb by that grab point walks the whole range.
+    // That grab point walks the whole range.
     assert_eq!(top_at(&many, &l, 45, 7), 0);
     assert_eq!(top_at(&many, &l, 98, 7), 22);
     many.top = 22;
     assert_eq!(hit(&many, &l, 90, 45), Some(Hit::Bar(BarHit::PageBack)));
 }
 
-/// Blue's combo at the Themes tab's 192x21: a 15 px drop button with
-/// a white column on each side, and the picked item's highlight
-/// ending 3 px short of the button.
 #[test]
 fn a_blue_combo_drop_is_15_px_and_3_px_clear_of_the_highlight() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -350,9 +346,6 @@ fn a_blue_combo_drop_is_15_px_and_3_px_clear_of_the_highlight() {
     }
 }
 
-/// Blue's greyed combo at the Effects dialog's 120x21: a #C9C7BA line,
-/// a #F5F4EA ring inside it around the text part, face inside that,
-/// and the greyed drop button in a white well.
 #[test]
 fn a_greyed_blue_combo_has_a_c9c7ba_line_and_its_button_a_white_well() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -424,10 +417,6 @@ fn a_greyed_blue_combo_has_a_c9c7ba_line_and_its_button_a_white_well() {
     }
 }
 
-/// A greyed 75 px Position combo on a 386x495
-/// page: the C9C7BA line, the F5F4EA ring, then one ring of the page
-/// itself around a face interior, on the left and right of the text
-/// part and above and below it. On the dialog that page ring is face.
 #[test]
 fn a_greyed_blue_combo_on_a_page_rings_its_face_with_the_page() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -470,8 +459,6 @@ fn a_greyed_blue_combo_on_a_page_rings_its_face_with_the_page() {
         face.argb(),
     );
     let well = l.drop.x - 1;
-    // Across the text part, row by row down its left edge: line,
-    // ring, page, face.
     assert_eq!(l.field.bottom(), 329);
     for y in 311..326 {
         let row: Vec<u32> = (306..310).map(|x| on_page.get(x, y)).collect();
@@ -498,9 +485,8 @@ fn a_greyed_blue_combo_on_a_page_rings_its_face_with_the_page() {
         let col: Vec<u32> = (326..329).map(|y| on_page.get(x, y)).collect();
         assert_eq!(col, [bare.get(x, 326), ring, line], "bottom edge at x {x}");
     }
-    // A value longer than the field leaves the ring's right column to
-    // the page: "Reprise Classic" in combos 50 to 80 px wide, so some
-    // glyph's ink reaches the text rect's last column.
+    // At these widths some glyph's ink reaches the text rect's last column, which belongs to the
+    // page ring.
     let mut long = Combo::new(&["Reprise Classic"], 0, 8);
     long.enabled = false;
     for w in 50..80 {
@@ -569,10 +555,6 @@ fn an_editable_combo_starts_its_text_6_px_into_the_field() {
     assert_eq!(l.text, Rect::new(30, 122, 166, 15));
 }
 
-/// An editable combo over a history: Down from typed text starts at
-/// the newest item, a step or a pick puts the item's text in the
-/// field selected, the list opens on the item the field holds, and
-/// the frame's bottom pixel under the last row in view is no row.
 #[test]
 fn an_editable_combo_steps_its_field_through_the_items() {
     let mut c = Combo::new(&["notepad", "mspaint", "calc", "cmd"], 0, 3);
@@ -695,7 +677,6 @@ fn draws_the_field_highlight_and_button_pixels() {
         ComboLit::IDLE,
         11,
     );
-    // The sunken edge, the highlight with its dots, the raised button.
     assert_eq!(canvas.get(24, 119), cs.button_shadow.argb());
     assert_eq!(canvas.get(25, 120), cs.button_dk_shadow.argb());
     assert_eq!(canvas.get(26, 121), cs.window.argb());
@@ -745,9 +726,7 @@ fn draws_the_field_highlight_and_button_pixels() {
         cs.button_hilight.argb(),
         "greyed arrow copy"
     );
-    // Focused by a click: the highlight stays, the dots do not. They
-    // wait until the keyboard is used, so the highlight's top edge
-    // runs solid.
+    // Focused by a click the dots wait until the keyboard is used.
     let mut nocue = Canvas::new(240, 160);
     nocue.fill_rect(nocue.bounds(), cs.button_face);
     draw(
@@ -771,7 +750,6 @@ fn draws_the_field_highlight_and_button_pixels() {
             "no dot at {x} on the highlight's top edge"
         );
     }
-    // With the cue the same edge is dotted.
     assert!((edge.x..edge.right()).any(|x| canvas.get(x, edge.y) == cs.button_text.argb()));
 }
 
@@ -854,8 +832,7 @@ fn a_shell_row_highlight_ends_one_px_past_its_label_at_scale_2() {
         None,
         px,
     );
-    // The label starts at the frame, the icon inset and the icon with
-    // its gap: (1 + 3 + 16 + 4) px, scaled.
+    // (1 + 3 + 16 + 4) px, scaled: frame, icon inset, icon, gap.
     let tx = (1 + LIST_ICON_X + 16 + ICON_GAP) * s;
     let right = tx + text.measure("Harbor", false, px) + s;
     let mid = SHELL_ROW_H * s / 2;
@@ -958,8 +935,6 @@ fn grown_shell_rows_grow_and_centre_their_icons() {
     }
 }
 
-/// A shell list whose icons are 32 px (a grown Look in folder) draws them whole in 32 px
-/// rows with the labels past them; 16 px icons keep their 16 px column.
 #[test]
 fn a_shell_list_widens_its_icon_column_for_larger_icons() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -1117,8 +1092,8 @@ fn a_drag_resting_at_the_fields_edge_scrolls_it_and_the_drop_caret_shows() {
     assert_ne!(plain.pixels, after.pixels);
 }
 
-/// Whether the ink on `back` in `r` ends in dots: the last 7 columns that ink anything (two
-/// dots) ink at most two rows, where a letter cut at the edge would ink many.
+/// The last 7 columns with ink hold two dots, at most two rows tall; a letter cut at the edge would
+/// ink many.
 fn ends_in_dots(c: &Canvas, r: Rect, back: u32) -> bool {
     let inked: Vec<(i32, i32)> = (r.x..r.right())
         .flat_map(|x| (r.y..r.bottom()).map(move |y| (x, y)))
@@ -1326,8 +1301,6 @@ fn a_list_dropped_within_room_goes_under_its_field_else_over_it_else_where_more_
     );
 }
 
-/// At 150% text an open plain list's text starts where the closed field's does, in each
-/// interface at scale 1 and 2.
 #[test]
 fn a_grown_open_lists_text_starts_under_the_fields() {
     use crate::interface::Interface;
@@ -1561,8 +1534,7 @@ fn a_combo_and_its_text_input_carry_the_name_they_were_given() {
     assert_eq!(edit.label(), Some("Address"));
 }
 
-/// An editable combo completing paths, `~/D` typed and its folder listed: Desktop/ and
-/// Documents/.
+/// `~/D` typed and its folder listed: Desktop/ and Documents/.
 fn completing() -> Combo {
     use crate::controls::pathcomplete::{Entry, Scope};
     use crate::textedit::EditKey;
@@ -1650,9 +1622,6 @@ fn an_editable_combos_completion_reads_out_its_rows_and_draws_unless_hosted() {
     assert_eq!(canvas.get(x, y), face.argb(), "a host draws it on a popup");
 }
 
-/// Opening a combo whose pick is greyed keeps that row grey on white with a focus ring, in a
-/// plain and a shell list, in each interface at scale 1 and 2; the row reads focused and
-/// disabled, not selected.
 #[test]
 fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
     use crate::access::{ROOT, Tree};

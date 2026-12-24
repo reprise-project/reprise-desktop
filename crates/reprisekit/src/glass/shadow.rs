@@ -1,6 +1,8 @@
-//! A Glass window's shadow: black at a falling alpha around the frame, never lightening what lies beneath. It reaches 13, 12, 18 and 19 px (left, up, right, down) of an active window's frame and 7, 7, 9 and 9 px of an inactive one's.
-//! Each side has its own darkness just outside the frame ([`Design`]) and fades out over its reach as the square of the distance left; round the corners the shade follows the curve, turning from one side's reach and darkness to the other's.
-//! Each state is eight pieces: four fixed corners and four one-pixel edge profiles stretched along their side; `place` says where each goes around a frame. A maximized window has no shadow.
+//! A Glass window's shadow: black at a falling alpha, never lightening what lies beneath. Each side
+//! has its own reach and darkness ([`Design`]); round the corners the shade turns from one side's
+//! to the other's.
+//!
+//! Each state is four fixed corners and four one-pixel edge profiles stretched along their side.
 
 use std::sync::LazyLock;
 
@@ -47,14 +49,11 @@ pub const INACTIVE_DESIGN: Design = Design {
 
 const FALLOFF: f64 = 2.0;
 
-/// How far a corner piece runs on along the frame past the frame's
-/// corner, so the corner's curve and its outer pixels lie inside it.
+/// How far a corner piece runs on past the frame's corner, so the corner's curve lies inside it.
 pub const CORNER_RUN: i32 = 12;
 
-/// One state's shadow: how far past each side of the frame it reaches,
-/// and its pieces at scale 1. A corner covers its margins and runs on
-/// over the frame's corner, clear there but for the pixels outside the
-/// frame's rounded corner; an edge profile is as thick as its margin.
+/// The pieces at scale 1. A corner runs on over the frame's corner, clear there but for the pixels
+/// outside the frame's rounded corner.
 #[derive(Clone, Debug)]
 pub struct Shadow {
     pub margins: Insets,
@@ -105,20 +104,17 @@ fn size(d: &Design, i: usize) -> (i32, i32) {
         _ => (mx + CORNER_RUN, my + CORNER_RUN),
     }
 }
-/// Where one piece shows: `dest` in the frame's coordinates, and `src`,
-/// the part of the piece drawn into it (stretched when the sizes differ).
-/// An empty `dest` shows nothing.
+/// `dest` is in the frame's coordinates and `src` the part of the piece stretched into it; an empty
+/// `dest` shows nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placed {
     pub dest: Rect,
     pub src: Rect,
 }
 
-/// Where each piece of the shadow goes around `frame`, in `frame`'s own
-/// coordinates: the corners at the frame's corners, the edges stretched
-/// between them. On a frame too small for two corners side by side, each
-/// corner is cut at the frame's middle, so none darkens a pixel twice.
-/// Nothing for a maximized window.
+/// Where the pieces go around `frame`, in its own coordinates; nothing for a maximized window. On a
+/// frame too small for two corners side by side each is cut at the frame's middle, so none darkens
+/// a pixel twice.
 pub fn place(frame: Rect, active: bool, maximized: bool) -> [Placed; 8] {
     let mut out = [Placed::default(); 8];
     if maximized || frame.is_empty() {
@@ -130,8 +126,7 @@ pub fn place(frame: Rect, active: bool, maximized: bool) -> [Placed; 8] {
     let (x0, x1) = (frame.x - m.left, frame.x + frame.width + m.right);
     let (y0, y1) = (frame.y - m.top, frame.y + frame.height + m.bottom);
     let (mx, my) = (frame.x + frame.width / 2, frame.y + frame.height / 2);
-    // A corner from `a` (its outer edge) `len` long, cut at `mid`: its
-    // span and the piece's first pixel shown.
+    // A corner's span from its outer edge, cut at `mid`, and the piece's first pixel shown.
     let near = |a: i32, len: i32, mid: i32| (a, (a + len).min(mid).max(a), 0);
     let far = |b: i32, len: i32, mid: i32| {
         let start = (b - len).max(mid).min(b);
@@ -181,7 +176,9 @@ pub fn place(frame: Rect, active: bool, maximized: bool) -> [Placed; 8] {
     out
 }
 
-/// Piece `i` of the active or inactive shadow as premultiplied ARGB at `scale` device pixels per pixel, a scale-1 canvas of the device size to upload as is. Each pixel is the shade at its middle. A corner is clear where the frame covers a pixel whole (at scale 1 inside the frame's stepped corner [`super::CORNER`], above it inside the round corner [`corner_radius`]), so no unshaded sliver shows.
+/// Premultiplied ARGB in a scale-1 canvas of the device size, to upload as is. A corner is clear
+/// where the frame covers a pixel whole ([`super::CORNER`] at scale 1, [`corner_radius`] above it),
+/// so no unshaded sliver shows.
 pub fn piece(active: bool, i: usize, scale: i32) -> Canvas {
     draw(design(active), i, scale)
 }
@@ -203,9 +200,8 @@ fn draw(d: &Design, i: usize, scale: i32) -> Canvas {
                 LEFT => shade(d.edge[0], f64::from(m.left), f64::from(m.left) - px),
                 RIGHT => shade(d.edge[2], f64::from(m.right), px),
                 _ => {
-                    // The pixel turned to the top-left corner's way round,
-                    // counted from the frame's corner in device px: (0, 0)
-                    // is the frame's corner pixel.
+                    // Turned to the top-left corner's way round, in device px from the frame's
+                    // corner pixel.
                     let fx = if left {
                         x - m.left * s
                     } else {
@@ -242,10 +238,8 @@ fn draw(d: &Design, i: usize, scale: i32) -> Canvas {
     c
 }
 
-/// Whether the frame covers device pixel (`fx`, `fy`) of its corner
-/// whole at scale `s`, counted from the frame's corner pixel: at scale 1
-/// every pixel but the stepped corner's outer ones, above it every pixel
-/// the round corner of radius `r` design px covers whole.
+/// Whether the frame covers device pixel (`fx`, `fy`) of its corner whole, counted from the frame's
+/// corner pixel.
 fn under_frame(fx: i32, fy: i32, s: i32, r: f64) -> bool {
     if fx < 0 || fy < 0 {
         return false;
@@ -258,19 +252,16 @@ fn under_frame(fx: i32, fy: i32, s: i32, r: f64) -> bool {
     crate::shape::rounded(f64::from(fx), f64::from(fy), far, far, r * f64::from(s)) >= 1.0
 }
 
-/// The shade `out` design px out from a side whose first pixel out is
-/// `edge` dark and whose shade reaches `reach` px: full up to that first
-/// pixel's middle, falling off to nothing at the reach.
+/// `out` is design px from a side whose first pixel out is `edge` dark: full up to that pixel's
+/// middle, nothing at `reach`.
 pub(super) fn shade(edge: f64, reach: f64, out: f64) -> f64 {
     let left = ((reach - out) / (reach - 0.5)).clamp(0.0, 1.0);
     edge * left.powf(FALLOFF)
 }
 
-/// The shade round a corner whose curve has radius `r`, at (`qx`, `qy`)
-/// from the curve's centre toward the outside (design px): the sides'
-/// (darkness, reach) are `x` and `y`. Off the corner's square it is the
-/// side's shade; on it the distance out of the curve, with the reach and
-/// darkness turning from one side's to the other's with the direction.
+/// (`qx`, `qy`) runs from the curve's centre toward the outside, design px; `x` and `y` are the
+/// sides' (darkness, reach). On the corner's square both turn from one side's to the other's with
+/// the direction.
 fn round_shade(qx: f64, qy: f64, r: f64, x: (f64, f64), y: (f64, f64)) -> f64 {
     match (qx > 0.0, qy > 0.0) {
         (true, true) => {
@@ -294,7 +285,7 @@ mod tests {
         placed.iter().enumerate().find_map(|(i, p)| {
             p.dest.contains(x, y).then(|| {
                 let a = &shadow(active).pieces[i];
-                // Edges stretch along their side: a 1 px run reads its only pixel.
+                // An edge's 1 px run reads its only pixel.
                 let sx = p.src.x + (x - p.dest.x) * p.src.width / p.dest.width;
                 let sy = p.src.y + (y - p.dest.y) * p.src.height / p.dest.height;
                 a.get(sx, sy)

@@ -1,6 +1,5 @@
-//! A dialog caption's ? box through [`Part::HelpButton`]: the part's frame drawn into the box's
-//! slot, `Inactive` on an unfocused window, else Hot/Pressed per pointer. A style whose ? box joins
-//! its close box ([`Style::joined_help`]) draws the part across both boxes.
+//! A dialog caption's ? box through [`Part::HelpButton`]; a style whose ? box joins its close box
+//! ([`Style::joined_help`]) draws the part across both.
 
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Insets, Rect};
@@ -31,8 +30,7 @@ pub fn draw_help_button(
         return true;
     }
     let Some((close, held, glow)) = close else {
-        // No close box: the ? cell alone, cut from the left of the strip's frame and stretched into
-        // the box.
+        // Without a close box, the ? cell is cut from the left of the strip's frame.
         let f = p.frame(lit(ptr));
         let cell = r.width / s.max(1);
         let cell_box = |c: &mut Canvas, r: Rect, s: i32| {

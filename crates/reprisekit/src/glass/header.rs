@@ -1,7 +1,5 @@
-//! Glass's list header and list frame parts, drawn at the output scale.
-//! A header item is 24 rows: white over its top nine, a pale grey gradient ([`FACE_TOP`] to [`FACE_BOTTOM`]), a [`LINE`] row and a near-white foot. The divider is the last column. The sorted column rests pale blue (`Checked`), edged [`SORT_EDGE`]; under the pointer an item is light blue between two blue edges, held a deeper blue sunk into a darker rim. The strip past the last column is a resting item's face with no divider.
-//! The sort arrow is a triangle on rows 1 to 4 of a 9 px frame (rows of 1, 3, 5 and 7 whole pixels plus a half pixel each side), pointing up rising and down falling, lit from the upper left: [`ARROW_DARK`] on the facing edges, [`ARROW_PALE`] two pixels in.
-//! A list box, list or tree view is framed by one flat line, the ring inside it clear.
+//! Glass's list header and list frame parts. The sorted column's face is `Checked`; the sort
+//! arrow's `Normal` points up for a rising sort, its `Checked` down for a falling one.
 
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{self, Px, Stops, centre, polygon, premul};
@@ -10,12 +8,10 @@ use crate::theme::Color;
 
 pub const LIST_LINE: Color = Color::rgb(0x7F, 0x84, 0x8E);
 
-/// The title's box inside an item: the 16 rows the title is centred on,
-/// 4 under the top and 4 over the bottom, which hold a 12 px line whole.
+/// Leaves the 16 rows a title is centred on, which hold a 12 px line whole.
 const TITLE: Insets = Insets::new(0, 4, 0, 4);
 
-/// An item's width: two left columns, one middle column that stretches,
-/// three right columns. Every header part is the header's 24 rows.
+/// Two left columns, one that stretches, three right columns.
 const ITEM_W: i32 = 6;
 const H: i32 = 24;
 const GRAD_TOP: i32 = 9;
@@ -52,9 +48,7 @@ pub const ARROW_PALE: Color = Color::rgb(0xC2, 0xE0, 0xF4);
 const ARROW_SWEEP: f64 = 0.3;
 const ARROW_FADE: f64 = 0.5;
 
-/// The header item, filler and sort arrow painted at `d` device px per
-/// design px, and the list frame (round lists and dialog pictures alike),
-/// the same in every glass colour.
+/// The header's parts and the list frame, the same in every glass colour.
 pub fn parts(d: i32) -> [(Part, PartImage); 5] {
     [
         (Part::HeaderItem, item(d)),
@@ -135,9 +129,8 @@ fn item_px(state: State, x: f64, y: f64, d: i32) -> Px {
     }
 }
 
-/// How much light the held item's sink takes at design column `col` and
-/// row `row`: the deeper of the side's and the top's, and
-/// [`SINK_CORNER`] of the other where they meet.
+/// How dark the held item's sunk edge is at a design px: the deeper of side and top, and
+/// [`SINK_CORNER`] of the other.
 fn sink(col: i32, row: i32) -> f64 {
     let from_side = col.min(ITEM_W - 1 - col) as usize;
     let side = SINK_COLS.get(from_side).copied().unwrap_or(0.0);
@@ -155,9 +148,8 @@ fn sort_arrow(d: i32) -> PartImage {
     .at_scale(d)
 }
 
-/// The arrow's pixel at device top-left (`x`, `y`), rising when `up`.
-/// Its sides run at 45 degrees from a pixel-wide tip, through pixel
-/// corners, so each row holds whole pixels and a half pixel each side.
+/// (`x`, `y`) is a device px's top left. The sides run at 45 degrees through pixel corners, so each
+/// row holds whole pixels and a half pixel each side.
 fn arrow_px(up: bool, x: f64, y: f64, d: i32) -> Px {
     let k = f64::from(d);
     let w = f64::from(ARROW_W);
@@ -183,9 +175,8 @@ fn arrow_px(up: bool, x: f64, y: f64, d: i32) -> Px {
     // The pixel's middle in design px, from the frame's top-left corner.
     let cx = centre(x as i32, d) + 0.5;
     let cy = centre(y as i32, d) + 0.5;
-    // How far in from the lit edges: the rising arrow's left side (where
-    // cx + cy = ARROW_FOOT), the falling one's top and left side (where
-    // cx - cy = -ARROW_TOP), each edge pixel's middle at 0.5.
+    // How far in from the lit edges, each edge pixel's middle at 0.5: the rising arrow's left side
+    // (cx + cy = ARROW_FOOT), the falling one's top and left side (cx - cy = -ARROW_TOP).
     let h = if up {
         cx + cy - ARROW_FOOT - 0.5
     } else {
@@ -203,8 +194,7 @@ fn arrow_px(up: bool, x: f64, y: f64, d: i32) -> Px {
     shape::scale(shade, cover)
 }
 
-/// The list frame: a 5x5 nine-grid border, the 1 px line and a clear ring
-/// inside it, so the caller's fill runs up to the line.
+/// 1 px line with a clear ring inside, so the caller's fill runs up to the line.
 fn list_border() -> PartImage {
     let mut a = Canvas::new(5, 5);
     a.ring_t(Rect::new(0, 0, 5, 5), LIST_LINE, LIST_LINE, 1);
@@ -214,7 +204,6 @@ fn list_border() -> PartImage {
     }
 }
 
-/// The list frame under a High Contrast scheme: the line in the window text colour.
 pub(super) fn contrast_list_border(cs: &crate::theme::ColorScheme, d: i32) -> PartImage {
     let frames = super::navrow::flat_field(cs, &[State::Normal], (5, 5), None, d);
     PartImage {
@@ -475,9 +464,7 @@ mod tests {
         assert_eq!(ink(&sorted), ink(&plain), "the title keeps its place");
     }
 
-    /// The column titles drawn in `font` at each text size, at scale 2 by the paint and by the
-    /// canvas: `(text size, scale, by the canvas, title, ink rows cut)` for each title cut above
-    /// or below its box.
+    /// `(text size, scale, by the canvas, title, ink rows cut)` for each title cut above or below.
     fn header_cuts(font: &FontConfig) -> Vec<(u32, i32, bool, String, u32)> {
         let theme = theme_for(Interface::Glass);
         let text = TextRenderer::load(font);

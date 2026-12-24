@@ -1,5 +1,3 @@
-//! A task button's unread badge in Classic: a square red box with a dark rim round white numerals.
-
 use crate::raster::Canvas;
 use crate::taskbar::BadgeArt;
 use crate::theme::{Color, ColorScheme};
@@ -53,7 +51,6 @@ mod tests {
         v
     }
 
-    /// The badge in each look, Blue scheme and Glass mode, per count, at 1 and 2.
     #[test]
     fn the_task_badge_is_pinned_per_look_and_count() {
         let mut got = Vec::new();

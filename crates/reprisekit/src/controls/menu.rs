@@ -1,5 +1,5 @@
-//! Menu popups: layout, drawing and open-chain behaviour for context menus, submenus, tray menus and
-//! the root Start menu. The host draws the returned canvas and feeds `hit` / `step_selection` / `enter_row`.
+//! Menu popups: layout, drawing and open-chain behaviour for context menus, submenus, tray menus
+//! and the Start menu.
 
 use crate::raster::Canvas;
 use crate::text::split_mnemonic;
@@ -30,11 +30,10 @@ pub enum MenuItem {
     Entry {
         label: String,
         icon: Option<Canvas>,
-        /// Drawn in `gray_text` and never hovered when false (tray menus).
+        /// When false the row draws in `gray_text` and does nothing.
         enabled: bool,
         checked: bool,
-        /// A check row, published as a check item with its state while unchecked too; set by
-        /// [`MenuItem::checked`].
+        /// A check row, which a reader hears as one while unchecked too.
         toggle: bool,
         radio: bool,
         submenu: bool,
@@ -43,14 +42,11 @@ pub enum MenuItem {
         /// Drawn dimmed after the label, and cut first, from its start, when the row is narrow (a
         /// recent file's folder); read as the row's description.
         detail: Option<String>,
-        /// Bold label: the menu's default row (the window menu's Close or
-        /// Maximize, whichever a double-click would do), or a row in a state `note` names.
+        /// The menu's default row, or a row in a state `note` names.
         bold: bool,
-        /// `detail` is read to a screen reader as the row's description and never drawn ("Wants
-        /// attention"); set by [`MenuItem::note`].
+        /// `detail` is only read to a screen reader ("Wants attention"); set by [`MenuItem::note`].
         detail_unseen: bool,
-        /// Caption-button glyph in the gutter, drawn in the text color so it
-        /// inverts with the highlight; used instead of an icon.
+        /// Caption-button glyph in the gutter in place of an icon, in the text's colour.
         glyph: Option<MenuGlyph>,
         /// Runs only from Enter or a click; its access key selects it (a row that cannot be
         /// undone).
@@ -62,7 +58,7 @@ pub enum MenuItem {
         shield: bool,
     },
     Separator,
-    /// A section's title over its rows, with a rule to the menu's edge; never lit or picked.
+    /// A section's title, never lit or picked.
     Heading(String),
 }
 
@@ -222,22 +218,19 @@ impl MenuItem {
         ch.and_then(|c| c.to_lowercase().next())
     }
 
-    /// An enabled entry: a row a key or a click can pick.
     pub fn selectable(&self) -> bool {
         matches!(self, MenuItem::Entry { enabled: true, .. })
     }
 }
 
-/// `label` with `{user}` replaced by `user`, so a config row can read
-/// "Log Off {user}...".
+/// For a config row such as "Log Off {user}...".
 pub fn expand_label(label: &str, user: &str) -> String {
     label.replace("{user}", user)
 }
 
-/// Which rows the arrow keys stop on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyStops {
-    /// Enabled entries only: greyed rows are passed over.
+    /// Greyed rows are passed over.
     Enabled,
     /// Every entry, greyed ones too, as the pointer lights them; Enter on a greyed row does nothing.
     Entries,
@@ -253,7 +246,6 @@ impl KeyStops {
         }
     }
 
-    /// Whether the arrow keys stop on `item`.
     pub fn stops_on(self, item: &MenuItem) -> bool {
         match self {
             KeyStops::Enabled => item.selectable(),

@@ -1,5 +1,7 @@
-//! The Alt+Tab switcher: a centred panel listing windows and open dialogs in focus order (most recent first). The icon style shows one 32 px icon per entry, seven to a row, the selected one in a 2 px highlight frame and the hovered one in a 1 px one, with the hovered or else selected entry's title in a sunken field below; with the preview on, a sunken well above holds a live picture of the selected window, which the host puts there.
-//! The thumbnail style gives every entry a [`CLASSIC`] cell: the window's picture with its icon at the bottom-right, under a title band. The model and both layouts are the root [`crate::switcher`], re-exported here; this module draws Classic's panels. The host owns the scene and the keys.
+//! The Alt+Tab switcher: windows and open dialogs in focus order, most recent first. The model and
+//! both layouts are [`crate::switcher`], re-exported here; this module draws Classic's icon panel,
+//! whose well holds a live picture the host puts there, and its thumbnail panel. The host owns the
+//! scene and the keys.
 
 use crate::access::{self, Tree, accesskit};
 use crate::look::widgets::{MediaGlyph, draw_media_badge};
@@ -11,16 +13,9 @@ use accesskit::{Node, NodeId, Role};
 pub use crate::switcher::*;
 
 const ICON_INSET: i32 = 5;
-/// The selected window's media badge: its side, and its inset from the top-left of the picture,
-/// well or cell it sits on.
 const MEDIA_BADGE: i32 = 13;
 const MEDIA_INSET: i32 = 3;
 
-/// Classic's thumbnail panel: a cell of 144x85 abutting across, 8 px
-/// between rows, 8 px of edge round the cells and a 45 px title band on
-/// top with the baseline 30 px down. A picture fits a 122x69 box 11 px in
-/// and 8 px down, and its icon's bottom-right sits 3 px past the
-/// picture's. Up to 7 to a row. No shadow, square corners.
 pub const CLASSIC: Grid = Grid {
     cell: (144, 85),
     row_gap: 8,
@@ -34,7 +29,8 @@ pub const CLASSIC: Grid = Grid {
     corner: &[],
 };
 
-/// Draw the panel into `canvas` (sized to `layout.rect`): a raised window edge, one 32 px icon per shown cell from `icons` (indexed by cell; `None` draws the fallback glyph), a 2 px `hilight` frame round `selected`'s cell (at `layout.gliding` mid-glide) and 1 px round `hot`'s, and `title`, bold, in the sunken field. A preview well is sunken and empty, or holds `well_icon` when the host has no live picture.
+/// `canvas` is sized to `layout.rect`. `icons` is indexed by shown cell; `None` draws the fallback
+/// glyph. A preview well is empty, or holds `well_icon` when the host has no live picture.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,
@@ -81,7 +77,8 @@ pub fn draw(
     draw_field(canvas, theme, text, layout.field, title);
 }
 
-/// Draw a thumbnail layout's panel into `canvas` (sized to `layout.canvas()`): a raised window edge, `title` (the `hot` entry's, else `selected`'s) bold and centred in the band, a sunken well per shown cell, a 2 px `hilight` frame round the selected cell (none mid-glide: `draw_badges` draws it over the live pictures) and 1 px round `hot`. `cells` is indexed by shown cell. A still picture is blitted at its rect; an unpictured cell gets its icon (or the fallback glyph). The host lays live pictures over the rest, then `draw_badges`.
+/// `canvas` is sized to `layout.canvas()` and `cells` indexed by shown cell. The host lays live
+/// pictures over the result, then [`draw_badges`], which draws the selection frame mid-glide.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_thumbnails(
     canvas: &mut Canvas,
@@ -126,8 +123,7 @@ pub fn draw_thumbnails(
     }
 }
 
-/// The title alone, as [`draw`] puts it in an icon layout's field and [`draw_thumbnails`] in a
-/// thumbnail layout's band, over a panel drawn with an empty title.
+/// The title alone, over a panel drawn with an empty one.
 pub fn draw_title(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -170,9 +166,8 @@ fn draw_band_title(
     );
 }
 
-/// Draw over the live pictures of a thumbnail layout, into `canvas` (sized like the panel's and
-/// otherwise clear): the selection frame at `layout.gliding` mid-glide, then the icons of the
-/// pictured cells, each at `badge` from its picture, the fallback glyph for a cell without an icon.
+/// Goes over a thumbnail layout's live pictures, on a clear canvas the panel's size: the selection
+/// frame mid-glide, then the pictured cells' icons.
 pub fn draw_badges(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -196,8 +191,7 @@ pub fn draw_badges(
     }
 }
 
-/// The badge of a selected window whose player is playing (a Play mark) or paused (a Pause
-/// mark), at the top-left of `on`, the window's picture, well or cell on the panel's canvas.
+/// `on` is the selected window's picture, well or cell on the panel's canvas.
 pub fn draw_media(canvas: &mut Canvas, theme: &Theme, on: Rect, playing: bool) {
     let s = theme.scale.max(1);
     let r = Rect::new(
@@ -237,10 +231,8 @@ fn draw_field(canvas: &mut Canvas, theme: &Theme, text: &TextRenderer, f: Rect, 
     );
 }
 
-/// The panel's `access` part, in panel coordinates: a list of windows,
-/// every entry by its title, the `selected` one selected. Entries on another
-/// page have no bounds. Returns the selected entry's node, which has the
-/// focus while the panel is up.
+/// In panel coordinates; entries on another page have no bounds. Returns the selected entry's node,
+/// which has the focus while the panel is up.
 pub fn access<S: AsRef<str>>(
     titles: &[S],
     selected: usize,
@@ -492,8 +484,6 @@ mod tests {
         assert_eq!(c.get(sel.x, sel.y), theme.colors.hilight.argb());
     }
 
-    /// The title field grows with the text size, 25 px at 100%, and holds a bold title's ink at
-    /// every size and at scale 2, in Classic's and Blue's icon panels with and without the well.
     #[test]
     fn the_title_field_grows_with_the_text_and_keeps_its_ink() {
         use crate::{interface::Interface, interfaces::theme_for};
@@ -721,7 +711,6 @@ mod tests {
         assert_eq!(c.get(w.x + 200 - 17, w.y + 125), cs.button_shadow.argb());
     }
 
-    /// The badge on a 40x30 picture, playing and paused, in each look at scale 1 and 2.
     #[test]
     fn the_media_badge_pins_in_each_look_at_scale_1_and_2() {
         use crate::interface::Interface;

@@ -1,11 +1,11 @@
-//! Menu accelerators. A program lists its keys and the menu rows they run in one table, which
-//! both matches a press and spells each row's shortcut text, so the two cannot drift apart.
+//! Menu accelerators. One table lists a program's keys and the menu rows they run; it both matches
+//! a press and spells each row's shortcut text.
 
 use crate::controls::hotkey::{Mods, chord_spelling};
 use crate::controls::menu::MenuItem;
 
-/// A key that runs a menu row from anywhere in the window: a keysym (a letter folded to
-/// lowercase) and the modifiers held with it, no more and no fewer.
+/// Runs a menu row from anywhere in the window: a keysym (a letter in lowercase) and exactly the
+/// modifiers held with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Accel {
     pub mods: Mods,
@@ -37,14 +37,13 @@ impl Accel {
         }
     }
 
-    /// Whether a press is this key. Shift and Caps Lock turn a letter's keysym uppercase, so a
-    /// letter matches in either case; the modifiers decide.
+    /// Shift and Caps Lock turn a letter's keysym uppercase, so a letter matches in either case;
+    /// the modifiers decide.
     pub fn matches(self, held: Mods, sym: u32) -> bool {
         held == self.mods && lower(sym) == self.sym
     }
 
-    /// The English spelling a menu row shows ("Ctrl+Shift+S"); the menu draws it in the user's
-    /// language.
+    /// The English spelling ("Ctrl+Shift+S"); the menu draws it in the user's language.
     pub fn spelling(self) -> String {
         chord_spelling(self.mods, self.sym)
     }
@@ -57,7 +56,7 @@ const fn lower(sym: u32) -> u32 {
     }
 }
 
-/// The row the first key in `table` matching a press runs.
+/// The first match in `table` wins.
 pub fn find<R: Copy>(table: &[(Accel, R)], held: Mods, sym: u32) -> Option<R> {
     table
         .iter()
@@ -65,12 +64,11 @@ pub fn find<R: Copy>(table: &[(Accel, R)], held: Mods, sym: u32) -> Option<R> {
         .map(|&(_, r)| r)
 }
 
-/// A menu row labelled `label` showing the first key in `table` that runs `row`.
 pub fn item<R: PartialEq>(label: &str, table: &[(Accel, R)], row: R) -> MenuItem {
     MenuItem::item(label).shortcut(shortcut(table, row))
 }
 
-/// The shortcut text `row` shows: the first key in `table` that runs it.
+/// The first key in `table` that runs `row`.
 pub fn shortcut<R: PartialEq>(table: &[(Accel, R)], row: R) -> Option<String> {
     table
         .iter()

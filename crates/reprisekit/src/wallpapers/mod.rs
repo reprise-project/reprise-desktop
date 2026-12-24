@@ -18,8 +18,8 @@ use std::sync::Mutex;
 
 pub const SEED: u32 = 7;
 
-/// Bump whenever any design draws different pixels for the same inputs, so
-/// pictures cached under the old number are drawn again.
+/// Bump when any design draws different pixels for the same inputs, so cached pictures are drawn
+/// again.
 pub const VERSION: u32 = 1;
 
 pub const SCHEME: &str = "reprise:";
@@ -98,8 +98,8 @@ pub enum Variant {
     Hue { hue: u16, dark: bool },
     /// The hue palette with no chroma, for a grey `[glass]` colour; hue-driven designs only.
     Grey { dark: bool },
-    /// The `[glass]` colour's hue; the host resolves it ([`Builtin::resolve`])
-    /// before drawing, and drawn unresolved it is the first variant.
+    /// The `[glass]` colour's hue. The host resolves it before drawing ([`Builtin::resolve`]);
+    /// unresolved it is the first variant.
     Glass,
 }
 
@@ -180,8 +180,7 @@ impl Builtin {
         s.strip_prefix(SCHEME).map(Builtin::parse)
     }
 
-    /// The picture to draw for a `[glass]` colour of `hue` ([`glass_hue`], `None` for grey), in
-    /// dark mode or not.
+    /// `hue` is the `[glass]` colour's ([`glass_hue`], `None` for grey).
     pub fn resolve(self, hue: Option<u16>, dark: bool) -> Builtin {
         let variant = match (self.variant, self.design, dark) {
             (Variant::Glass, Design::Flow, true) => Variant::Named("night"),
@@ -257,8 +256,7 @@ pub const GREY_CHROMA: f32 = 0.03;
 /// The hue a [`Variant::Grey`] picture is drawn in before [`render`] takes its chroma away.
 const GREY_DRAWN_IN: u16 = 0;
 
-/// The wallpaper hue of the `[glass]` colour `rgb` (0xRRGGBB): its OKLCH hue, or `None` under
-/// [`GREY_CHROMA`].
+/// The OKLCH hue of the `[glass]` colour `rgb` (0xRRGGBB), or `None` under [`GREY_CHROMA`].
 pub fn glass_hue(rgb: u32) -> Option<u16> {
     let c = tone::hex(rgb);
     let [_, a, b] = tone::oklab(c);
@@ -298,11 +296,9 @@ pub fn with_threads<T>(n: usize, f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// Fills `out`, rows of `row_len`, by calling `f(row, row_slice)` for each
-/// row, bands of rows spread over the cores. `f` must depend only on the
-/// row it is given for the result to be the same at any thread count.
-/// Every pixel must depend only on its position (or an earlier pass's
-/// finished picture), so the result is the same at any thread count.
+/// Calls `f(row, row_slice)` for each row of `out`, bands of rows spread over the cores. What `f`
+/// writes must depend only on the row and an earlier pass's finished picture, so the result is the
+/// same at any thread count.
 pub fn par_rows<T: Send>(out: &mut [T], row_len: usize, f: impl Fn(usize, &mut [T]) + Sync) {
     par_bands(out, row_len, |first, band| {
         for (k, row) in band.chunks_mut(row_len).enumerate() {
@@ -311,9 +307,8 @@ pub fn par_rows<T: Send>(out: &mut [T], row_len: usize, f: impl Fn(usize, &mut [
     });
 }
 
-/// Like [`par_rows`], a band of whole rows at a time: `f(first_row,
-/// band)`. What `f` writes to a row must not depend on how the rows were
-/// banded.
+/// [`par_rows`] a band of whole rows at a time: `f(first_row, band)`. What `f` writes to a row must
+/// not depend on the banding.
 pub fn par_bands<T: Send>(out: &mut [T], row_len: usize, f: impl Fn(usize, &mut [T]) + Sync) {
     if row_len == 0 || out.is_empty() {
         return;
@@ -329,8 +324,7 @@ pub fn par_bands<T: Send>(out: &mut [T], row_len: usize, f: impl Fn(usize, &mut 
         f(0, out);
         return;
     }
-    // Small bands handed out on demand: a landscape's sky rows cost far less
-    // than its land.
+    // Small bands handed out on demand: a landscape's sky rows cost far less than its land.
     let band = rows.div_ceil(threads * 8).max(1);
     let queue = Mutex::new(out.chunks_mut(band * row_len).enumerate());
     std::thread::scope(|s| {

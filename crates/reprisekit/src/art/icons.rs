@@ -38,15 +38,13 @@ impl Icon {
         (d.w, d.h)
     }
 
-    /// Paint the icon with its top-left at (`x`, `y`) of `c`, each pixel a
-    /// `s` x `s` cell (nearest neighbour), clear pixels leaving `c` alone.
+    /// Each pixel an `s` x `s` cell (nearest neighbour); clear pixels leave `c` alone.
     pub fn paint(&'static self, c: &mut Canvas, x: i32, y: i32, s: i32) {
         self.paint_inked(c, x, y, s, Some);
     }
 
-    /// [`Icon::paint`] with each pixel's colour passed through `ink`
-    /// first; `None` leaves that cell alone. Mask icons hold one ink per
-    /// region, which `ink` turns into the state's colour.
+    /// [`Icon::paint`] with each pixel's colour passed through `ink`; `None` leaves that cell
+    /// alone.
     pub fn paint_inked(
         &'static self,
         c: &mut Canvas,
@@ -69,7 +67,7 @@ impl Icon {
         self.canvas_at(1)
     }
 
-    /// The icon on a canvas at `scale`, each pixel a `scale` x `scale` cell.
+    /// Each pixel a `scale` x `scale` cell.
     pub fn canvas_at(&'static self, scale: i32) -> Canvas {
         let (w, h) = self.size();
         let mut c = Canvas::with_scale(w, h, scale);
@@ -82,9 +80,8 @@ impl Icon {
         self.decoded.get_or_init(|| self.decode())
     }
 
-    /// The bytes are compiled in, so a file that does not decode or has a
-    /// half-clear pixel is a build mistake and panics with the file's name.
-    /// Any PNG colour type and bit depth reads.
+    /// The bytes are compiled in, so a file that does not decode or has a half-clear pixel is a
+    /// build mistake and panics with the file's name.
     fn decode(&self) -> Decoded {
         let (w, h, rgba) = read_png("icon", self.name, self.png);
         let px = rgba
@@ -101,7 +98,7 @@ impl Icon {
     }
 }
 
-/// A compiled-in PNG's width, height and straight RGBA bytes; panics naming `kind` and `name`.
+/// Width, height and straight RGBA bytes; panics naming `kind` and `name`.
 fn read_png(kind: &str, name: &str, png: &[u8]) -> (u32, u32, Vec<u8>) {
     let fail = |why: String| -> ! { panic!("{kind} {name}: {why}") };
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
@@ -154,7 +151,6 @@ impl Strip {
             .resample_box(px, px)
     }
 
-    /// Drops the decoded pictures; the next [`Strip::at`] decodes them again.
     pub fn forget(&self) {
         *lock(&self.decoded) = [const { None }; STRIP_PX.len()];
     }
@@ -222,126 +218,69 @@ macro_rules! icons {
 }
 
 icons! {
-    /// Headphones: a headband over two ear cups, cushions toward the head.
     HEADPHONES = "device-headphones.png";
-    /// A headset: one cup, a slim pad and a boom to a microphone capsule.
     HEADSET = "device-headset.png";
-    /// A speaker cabinet with a tweeter over a woofer.
     SPEAKER = "device-speaker.png";
-    /// A game controller: d-pad left, four buttons right, grips below.
     GAMEPAD = "device-gamepad.png";
-    /// A keyboard slab with three rows of keys and a space bar.
     KEYBOARD = "device-keyboard.png";
-    /// A mouse with split buttons and a cord.
     MOUSE = "device-mouse.png";
-    /// A mobile phone: a dark handset, blue screen, 3x4 keypad.
     PHONE = "device-phone.png";
-    /// A monitor with blue glass on a neck and base.
     COMPUTER = "device-computer.png";
-    /// The mains plug, 32x32.
     AC_32 = "power-ac-32.png";
-    /// The mains plug, 64x64.
     AC_64 = "power-ac-64.png";
-    /// The Views window with four tiles, 24x24.
     VIEWS_24 = "views-24.png";
-    /// The Views window with four tiles, 16x16.
     VIEWS_16 = "views-16.png";
-    /// The Bluetooth badge, 16x16.
     BLUETOOTH = "bluetooth.png";
-    /// The default printer's check disc, 8x8.
     PRINT_DEFAULT = "printbadge-default.png";
-    /// The paused printer's bars disc, 8x8.
     PRINT_PAUSED = "printbadge-paused.png";
-    /// The stopped printer's cross disc, 8x8.
     PRINT_ERROR = "printbadge-error.png";
-    /// A laptop: an open lid with blue glass over a flat base, 16x16.
     LAPTOP = "display-laptop.png";
-    /// A monitor with blue glass on a neck and foot, 16x16.
     MONITOR = "display-monitor.png";
-    /// The shortcut arrow box, 11x11.
     SHORTCUT = "shortcut.png";
-    /// The red exclamation disc for Confirm Delete, 12x12.
     DELETE_BADGE = "delete-badge.png";
-    /// A set of files: two pages, the front one dog-eared, 32x32.
+    /// A set of files.
     SET = "set.png";
-    /// An open folder holding a dog-eared page, 32x32.
     FOLDER_PAGE = "folder-page.png";
-    /// A text document: a dog-eared page of ragged lines, 16x16.
     TEXT_16 = "text-plain-16.png";
-    /// The text document at 32x32.
     TEXT_32 = "text-plain-32.png";
-    /// The text document at 48x48.
     TEXT_48 = "text-plain-48.png";
-    /// The text document at 256x256, for slots past the 48's whole pixels ([`page`]).
     TEXT_256 = "text-plain-256.png";
-    /// A PDF document: the dog-eared page with a red label under its lines, 16x16.
     PDF_16 = "application-pdf-16.png";
-    /// The PDF document at 32x32, its label lettered PDF.
     PDF_32 = "application-pdf-32.png";
-    /// The PDF document at 48x48.
     PDF_48 = "application-pdf-48.png";
-    /// The PDF document at 256x256, for slots past the 48's whole pixels ([`pdf_page`]).
     PDF_256 = "application-pdf-256.png";
-    /// A desk microphone: a grilled capsule in a yoke on a stem and a round foot, 32x32.
     MICROPHONE = "microphone.png";
-    /// A closed folder: the olive back with its tab behind the yellow front, 16x16.
     FOLDER_16 = "folder-16.png";
-    /// The closed folder at 24x24.
     FOLDER_24 = "folder-24.png";
-    /// The closed folder at 32x32.
     FOLDER_32 = "folder-32.png";
-    /// A waste bin: a lid with a handle over a tapered, ribbed body, 16x16.
     TRASH_16 = "trash-16.png";
-    /// The waste bin at 32x32.
     TRASH_32 = "trash-32.png";
-    /// A red disc with a white cross, 32x32.
     ERROR = "error.png";
-    /// An amber triangle with a black exclamation mark, 32x32.
     WARNING = "warning.png";
-    /// A desk printer: a page in the feed on top, a printed page out of the front slot and a
-    /// green light, 16x16.
     PRINTER_16 = "printer-16.png";
-    /// The printer at 32x32.
     PRINTER_32 = "printer-32.png";
-    /// A program window with a command prompt over a green go disc, 32x32.
     RUN_32 = "run-32.png";
-    /// The Run picture at 64x64.
     RUN_64 = "run-64.png";
-    /// Show Desktop: a monitor showing an empty desktop, two icons and a taskbar, 16x16.
     SHOW_DESKTOP_16 = "show-desktop-16.png";
-    /// The Show Desktop picture at 24x24.
     SHOW_DESKTOP_24 = "show-desktop-24.png";
-    /// The Show Desktop picture at 32x32.
     SHOW_DESKTOP_32 = "show-desktop-32.png";
-    /// The Show Desktop picture at 48x48.
     SHOW_DESKTOP_48 = "show-desktop-48.png";
-    /// Magnifier: a magnifying glass, its glint at the upper left and its dark handle at the lower
-    /// right, over the corner of a lined page, 16x16.
     MAGNIFIER_16 = "magnifier-16.png";
-    /// The Magnifier picture at 24x24.
     MAGNIFIER_24 = "magnifier-24.png";
-    /// The Magnifier picture at 32x32.
     MAGNIFIER_32 = "magnifier-32.png";
-    /// The Magnifier picture at 48x48.
     MAGNIFIER_48 = "magnifier-48.png";
 }
 
-/// The text document's drawings, smallest first, for [`sized`].
 pub static TEXT: &[&Icon] = &[&TEXT_16, &TEXT_32, &TEXT_48];
-/// The PDF document's drawings, smallest first, for [`sized`].
 pub static PDF: &[&Icon] = &[&PDF_16, &PDF_32, &PDF_48];
-/// The Run picture's drawings, smallest first, for [`sized`].
 pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
-/// The Show Desktop picture's drawings, smallest first, for [`sized`].
 pub static SHOW_DESKTOP: &[&Icon] = &[
     &SHOW_DESKTOP_16,
     &SHOW_DESKTOP_24,
     &SHOW_DESKTOP_32,
     &SHOW_DESKTOP_48,
 ];
-/// The Magnifier picture's drawings, smallest first, for [`sized`].
 pub static MAGNIFIER: &[&Icon] = &[&MAGNIFIER_16, &MAGNIFIER_24, &MAGNIFIER_32, &MAGNIFIER_48];
-/// The mains plug's drawings, smallest first, for [`sized`].
 pub static PLUG: &[&Icon] = &[&AC_32, &AC_64];
 /// Glass's printer, the strip its notification area draws.
 pub static GLASS_PRINTER: Strip = Strip::new(
@@ -349,10 +288,9 @@ pub static GLASS_PRINTER: Strip = Strip::new(
     include_bytes!("icons/glass/printer.png"),
 );
 
-/// The drawing of `set` (one picture at several sizes, smallest first) for a slot `dpx` device px
-/// square, kept sharp: the drawing and whole multiple (up to [`MAX_CELLS`]) that fill the most of
-/// the slot, centred. A slot larger than every drawing and more than 5/4 of that fill takes a
-/// resample of the largest drawing instead.
+/// The drawing of `set` (one picture, smallest first) and the whole multiple of it, up to
+/// [`MAX_CELLS`], that fill the most of a slot `dpx` device px square, centred. A slot past every
+/// drawing and more than 5/4 of that fill takes a resample of the largest.
 pub fn sized(set: &[&'static Icon], dpx: i32) -> Canvas {
     drawn(set, dpx, false, None)
 }
@@ -363,7 +301,7 @@ pub fn page(dpx: i32) -> Canvas {
     drawn(TEXT, dpx, false, Some(&TEXT_256))
 }
 
-/// The PDF document for a slot `dpx` device px square, as [`page`] draws the text document.
+/// [`page`] for the PDF document.
 pub fn pdf_page(dpx: i32) -> Canvas {
     drawn(PDF, dpx, false, Some(&PDF_256))
 }

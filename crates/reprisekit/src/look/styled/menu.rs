@@ -1,11 +1,11 @@
-//! Popup menus and menu bars through the style's menu parts. Each drawer returns `false` when the style lacks its part, so the caller keeps Classic's (or the flat) look. Rects are device px, already scaled by `s`.
+//! Popup menus and menu bars through the style's menu parts. Rects are device px, already scaled by
+//! `s`.
 
 use crate::raster::{Canvas, Rect};
 use crate::style::{MenuLook, Part, State, Style};
 use crate::theme::Color;
 
-/// The menu's face, frame and ring over `r`: the style's [`Part::MenuFrame`] when it has one,
-/// else `m`'s colours, `face` standing in for a look without its own.
+/// `face` stands in for a look without a [`Part::MenuFrame`] or a face of its own.
 pub fn draw_frame(st: &Style, m: &MenuLook, c: &mut Canvas, r: Rect, face: Color, s: i32) {
     if st.part(Part::MenuFrame).is_some() {
         st.draw(c, r, Part::MenuFrame, State::Normal, s);
@@ -29,7 +29,6 @@ pub fn draw_lit_row(st: &Style, c: &mut Canvas, r: Rect, greyed: bool, s: i32) -
     true
 }
 
-/// A checked row's box and mark over `r`; a `greyed` row draws both in their Disabled frames.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_check(
     st: &Style,
@@ -52,7 +51,7 @@ pub fn draw_check(
     if !draw_check_box(st, c, r, lit, greyed, s) {
         return false;
     }
-    // The mark's size in design px: its atlas holds it at its own scale.
+    // An atlas holds `scale` px per design px.
     let f = img.frame(State::Normal);
     let (w, h) = (f.width / img.scale, f.height / img.scale);
     let to = Rect::new(r.x + at.0 * s, r.y + at.1 * s, w * s, h * s);
@@ -65,8 +64,7 @@ pub fn draw_check(
     true
 }
 
-/// The style's [`Part::MenuCheck`] box over `r` without its mark, under a checked row's icon;
-/// `false` when the style has none.
+/// The box alone, under a checked row's icon; `false` when the style has none.
 pub fn draw_check_box(
     st: &Style,
     c: &mut Canvas,
@@ -82,7 +80,6 @@ pub fn draw_check_box(
     true
 }
 
-/// A greyed row's check stays greyed while lit.
 fn row_state(lit: bool, greyed: bool) -> State {
     match (greyed, lit) {
         (true, _) => State::Disabled,
@@ -107,7 +104,7 @@ pub fn draw_title(st: &Style, c: &mut Canvas, r: Rect, state: State, s: i32) -> 
     true
 }
 
-/// Shadow cast by a menu filling `r`, past its right and bottom edges; nothing for a look without one.
+/// `r` is the menu; the shadow falls past its right and bottom edges.
 pub fn draw_shadow(m: &MenuLook, c: &mut Canvas, r: Rect, s: i32) {
     if let Some(sh) = m.shadow {
         super::combodrop::draw_drop_shadow(c, sh, r, s);

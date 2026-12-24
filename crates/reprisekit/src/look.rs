@@ -1,5 +1,3 @@
-//! Which look paints a surface: Classic's own draw code, or a [`Style`] for a skinned look.
-
 use crate::art::glyph::Glyph;
 use crate::classic;
 use crate::frame::{ButtonSet, CaptionButton, Chrome, FrameGeometry, FrameState, Glow, Veil};
@@ -17,14 +15,13 @@ use std::rc::Rc;
 pub(crate) use crate::paint::classic_paint;
 pub use crate::paint::{Backdrop, Look, Paint};
 
-/// A floating panel drawn as glass under a look with glass.
 pub mod panel;
 pub mod sample;
-/// Each common widget painted through a style's parts; `widgets` falls back to Classic when a style lacks the part.
 pub(crate) mod styled;
 pub mod widgets;
 
-/// Dispatch a window frame to Classic or a skinned [`Style`]. `text` is Classic's renderer, unused by a styled look, which draws through `caption_text`. A `chrome.help` frame gets the ? box as [`draw_dialog_frame`] draws it, never lit.
+/// `text` is Classic's renderer, `caption_text` a styled look's. The ? box of a `chrome.help` frame
+/// is never lit.
 pub fn draw_frame(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -44,7 +41,6 @@ pub fn draw_frame(
     }
 }
 
-/// The wash over a hung window's client area in `theme`'s look.
 pub fn hung_veil(theme: &Theme) -> Veil {
     theme
         .look
@@ -52,12 +48,11 @@ pub fn hung_veil(theme: &Theme) -> Veil {
         .map_or(classic::frame::HUNG_VEIL, |s| s.hung_veil)
 }
 
-/// How a window a peek hides is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sheet {
     /// The frame's glass over the whole window, blurring what lies behind: a peek at another window.
     Glass,
-    /// The window's outline round a faint wash, leaving what lies behind readable: a desktop peek.
+    /// An outline round a faint wash, what lies behind readable: a desktop peek.
     Outline,
 }
 
@@ -70,13 +65,15 @@ impl Sheet {
     }
 }
 
-/// Width of `sheet`'s fixed edges in `theme`'s look, logical (the plain middle may stretch from one pixel); None in a look that draws no sheet ([`draw_sheet`]).
+/// Logical width of `sheet`'s fixed edges; the plain middle may stretch from one pixel. None in a
+/// look without sheets.
 pub fn sheet_edge(theme: &Theme, sheet: Sheet) -> Option<i32> {
     let p = theme.look.style()?.part(sheet.part())?;
     Some(p.sizing.left)
 }
 
-/// Draw a window a peek hides as `sheet` over `r` (canvas pixels at the theme's scale), unfocused. Nothing in a look without one.
+/// Draws a window a peek hides; `r` is in canvas px at the theme's scale. Nothing in a look without
+/// sheets.
 pub fn draw_sheet(canvas: &mut Canvas, theme: &Theme, r: Rect, sheet: Sheet) {
     use crate::style::State;
     if let Some(s) = theme.look.style() {
@@ -84,8 +81,8 @@ pub fn draw_sheet(canvas: &mut Canvas, theme: &Theme, r: Rect, sheet: Sheet) {
     }
 }
 
-/// Whether point (`x`, `y`) of a `size` sheet (logical, from its top left) takes the pointer:
-/// the clear pixels of its rounded corners pass through. False in a look without a sheet.
+/// Whether the sheet takes the pointer at (`x`, `y`), logical from its top left; the clear pixels
+/// of its rounded corners let it through.
 pub fn sheet_takes(look: &Look, sheet: Sheet, size: (i32, i32), x: i32, y: i32) -> bool {
     use crate::style::State;
     let r = Rect::new(0, 0, size.0, size.1);
@@ -93,9 +90,8 @@ pub fn sheet_takes(look: &Look, sheet: Sheet, size: (i32, i32), x: i32, y: i32) 
         .is_some_and(|s| s.opaque_at(sheet.part(), State::Inactive, r, 1, x, y))
 }
 
-/// The frame's plain glass where it runs down under a client's top
-/// ([`FrameGeometry::glass_top`]), focused or not, as one premultiplied pixel; None in a look
-/// whose frame never does.
+/// The glass a frame runs down under a client's top ([`FrameGeometry::glass_top`]), as one
+/// premultiplied pixel; None in a look whose frame never does.
 pub fn client_glass(theme: &Theme, active: bool) -> Option<u32> {
     use crate::style::{Part, State};
     let p = theme.look.style()?.part(Part::MaxClientGlass)?;
@@ -107,10 +103,9 @@ pub fn client_glass(theme: &Theme, active: bool) -> Option<u32> {
     Some(p.atlas.get(f.x, f.y))
 }
 
-/// Draw the frame's glass under a client's top into `band` (canvas pixels at the theme's
-/// scale): the client's rect from its top, as deep as the glass runs, a restored frame's sheen
-/// carried down it from the caption's ends and in from its side borders down a client
-/// `client_h` tall. Nothing in a look without [`client_glass`].
+/// `band` is the client's rect from its top, as deep as the glass runs, in canvas px at the theme's
+/// scale. A restored frame's sheen depends on the whole client's height, `client_h`. Nothing in a
+/// look without [`client_glass`].
 pub fn draw_client_glass(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -129,9 +124,7 @@ pub fn draw_client_glass(
     style_frame::draw_client_glass(canvas, s, band, client_h, maximized, state, scale);
 }
 
-/// The caption title's ink, by whether the window is active, for labels drawn over clear
-/// [`client_glass`]; a maximized window's title ink while [`Theme::maximized`] in a look whose
-/// maximized frame has its own. None in a look without client glass.
+/// The caption title's ink, for labels over clear [`client_glass`]; None in a look without it.
 pub fn ink_on_glass(theme: &Theme) -> Option<Color> {
     client_glass(theme, true)?;
     let st = theme.look.style()?;
@@ -142,8 +135,7 @@ pub fn ink_on_glass(theme: &Theme) -> Option<Color> {
     Some(if theme.active { t.color } else { t.inactive })
 }
 
-/// The glow laid under labels over clear [`client_glass`]: the look's label glow, or a maximized
-/// window's title glow while `p` is maximized in a look whose maximized frame has its own.
+/// The glow under labels over clear [`client_glass`]; a maximized frame may have its own.
 fn label_glow(p: &Paint) -> Option<crate::style::TitleGlow> {
     let st = p.look.style()?;
     match st.max_title.filter(|_| p.maximized) {
@@ -152,9 +144,8 @@ fn label_glow(p: &Paint) -> Option<crate::style::TitleGlow> {
     }
 }
 
-/// `ink` greyed for a disabled label or arrow over clear [`client_glass`]: 3/5 of the way from
-/// the look's label glow, which reads over a bright backdrop where the dialog grey and its etch
-/// fade into the glow; `ink` itself in a look without a glow.
+/// `ink` greyed over clear [`client_glass`]: mixed 3 to 2 with the look's label glow, since the
+/// dialog grey and its etch would fade into that glow.
 pub fn greyed_on_glass(p: &Paint, ink: Color) -> Color {
     let Some(glow) = label_glow(p) else {
         return ink;
@@ -164,12 +155,12 @@ pub fn greyed_on_glass(p: &Paint, ink: Color) -> Color {
     Color::rgb(mix(ink.r, g.r), mix(ink.g, g.g), mix(ink.b, g.b))
 }
 
-/// How much of a disabled icon shows over clear [`client_glass`] (num, den): more than a
-/// dialog's half, as the glow under it follows its coverage.
+/// (num, den) of a disabled icon's opacity over clear [`client_glass`]: more than a dialog's half,
+/// as the glow under it follows its coverage.
 pub const GREYED_ICON_ON_GLASS: (u32, u32) = (2, 3);
 
-/// Lay the look's label glow (or halo) under whatever is drawn in `r` over clear
-/// [`client_glass`], so labels and icons there read on any tint; nothing in a look without one.
+/// Lays the look's label glow under whatever is drawn in `r`, so it reads on any tint of clear
+/// [`client_glass`].
 pub fn glow_on_glass(canvas: &mut Canvas, theme: &Theme, r: Rect) {
     glow_under(canvas, &theme.paint(), r)
 }
@@ -197,7 +188,8 @@ pub fn glow_under(canvas: &mut Canvas, p: &Paint, r: Rect) {
     canvas.blit_over(r.x, r.y, &ink);
 }
 
-/// Dispatch the taskbar to Classic or a skinned [`Style`]. `text` renders every run; `start_text` the Start label. The keyboard's item (`state.focus`) gets a dotted ring; the tray arrow lights instead.
+/// `start_text` draws the Start label, `text` the rest. `state.focus`, the keyboard's item, wears a
+/// dotted ring.
 pub fn draw_taskbar(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -209,8 +201,7 @@ pub fn draw_taskbar(
     draw_taskbar_on(canvas, theme, text, start_text, layout, state, false);
 }
 
-/// [`draw_taskbar`]; with `replace` a styled bar replaces what the canvas holds inside its clip,
-/// its background copied from the one kept for its size.
+/// `replace`: a styled bar overwrites what the canvas holds inside its clip.
 #[allow(clippy::too_many_arguments)]
 fn draw_taskbar_on(
     canvas: &mut Canvas,
@@ -244,8 +235,7 @@ fn draw_taskbar_on(
     }
 }
 
-/// Redraw `r` of `canvas`, a bar [`draw_taskbar`] drew on `layout`, for `state`: the whole bar,
-/// or the [`taskbar_damage`] between the state it was drawn for and `state`.
+/// `r` is the whole bar, or the [`taskbar_damage`] between the state drawn on `canvas` and `state`.
 pub fn redraw_taskbar_within(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -264,12 +254,12 @@ pub fn redraw_taskbar_within(
     });
 }
 
-/// Px along the bar, times the scale, that damage reaches past a changed cell: a part's outset
-/// lays art past its cell.
+/// Logical px damage reaches past a changed cell along the bar, for a part whose outset draws past
+/// its cell.
 const DAMAGE_PAD: i32 = 4;
 
-/// The rect of a bar redrawn on `layout` that [`TaskbarState::damage`]'s `d` reaches, across the
-/// bar's whole thickness; None when nothing changed.
+/// What [`TaskbarState::damage`]'s `d` reaches, across the bar's whole thickness; None when nothing
+/// changed.
 pub fn taskbar_damage(
     theme: &Theme,
     text: &TextRenderer,
@@ -290,8 +280,7 @@ pub fn taskbar_damage(
     Some(across.intersect(&Rect::new(0, 0, layout.width, layout.height)))
 }
 
-/// The bar's rect that [`TaskbarState`]'s Start fields reach: Start's cell, the orb's rows and
-/// Classic's focus ring.
+/// Start's cell, the orb's rows and Classic's focus ring.
 fn start_damage(theme: &Theme, text: &TextRenderer, layout: &TaskbarLayout) -> Rect {
     let cell = layout.start_orb(true).unwrap_or(layout.start);
     match theme.look {
@@ -302,7 +291,8 @@ fn start_damage(theme: &Theme, text: &TextRenderer, layout: &TaskbarLayout) -> R
     }
 }
 
-/// Dispatch the orb's own buffer (`layout.start_orb`) to a skinned [`Style`]; `canvas` is sized to it. Classic's Start stays inside its bar.
+/// `canvas` is the orb's own buffer, sized to `layout.start_orb`. Classic's Start stays inside its
+/// bar.
 pub fn draw_start_above(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -314,7 +304,8 @@ pub fn draw_start_above(
     }
 }
 
-/// The renderer for `style`'s caption font, loaded once per thread. A dialog and the Appearance sample get only the body renderer from their host, so they take this one.
+/// For a dialog and the Appearance sample, whose hosts pass only the body renderer; loaded once per
+/// thread.
 pub fn caption_text(style: &Style) -> Rc<TextRenderer> {
     loaded(style.caption_text.font())
 }
@@ -329,8 +320,7 @@ pub(crate) fn forget_text() {
     LOADED.with_borrow_mut(|slot| slot.take_if(|(_, _, t)| Rc::strong_count(t) == 1));
 }
 
-/// A renderer for `font`, loaded once per thread while the font stays the same and no font read
-/// under home lands ([`crate::text::fonts_landed`]).
+/// Kept per thread until the font changes or one lands under home ([`crate::text::fonts_landed`]).
 fn loaded(font: FontConfig) -> Rc<TextRenderer> {
     let landed = crate::text::fonts_landed();
     LOADED.with_borrow_mut(|slot| match slot {
@@ -343,8 +333,8 @@ fn loaded(font: FontConfig) -> Rc<TextRenderer> {
     })
 }
 
-/// The narrowest client width at which `theme`'s caption shows `title` whole beside `chrome`'s
-/// caption buttons, at scale 1.
+/// The narrowest client width, at scale 1, whose caption shows `title` whole beside `chrome`'s
+/// buttons.
 pub fn caption_fit(theme: &Theme, title: &str, chrome: Chrome) -> i32 {
     if !chrome.decorated {
         return 0;
@@ -377,7 +367,8 @@ pub fn caption_fit(theme: &Theme, title: &str, chrome: Chrome) -> i32 {
     PROBE - room + need
 }
 
-/// A dialog's frame over a client of button face: border, caption, the minimize and close boxes `geom.chrome` has, and the ? box left of close when `geom.chrome.help`, lit for `help`. Classic's dialog caption has no icon and its ? box ignores the pointer; a styled look draws its usual frame and help button part, else Classic's ? box.
+/// A frame over a client of button face, its ? box lit for `help`. Classic's caption has no icon
+/// and its ? box ignores the pointer.
 pub fn draw_dialog_frame(
     c: &mut Canvas,
     theme: &Theme,
@@ -430,7 +421,7 @@ pub fn draw_dialog_frame(
     }
 }
 
-/// A styled caption's ? box, lit for `ptr`: the style's help part (across the close box when the style joins them), or Classic's ? box when it has none.
+/// The style's help part, or Classic's ? box when it has none.
 fn draw_styled_help(
     c: &mut Canvas,
     style: &Style,
@@ -456,7 +447,7 @@ fn draw_styled_help(
     }
 }
 
-/// The Themes or Appearance sample in `theme`'s look at scale `s`. Classic draws it whole; a styled look draws each window's frame, scrollbar and message box button through its style, and the menu bar and text stay Classic's.
+/// At scale `s`. A styled look draws the frames, scrollbar and button; the text stays Classic's.
 pub fn draw_sample(
     themes: bool,
     theme: &Theme,
@@ -467,7 +458,8 @@ pub fn draw_sample(
     draw_sample_at(themes, theme, s, text, icon, sample::APPEARANCE_SIZE, None)
 }
 
-/// [`draw_sample`] with the Appearance sample at `size` (logical px) on `desktop`; the Themes sample keeps its own size and the desktop colour.
+/// `size` (logical px) and `desktop` are the Appearance sample's; the Themes sample keeps its own
+/// size and the desktop colour.
 pub fn draw_sample_at(
     themes: bool,
     theme: &Theme,
@@ -564,8 +556,6 @@ mod tests {
         );
     }
 
-    /// `title`'s caption fit in `i` leaves it exactly its room, `dialog` and `prompt` px wide in
-    /// the caption's own face.
     fn fits_its_room(i: Interface, dialog: i32, prompt: i32) {
         let title = "User Accounts";
         let theme = theme_for(i);
@@ -616,16 +606,13 @@ mod tests {
         );
     }
 
-    /// Their caption faces are system fonts; the widths are checked where those are installed.
+    /// Their caption faces are system fonts: checked where those are installed.
     #[test]
     fn caption_fit_leaves_a_blue_or_glass_title_exactly_its_room() {
         fits_its_room(Interface::Blue, 133, 133);
         fits_its_room(Interface::Glass, 145, 145);
     }
 
-    /// The Appearance sample's message box leaves the Active Window's "Window Text" whole in
-    /// every look, at 100% and 200% text and scale 1 and 2: every fully inked pixel of the label
-    /// drawn alone is in the sample.
     #[test]
     fn the_samples_message_box_leaves_the_window_text_whole() {
         let mark = crate::theme::Color::rgb(255, 0, 255);
@@ -656,8 +643,6 @@ mod tests {
         }
     }
 
-    /// At 100% text the Appearance sample's message box under Blue and Glass is wide enough for
-    /// its title and keeps its text inside the frame, at scale 1 and 2.
     #[test]
     fn the_appearance_samples_message_box_fits_its_title_in_blue_and_glass() {
         let mut got = Vec::new();
@@ -678,7 +663,6 @@ mod tests {
         crate::pins::check("look/appearance_sample_100", &got);
     }
 
-    /// Blue draws its controls hot and held; Classic and Glass draw them the same whatever the pointer does, so hover asks them for no redraw.
     #[test]
     fn only_a_look_with_lit_control_art_lights_the_pointer() {
         assert!(theme_for(Interface::Blue).look.lights_pointer());
@@ -893,7 +877,7 @@ mod tests {
         use crate::interfaces::sample_theme;
         let text = TextRenderer::load(&FontConfig::default());
         let g = crate::glass::Settings::default();
-        // The inactive window's left border and the focused one's right border, both over the desktop.
+        // The inactive window's left border and the focused one's right border.
         let (inactive, active) = ((18, 60), (339, 60));
         for (desk, want) in [
             (Color::rgb(232, 232, 236), [0xFFDF_F2FB_u32, 0xFFBC_D3ED]),
@@ -958,7 +942,7 @@ mod tests {
             let ch = |k: u32| f64::from((px >> k) & 0xFF);
             0.299 * ch(16) + 0.587 * ch(8) + 0.114 * ch(0)
         };
-        // The focused window's right border, over the desktop.
+        // The focused window's right border.
         let border = (339, 60);
         let mut got = Vec::new();
         for (mode, m) in [(Mode::Dark, "dark"), (Mode::Light, "light")] {
@@ -990,8 +974,7 @@ mod tests {
         crate::pins::check("look/glass_sample_dim", &got);
     }
 
-    /// A pager number's underline is wider than tall and sits clear of the number's ink in every
-    /// interface, at both scales and at every text size, so a 1 over it does not read as "!".
+    /// So a 1 over it does not read as "!".
     #[test]
     fn a_pager_underline_is_a_line_clear_of_its_number() {
         use crate::taskbar::{PAGER_BOLD, TaskbarCounts, pager_underline};
@@ -1114,8 +1097,6 @@ mod tests {
         }
     }
 
-    /// A desktop holding a window shows a line under its number, current or not, and nothing else
-    /// of its cell changes.
     #[test]
     fn a_pager_cell_underlines_the_desktop_that_holds_a_window() {
         use crate::taskbar::{PagerButton, TaskbarCounts};
@@ -1761,7 +1742,6 @@ mod tests {
         );
     }
 
-    /// Classic, every Blue scheme, Glass light and dark and the Square frame, by name.
     fn windowed_themes() -> Vec<(String, Theme)> {
         use crate::glass::{Frame, Mode, Settings};
         use crate::interfaces::{blue_theme, theme_with};
@@ -1785,7 +1765,7 @@ mod tests {
         all
     }
 
-    /// A windowed dialog's frame round a 240x60 client at scale `s`, untitled so no font shows.
+    /// Untitled, so no font shows.
     fn windowed_frame(
         theme: &Theme,
         s: i32,
@@ -1816,8 +1796,8 @@ mod tests {
     const MIN: Option<CaptionButton> = Some(CaptionButton::Minimize);
     const CLOSE: Option<CaptionButton> = Some(CaptionButton::Close);
 
-    /// A 600 px bar on `edge` whose Quick Launch band, dragged to 60 px (a row of cells down a
-    /// side bar), hides some of its five buttons behind the »: the bar with the » in `cell` and without it, at scale `s`.
+    /// A 600 px bar whose 60 px Quick Launch band hides some of its five buttons behind the »: with
+    /// the » in `cell`, and without it.
     fn quick_more_bar(
         interface: Interface,
         edge: crate::taskbar::Edge,
@@ -2459,8 +2439,6 @@ mod tests {
         crate::pins::check("look/windowed_dialog_frame", &got);
     }
 
-    /// A window rolled up to its caption: the frame round a 240 px wide client of no height, so
-    /// the bottom border closes right under the caption, untitled.
     #[test]
     fn rolled_up_window_frames_pin_in_every_look_at_scale_1_and_2() {
         let mut got = Vec::new();
@@ -2496,7 +2474,7 @@ mod tests {
         crate::pins::check("look/rolled_up_frame", &got);
     }
 
-    /// A dialog's frame with its ? box round a 240x60 client at scale `s`, untitled.
+    /// Untitled, so no font shows.
     fn help_dialog_frame(
         theme: &Theme,
         s: i32,

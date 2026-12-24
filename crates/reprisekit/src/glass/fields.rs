@@ -19,10 +19,8 @@ const DROP_LIST: DropList = DropList {
     shadow: Some(&DROP_SHADOW),
 };
 
-/// The list's shadow, shared by menus and balloons: half black, softened
-/// over 1.2 px, from a box 2 px past the list's right and bottom edges
-/// and 7 px in from its top and left, so each strip fades in a few px
-/// along and out to nothing 5 px past the list.
+/// The list's shadow, shared by menus, from a box offset right and down so each strip fades in a
+/// few px along and out to nothing past the list.
 const DROP_SHADOW: DropShadow = DropShadow {
     opacity: 0.5,
     blur: 1.2,
@@ -72,8 +70,8 @@ const FIELD_LINES: [Line; 4] = [
     [Color::rgb(0xAC, 0xAD, 0xAD); 4],
 ];
 
-/// Dark Glass's field lines at rest, hovered and focused, light enough to stand off the dark
-/// window around and inside the field; a greyed field's are the light one's remapped.
+/// At rest, hovered and focused, light enough to stand off the dark window; a greyed field's are
+/// the light one's remapped.
 const DARK_FIELD_LINES: [Line; 3] = [
     [
         Color::rgb(0x8A, 0x8B, 0x92),
@@ -273,10 +271,9 @@ const DROP_RADII: [f64; 4] = [0.0, FIELD_RADIUS, FIELD_RADIUS, 0.0];
 
 const SPIN_SIZE: (i32, i32) = (15, 9);
 
-/// A part's painter at a scale.
+/// Takes the scale.
 type Paint = fn(i32) -> PartImage;
 
-/// Each field part with its painter.
 pub fn painters() -> [(Part, Paint); 5] {
     [
         (Part::EditBorder, field_part),
@@ -296,7 +293,7 @@ fn field_part(d: i32) -> PartImage {
     field_in(&FIELD_LINES, d)
 }
 
-/// Dark Glass's field frame: [`DARK_FIELD_LINES`], drawn as they are.
+/// [`DARK_FIELD_LINES`], drawn as they are.
 pub(super) fn dark_field(d: i32) -> PartImage {
     let greyed = FIELD_LINES[3].map(remap_color);
     let [rest, hot, focused] = DARK_FIELD_LINES;
@@ -317,7 +314,7 @@ fn field_in(lines: &[Line; 4], d: i32) -> PartImage {
     }
 }
 
-/// The field's frame under a High Contrast scheme: [`super::navrow::flat_field`], clear inside.
+/// [`super::navrow::flat_field`], clear inside.
 pub(super) fn contrast_field(cs: &crate::theme::ColorScheme, d: i32) -> PartImage {
     let frames = super::navrow::flat_field(cs, &FIELD_STATES, (FIELD, FIELD), None, d);
     PartImage {
@@ -326,11 +323,9 @@ pub(super) fn contrast_field(cs: &crate::theme::ColorScheme, d: i32) -> PartImag
     }
 }
 
-/// The list's 4 left columns and its right 18 (the chevron's among
-/// them) stay put. A taller list repeats row 7, in the light half, and
-/// row 13, in the shaded half, one each for a 23 px list, so its face
-/// steps and its chevron sit a row lower, in the middle; the rows
-/// between them (the chevron's among them) keep their shape.
+/// The left columns and the right ones, the chevron's among them, stay put. A taller list repeats a
+/// row in the light half and one in the shaded half, so its face steps and its chevron sits in the
+/// middle.
 fn list_part(d: i32) -> PartImage {
     let d = d.max(1);
     PartImage::new(
@@ -349,11 +344,9 @@ fn list_part(d: i32) -> PartImage {
     .at_scale(d)
 }
 
-/// The button reaches from a column right of the drop rect's left edge
-/// to the field's own right edge, and over the field's top and bottom
-/// lines: a 16 px drop rect 2 px inside the field gives the 17 px
-/// button. Its top 14 rows hold the chevron; a button grown with the text repeats a row above
-/// and one below it, so it stays centred.
+/// From a column right of the drop rect's left edge to the field's own right edge, over the field's
+/// top and bottom lines. A button grown with the text repeats a row above the chevron and one
+/// below, so it stays centred.
 fn drop_part(d: i32) -> PartImage {
     let d = d.max(1);
     PartImage::new(
@@ -1188,9 +1181,7 @@ mod tests {
 
     #[test]
     fn a_lit_drop_button_reaches_the_field_s_edge_at_paint_scale_2() {
-        // A scale-1 canvas in device pixels, the paint at 2 per pixel of
-        // the design, as the compositor draws at scale 2: the button's
-        // reach over the field's line doubles too.
+        // As the compositor draws at scale 2: a scale-1 canvas in device px, the paint at 2.
         let mut theme = theme_for(Interface::Glass);
         theme.scale = 2;
         let p = theme.paint();

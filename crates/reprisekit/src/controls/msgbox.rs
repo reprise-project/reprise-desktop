@@ -1,9 +1,5 @@
-//! The message box, sized to its content, laid out in client
-//! coordinates for 100% text: text measured at a grown size is reserved at
-//! the 100% width that grows to fit it.
-//!
-//! One control serves both the one-button information box and the
-//! three-button "save the changes?" prompt: the button list is a `Vec`.
+//! The message box, sized to its content. Laid out for 100% text: text measured at a grown size is
+//! reserved at the 100% width that grows to fit it.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_PAD, BUTTON_W, LINE_H, SHIELD_LEAD};
 use crate::controls::form::{BAND_ABOVE, Form, Item};
@@ -17,75 +13,58 @@ pub use message::{List, Message, Reason, cut};
 /// The first button's id. A one-button box is an OK box.
 pub const OK: &str = "btn0";
 
-/// Ids are fixed strings, so they come from a fixed table.
 const BUTTON_IDS: [&str; 3] = ["btn0", "btn1", "btn2"];
 
-/// The id of button `i`. Panics past the third: a box has at most three
-/// (Yes / No / Cancel).
+/// Panics past the third: a box has at most three (Yes / No / Cancel).
 pub fn button_id(i: usize) -> &'static str {
     BUTTON_IDS
         .get(i)
         .unwrap_or_else(|| panic!("a box has at most three buttons, not {}", i + 1))
 }
 
-// Client coordinates.
-
 /// Right margin after the text, and the left one without an icon.
 const MARGIN_X: i32 = 8;
 const ICON: i32 = 32;
-/// The icon's 32x32 bounding box at 100%.
 const ICON_XY: (i32, i32) = (11, 15);
 /// From the icon's right edge to the text's ink.
 const ICON_GAP: i32 = 19;
-/// The text row's top: its ink centres on the icon's own centre (y 31),
-/// and a `px+4` row centred there starts at 24.
+/// Centres the text's ink on the icon.
 const TEXT_Y: i32 = 24;
-/// The OK button's top.
 const BUTTON_Y: i32 = 64;
-/// The client height of a one-line box.
+/// Of a one-line box.
 const CLIENT_H: i32 = 98;
 const MIN_W: i32 = 162;
-/// The widest client width a box's text runs to before it wraps, at 100% text size.
+/// The client width text wraps at, at 100% text.
 pub const WRAP_W: i32 = 360;
 
-/// What the box shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fields {
     /// May embed `\n`; each line is its own `LINE_H` row.
     pub text: String,
-    /// The lists in `text` ([`Message::lists`]).
+    /// See [`Message::lists`].
     pub lists: Vec<List>,
     /// 32x32, drawn at the left. `None` closes the column.
     pub icon: Option<Canvas>,
     /// Left to right.
     pub buttons: Vec<String>,
-    /// Index into `buttons` of the default button (the one Enter presses
-    /// and the ring marks): the first for most boxes, No for the file
-    /// dialog's "already exists" prompt. The host maps `Event::Default` to it.
+    /// The button Enter presses and the ring marks; the host maps `Event::Default` to it.
     pub default: usize,
-    /// A reserved text height, for a box that keeps more room for its text
-    /// than the text itself needs: Confirm Folder Delete holds a 51 px text
-    /// box however short the folder's name is (the compositor's
-    /// `src/dialog.rs::confirm_delete` passes the same 51). `None` sizes
-    /// the box to its own lines.
+    /// The least height kept for the text, as Confirm Folder Delete holds 51 px however short the
+    /// folder's name is.
     pub min_text_h: Option<i32>,
     /// The narrowest client width as drawn, for a caption title wider than the text
     /// and buttons ([`crate::look::caption_fit`]); 0 sizes the box to them.
     pub min_w: i32,
-    /// The widest client width as drawn that the screen leaves, 0 for no limit. The text wraps
-    /// at [`WRAP_W`] at the text size, or here where that is narrower.
+    /// The widest client width as drawn that the screen leaves, 0 for no limit.
     pub max_w: i32,
-    /// The tallest client height as drawn that the work area leaves, 0 for no limit. A box that
-    /// would be taller leaves out items of its `lists` and counts them; a text still too tall
-    /// after that loses rows before its last one.
+    /// The tallest client height as drawn that the work area leaves, 0 for no limit. A taller box
+    /// counts items of its `lists` instead of showing them, then loses rows before its last one.
     pub max_h: i32,
-    /// The buttons, by index, that wear the administrator shield before their label: those
-    /// whose action asks for an administrator.
+    /// The buttons that wear the administrator shield.
     pub shield: [bool; 3],
 }
 
-/// The client width as drawn that a box's text wraps within at text size `u`: [`WRAP_W`] at that
-/// size, or `max_w` where the screen leaves less.
+/// The client width the text wraps within, as drawn.
 fn wrap_w(max_w: i32, u: TextUnits) -> i32 {
     let cap = u.len(WRAP_W);
     match max_w {
@@ -94,8 +73,7 @@ fn wrap_w(max_w: i32, u: TextUnits) -> i32 {
     }
 }
 
-/// The rows the text takes: each `\n` line, wrapped at its spaces where [`wrap_w`] leaves its
-/// ink too little room, and no more of them than [`Fields::max_h`] leaves room for.
+/// The text's rows, wrapped at [`wrap_w`], no more than [`Fields::max_h`] leaves room for.
 fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> {
     let (tx, step) = text_x(f);
     let room = (wrap_w(f.max_w, u) - u.len(tx) - step - u.len(MARGIN_X)).max(1);
@@ -121,7 +99,7 @@ fn lines(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<String> 
     rows_within(wrapped(body), last, most, text, room, px)
 }
 
-/// The line that ends `body`, whose rows [`rows_within`] keeps.
+/// The line [`rows_within`] keeps.
 pub(super) fn last_line(body: &str) -> &str {
     body.rsplit('\n').next().unwrap_or_default()
 }
@@ -157,7 +135,6 @@ fn most_rows(f: &Fields, u: TextUnits) -> usize {
     }
 }
 
-/// The height `n` rows of text take: one row a line, never less than `min_text_h`.
 fn block_h(f: &Fields, n: usize) -> i32 {
     (n as i32 * LINE_H).max(f.min_text_h.unwrap_or(0))
 }
@@ -167,9 +144,8 @@ fn extra_h(f: &Fields, n: usize) -> i32 {
     (block_h(f, n) - LINE_H).max(0)
 }
 
-/// The text column's left edge as laid out at 100%, and how many px past it the text starts at
-/// any text size: beside an icon the column starts at the icon's left edge and steps past the
-/// icon and the gap, which keep their size.
+/// The text column's left edge at 100%, and how many px past it the text starts at any text size:
+/// the icon and its gap keep their size.
 fn text_x(f: &Fields) -> (i32, i32) {
     if f.icon.is_some() {
         (ICON_XY.0, ICON + ICON_GAP)
@@ -178,7 +154,7 @@ fn text_x(f: &Fields) -> (i32, i32) {
     }
 }
 
-/// The 100% rect the icon is laid out at: it moves down as far as the first line's centre does.
+/// At 100%, level with the first line's centre.
 fn icon_rect(u: TextUnits, px: u32) -> Rect {
     let row = u.base_px(px) as i32 + 4;
     let centre = |u: TextUnits| (u.len(TEXT_Y) + u.len(TEXT_Y + row)) / 2;
@@ -186,7 +162,7 @@ fn icon_rect(u: TextUnits, px: u32) -> Rect {
     Rect::new(ICON_XY.0, y, ICON, ICON)
 }
 
-/// Each button's width at 100%: `BUTTON_W`, or wider for a label, and its shield, that need it.
+/// At 100%: `BUTTON_W`, or wider for a label or a shield.
 fn button_ws(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Vec<i32> {
     (f.buttons.iter().enumerate())
         .map(|(i, l)| {
@@ -201,24 +177,20 @@ fn shielded(f: &Fields, i: usize) -> bool {
     f.shield.get(i).copied().unwrap_or(false)
 }
 
-/// The width of a row of buttons `ws` wide, `BUTTON_GAP` apart. `client` and
-/// `form` both need this to agree, or the box's computed size and its
-/// drawn layout drift apart.
 fn button_row_w(ws: &[i32]) -> i32 {
     ws.iter().sum::<i32>() + (ws.len() as i32 - 1).max(0) * BUTTON_GAP
 }
 
-/// Makes the window `tree` describes an alert dialog, as a message box's is.
+/// Makes `tree`'s window an alert dialog.
 pub fn alert(tree: &mut crate::access::Tree) {
     if let Some(root) = tree.get_mut(crate::access::ROOT) {
         root.set_role(crate::access::accesskit::Role::AlertDialog);
     }
 }
 
-/// The client size this box needs at 100%, for text set at `px` that grows by `u`: wide enough
-/// for its widest line's ink ([`TextRenderer::ink_reach`]), its button row and `min_w`, and tall enough for every line of text (one
-/// line keeps `CLIENT_H`; each embedded `\n` or wrap adds one `LINE_H`, and a `min_text_h` box
-/// keeps its reserved rows whatever the text is). The window is `u.size` of it.
+/// The client size at 100%, for text at `px` that grows by `u`: as wide as the widest line's ink
+/// ([`TextRenderer::ink_reach`]), the button row and `min_w` need, and as tall as the rows or
+/// `min_text_h` do.
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let lines = lines(f, text, px, u);
     let body = text.lang_of(&f.text);
@@ -236,8 +208,7 @@ pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i
     )
 }
 
-/// Build the box over the size `client` reports. Panics on a fourth
-/// button, through [`button_id`].
+/// Panics on a fourth button, through [`button_id`].
 pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let (w, _) = client(f, text, px, u);
     let (tx, step) = text_x(f);
@@ -247,9 +218,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     if let Some(icon) = &f.icon {
         items.push(Item::picture("icon", icon_rect(u, px), Some(icon.clone())));
     }
-    // A reserved-height box top-aligns its rows, so it draws
-    // through `Lines` like a multi-line message rather than through the
-    // vertically centred single `Label` row.
+    // A box with a reserved height top-aligns its rows, which a single `Label` would centre.
     let text_item = if lines.len() > 1 || f.min_text_h.is_some() {
         Item::lines(
             "text",
@@ -264,9 +233,6 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         )
     };
     items.push(text_item.indent_px(step));
-    // The row is centred as a block, so one button sits in the middle and
-    // three sit together. A taller message pushes the row down by the
-    // same lines it grew by.
     let button_y = BUTTON_Y + extra;
     let ws = button_ws(f, text, px, u);
     let mut x = (w - button_row_w(&ws)) / 2;
@@ -284,8 +250,7 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
         });
         x += bw + BUTTON_GAP;
     }
-    // The default button has the focus, so Space presses the same button
-    // Enter does.
+    // Space presses the same button as Enter.
     let mut form = Form::new(items);
     form.focus_id(button_id(f.default));
     let band_y = button_y - BAND_ABOVE;
@@ -340,9 +305,6 @@ mod tests {
         );
     }
 
-    /// Confirm Folder Delete keeps four rows of text whatever the
-    /// question is: the box grows to the reserved height rather than to
-    /// its lines, and the buttons move down with it.
     #[test]
     fn a_reserved_text_height_grows_the_box_past_its_lines() {
         const FOLDER_TEXT_H: i32 = 51;
@@ -367,8 +329,7 @@ mod tests {
         );
     }
 
-    /// A program draws its box on a canvas at the output's scale, the pen on the advances it was
-    /// laid out by: a line that fills its column keeps its last glyph's ink at scale 1 and 2.
+    /// A program's canvas is at the output's scale, the pen on the advances of the layout.
     #[test]
     fn a_line_that_fills_its_column_keeps_its_ink_at_scale_1_and_2() {
         use crate::interface::Interface;
@@ -456,9 +417,6 @@ mod tests {
         assert!(client(&f, &text, px, TextUnits::ONE).0 >= long.width + BUTTON_W);
     }
 
-    /// The box sizes to its text rather than to a fixed width, which is
-    /// what lets one control serve "Cannot find" and the longer
-    /// "save the changes?" prompt.
     #[test]
     fn the_box_grows_with_its_text() {
         let (text, px) = rend();
@@ -470,7 +428,6 @@ mod tests {
         assert_eq!(wide.1, narrow.1, "one line of text keeps the same height");
     }
 
-    /// The single OK button is the default, and it is centred.
     #[test]
     fn one_button_is_centred_and_default() {
         let (text, px) = rend();
@@ -482,8 +439,6 @@ mod tests {
         assert_eq!(f.default_button().map(|i| f.items[i].id), Some(OK));
     }
 
-    /// Three buttons is the save prompt's shape. They share the row, in
-    /// order, BUTTON_GAP apart, and the first is the default.
     #[test]
     fn three_buttons_share_the_row_in_order() {
         let (text, px) = rend();
@@ -506,8 +461,6 @@ mod tests {
         );
     }
 
-    /// The default button has the focus, so Space and Enter press the
-    /// same button even when the default is not the first.
     #[test]
     fn space_and_enter_press_the_default_button() {
         use crate::controls::form::{Event, Key};
@@ -549,14 +502,10 @@ mod tests {
         }
     }
 
-    /// The save-changes prompt embeds a second line with `\n`; the box
-    /// grows one `LINE_H` taller to fit it, draws it as two rows through
-    /// `Control::Lines` rather than one squashed `Control::Label` row,
-    /// and the button row moves down to clear it.
+    /// Two rows go through `Control::Lines`, not one squashed `Control::Label`.
     #[test]
     fn a_second_line_makes_the_box_taller_and_pushes_the_buttons_down() {
-        // Hardcoded rather than derived from BUTTON_Y/LINE_H, so a change to
-        // either constant fails this test instead of sliding through it.
+        // Not derived from BUTTON_Y and LINE_H, so that a change to either fails here.
         const SECOND_LINE_DELTA: i32 = 13; // one extra text row
         const SECOND_LINE_BUTTON_Y: i32 = 77; // BUTTON_Y (64) + one row (13)
         let (text, px) = rend();
@@ -602,8 +551,6 @@ mod tests {
         button_id(3);
     }
 
-    /// No icon leaves the slot empty and pulls the text to the left
-    /// margin, so a box without one is not a box with a hole in it.
     #[test]
     fn an_absent_icon_closes_its_column() {
         let (text, px) = rend();
@@ -620,8 +567,6 @@ mod tests {
         );
     }
 
-    /// At a grown text size the box is laid out at 100% with its text reserved at the 100%
-    /// width that grows to fit it: grown, every line fits its row and the buttons stay inside.
     #[test]
     fn a_grown_box_fits_its_text_and_buttons() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -837,8 +782,6 @@ mod tests {
         }
     }
 
-    /// The icon keeps 32x32 and its 19 px gap to the text at every text size; only the text
-    /// column grows. The icon stays level with the first line.
     #[test]
     fn a_grown_box_keeps_its_icon_and_its_gap() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -922,7 +865,7 @@ mod tests {
         crate::pins::check("controls/msgbox_shield", &got);
     }
 
-    /// The light and dark Glass themes, then Classic and Blue, by name.
+    /// Light and dark Glass, Classic and Blue.
     fn band_themes() -> Vec<(&'static str, Theme)> {
         use crate::glass::{Mode, Settings};
         use crate::interface::Interface;
@@ -942,9 +885,6 @@ mod tests {
         ]
     }
 
-    /// Under Glass, light and dark, the text sits on the window colour over a face band that
-    /// holds the buttons, under a 1 px rule [`BAND_ABOVE`] over them; Classic and Blue keep one
-    /// face.
     #[test]
     fn a_glass_box_holds_its_buttons_on_a_band_under_a_rule() {
         let mut got = Vec::new();

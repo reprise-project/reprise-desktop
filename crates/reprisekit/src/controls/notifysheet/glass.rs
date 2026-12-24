@@ -1,5 +1,3 @@
-//! The glass under a sheet, kept while its size and tint hold.
-
 use crate::controls::tooltip::NotifyHit;
 use crate::raster::{Canvas, Rect};
 use crate::style::{NotifyLook, SheetSpec};
@@ -59,7 +57,6 @@ impl GlassKey {
 }
 
 impl SheetGlass {
-    /// [`super::draw_sheet`] on the kept glass.
     #[expect(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -110,7 +107,7 @@ impl SheetGlass {
         });
     }
 
-    /// How many times the glass was painted.
+    /// Paints so far.
     pub fn builds(&self) -> u32 {
         self.builds
     }

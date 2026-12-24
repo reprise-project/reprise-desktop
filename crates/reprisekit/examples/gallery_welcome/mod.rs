@@ -1,5 +1,4 @@
-//! Welcome's pages under Classic, Blue and Glass, written to
-//! `target/reprisekit-gallery-welcome@<scale>.png`.
+//! Welcome's pages in each look.
 
 use crate::interfaces;
 use reprisekit::art::userpic;

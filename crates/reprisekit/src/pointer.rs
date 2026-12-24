@@ -1,12 +1,14 @@
-//! Hot and held state for the parts of one surface. Rules: while a part is held nothing else is hot; a held part draws pressed while the pointer is on it and rests when dragged off; a sticky part (a thumb) stays pressed until release; a release acts only on the held part; leaving the surface clears the hot part, never the held one; keys never touch it.
+//! Hot and held state for the parts of one surface. While a part is held nothing else is hot; it
+//! draws pressed only while the pointer is on it, but a sticky part (a thumb) until release; a
+//! release acts only on the held part.
 
 /// Rows one wheel notch scrolls; hosts report the wheel in rows, and a control that steps by notches counts them with [`RowCarry`].
 pub const WHEEL_ROWS: i32 = 3;
 
-/// Px one column of sideways scroll moves a list or tree.
+/// Px per column of sideways scroll in a list or tree.
 pub const COLUMN_PX: i32 = 16;
 
-/// Scroll travel in surface px that makes one notch when the source sends no notches (a touchpad).
+/// Surface px of travel that make one notch from a source without notches (a touchpad).
 pub const TOUCH_STEP: f64 = 15.0;
 
 /// What one scroll axis sent short of a whole step: 120ths of a notch from a wheel, travel from a
@@ -18,14 +20,13 @@ pub struct WheelCarry {
 }
 
 impl WheelCarry {
-    /// Whole notches one axis event makes, positive towards the user (down, right) as Wayland
-    /// counts: `v120` in 120ths of a notch, or 0 from a source without notches, whose `travel`
-    /// makes a notch every [`TOUCH_STEP`].
+    /// Whole notches, positive towards the user (down, right). `v120` is in 120ths of a notch, or 0
+    /// from a source without notches, whose `travel` counts instead.
     pub fn notches(&mut self, v120: i32, travel: f64) -> i32 {
         self.steps(v120, travel, 1)
     }
 
-    /// [`notches`](Self::notches) counted in lines (rows or columns), [`WHEEL_ROWS`] a notch.
+    /// [`notches`](Self::notches) in rows or columns, [`WHEEL_ROWS`] a notch.
     pub fn lines(&mut self, v120: i32, travel: f64) -> i32 {
         self.steps(v120, travel, WHEEL_ROWS)
     }
@@ -105,7 +106,7 @@ pub enum Nav {
     Forward,
 }
 
-/// The history step a pointer button (evdev code) stands for: the thumb buttons, whichever pair the mouse reports; `None` for any other.
+/// `button` is an evdev code; some mice report another pair for the thumb buttons.
 pub fn nav_button(button: u32) -> Option<Nav> {
     match button {
         0x113 | 0x116 => Some(Nav::Back),
@@ -114,38 +115,36 @@ pub fn nav_button(button: u32) -> Option<Nav> {
     }
 }
 
-/// The pointer's picture over a part: a control's hit declares it, a host shows it.
+/// The pointer's picture over a part: its hit declares it, a host shows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Shape {
     #[default]
     Default,
-    /// Over a link.
     Hand,
-    /// Over text the pointer selects.
     Text,
-    /// Over a divider that moves sideways: a splitter, a column's edge.
+    /// A splitter, a column's edge.
     ColResize,
-    /// Over a divider that moves up and down.
+    /// A divider that moves up and down.
     RowResize,
     EResize,
     SResize,
     SeResize,
-    /// Over a frame's top or bottom edge.
+    /// A frame's top or bottom edge.
     NsResize,
-    /// Over a frame's left or right edge.
+    /// A frame's left or right edge.
     EwResize,
-    /// Over a frame's top-left or bottom-right corner.
+    /// A frame's top-left or bottom-right corner.
     NwseResize,
-    /// Over a frame's top-right or bottom-left corner.
+    /// A frame's top-right or bottom-left corner.
     NeswResize,
-    /// Over what a drag moves whole.
+    /// What a drag moves whole.
     Move,
-    /// Over what a drag marks an area on.
+    /// What a drag marks an area on.
     Crosshair,
 }
 
 impl Shape {
-    /// The cursor's name in the cursor theme, as cursor-shape-v1 and CSS name it.
+    /// As cursor-shape-v1 and CSS name it.
     pub fn name(self) -> &'static str {
         match self {
             Shape::Default => "default",
@@ -165,14 +164,13 @@ impl Shape {
         }
     }
 
-    /// `self` unless it is the default arrow, else `then`: the first part that asks for a shape
-    /// wins.
+    /// The first part that asks for a shape wins.
     pub fn or(self, then: Shape) -> Shape {
         if self == Shape::Default { then } else { self }
     }
 }
 
-/// What the pointer does to one widget: nothing, rests on it, or holds it down while over it.
+/// `Pressed` only while the pointer is over the held widget.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Interaction {
     #[default]
@@ -190,7 +188,8 @@ pub fn lit_of<P: PartialEq>(lit: Lit<P>, part: P) -> Interaction {
     }
 }
 
-/// Hot and held tracking for one surface's parts `P`; the host hands it what the pointer is over on every motion, press and release.
+/// For one surface's parts `P`; the host hands it what the pointer is over on every motion, press
+/// and release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pointer<P> {
     hot: Option<P>,
@@ -228,7 +227,7 @@ impl<P: Copy + Eq> Pointer<P> {
         Self::default()
     }
 
-    /// The pointer moved onto `over` (`None`: no part). True when what draws changed.
+    /// `None` is no part. True when what draws changed.
     pub fn motion(&mut self, over: Option<P>) -> bool {
         let before = self.lit();
         match &mut self.held {
@@ -238,7 +237,7 @@ impl<P: Copy + Eq> Pointer<P> {
         self.lit() != before
     }
 
-    /// A press on `over`; `None` holds nothing. A `sticky` part stays pressed until release wherever the pointer goes.
+    /// A `sticky` part stays pressed until release wherever the pointer goes.
     pub fn press(&mut self, over: Option<P>, sticky: bool) -> bool {
         let before = self.lit();
         self.hot = None;
@@ -253,7 +252,7 @@ impl<P: Copy + Eq> Pointer<P> {
         self.lit() != before
     }
 
-    /// The held part when the pointer let go on it, the one that acts; it turns hot, as the pointer still rests there.
+    /// The held part when the pointer let go on it: the one that acts.
     pub fn release(&mut self) -> Option<P> {
         let h = self.held.take()?;
         if h.over {
@@ -264,7 +263,7 @@ impl<P: Copy + Eq> Pointer<P> {
         }
     }
 
-    /// The hot part goes cold; a held part stays held.
+    /// A held part stays held.
     pub fn leave(&mut self) -> bool {
         let before = self.lit();
         self.hot = None;
@@ -277,7 +276,8 @@ impl<P: Copy + Eq> Pointer<P> {
         self.lit() != before
     }
 
-    /// Take over what `self` holds onto a rebuilt surface: `remap` turns the old part into the part that means the same there, or `None` when it no longer exists.
+    /// Carries state onto a rebuilt surface: `remap` gives the part that means the same there, or
+    /// `None` when it is gone.
     pub fn carry<Q: Copy + Eq>(self, remap: impl Fn(P) -> Option<Q>) -> Pointer<Q> {
         Pointer {
             hot: self.hot.and_then(&remap),
@@ -322,7 +322,7 @@ pub enum Axis {
     Horizontal,
 }
 
-/// What a scrollbar has at a point. A bar with no thumb still reports its arrows; a disabled bar's callers ignore them.
+/// A bar without a thumb still reports its arrows; a disabled bar's callers ignore them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollHit {
     Back,
@@ -333,13 +333,13 @@ pub enum ScrollHit {
 }
 
 impl Pointer<(Axis, ScrollHit)> {
-    /// A thumb stays held wherever the pointer goes until the release.
+    /// A thumb stays held wherever the pointer goes.
     pub fn press_bar(&mut self, over: Option<(Axis, ScrollHit)>) -> bool {
         let thumb = matches!(over, Some((_, ScrollHit::Thumb)));
         self.press(over, thumb)
     }
 
-    /// The held part lets go and turns hot if the pointer is still on it.
+    /// True when what draws changed.
     pub fn release_bar(&mut self) -> bool {
         let before = self.lit();
         self.release();
@@ -350,10 +350,10 @@ impl Pointer<(Axis, ScrollHit)> {
 /// Ms the pointer rests on an item before a single-click host (`[folders] single_click`) selects it.
 pub const POINT_MS: u64 = 400;
 
-/// Px a second press may land from the first, on either axis, and still pair into a double click.
+/// Px between two presses, on either axis, that still pair.
 pub const DOUBLE_CLICK_SLOP: i32 = 4;
 
-/// A left press as double-click pairing reads it: the point, the event time (ms) and the theme's `double_click_ms`
+/// Times are in ms; `double_ms` is the theme's `double_click_ms`
 /// ([`crate::theme::Metrics::click`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Click {
@@ -364,7 +364,6 @@ pub struct Click {
 }
 
 impl Click {
-    /// This press lands within its `double_ms` and [`DOUBLE_CLICK_SLOP`] of the press `first`.
     fn follows(&self, first: Click) -> bool {
         self.time.wrapping_sub(first.time) < self.double_ms.max(0) as u32
             && (self.x - first.x).abs() <= DOUBLE_CLICK_SLOP
@@ -372,8 +371,7 @@ impl Click {
     }
 }
 
-/// Pairs left presses on parts `P` into double clicks: a second press on the same part within the click's
-/// `double_ms` and [`DOUBLE_CLICK_SLOP`] of the first. A pair clears the memory, so a third press starts over.
+/// Pairs left presses on parts `P`. A pair clears the memory, so a third press starts over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DoubleClick<P> {
     last: Option<(P, Click)>,
@@ -386,7 +384,7 @@ impl<P> Default for DoubleClick<P> {
 }
 
 impl<P: Eq> DoubleClick<P> {
-    /// A left press on `part`: true when it completes a double click.
+    /// True when it completes a double click.
     pub fn press(&mut self, part: P, at: Click) -> bool {
         let double =
             (self.last.as_ref()).is_some_and(|(p, first)| *p == part && at.follows(*first));
@@ -394,12 +392,11 @@ impl<P: Eq> DoubleClick<P> {
         double
     }
 
-    /// Forget the last press: the next one is a first.
     pub fn reset(&mut self) {
         self.last = None;
     }
 
-    /// Forget the last press only if it was on a part `on` picks.
+    /// Forgets the last press if it was on a part `on` picks.
     pub fn forget_if(&mut self, on: impl FnOnce(&P) -> bool) {
         if self.last.as_ref().is_some_and(|(p, _)| on(p)) {
             self.last = None;
@@ -407,15 +404,13 @@ impl<P: Eq> DoubleClick<P> {
     }
 }
 
-/// Counts left presses into single, double and triple clicks: each press that
-/// [follows](Click) the one before counts one more, and a fourth starts over.
+/// Counts single, double and triple clicks; a fourth press starts over.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClickCount {
     last: Option<(Click, u8)>,
 }
 
 impl ClickCount {
-    /// The press at `at` as 1, 2 or 3.
     pub fn press(&mut self, at: Click) -> u8 {
         let n = match self.last {
             Some((first, n)) if at.follows(first) => n % 3 + 1,

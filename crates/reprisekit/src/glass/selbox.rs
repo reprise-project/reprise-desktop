@@ -1,5 +1,4 @@
-//! Glass's selection box: marquee and drag-target outline. A 1 px opaque
-//! 3399FF line round 0066CC laid over the backdrop at 70/255, in light and dark.
+//! Glass's selection box: the marquee and the drag target's outline.
 
 use crate::style::SelectionBox;
 use crate::theme::Color;
@@ -111,8 +110,7 @@ mod tests {
         }
     }
 
-    /// Scene rects: the fill inside, then four lines tiling the box without
-    /// overlap; a box two px across is all line.
+    /// A box two px across is all line.
     #[test]
     fn the_box_as_rects_tiles_it() {
         let r = Rect::new(20, 150, 380, 250);

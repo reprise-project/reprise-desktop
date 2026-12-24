@@ -185,7 +185,6 @@ fn looks() -> Vec<(&'static str, Theme)> {
     ]
 }
 
-/// `w` x `h` device px of grey lines on clear, as a page's text would be.
 fn lines(w: i32, h: i32) -> Canvas {
     let mut c = Canvas::new(w as u32, h as u32);
     for y in (4..h).step_by(6) {
@@ -196,8 +195,7 @@ fn lines(w: i32, h: i32) -> Canvas {
 
 const PAGE: Rect = Rect::new(10, 10, 40, 52);
 
-/// `draw` on a 70 x 90 logical canvas at scale `s` (a scale-1 canvas of device px) on the
-/// look's ground.
+/// `draw` on the look's ground, in device px at scale `s`.
 fn drawn(
     theme: &Theme,
     s: i32,
@@ -265,8 +263,7 @@ fn page_scenes(
     ]
 }
 
-/// Two lines picked on page `r` at scale `s`, the second reaching past the page's right edge
-/// and overlapping the first by a row.
+/// Two overlapping lines, the second past the page's right edge.
 fn highlight_boxes(r: Rect, s: i32) -> [Rect; 2] {
     [
         Rect::new(r.x + 12 * s, r.y + 3 * s, 20 * s, 7 * s),

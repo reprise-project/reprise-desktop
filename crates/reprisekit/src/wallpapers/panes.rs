@@ -1,9 +1,7 @@
-//! Panes: thick glass slabs on a polished floor, traced analytically in linear
-//! light: refraction in, tint by path length, Fresnel split at each face, with
-//! dispersion on the eased edges. Three passes: base (one ray per pixel, with a
-//! surface signature), flag (pixels differing from a neighbour), and a
-//! multi-jittered supersample of flagged pixels. The flag pass reads only the
-//! base pass, so the picture is the same at any thread count.
+//! Panes: thick glass slabs on a polished floor, traced analytically in linear light. Three passes:
+//! base (one ray per pixel, with a surface signature), flag (pixels differing from a neighbour),
+//! and a multi-jittered supersample of flagged pixels. The flag pass reads only the base pass, so
+//! the picture is the same at any thread count.
 
 use super::noise::Rng;
 use super::noise::hash32;
@@ -345,11 +343,9 @@ impl Scene {
         add(c, mul(self.glow, spec))
     }
 
-    /// Light carried back along a ray inside slab `i` from local point `q` in
-    /// direction `r`; the light splits by Fresnel at each face and the leaving
-    /// share falls smoothly to nothing near the critical angle. `ior` applies in
-    /// full only inside the eased edges and blends to the mean on the flat faces,
-    /// so colours split on the bevels. `bevel` is set once the path meets one.
+    /// Light carried back along a ray inside slab `i` from local point `q` in direction `r`. `ior`
+    /// applies in full only inside the eased edges and blends to the mean on the flat faces, so
+    /// colours split on the bevels. `bevel` is set once the path meets one.
     #[allow(clippy::too_many_arguments)]
     fn inside(
         &self,
@@ -602,8 +598,8 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
     let jitter = 0x9a7e ^ seed ^ SEED;
     let px_sz = 1.0 / h as f32;
     let mut out = vec![0u32; w * h];
-    // By bands of rows, so the per-pixel scratch stays a band tall at any size; the band's base
-    // reaches a row past each end for the edge test.
+    // Bands keep the per-pixel scratch small at any size; a band's base reaches a row past each end
+    // for the edge test.
     for (b, out) in out.chunks_mut(BAND_ROWS * w).enumerate() {
         let (y0, y1) = (b * BAND_ROWS, b * BAND_ROWS + out.len() / w);
         let (b0, b1) = (y0.saturating_sub(1), (y1 + 1).min(h));
@@ -682,7 +678,6 @@ pub(super) fn render(w: usize, h: usize, v: Variant, seed: u32) -> Vec<u32> {
     out
 }
 
-/// Rows drawn at a time.
 const BAND_ROWS: usize = 128;
 
 const NEIGHBOURS: [(isize, isize); 8] = [

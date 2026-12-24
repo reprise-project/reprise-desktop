@@ -1,6 +1,4 @@
-//! The administrator shield on a message box's buttons, a page's task links (enabled and greyed),
-//! a task pane's rows, a command bar's commands and a menu's rows, in Classic, every Blue scheme
-//! and Glass light and dark, written to `target/reprisekit-gallery-shield@<scale>.png`.
+//! The administrator shield on each control that draws it, in every look.
 
 use crate::interfaces;
 use reprisekit::controls::commandbar::{self, Commandbar, Drop};

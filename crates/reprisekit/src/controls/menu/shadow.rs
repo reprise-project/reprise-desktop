@@ -58,8 +58,7 @@ pub fn shadow_reach(theme: &Theme) -> i32 {
     }
 }
 
-/// Casts `theme`'s menu shadow off `r` (device px) onto `c`: the menu look's own, else
-/// [`draw_shadow`] reaching [`shadow_reach`]. The shell's menus and every chain level cast it.
+/// The menu look's own shadow, else [`draw_shadow`]. `r` is in device px.
 pub(super) fn cast_menu_shadow(theme: &Theme, c: &mut Canvas, r: Rect) {
     match menu_look(theme) {
         Some(m) => crate::look::styled::menu::draw_shadow(&m, c, r, theme.scale.max(1)),

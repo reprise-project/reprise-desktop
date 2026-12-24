@@ -3,8 +3,7 @@
 use super::{Layout, ShellView};
 use crate::raster::Rect;
 
-/// How many view heights (and widths) past the view's edge a cell counts as near: its
-/// thumbnail is fetched ahead of a scroll and kept past [`THUMB_BUDGET`].
+/// How many view sizes past the edge a cell's thumbnail is fetched ahead and kept.
 pub const NEAR_SCREENS: i32 = 1;
 
 /// The bytes of thumbnails a view holds before [`trim_thumbs`] drops the far ones.
@@ -34,7 +33,6 @@ pub fn near_view(lay: &Layout) -> Vec<usize> {
     near.into_iter().map(|(_, i)| i).collect()
 }
 
-/// The bytes `sv`'s thumbnails hold.
 pub fn thumb_bytes(sv: &ShellView) -> usize {
     (sv.entries.iter())
         .filter_map(|e| e.thumb.as_ref())
@@ -42,9 +40,8 @@ pub fn thumb_bytes(sv: &ShellView) -> usize {
         .sum()
 }
 
-/// Drops the thumbnails of entries past [`NEAR_SCREENS`] of the view, farthest first, until
-/// those left hold at most [`THUMB_BUDGET`] bytes. The focused entry keeps its own. True when
-/// one went.
+/// Drops thumbnails past [`NEAR_SCREENS`] of the view, farthest first, until the rest hold at most
+/// [`THUMB_BUDGET`] bytes. The focused entry keeps its own. True when one went.
 pub fn trim_thumbs(sv: &mut ShellView, lay: &Layout) -> bool {
     let mut held = thumb_bytes(sv);
     if held <= THUMB_BUDGET {

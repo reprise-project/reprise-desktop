@@ -60,10 +60,8 @@ fn radio_form() -> Form {
     ])
 }
 
-/// The font size the dialogs are drawn at.
 const PX: u32 = 11;
 
-/// A renderer for the tests that hit-test or draw text.
 fn tr() -> TextRenderer {
     TextRenderer::load(&FontConfig::default())
 }
@@ -159,8 +157,7 @@ fn spin(f: &Form) -> &UpDown {
     }
 }
 
-/// `f` drawn through `theme`'s look on its face; the draw also tells
-/// the form whether that look lights parts under the pointer.
+/// The draw also tells the form whether that look lights parts under the pointer.
 fn drawn(f: &Form, theme: &Theme) -> Canvas {
     let mut c = Canvas::new(200, 200);
     c.fill_rect(c.bounds(), theme.colors.button_face);
@@ -168,7 +165,6 @@ fn drawn(f: &Form, theme: &Theme) -> Canvas {
     c
 }
 
-/// What (`x`, `y`) hits on `f`.
 fn at(f: &Form, x: i32, y: i32) -> Option<Hit> {
     f.hit(x, y, &tr(), PX)
 }
@@ -177,7 +173,7 @@ fn blue() -> Theme {
     crate::interfaces::theme_for(crate::interface::Interface::Blue)
 }
 
-/// Greys button `id` through `item_mut`, as a host swapping a control does, leaving the focus.
+/// As a host swapping a control does, leaving the focus.
 fn grey_in_place(f: &mut Form, id: &str) {
     if let Some(Control::Button { enabled, .. }) = f.item_mut(id).map(|i| &mut i.control) {
         *enabled = false;

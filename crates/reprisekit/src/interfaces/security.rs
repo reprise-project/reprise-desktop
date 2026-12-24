@@ -1,5 +1,3 @@
-//! The security page in the interface in force.
-
 use crate::interface::Interface;
 use crate::look::Paint;
 use crate::look::widgets::draw_button;
@@ -23,8 +21,8 @@ pub fn security_layout(
     }
 }
 
-/// `c` covers `l.output` at scale `s`; Glass leaves it clear round its parts for the host's
-/// wallpaper, but under a High Contrast scheme fills it.
+/// `c` covers `l.output` at scale `s`; Glass leaves it clear round its parts for the wallpaper,
+/// except under High Contrast.
 pub fn draw_security(
     c: &mut Canvas,
     m: &Security,
@@ -48,7 +46,6 @@ pub fn draw_security(
     }
 }
 
-/// Cancel as the look's push button.
 fn draw_cancel(
     c: &mut Canvas,
     m: &Security,

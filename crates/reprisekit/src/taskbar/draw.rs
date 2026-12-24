@@ -11,7 +11,6 @@ pub fn mark_px(len: i32, s: i32) -> i32 {
     glyph::mark_px(len, 16, s)
 }
 
-/// The ^ glyph for the tray's chevron cell: a 7x4 triangle times `s`.
 pub fn draw_chevron(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
     let s = s.max(1);
     let cx = r.x + r.width / 2;
@@ -32,7 +31,7 @@ fn fill_rows(canvas: &mut Canvas, rows: &[&str], x: i32, y: i32, ink: Color, s: 
     }
 }
 
-/// Two chevrons 8x5 times [`mark_px`]: `«` while the run is shut, `»` while `open`.
+/// `«` while the run is shut, `»` while `open`.
 pub fn draw_tray_arrow(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, open: bool) {
     const SHUT: [&str; 5] = ["..##..##", ".##..##.", "##..##..", ".##..##.", "..##..##"];
     const OPEN: [&str; 5] = ["##..##..", ".##..##.", "..##..##", ".##..##.", "##..##.."];
@@ -43,8 +42,7 @@ pub fn draw_tray_arrow(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, open: b
     fill_rows(canvas, if open { &OPEN } else { &SHUT }, x, y, ink, q);
 }
 
-/// Side bar version: two chevrons stacked (5x8 times [`mark_px`]), pointing up while shut and down
-/// while open, 2 px off the middle the way they point.
+/// For a side bar: up while shut, down while open, 2 px off the middle the way they point.
 pub fn draw_tray_arrow_side(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, open: bool) {
     const UP: [&str; 8] = [
         "..#..", ".###.", "##.##", "#...#", "..#..", ".###.", "##.##", "#...#",
@@ -60,16 +58,15 @@ pub fn draw_tray_arrow_side(canvas: &mut Canvas, r: Rect, ink: Color, s: i32, op
     fill_rows(canvas, rows, x, y, ink, q);
 }
 
-/// The » glyph's box and each of its two chevrons (solid triangles pointing right), design
-/// pixels; the second chevron starts `MORE_PITCH` right of the first.
+/// The » glyph's box and its chevrons, design px; the second starts `MORE_PITCH` right of the
+/// first.
 const MORE_W: i32 = 10;
 const MORE_H: i32 = 7;
 const MORE_CHEVRON_W: f64 = 4.0;
 const MORE_PITCH: f64 = 6.0;
 
-/// The » glyph on an overflow cell (the task row's or Quick Launch's), centred in `r` and drawn
-/// at `s` device pixels per design pixel. At scale 1 coverage snaps at a half, so the chevrons
-/// are whole-pixel steps (7, 5, 3 and 1 rows) beside the cell's crisp bevels.
+/// At scale 1 coverage snaps at a half, so the chevrons are whole-pixel steps beside the cell's
+/// crisp bevels.
 pub fn draw_more(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
     let s = s.max(1);
     let (k, h) = (f64::from(s), f64::from(MORE_H));
@@ -94,8 +91,8 @@ pub fn draw_more(canvas: &mut Canvas, r: Rect, ink: Color, s: i32) {
     canvas.blit_over(x, y, &glyph);
 }
 
-/// The clock on its lines: time over date, or time, weekday and date, each centred across `clock`
-/// on its baseline, counted from the top of the [`ClockLines`] box centred in `clock`.
+/// Time over date, or time, weekday and date, each on its baseline from the top of the
+/// [`ClockLines`] box centred in `clock`.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_clock_lines(
     canvas: &mut Canvas,
@@ -128,8 +125,7 @@ pub fn draw_clock_lines(
     }
 }
 
-/// The font size of a one-line `clock` in `width`: `size`, or on a side bar narrower than the
-/// clock the largest that fits, down to half of it.
+/// `size`, or on a side bar narrower than the clock the largest that fits, down to half of it.
 pub fn clock_px(text: &TextRenderer, clock: &str, width: i32, size: u32) -> u32 {
     (size.div_ceil(2)..=size)
         .rev()
@@ -137,14 +133,13 @@ pub fn clock_px(text: &TextRenderer, clock: &str, width: i32, size: u32) -> u32 
         .unwrap_or(size.div_ceil(2))
 }
 
-/// Icon rect in a Quick Launch cell: 3 px in, centred vertically; the drag image is grabbed from here.
+/// Also where the drag image is grabbed from.
 pub fn quick_icon_origin(r: Rect, icon_px: i32, s: i32) -> (i32, i32) {
     (r.x + 3 * s, r.y + (r.height - icon_px) / 2)
 }
 
-/// Tray, task or Quick Launch icon `icon` at (x, y). A symbolic one (a single grey at varying
-/// coverage) is drawn in `ink`, the label ink over it, so it reads on a pale face and a dark one;
-/// a colour icon as it is.
+/// A symbolic icon (a single grey at varying coverage) is drawn in `ink`, so it reads on a pale
+/// face and a dark one.
 pub fn draw_bar_icon(canvas: &mut Canvas, x: i32, y: i32, icon: &Canvas, ink: Color) {
     if crate::icon::is_symbolic(icon) {
         canvas.blit_canvas(x, y, &crate::icon::inked(icon, ink));
@@ -153,8 +148,7 @@ pub fn draw_bar_icon(canvas: &mut Canvas, x: i32, y: i32, icon: &Canvas, ink: Co
     }
 }
 
-/// Tray icon `tray` at (x, y) as [`draw_bar_icon`] draws its icon, then its badge as it is over
-/// the icon's bottom right.
+/// [`draw_bar_icon`], then the badge in its own colours over the icon's bottom right.
 pub fn draw_tray_icon(canvas: &mut Canvas, x: i32, y: i32, tray: &TrayIcon, ink: Color) {
     draw_bar_icon(canvas, x, y, &tray.icon, ink);
     if let Some(b) = &tray.badge {
@@ -163,11 +157,9 @@ pub fn draw_tray_icon(canvas: &mut Canvas, x: i32, y: i32, tray: &TrayIcon, ink:
     }
 }
 
-/// How far a dragged tray icon dims toward the bar under it.
 const DRAGGED_DIM: f32 = 0.5;
 
-/// The tray's icons in `ink`, and a [`TaskbarState::tray_drag`]'s dimmed icon and drop line: a
-/// line two px wide, times `s`, as tall as the cells, in the middle of its gap.
+/// The icons in `ink`, and a [`TaskbarState::tray_drag`]'s dimmed icon and drop line.
 pub(crate) fn draw_tray(
     canvas: &mut Canvas,
     layout: &TaskbarLayout,
@@ -198,8 +190,8 @@ pub(crate) fn draw_tray(
     }
 }
 
-/// Where the drop line for `gap` among `cells` goes: centred between the cells either side in a
-/// row, else as far past the cell before (or ahead of the cell after) as the row's cells sit apart.
+/// Centred between the cells either side of `gap` in a row, else as far past the cell before (or
+/// ahead of the cell after) as the row's cells sit apart.
 pub(crate) fn tray_drop_line(cells: &[Rect], gap: usize, s: i32) -> Option<Rect> {
     let (prev, next) = (
         gap.checked_sub(1).and_then(|i| cells.get(i)),
@@ -217,8 +209,7 @@ pub(crate) fn tray_drop_line(cells: &[Rect], gap: usize, s: i32) -> Option<Rect>
     Some(Rect::new(centre - s, row.y, 2 * s, row.height))
 }
 
-/// Mixes each of `state`'s ghosts over the bar at its level. A painter calls it before the task
-/// buttons, so the buttons sliding into a ghost's place draw over it.
+/// Goes before the task buttons, so those sliding into a ghost's place draw over it.
 pub(crate) fn draw_ghosts(canvas: &mut Canvas, state: &TaskbarState) {
     let s = canvas.scale();
     for g in &state.task_ghosts {
@@ -226,19 +217,18 @@ pub(crate) fn draw_ghosts(canvas: &mut Canvas, state: &TaskbarState) {
     }
 }
 
-/// Px times the scale that a fading button's box reaches past it along the bar: a part's outset
-/// lays art past its box, as `look`'s damage allows for.
+/// Px times the scale: a part's outset lays art past the button's box, as `look`'s damage allows
+/// for.
 const FADE_PAD: i32 = 4;
 
-/// Draws a task button at its [`TaskbarState::task_fade`] opacity: [`ButtonFade::next`] keeps what
-/// lies under the button's box before it draws, and the box mixes back toward that, by what the
-/// opacity leaves, when the next button starts or at [`ButtonFade::end`]. A painter's loop may
-/// then leave a button at any point.
+/// Draws task buttons at their [`TaskbarState::task_fade`] opacity: [`ButtonFade::next`] keeps what
+/// lies under the box, and the next call or [`ButtonFade::end`] mixes the box back toward it. So a
+/// painter's loop may leave a button at any point.
 #[derive(Default)]
 pub(crate) struct ButtonFade(Option<(Canvas, Rect, f32)>);
 
 impl ButtonFade {
-    /// Button `i`, drawn at `at`, starts; `s` is the theme's scale.
+    /// `s` is the theme's scale.
     pub(crate) fn next(
         &mut self,
         canvas: &mut Canvas,

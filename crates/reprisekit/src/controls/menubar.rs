@@ -1,11 +1,9 @@
-//! The menu bar under a window's caption: a 20 px strip with the titles side by
-//! side, the open title sunken and its popup hanging from the frame's
-//! bottom-left. Access-key underlines show while Alt or F10 holds the bar or
-//! the window's cues show them.
+//! The menu bar under a window's caption: its titles and the popup of the open one. Access-key
+//! underlines show while Alt or F10 holds the bar or the window's cues show them.
+//!
 //! Looks with flat menus ([`crate::style::Style::flat_menus`]) or menu bar parts
-//! ([`Part::MenuBar`], [`Part::MenuBarItem`]) draw hot and open titles their own
-//! way, one title lit at a time; on an unfocused window the titles ink grey and
-//! still light under the pointer, as the command bar's buttons do.
+//! ([`Part::MenuBar`], [`Part::MenuBarItem`]) light one title at a time; on an unfocused window
+//! the titles ink grey and still light under the pointer.
 
 use crate::access::{self, Tree, accesskit};
 use crate::controls::hosted::{Anchor, Hosted, Spot};
@@ -20,7 +18,7 @@ use accesskit::{NodeId, Role};
 
 pub const BAR_H: i32 = 20;
 
-/// A window's own menu bar, tall, in a look with controls `cm` (grown with the text).
+/// The height of a window's own menu bar.
 pub fn bar_h(cm: &ControlMetrics) -> i32 {
     cm.menubar.plain.bar_h
 }
@@ -82,8 +80,7 @@ impl Layout {
         }
     }
 
-    /// The layout with its menus fitting `within` instead: a host showing them on popups
-    /// passes the area a popup may cover.
+    /// For a host showing the menus on popups: `within` is the area a popup may cover.
     pub fn reaching(self, within: Rect) -> Layout {
         Layout { within, ..self }
     }
@@ -98,9 +95,8 @@ impl Layout {
     }
 }
 
-/// Draw the bar: `open` is the sunken title, `hot` the one under the pointer,
-/// `underline` whether access keys show. A `banded` bar sits in a rebar band
-/// that paints the strip behind it.
+/// `underline` is whether access keys show. A `banded` bar sits in a rebar band that paints the
+/// strip behind it.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -273,9 +269,6 @@ mod tests {
         assert_eq!(lay.popup_origin(0), (file.x, 19));
     }
 
-    /// A bar laid out with controls grown to 200% text is taller by the text's growth, its title
-    /// frames with it, a pixel down as at 100%; the open title's sunken frame spans the grown
-    /// frame.
     #[test]
     fn a_grown_bar_and_its_titles_grow_with_the_text() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -640,9 +633,7 @@ pub enum Key {
 }
 
 impl Key {
-    /// The bar's key in keysym `sym` typing `utf8`: F10 arms the bar (Shift+F10 is the context
-    /// menu's), an open menu's keys ([`MenuKey::from_keysym`]), and a letter or digit as an
-    /// access key, `alt` saying whether Alt holds it.
+    /// Shift+F10 is the context menu's; `alt` is whether Alt holds an access key.
     pub fn from_input(sym: u32, utf8: Option<&str>, shift: bool, alt: bool) -> Option<Key> {
         use crate::controls::menu::MenuKey;
         if sym == crate::textedit::keysym::F10 {
@@ -765,8 +756,7 @@ impl Bar {
         self.open.is_some() || self.active.is_some()
     }
 
-    /// Whether [`Bar::key`] on `key` opens a menu of the bar while none is open: a host fills the
-    /// menus only then.
+    /// Whether `key` opens a menu while none is open: a host fills the menus only then.
     pub fn opens(&self, key: Key) -> bool {
         if self.open.is_some() {
             return false;
@@ -1048,9 +1038,8 @@ impl Bar {
         self.draw_titles_on(c, text, theme, lay, None);
     }
 
-    /// [`Bar::draw_titles`] over clear glass: no strip, and titles at rest in the caption
-    /// title's ink ([`crate::look::ink_on_glass`]), which reads over the glass where the
-    /// scheme's menu ink may not.
+    /// No strip, and titles at rest in [`crate::look::ink_on_glass`], which reads over the glass
+    /// where the scheme's menu ink may not.
     pub fn draw_titles_on_glass(
         &self,
         c: &mut Canvas,
@@ -1088,15 +1077,12 @@ impl Bar {
         );
     }
 
-    /// The open menu, if any.
     pub fn draw_popup(&self, c: &mut Canvas, text: &TextRenderer, theme: &crate::theme::Theme) {
         if let Some(popup) = &self.popup {
             popup.draw(c, theme, text, self.underlined(theme));
         }
     }
 
-    /// Whether access keys show: while Alt or F10 holds the bar, or while the window's
-    /// cues show them ([`crate::theme::Theme::access_keys`]).
     fn underlined(&self, theme: &crate::theme::Theme) -> bool {
         self.underline || theme.access_keys
     }
@@ -1474,7 +1460,6 @@ mod bar_tests {
             &bar().titles,
             &MenuTitles::CLASSIC,
         );
-        // The bar's open menu as drawn, and the same popup drawn with the underlines.
         let drawn = |b: &Bar| {
             let mut c = Canvas::new(300, 200);
             b.draw_popup(&mut c, &text, &theme);
@@ -1875,7 +1860,7 @@ mod bar_tests {
         assert!(inked, "the first title is inked {ink:08X}");
     }
 
-    /// Title `i`'s device pixels, drawn under Glass at scale `s`.
+    /// Device pixels.
     fn glass_title(b: &Bar, i: usize, s: i32) -> Vec<u32> {
         let text = TextRenderer::load(&FontConfig::default());
         let base = crate::interfaces::theme_for(crate::interface::Interface::Glass);
@@ -1977,9 +1962,6 @@ mod bar_tests {
         }
     }
 
-    /// Over glass, a title at rest is inked in the caption title's ink, focused or not, at
-    /// scale 1 and 2: black on light glass, white (DEDFDF unfocused) on dark glass, never the
-    /// scheme's grey.
     #[test]
     fn titles_over_glass_take_the_caption_ink_focused_or_not() {
         use crate::glass::{Material, Mode, Settings, caption_ink};

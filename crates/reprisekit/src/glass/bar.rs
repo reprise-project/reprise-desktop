@@ -1,8 +1,13 @@
-//! Reprise Glass's taskbar body, drawn from the glass settings at the bar's height: the bar, the notification area's shade, the veil under labelled buttons, the Show desktop strip, and a lit or held slot's edges, foot light and band.
+//! Reprise Glass's taskbar body, drawn from the glass settings.
 //!
-//! The bar is plain glass ([`tint::plain`]) under a dark top line and a light one. Denser parts (orb, notification area, labelled-row veil, held band, strip frame) cover a fixed share of what the bar lets through in the glass's own colour ([`Bar::shade`]), so they darken Smoked and Molten by the same share as Frosted. Lighter parts (strip sheen and lines, foot light, lit edges) are white or grey laid over as they are. With transparency off the bar and strip are opaque.
+//! Denser parts (orb, notification area, labelled-row veil, held band, strip frame) cover a fixed
+//! share of what the bar lets through in the glass's own colour ([`Bar::shade`]), so they darken
+//! Smoked and Molten by the same share as Frosted. Lighter parts (strip sheen and lines, foot
+//! light, lit edges) are white or grey laid over as they are. With transparency off the bar and
+//! strip are opaque.
 //!
-//! Parts are drawn for the bar's design height (40 px, or 30 for the small bar); the nine-grid keeps edge rows fixed on other heights. At `d` pixels per design pixel, lines and edges are `d` px wide and shades, bells and sheen are evaluated at pixel centres ([`centre`]).
+//! Parts are drawn for the bar's design height (40 px, or 30 for the small bar); the nine-grid
+//! keeps edge rows fixed on other heights.
 
 use super::Settings;
 use super::art::glass;
@@ -14,27 +19,21 @@ use crate::style::taskbar::GLASS_BAR_EDGE_ROWS as EDGE_ROWS;
 use crate::style::{Layout, PartImage, State};
 use crate::theme::Color;
 
-/// The bar's dark top line and the light line under it, premultiplied, in
-/// Sky at the default intensity: each runs the bar's width one pixel tall.
+/// The dark top line and the light line under it, premultiplied, in Sky at the default intensity.
 /// [`Recolour`] moves them with the glass colour.
 pub const BAR_LINES: [u32; 2] = [BAR_TOP_LINE, BAR_LIGHT_LINE];
-/// A deep blue-black line, about 70 % opaque.
 const BAR_TOP_LINE: u32 = glass(Color::rgb(4, 14, 25), 178);
-/// A blue-grey line, about 55 % opaque.
 const BAR_LIGHT_LINE: u32 = glass(Color::rgb(196, 215, 237), 139);
 
-/// The bar's plain glass, premultiplied, in Sky at the default intensity:
-/// a dark navy at about a quarter of full alpha.
+/// The bar's plain glass, premultiplied, in Sky at the default intensity.
 pub const BAR_PLAIN: u32 = glass(Color::rgb(0, 66, 153), 60);
 
-/// The colour the bar lies over, opaque, when transparency is off: a pale
-/// sky white.
+/// What the bar lies over, opaque, when transparency is off.
 pub const BAR_OPAQUE_UNDER: [u8; 3] = [233, 246, 255];
 
-/// [`BAR_OPAQUE_UNDER`] in Dark mode: a dark slate blue.
 pub const BAR_OPAQUE_UNDER_DARK: [u8; 3] = [36, 46, 53];
 
-/// A layer of grey `ink` (0..255) at `share` (0..1) of full alpha.
+/// `ink` is a grey (0..255), `share` (0..1) of full alpha.
 fn ink(share: f64, ink: f64) -> Px {
     let share = share.clamp(0.0, 1.0);
     (255.0 * share, [ink * share; 3])
@@ -51,36 +50,31 @@ fn black(alpha: f64) -> Px {
 // Each shade below is `k`, the share of what the bar lets through that it
 // covers: over plain glass of alpha `a` it gives `a + (255 - a)·k`.
 
-/// The glass under the orb: 0.285, full to x 54 and easing out by x 100.
+/// Under the orb: full to x `ORB_SHADE_END.0`, easing out by x `ORB_SHADE_END.1`.
 const ORB_SHADE: f64 = 0.285;
 const ORB_SHADE_END: (f64, f64) = (54.0, 100.0);
 
 const LEFT: i32 = 104;
 
-/// The notification area's shade: 0.256, rising evenly across
-/// [`TRAY_RAMP`] px from its left edge.
+/// Rising evenly across [`TRAY_RAMP`] px from the area's left edge.
 const TRAY_SHADE: f64 = 0.256;
 
-/// How far the notification area's shade rises from its left edge before
-/// its plateau.
+/// From the notification area's left edge to its plateau.
 pub const TRAY_RAMP: i32 = 33;
 
-/// The veil under a labelled row: 0.27, rising evenly across
-/// [`VEIL_END`] px at either end of the row.
+/// Under a labelled row, rising evenly across [`VEIL_END`] px at either end.
 pub(super) const VEIL_SHADE: f64 = 0.27;
 pub(super) const VEIL_END: i32 = 42;
 
-/// A held slot's band: 0.414 at its middle row.
+/// At a held slot's middle row.
 const BAND_SHADE: f64 = 0.414;
 
-/// A lit slot's edges: a black column of alpha 72 then a column of grey
-/// E8 at alpha 89, each at its strongest at mid-height.
+/// A lit slot's edges at mid-height: a black column's alpha, then a light column's alpha and grey.
 const EDGE_DARK: f64 = 72.0;
 const EDGE_LIGHT: (f64, f64) = (89.0, 232.0);
 
-/// A lit slot's foot light: grey C8, whole at the middle of the slot's
-/// foot and fading out over an ellipse 17 px across each way and 7.5 px
-/// up.
+/// A lit slot's foot light: its grey, and its reach across each way and up from the middle of the
+/// slot's foot.
 const LIGHT_INK: f64 = 200.0;
 const LIGHT_REACH: (f64, f64) = (17.0, 7.5);
 const LIGHT_ROWS: i32 = 7;
@@ -88,8 +82,7 @@ const PAGER_LIGHT_ROWS: i32 = 2;
 
 pub const STRIP_WIDTH: i32 = 15;
 
-/// A bell across `h` rows, 0 in the `inset` rows at each end and 1 at the
-/// middle: `sin^1.5` of the way across, at row `y` ([`centre`]).
+/// 0 in the `inset` rows at each end of `h`, 1 at the middle: `sin^1.5` of the way across.
 fn bell(y: f64, h: i32, inset: f64) -> f64 {
     let t = (y + 0.5 - inset) / (f64::from(h) - 2.0 * inset);
     if !(0.0..=1.0).contains(&t) {
@@ -114,9 +107,8 @@ impl Bar {
         }
     }
 
-    /// Shade `k` (the share of what the bar lets through it covers), at
-    /// most what takes the bar under it to [`DENSE_CEILING`], so the bar
-    /// stays translucent however dense the setting.
+    /// Shade `k`, at most what takes the bar under it to [`DENSE_CEILING`], so the bar stays
+    /// translucent however dense the setting.
     fn shade(&self, k: f64) -> f64 {
         capped(self.plain.0, k)
     }
@@ -126,7 +118,7 @@ impl Bar {
         (a + (255.0 - a) * self.shade(k), p)
     }
 
-    /// How much of what lies behind the plain bar it covers, 0 (clear) to 1 (opaque).
+    /// 0 (clear) to 1 (opaque).
     pub(super) fn density(&self) -> f64 {
         self.plain.0 / 255.0
     }
@@ -135,9 +127,8 @@ impl Bar {
         self.veil_over(0.0, k)
     }
 
-    /// Shade `k` as a layer laid over the bar already under shade `under`
-    /// (the labelled row's veil, say): over that it covers `k` of what is
-    /// let through, at most what takes it to [`DENSE_CEILING`].
+    /// Shade `k` over the bar already under shade `under` (the labelled row's veil, say), at most
+    /// what takes it to [`DENSE_CEILING`].
     pub(super) fn veil_over(&self, under: f64, k: f64) -> Px {
         let k = capped(self.shaded(under).0, k);
         (255.0 * k, self.plain.1.map(|v| v * k))
@@ -159,7 +150,8 @@ fn capped(a: f64, k: f64) -> f64 {
     k.clamp(0.0, room)
 }
 
-/// The bar, `h` px tall: two lines, then the plain glass, denser under the orb by [`ORB_SHADE`]. Drawn 106 px wide: the left [`LEFT`] px fixed, the middle stretched, so a side bar keeps the lines crisp. A top bar draws it turned over.
+/// The left [`LEFT`] px are fixed and the middle stretches, so a side bar keeps the lines crisp. A
+/// top bar draws it turned over.
 pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
     let bar = Bar::new(s);
     let w = LEFT + 2;
@@ -181,7 +173,7 @@ pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The notification area's shade, clear on the bar's lines, then [`TRAY_SHADE`] rising over [`TRAY_RAMP`] px from its left edge and flat after.
+/// The notification area's shade, clear on the bar's lines.
 pub fn tray_area(s: &Settings, h: i32, d: i32) -> PartImage {
     let bar = Bar::new(s);
     let w = TRAY_RAMP + 2;
@@ -198,7 +190,7 @@ pub fn tray_area(s: &Settings, h: i32, d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The veil under labelled buttons: [`VEIL_SHADE`] rising across a 42 px left end and falling across a 42 px right end, clear on the bar's lines.
+/// The veil under labelled buttons, clear on the bar's lines.
 pub fn label_row(s: &Settings, h: i32, d: i32) -> PartImage {
     let bar = Bar::new(s);
     let w = 2 * VEIL_END + 1;
@@ -217,9 +209,7 @@ pub fn label_row(s: &Settings, h: i32, d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// A held slot's band at row `y` ([`centre`]) of an `h` px bar: up to
-/// [`BAND_SHADE`] in the glass's colour, densest at mid-height and clear
-/// over about a tenth of the bar at the top and bottom.
+/// A held slot's band at row `y`, clear over about a tenth of the bar at the top and bottom.
 fn band(bar: &Bar, y: f64, h: i32) -> Px {
     bar.veil(BAND_SHADE * bell(y, h, f64::from(h) / 10.0 + 0.5))
 }
@@ -236,7 +226,7 @@ pub fn slot_band(s: &Settings, h: i32, d: i32) -> PartImage {
     PartImage::new(c, &[State::Pressed], Layout::Vertical).at_scale(d)
 }
 
-/// The edges of a lit or held slot, 2 px wide: a dark column then a light one, strongest at mid-height, fading 2 px from the bar's top and foot. Held, it lies over the band.
+/// Strongest at mid-height, fading 2 px from the bar's top and foot. Held, it lies over the band.
 pub fn slot_edge(s: &Settings, h: i32, d: i32) -> PartImage {
     let bar = Bar::new(s);
     let mut c = Canvas::new((2 * d) as u32, (2 * h * d) as u32);
@@ -254,7 +244,7 @@ pub fn slot_edge(s: &Settings, h: i32, d: i32) -> PartImage {
     PartImage::new(c, &[State::Hot, State::Pressed], Layout::Vertical).at_scale(d)
 }
 
-/// The light along a lit or held slot's foot, `w` px wide and [`LIGHT_ROWS`] tall: whole at the middle of the bottom row, fading over an ellipse [`LIGHT_REACH`] across and up. Turned over on a top bar.
+/// The light along a lit or held slot's foot, `w` px wide; turned over on a top bar.
 pub fn slot_light(w: i32, d: i32) -> PartImage {
     let h = LIGHT_ROWS;
     let states = [State::Hot, State::Pressed];
@@ -277,8 +267,8 @@ pub fn slot_light(w: i32, d: i32) -> PartImage {
     PartImage::new(c, &states, Layout::Vertical).at_scale(d)
 }
 
-/// The current pager cell's light: a line [`PAGER_LIGHT_ROWS`] tall over a clear row at its foot,
-/// whole at the middle and clear at the outer columns; a glow peaking on the foot reads as cut off.
+/// The current pager cell's light, over a clear row at its foot: a glow peaking on the foot reads
+/// as cut off.
 pub fn pager_light(d: i32) -> PartImage {
     let w = crate::taskbar::QUICK_W;
     let rx = f64::from(w - 1) / 2.0;
@@ -293,33 +283,29 @@ pub fn pager_light(d: i32) -> PartImage {
     PartImage::new(c, &[State::Hot], Layout::Vertical).at_scale(d)
 }
 
-/// The Show desktop strip's dark edge: the plain glass under these shades
-/// on its top row, bottom row, left column and right column.
+/// The plain glass's shades on the Show desktop strip's top row, bottom row, left column and right
+/// column.
 const STRIP_EDGE: [f64; 4] = [0.33, 0.38, 0.49, 0.46];
 
-/// At rest, the strip's inside is the plain glass under shade 0.049 plus
-/// up to [`STRIP_DEEPEN`] more on its upper rows, easing out from
-/// [`STRIP_DEEPEN_FROM`] of its height to its foot.
+/// At rest: the shade inside the strip, and up to [`STRIP_DEEPEN`] more on its upper rows, easing
+/// out from [`STRIP_DEEPEN_FROM`] of its height to its foot.
 const STRIP_SHADE: f64 = 0.049;
 const STRIP_DEEPEN: f64 = 0.269;
 const STRIP_DEEPEN_FROM: f64 = 0.52;
 
-/// Under the pointer, the strip's inside is the plain glass under white
-/// at 0.11, plus up to 0.22 more at its top easing out across
+/// Under the pointer: the white inside the strip, and how much more at its top, easing out across
 /// [`STRIP_GLOW_ROWS`] of its height.
 const STRIP_GLOW: (f64, f64) = (0.11, 0.22);
 const STRIP_GLOW_ROWS: f64 = 0.7;
 
-/// The strip's sheen across its top left: white at `0.48 - 0.036·y -
-/// 0.014·x`, cut along the slant `x + 1.78·y = 22.5`. Under the light
-/// lines it is trimmed to [`SHEEN_ON_LINES`] of that, so the two don't
-/// stack to a hot spot in the top left corner.
+/// The sheen across the strip's top left: white at `.0 - .1·y - .2·x`, cut along the slant `x +
+/// SHEEN_CUT.0·y = SHEEN_CUT.1`. Under the light lines it is trimmed to [`SHEEN_ON_LINES`], so the
+/// two don't stack to a hot spot in the corner.
 const SHEEN: (f64, f64, f64) = (0.48, 0.036, 0.014);
 const SHEEN_CUT: (f64, f64) = (1.78, 22.5);
 const SHEEN_ON_LINES: f64 = 0.8;
 
-/// The strip's light lines inside its dark edge, in white: along the top
-/// `0.41 - 0.003·x`, along the foot `0.275 + 0.0105·x`.
+/// The strip's light lines inside its dark edge, white at `.0 + .1·x` along the top and the foot.
 const LIGHT_TOP: (f64, f64) = (0.41, -0.003);
 const LIGHT_FOOT: (f64, f64) = (0.275, 0.0105);
 
@@ -422,7 +408,8 @@ fn strip_frame(bar: &Bar, c: &mut Canvas, top: i32, h: i32, hot: bool, d: i32) {
     }
 }
 
-/// The Show desktop strip, [`STRIP_WIDTH`] x `h`, at rest and under the pointer: a dark edge round a glass panel framed by a light line, with a sheen across its top left. At rest the glass is denser than the bar's, most on its upper rows; under the pointer it is lit white from the top. Each frame includes the bar's glass, so it replaces the bar; a top bar turns it over.
+/// At rest and under the pointer. Each frame includes the bar's glass, so it replaces the bar; a
+/// top bar turns it over.
 pub fn show_desktop(s: &Settings, h: i32, d: i32) -> PartImage {
     let bar = Bar::new(s);
     let mut c = Canvas::new((STRIP_WIDTH * d) as u32, (2 * h * d) as u32);
@@ -464,9 +451,8 @@ mod tests {
             .collect()
     }
 
-    /// `s`'s shades at mid-height, each with its `k`: the tray, veil and
-    /// band laid over the plain bar, and the glass under the orb and the
-    /// strip's left edge, which are whole bar pixels, as they are.
+    /// `s`'s shades at mid-height, each with its `k`: the tray, veil and band laid over the plain
+    /// bar, the others whole bar pixels as they are.
     fn shades_over_the_bar(s: &Settings) -> [(&'static str, f64, u32); 5] {
         let bar = taskbar(s, 40, 1).atlas.get(LEFT + 1, 20);
         [
@@ -500,10 +486,8 @@ mod tests {
 
     #[test]
     fn every_shade_covers_the_same_share_of_what_the_bar_lets_through() {
-        // Each covers a fixed share of the bar's remaining transmission,
-        // in the glass's own colour, up to where the bar under it reaches
-        // the ceiling. Intensity 100 takes the denser ones there. The bar's
-        // alpha and the stacked shade are each rounded, hence 1.5.
+        // Up to the ceiling each covers a fixed share of the bar's remaining transmission. The
+        // bar's alpha and the stacked shade are each rounded, hence 1.5.
         let mut capped = 0;
         for s in settings() {
             let bar = taskbar(&s, 40, 1).atlas.get(LEFT + 1, 20);
@@ -656,8 +640,7 @@ mod tests {
             (23, PAGER_LIGHT_ROWS + 1, 1),
             "pager light"
         );
-        // The two top lines stay fixed when the bar is drawn at another
-        // height; the glass under them stretches.
+        // The top lines stay fixed at another height; the glass under them stretches.
         assert_eq!(taskbar(&s, 40, 1).sizing, Insets::new(LEFT, 2, 0, 0));
     }
 
@@ -803,10 +786,8 @@ mod tests {
 
     #[test]
     fn the_bars_parts_at_scale_2_are_their_scale_1_design_twice_over() {
-        // The bar, the tray, the veil, the band, the edges, the foot light
-        // and the strip, each frame drawn at 1 and painted and drawn at 2,
-        // as `part_twice_over` holds them; the stretching ones wider than
-        // their art.
+        // Each frame drawn at 1 and painted and drawn at 2, the stretching ones wider than their
+        // art.
         use crate::look::styled::fixture::part_twice_over;
         let rows = [
             Settings::default(),

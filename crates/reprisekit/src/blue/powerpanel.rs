@@ -1,7 +1,4 @@
-//! The Log Off and Turn Off Computer panels in Blue: dark bands top and bottom in the scheme's
-//! hue, a lit band between them that deepens under the buttons where their white labels sit, the
-//! title in large white text beside the logo, and each big button a glossy rounded tile with a
-//! white mark. Cancel is the look's push button, drawn by
+//! The Log Off and Turn Off Computer panels in Blue. Cancel is the look's push button, drawn by
 //! `interfaces::draw_power_panel`.
 
 use std::rc::Rc;
@@ -23,18 +20,15 @@ use crate::theme::Color;
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const BLACK: Color = Color::rgb(0x00, 0x00, 0x00);
 
-/// The bands' lightness (HSL) in the scheme's title hue, and the lit band's saturation against
-/// the title's: the dark bands, the lit band's rim and its brightest spot.
+/// HSL in the scheme's title hue: a lightness, or (lightness, share of the title's saturation).
 const BAND_L: f64 = 0.30;
 const LIT_EDGE: (f64, f64) = (0.67, 0.61);
 const LIT_PEAK: (f64, f64) = (0.85, 0.79);
-/// The relative luminance the lit band deepens to under the labels, in the title's hue at the
-/// rim's saturation: white reads at over 7:1 on it in every scheme.
+/// Relative luminance; white reads at over 7:1 on it in every scheme.
 const LABEL_ROW_LUMINANCE: f64 = 0.10;
-/// How far a greyed label's ink goes from the band under it towards the live labels' white.
+/// A share of the way from the band under the label to white.
 const GREYED_SHARE: f64 = 0.55;
-/// Where the lit band's brightest spot sits across and down it, and its reach as shares of the
-/// band's width and height.
+/// Shares of the lit band's width and height.
 const LIT_CENTRE: (f64, f64) = (0.59, 0.38);
 const LIT_REACH: (f64, f64) = (0.55, 1.5);
 /// Where along the separator its light peaks.
@@ -50,8 +44,7 @@ struct Inks {
     label_row: Color,
 }
 
-/// A greyed button's label over `label` (device px) of `back`: pale, between the band at the
-/// label's middle and white.
+/// `label` is in device px of `back`.
 fn greyed_label(back: &Canvas, label: Rect) -> Color {
     let px = back.get(label.x + label.width / 2, label.y + label.height / 2);
     let under = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
@@ -68,7 +61,7 @@ fn inks(v: Tone) -> Inks {
     }
 }
 
-/// The colour of hue `h` and saturation `s` (HSL) whose relative luminance is `lum`.
+/// `h` and `s` are HSL, `lum` relative luminance.
 fn at_luminance(h: f64, s: f64, lum: f64) -> Color {
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..32 {
@@ -126,9 +119,7 @@ fn solid(c: Color) -> Px {
     premul(c, 255)
 }
 
-/// The panel without its text, tiles and Cancel at `d` device px per logical px: a 1 px black
-/// border round the title band, the separator, the lit band, a lighter line and the bottom band.
-/// The lit band deepens from the buttons' top down to their labels' top and stays deep below.
+/// The panel without its text, tiles and Cancel, at `d` device px per logical px.
 pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     let ink = inks(v);
     let (w, h) = lay.size;
@@ -183,7 +174,7 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     })
 }
 
-/// The tile's hue: each big button's own colour, the same in every scheme.
+/// A tile keeps its hue in every scheme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hue {
     Green,
@@ -205,21 +196,16 @@ impl Hue {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
-    /// Two arrows, the top one pointing left and the bottom one right.
     Arrows,
     Key,
     /// A ring open at the top with a bar through the gap.
     Power,
     /// A whole ring with a bar inside it.
     Off,
-    /// Eight dashes round the middle.
     Burst,
     Moon,
-    /// A plug drawn apart from its socket.
     Unplug,
-    /// A shut padlock with a keyhole.
     Padlock,
-    /// A ring with its right half filled.
     Contrast,
 }
 
@@ -257,7 +243,7 @@ const TILE_RADIUS: f64 = 4.0;
 pub(super) const RIM: (Color, u8) = (WHITE, 235);
 /// The gloss's centre and radii, and its white at the centre.
 const GLOSS: ((f64, f64), (f64, f64), u8) = ((9.0, 6.0), (15.0, 11.0), 110);
-/// How far each state lifts the face towards white (negative: towards black).
+/// Towards white; negative towards black.
 const LIFT_FOCUS: f64 = 0.10;
 const LIFT_HOT: f64 = 0.26;
 const LIFT_PRESSED: f64 = -0.18;
@@ -265,13 +251,11 @@ const LIFT_PRESSED: f64 = -0.18;
 const GREYED_FACE: f64 = 0.22;
 const GREYED_MARK: f64 = 0.45;
 const MARK_W: f64 = 2.0;
-/// The radius of the Unplug mark's plug and socket at their backs, away from the gap.
 const UNPLUG_ROUND: f64 = 1.5;
-/// The radius of the Padlock mark's body corners.
 const PADLOCK_ROUND: f64 = 1.5;
 
-/// A tile face's shading in `state`: its fill top to bottom, the gloss's white out from its centre,
-/// and how much of the face, and of the rim and mark, a greyed tile keeps.
+/// `down` fills the face top to bottom, `gloss` is the white out from its centre; `face_k` and
+/// `mark_k` are the shares of the face, and of the rim and mark, a greyed tile keeps.
 pub(super) struct Glaze {
     pub down: [(f64, Px); 3],
     pub gloss: [(f64, Px); 2],
@@ -312,8 +296,8 @@ pub(super) fn glaze(hue: Hue, state: TileState) -> Glaze {
     }
 }
 
-/// A tile `size` design px square at `d` device px per design px: a big button's at [`ICON`],
-/// the Blue Start menu's bottom buttons smaller. Marks scale with the tile; strokes stay whole px.
+/// `size` is in design px, `d` device px per design px. Marks scale with the tile; strokes stay
+/// whole px.
 pub fn tile(hue: Hue, mark: Mark, state: TileState, size: i32, d: i32) -> Canvas {
     let Glaze {
         down,
@@ -354,20 +338,18 @@ pub fn tile(hue: Hue, mark: Mark, state: TileState, size: i32, d: i32) -> Canvas
     })
 }
 
-/// `c`'s tile, `size` design px square.
 pub fn icon(c: Choice, state: TileState, size: i32, d: i32) -> Canvas {
     let (hue, mark) = look_of(c);
     tile(hue, mark, state, size, d)
 }
 
-/// A mark's scale: `g` device px per design px of the 32 px tile, and `w` device px per stroke.
+/// `g` is device px per design px of the 32 px tile, `w` device px per stroke.
 #[derive(Clone, Copy)]
 struct Pen {
     g: f64,
     w: f64,
 }
 
-/// A ring `pen.w` wide inside radius `ro`.
 fn ring(x: f64, y: f64, pen: Pen, (cx, cy): (f64, f64), ro: f64) -> f64 {
     let Pen { g, w } = pen;
     let o = ellipse(x, y, cx * g, cy * g, ro * g, ro * g);
@@ -380,8 +362,7 @@ fn line(x: f64, y: f64, pen: Pen, pts: &[(f64, f64)]) -> f64 {
     stroke(x, y, &pts, pen.w)
 }
 
-/// How much of the device pixel at (`x`, `y`) the mark covers, its geometry in the 32 px tile's
-/// design px.
+/// Coverage of the device pixel at (`x`, `y`); the geometry is in the 32 px tile's design px.
 fn mark_cover(mark: Mark, x: f64, y: f64, pen: Pen) -> f64 {
     let g = pen.g;
     let parts: Vec<f64> = match mark {
@@ -479,7 +460,7 @@ fn mark_cover(mark: Mark, x: f64, y: f64, pen: Pen) -> f64 {
     parts.into_iter().fold(0.0, f64::max).min(1.0)
 }
 
-/// The title's face: the first family at 20 px, else 18 px, each family's heaviest face.
+/// 20 px in the first family, 18 px in the others.
 pub fn title_text() -> TextSpec {
     TextSpec {
         family: vec![
@@ -507,7 +488,6 @@ pub(super) fn title_renderer() -> Rc<TextRenderer> {
     TITLE.with(Rc::clone)
 }
 
-/// How big button `i` shows: greyed, held, under the pointer, focused or at rest.
 pub fn tile_state(p: &Panel, i: usize, lit: Lit<Part>) -> TileState {
     if !p.live(Part::Big(i)) {
         return TileState::Disabled;
@@ -520,9 +500,8 @@ pub fn tile_state(p: &Panel, i: usize, lit: Lit<Part>) -> TileState {
     }
 }
 
-/// Everything but Cancel onto `c`, a device-px canvas at scale 1 for `lay` at `s`; `text` is the
-/// host's renderer for `s` and `px` its device size. Labels underline their access keys while
-/// `cues` shows them.
+/// Everything but Cancel. `c` is device px at scale 1 for `lay` at `s`, `text` the host's renderer
+/// for `s`, `px` its device size.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,

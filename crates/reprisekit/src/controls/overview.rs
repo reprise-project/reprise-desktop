@@ -8,8 +8,7 @@ pub use crate::overview::*;
 
 const FRAME: i32 = 2;
 
-/// Draw the cells of `layout` (in device pixels) into `canvas`, which covers `layout.area` and is
-/// clear: `cells[i]` is window `i`, the `selected` one framed and the `hot` one ringed.
+/// `layout` is in device px and `canvas` covers its area, clear; `cells[i]` is window `i`.
 pub fn draw(
     canvas: &mut Canvas,
     theme: &Theme,

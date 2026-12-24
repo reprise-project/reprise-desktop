@@ -11,7 +11,6 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::{Color, FontConfig};
 use reprisekit::trayart::TrayArt;
 
-/// [`render_glass`]'s frames, taskbars and flyout, 950x1120.
 pub fn render_glass_frames() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let glass_theme = cued(interfaces::theme_for(Interface::Glass));
@@ -275,7 +274,8 @@ pub fn render_glass_frames() -> Canvas {
     c
 }
 
-/// The Glass task row in each `[taskbar] buttons` mode (combine, when_full, never), on the 40 px and small bars, over the striped backdrop, one 930 px bar each, with groups, lit, held and active buttons, the pager and the orb; the orb's buffer (`start_orb`) goes over each bar.
+/// In each `[taskbar] buttons` mode, on the 40 px and small bars; the orb's buffer (`start_orb`)
+/// goes over each bar.
 pub fn render_glass_task_rows() -> Canvas {
     use reprisekit::taskbar::{
         PagerButton, PagerMark, TaskEntry, TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState,
@@ -560,7 +560,8 @@ pub fn render_glass_task_rows() -> Canvas {
     c
 }
 
-/// Glass's lit task buttons over the striped backdrop with the spot under the pointer at several offsets and once half faded in, one 930 px bar each; each icon is a square in its own colour that the button glows in. The orb's buffer goes over each bar.
+/// The spot under the pointer at several offsets, and once half faded in; each button glows in its
+/// icon's colour.
 pub fn render_glass_spots() -> Canvas {
     use reprisekit::taskbar::{TaskEntry, TaskRow, TaskbarCounts, TaskbarLayout, TaskbarState};
     let text = TextRenderer::load(&FontConfig::default());
@@ -716,7 +717,7 @@ pub fn render_glass_spots() -> Canvas {
     c
 }
 
-/// Glass's task preview popups over the striped backdrop: one window, then a group of three with the middle one hovered. White boxes stand in for the live pictures.
+/// White boxes stand in for the live pictures.
 pub fn render_glass_preview() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::theme_for(Interface::Glass));
@@ -777,7 +778,7 @@ pub fn render_glass_preview() -> Canvas {
     c
 }
 
-/// Glass's Alt+Tab thumbnail panels over the striped backdrop, then the icon style. White boxes stand in for the pictures; an entry with no picture shows its icon.
+/// White boxes stand in for the pictures; an entry with no picture shows its icon.
 pub fn render_glass_switcher() -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = cued(interfaces::theme_for(Interface::Glass));
@@ -903,8 +904,7 @@ pub fn render_glass_switcher() -> Canvas {
     c
 }
 
-/// Onyx's task preview popups at scale `n` over the striped backdrop: a wide window and a tall one,
-/// each panel sized to its picture, and a group of two with the second hot.
+/// A wide window and a tall one, each panel sized to its picture, and a group of two.
 pub fn render_onyx_preview(n: i32) -> Canvas {
     use reprisekit::glass::{Settings, Style};
     let n = n.max(1);
@@ -975,8 +975,8 @@ pub fn render_onyx_preview(n: i32) -> Canvas {
     c
 }
 
-/// Frame-coloured glass over white at scale `n`, 1600 px of the screen's streaks: Glass's laid in
-/// under it (the light lost to the white, the shades kept), then Onyx's laid over it.
+/// Glass's streaks lie under the frame-coloured glass (light lost to the white, shades kept),
+/// Onyx's over it.
 pub fn render_onyx_streaks(n: i32) -> Canvas {
     use reprisekit::glass::{Style, streak};
     let n = n.max(1);

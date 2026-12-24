@@ -7,8 +7,7 @@ use reprisekit::text::TextRenderer;
 use reprisekit::textedit::EditKey;
 use reprisekit::theme::{Color, FontConfig};
 
-/// The Start panel over a flat blue desktop at `pct` text: Home, the program tree, Search, a jump
-/// list, and Home under Classic.
+/// Over a flat blue desktop: Home, the program tree, Search, a jump list, and Home under Classic.
 pub fn render_start_panel(pct: u32) -> Canvas {
     start_panels(
         pct,
@@ -18,7 +17,7 @@ pub fn render_start_panel(pct: u32) -> Canvas {
     )
 }
 
-/// [`render_start_panel`]'s Glass panels in dark Glass at scale `n`, Shut down keyed in the last.
+/// [`render_start_panel`]'s Glass panels in dark Glass, Shut down keyed in the last.
 pub fn render_start_panel_dark(n: i32) -> Canvas {
     start_panels(
         100,
@@ -28,9 +27,8 @@ pub fn render_start_panel_dark(n: i32) -> Canvas {
     )
 }
 
-/// The Onyx Start menu in `mode` at scale `n`: a lit program, a lit place showing its picture,
-/// the program tree, Search beside the places, the power button hot, and the lock button keyed
-/// with the arrow held.
+/// Home with a lit program, then a lit place, the program tree, Search, and the power and lock
+/// buttons.
 pub fn render_onyx_start_panel(n: i32, mode: reprisekit::glass::Mode) -> Canvas {
     start_panels(100, mode, n, reprisekit::glass::Style::Onyx)
 }
@@ -279,9 +277,7 @@ fn start_panels(
     c
 }
 
-/// The Blue Start menu at scale `n` and `pct` text: Blue at rest, a lit pinned row, a lit place
-/// and a hot Log Off, then Olive Green with All Programs lit and Silver with Turn Off Computer
-/// pressed, then Blue's dark twin at rest, with a pinned row lit and with a place lit.
+/// Blue in four states, Olive Green, Silver, then Blue's dark twin in three.
 pub fn render_blue_start_panel(n: i32, pct: u32) -> Canvas {
     use reprisekit::blue::{Tone, Variant};
     use reprisekit::startpanel::{self as sp, PlaceRow, ProgramRow, Shape, Spot, StartPanel};
@@ -386,9 +382,8 @@ pub fn render_blue_start_panel(n: i32, pct: u32) -> Canvas {
     c
 }
 
-/// The menus the Blue Start menu opens at scale `n`, a scheme a column (Blue, Olive Green,
-/// Silver, Blue's dark twin): All Programs with a folder lit and open, All Programs with a program lit, and an empty
-/// Recent Items with its greyed row lit.
+/// A scheme a column: All Programs with a folder open, with a program lit, and an empty Recent
+/// Items.
 pub fn render_blue_start_menus(n: i32) -> Canvas {
     use reprisekit::blue::{Tone, Variant};
     use reprisekit::controls::menu::{
@@ -490,8 +485,7 @@ pub fn render_blue_start_menus(n: i32) -> Canvas {
     c
 }
 
-/// The Start menu's rows edited in place at scale `n`, Classic then Glass: a row renamed in its
-/// rename box, and a row dragged to land between two others.
+/// A row renamed in place, and a row dragged to land between two others.
 pub fn render_start_menu_edits(n: i32) -> Canvas {
     use reprisekit::controls::menu::{
         MenuLayout, MenuStyle, draw_drop_mark, draw_menu, draw_row_rename,

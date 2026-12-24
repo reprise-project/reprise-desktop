@@ -155,7 +155,6 @@ fn every_fprintd_answer_reads_as_its_scan() {
     assert_eq!(Scanned::from_key("enroll-something-new"), Scanned::Error);
 }
 
-/// The dialog in each step, by name.
 fn steps() -> Vec<(&'static str, AddFinger)> {
     let pick = dialog(&[Finger::LeftThumb]);
     let mut waiting = dialog(&[]);

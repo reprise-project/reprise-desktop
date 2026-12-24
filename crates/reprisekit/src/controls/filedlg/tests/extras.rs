@@ -80,9 +80,8 @@ fn an_extra_rows_key_wins_and_the_labels_pick_around_it() {
     assert_eq!(d.focus, Focus::FileName);
 }
 
-/// The extra rows are drawn as a shifted copy, yet their hit test
-/// still reads the look they were drawn in: after a Blue draw, the
-/// check box's label 16 px in hits it.
+/// The extra rows are drawn as a shifted copy, yet their hit test reads the look they were drawn
+/// in.
 #[test]
 fn a_blue_extra_check_box_is_hit_on_its_label_16_px_in() {
     let d = with_extra();

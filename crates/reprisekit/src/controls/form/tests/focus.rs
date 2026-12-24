@@ -76,8 +76,7 @@ fn picking_a_radio_clears_its_group_and_leaves_others_alone() {
 fn arrows_walk_within_a_group_and_stop_at_its_ends() {
     let mut f = radio_form();
     f.focus_id("up");
-    // "down" is already this group's checked radio, so landing on it
-    // mutates nothing: Redraw, not Changed.
+    // "down" is checked already, so nothing changes.
     assert_eq!(f.key(Key::Down), Event::Redraw);
     assert_eq!(f.focus, f.index_of("down"));
     assert!(checked(&f, "down"));
@@ -144,7 +143,6 @@ fn a_disabled_radio_is_skipped_by_tab_and_arrows() {
         *enabled = false;
     }
     f.focus_id("down");
-    // "all" is disabled, so Down stays put rather than landing on it.
     assert_eq!(f.key(Key::Down), Event::None);
     assert_eq!(f.focus, f.index_of("down"));
 }
@@ -168,7 +166,7 @@ fn clicking_an_already_checked_radio_changes_nothing() {
     let mut f = radio_form();
     let h = f.hit(30, 38, &tr(), PX);
     assert_eq!(h.map(|h| h.item), f.index_of("down"));
-    // "down" is already this group's pick, so nothing mutates.
+    // Picked already.
     assert_eq!(f.click(h), Event::Redraw);
     assert_eq!(f.release(), Event::Redraw);
     assert!(checked(&f, "down"));
@@ -194,9 +192,6 @@ fn clicking_a_disabled_radio_does_nothing() {
     assert_eq!(before, f.focus, "a disabled radio does not take focus");
 }
 
-/// A group with one enabled radio has nowhere to step: the walk is
-/// confined to the group and does not wrap, so both arrows run off
-/// an end and do nothing at all.
 #[test]
 fn an_arrow_on_a_lone_radio_does_nothing() {
     let mut f = Form::new(vec![
@@ -218,8 +213,7 @@ fn an_arrow_on_a_lone_radio_does_nothing() {
     assert!(checked(&f, "solo"));
 }
 
-/// A save prompt's row: Yes is the default, a greyed button sits
-/// between it and No, and a combo stands before the row.
+/// A greyed button sits between Yes and No, and a combo stands before the row.
 fn button_row_form() -> Form {
     Form::new(vec![
         Item::new(
@@ -375,10 +369,8 @@ fn an_arrow_to_a_button_takes_the_default_ring_from_the_default() {
     );
 }
 
-/// Space works the focused control even when the host sends editing
-/// keys: it arrives as a one-character insert, and the general arm
-/// in `flat_key` would degrade it to `Key::Char(' ')`, which the
-/// access-key search then swallows.
+/// Hosts send Space as a one-character insert, which `flat_key` must not degrade to a
+/// [`Key::Char`].
 #[test]
 fn space_as_an_editing_key_still_works_the_focused_control() {
     let mut f = radio_form();
@@ -390,8 +382,7 @@ fn space_as_an_editing_key_still_works_the_focused_control() {
     );
     assert!(checked(&f, "up"), "space picked the focused radio");
 
-    // A space in a focused edit field is still a space: it never
-    // reaches flat_key at all.
+    // In a focused edit field it is still a space.
     let mut e = edit_form();
     assert_eq!(
         e.key(Key::Edit(EditKey::Insert(" ".into()))),

@@ -1,5 +1,4 @@
-//! The Fingerprints page in each state and the Add a Fingerprint dialog in each step, in every
-//! look, written to `target/reprisekit-gallery-fingerprints@<scale>.png`.
+//! The Fingerprints page in each state and the Add a Fingerprint dialog in each step.
 
 use crate::interfaces;
 use reprisekit::controls::addfinger::{AddFinger, Refusal, Scan, Scanned};

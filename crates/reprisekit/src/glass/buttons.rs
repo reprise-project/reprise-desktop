@@ -1,4 +1,4 @@
-//! Glass caption buttons on the Rounded frame, drawn from the glass settings: the minimize/maximize/close strip, a dialog's close box, its ? box and a windowed dialog's minimize box.
+//! Glass caption buttons on the Rounded frame, drawn from the glass settings.
 
 use super::frame::{self, BAND, Under};
 use super::glyph::{self, Glyph};
@@ -52,10 +52,11 @@ const MIN_CLOSE: Strip = Strip {
     ..HELP
 };
 
-/// Restored strip rows: it hangs from the caption's light line (row 0); bodies on rows 1 to 16, light line 17, outline 18, halo 19. A maximized strip omits row 0.
+/// A restored strip hangs from the caption's light line (row 0): bodies on rows 1 to 16, light line
+/// 17, outline 18, halo 19. A maximized one omits row 0.
 const ROWS: i32 = 20;
 
-/// The body's rows, 1 to 16 ([`BODY_ROWS`]): what a grown strip stretches.
+/// The body's rows, which a grown strip stretches.
 const BODY: i32 = 16;
 
 const RIGHT: i32 = 6;
@@ -63,28 +64,30 @@ const RIGHT: i32 = 6;
 /// Rows the body's two bands are set at: upper 1 to 8, lower 9 to 16.
 const BODY_ROWS: [i32; 5] = [1, 3, 8, 9, 16];
 
-/// Rows a lit cell's fill is set at: the two bands', then the light line's, outline's and halo's.
+/// Rows a lit cell's fill is set at, down through the light line, outline and halo.
 const FILL_ROWS: [i32; 9] = [1, 3, 8, 9, 13, 16, 17, 18, 19];
 
-/// Radius of the halo's bottom corners; each inner ring is a pixel tighter.
+/// The halo's bottom corners; each inner ring is a pixel tighter.
 const RADIUS: f64 = 6.07;
 
-/// Caption sheen carried by each body row at [`BODY_ROWS`]: focused window, then another window's (flat).
+/// Caption sheen each body row carries at [`BODY_ROWS`]: a focused window's, then another's (flat).
 const SHEEN: [[f64; 5]; 2] = [
     [1.911, 1.91, 1.445, 0.692, 1.1],
     [1.037, 1.026, 1.022, 1.025, 1.009],
 ];
 
-/// Alpha gained (levels) per body row over that, same order.
+/// Alpha gained (levels) over that, in the same order.
 const DEEPEN: [[f64; 5]; 2] = [[1.874, 1.409, 15.6, 36.8, 21.9], [0.0; 5]];
 
-/// Layers over the glass (alpha and premultiplied colour in levels, focused window then another): halo over the caption band, outline over the nearer cell's body, light line, dividers over the body right of them.
+/// Layers over the glass, alpha and premultiplied colour in levels: a focused window's, then
+/// another's. The outline lies over the nearer cell's body, the dividers over the body right of
+/// them.
 const HALO: [Px; 2] = [(172.9, [172.9, 172.9, 172.5]), (95.3, [95.3; 3])];
 const OUTLINE: [Px; 2] = [(162.9, [12.0, 11.6, 11.8]), (58.9, [0.0; 3])];
 const LIGHT: [Px; 2] = [(107.5, [107.5; 3]), (59.3, [59.3, 59.3, 59.0])];
 const DIVIDER: [Px; 2] = [(102.8, [2.74, 0.77, 0.34]), (26.2, [0.0; 3])];
 
-/// Close's red per body row; on another window close rests bare.
+/// Per body row; on another window close rests bare.
 const CLOSE_RED: [Px; 5] = [
     (140.0, [135.0, 71.2, 60.5]),
     (141.0, [129.0, 62.7, 51.8]),
@@ -98,10 +101,11 @@ struct Shine {
     fill: [Px; 9],
     edge: [Px; 9],
     power: f64,
-    /// The spot at the foot's middle: peak alpha, reach across and down in px, row, and end sharpness (2 gaussian, more flatter).
+    /// At the foot's middle: peak alpha, reach across and down in px, row, and end sharpness (2
+    /// gaussian, more flatter).
     spot: (f64, f64, f64, f64, f64),
     spot_colour: [f64; 3],
-    /// Glow alpha in the column next to the cell and the share kept each column further.
+    /// Alpha in the column next to the cell, and the share kept each column further.
     bleed: (f64, f64),
     bleed_colour: [f64; 3],
 }
@@ -235,7 +239,7 @@ const CLOSE_LIT: [Shine; 2] = [
 /// Glyph outline: the glyph grown by 1 px, opaque where it covers a pixel whole.
 const GLYPH_EDGE: [f64; 3] = [83.0, 86.0, 102.0];
 
-/// Glyph white from the top row (0) to the bottom (1): white over the top third, greying below.
+/// White from the glyph's top row (0) to its bottom (1).
 const GLYPH_FILL: [(f64, f64); 7] = [
     (0.0, 255.0),
     (0.3, 255.0),
@@ -250,7 +254,8 @@ fn level(v: f64) -> Px {
     (v, [0.0; 3])
 }
 
-/// Row whose middle lies at `t` takes its band and fill, with `t` kept inside the row's own band (1 to 8 or 9 to 16) so the step between bands holds at any scale.
+/// `t` is kept inside the row's own band (1 to 8 or 9 to 16), so the step between bands holds at
+/// any scale.
 fn body_row(r: i32, t: f64) -> f64 {
     match r {
         1..=8 => t.clamp(1.0, 8.0),
@@ -274,7 +279,8 @@ fn lay(alpha: f64, rgb: [f64; 3]) -> Px {
     (alpha, rgb.map(|v| v * alpha / 255.0))
 }
 
-/// Takes the glow colours (and the Start picture frame's rim, `startparts`) from Sky's hue and saturation to the glass colour's: hue turned as far, saturation scaled as much.
+/// Moves the glow colours (and the Start picture frame's rim, `startparts`) from Sky's hue and
+/// saturation to the glass colour's.
 #[derive(Clone, Copy)]
 pub(super) struct Hue {
     turn: f64,
@@ -406,18 +412,18 @@ impl Paint {
     }
 }
 
-/// A strip laid out `grow` rows taller than its design, each cell as wide as the frame's
-/// [`CaptionGroup::grown`](crate::theme::CaptionGroup::grown) cell: the body's rows and the cells
-/// stretch, the rings round them keep their 1 px, and the glyphs grow by [`Laid::glyph`].
+/// A strip `grow` rows taller than its design, as wide as the frame's
+/// [`CaptionGroup::grown`](crate::theme::CaptionGroup::grown): the body's rows and the cells
+/// stretch, the rings keep their 1 px, and the glyphs grow by [`Laid::glyph`].
 struct Laid {
     width: i32,
     rows: i32,
     grow: i32,
     cells: Vec<(i32, i32, Glyph)>,
     dividers: Vec<i32>,
-    /// Each cell's width over its design width, for the lit spot's reach across.
+    /// Each cell's width over its design's, for the lit spot's reach.
     spread: Vec<f64>,
-    /// How many times its design size each glyph is drawn: the body's growth ([`glyph::bold`]).
+    /// A glyph's multiple of its design size: the body's growth ([`glyph::bold`]).
     glyph: f64,
 }
 
@@ -456,8 +462,8 @@ impl Laid {
         }
     }
 
-    /// The design y (restored strip rows, [`centre`]d) `y` is shaded as: the body's rows stretch
-    /// over the grown body, the light line, outline and halo below it keep their rows.
+    /// The design row (restored strip rows, [`centre`]d) `y` is shaded as: only the body's rows
+    /// stretch.
     fn shade_y(&self, y: f64) -> f64 {
         let (body, edge) = (f64::from(BODY + self.grow), y + 0.5);
         if self.grow == 0 || edge < 1.0 {
@@ -479,15 +485,15 @@ impl Laid {
         f64::from(row * BAND / (BAND + self.grow)) + y - f64::from(row)
     }
 
-    /// The top row of a glyph `h` rows tall whose design middle is `mid`: its middle kept where
-    /// the stretched body puts it.
+    /// For a glyph `h` rows tall, its design middle `mid` kept where the stretched body puts it.
     fn glyph_row(&self, mid: f64, h: i32) -> i32 {
         let grown = 1.0 + (mid - 1.0) * f64::from(BODY + self.grow) / f64::from(BODY);
         (grown - f64::from(h) / 2.0).round() as i32
     }
 }
 
-/// What every strip at `n` pixels per design pixel shares: per-pixel coverage by halo, outline, light line and body, and the glyph's cover, outline and white.
+/// What every strip at `n` px per design px shares: each pixel's coverage by halo, outline, light
+/// line and body, and the glyph's cover, outline and white.
 struct Shape {
     n: i32,
     laid: Laid,
@@ -496,7 +502,8 @@ struct Shape {
 }
 
 impl Shape {
-    /// Each ring is `n` px wide and the bottom corners follow [`RADIUS`] (grown with the strip) times `n`, antialiased at the strip's own pixels.
+    /// Each ring is `n` px wide; the bottom corners follow [`RADIUS`], grown with the strip, times
+    /// `n`.
     fn of(layout: &Strip, grow: i32, n: i32) -> Shape {
         let laid = Laid::of(layout, grow);
         let k = f64::from(n);
@@ -554,11 +561,11 @@ impl Shape {
     }
 }
 
-/// Per pixel parts and shares: band outside the halo, halo, outline, light line, body.
+/// Band outside the halo, halo, outline, light line, body: each with its share.
 type Parts = [(Px, f64); 5];
 
 impl Shine {
-    /// Fill at row `r` (design px) and `u` from the cell's middle column (0) to its edge (1).
+    /// `r` is in design px, `u` from the cell's middle column (0) to its edge (1).
     fn fill_at(&self, r: f64, u: f64) -> Px {
         let row = |fill: &[Px; 9]| {
             let stops: [(f64, Px); 9] = std::array::from_fn(|i| (f64::from(FILL_ROWS[i]), fill[i]));
@@ -570,7 +577,8 @@ impl Shine {
     }
 }
 
-/// Draw `layout`'s strip, restored or `maximized`, through `p` with cell `lit` lit, into `c` from row `top` at the shape's scale. The outline down the strip's end beside a lit end cell is the cell's own.
+/// With cell `lit` lit, into `c` from row `top` at the shape's scale. The outline down the strip's
+/// end beside a lit end cell is the cell's own.
 fn draw(
     c: &mut Canvas,
     top: i32,
@@ -757,12 +765,12 @@ const GROUP_FRAMES: [(State, Option<usize>); 11] = [
     (State::InactiveHot, Some(2)),
 ];
 
-/// Minimize, maximize and close in one 105x20 strip, in [`GROUP_FRAMES`] order, painted at `n` pixels per design pixel.
+/// Minimize, maximize and close, in [`GROUP_FRAMES`] order.
 pub fn caption_group(s: &Settings, n: i32) -> PartImage {
     frames(s, &GROUP, &GROUP_FRAMES, false, (0, n))
 }
 
-/// The group on a maximized window, 105x19 (no row 0), drawn as its band ([`frame::maximized`]).
+/// On a maximized window: no row 0, drawn as its band ([`frame::maximized`]).
 pub fn max_caption_group(s: &Settings, n: i32) -> PartImage {
     frames(
         &frame::maximized(s),
@@ -785,12 +793,12 @@ const CLOSE_FRAMES: [(State, Option<usize>); 5] = [
     (State::InactiveHot, Some(0)),
 ];
 
-/// A dialog's ? box joined to its close box, 78x20, one frame per box, the ? box's first.
+/// A dialog's ? box joined to its close box, in [`HELP_FRAMES`] order.
 pub fn help_strip(s: &Settings, n: i32) -> PartImage {
     frames(s, &HELP, &HELP_FRAMES, false, (0, n))
 }
 
-/// A windowed dialog's minimize box joined to its close box, 78x20, in [`HELP_FRAMES`] order.
+/// A windowed dialog's minimize box joined to its close box, in [`HELP_FRAMES`] order.
 pub fn min_close(s: &Settings, n: i32) -> PartImage {
     frames(s, &MIN_CLOSE, &HELP_FRAMES, false, (0, n))
 }
@@ -806,8 +814,8 @@ const HELP_FRAMES: [(State, Option<usize>); 8] = [
     (State::InactiveHot, Some(1)),
 ];
 
-/// The strips and boxes for a caption whose restored strip is `side` rows tall, painted at `n`:
-/// each laid out as the frame's [`CaptionGroup::grown`](crate::theme::CaptionGroup::grown).
+/// For a caption whose restored strip is `side` rows tall, each laid out as the frame's
+/// [`CaptionGroup::grown`](crate::theme::CaptionGroup::grown).
 pub fn sided(s: &Settings, n: i32, side: i32) -> Vec<(Part, PartImage)> {
     let at = (side - ROWS, n);
     vec![
@@ -831,9 +839,9 @@ pub fn sided(s: &Settings, n: i32, side: i32) -> Vec<(Part, PartImage)> {
     ]
 }
 
-/// `layout`'s strip in a High Contrast scheme, one frame per entry of `list`: the face inside an
-/// outline in the text colour, the dividers and glyphs in it too. A lit cell fills with the
-/// highlight under its highlight text, the glyph a pixel down and right while held.
+/// In a High Contrast scheme, one frame per entry of `list`: the outline, dividers and glyphs in
+/// the text colour. A lit cell fills with the highlight, its glyph a pixel down and right while
+/// held.
 fn contrast_frames(
     cs: &ColorScheme,
     layout: &Strip,
@@ -884,7 +892,7 @@ fn contrast_frames(
     PartImage::new(c, &states, Layout::Vertical).at_scale(n)
 }
 
-/// The caption strips and boxes a High Contrast style redraws ([`in_contrast`]).
+/// What [`in_contrast`] redraws.
 const CONTRAST_PARTS: [Part; 5] = [
     Part::CaptionGroup,
     Part::MaxCaptionGroup,
@@ -893,7 +901,7 @@ const CONTRAST_PARTS: [Part; 5] = [
     Part::MinCloseGroup,
 ];
 
-/// `part` in a High Contrast scheme for a restored strip `grow` rows past [`ROWS`], painted at `n`.
+/// For a restored strip `grow` rows past [`ROWS`], painted at `n`.
 fn contrast_part(cs: &ColorScheme, part: Part, grow: i32, n: i32) -> PartImage {
     let (strip, list, maximized) = match part {
         Part::MaxCaptionGroup => (&MAX_GROUP, &GROUP_FRAMES[..], true),

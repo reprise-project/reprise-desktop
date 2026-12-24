@@ -1,13 +1,12 @@
-//! Time-driven levels for small fades, slides and tweens. Pure: the host passes
-//! the clock in, ticks while `settled` is false and draws with `level` or
-//! `x`.
+//! Time-driven levels for small fades, slides and tweens. The host passes the clock in, ticks while
+//! `settled` is false and draws with `level` or `x`.
 
 use std::time::{Duration, Instant};
 
 use crate::raster::Rect;
 
-/// A highlight fading toward lit or dark at its own speed each way. The
-/// level runs linearly in time and is eased (smoothstep) as it is read.
+/// Fades at its own speed each way. The level runs linearly in time and is eased (smoothstep) as it
+/// is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HoverFade {
     from: f32,
@@ -191,9 +190,7 @@ impl Tween {
         self.ms = ms;
     }
 
-    /// Aim at `to` the way a queue of steps runs: a settled tween takes
-    /// `first` ms, and one still under way gets `then` ms more than it had
-    /// left, eased on from where it is.
+    /// A settled tween takes `first` ms, one still under way `then` ms more than it had left.
     pub fn queue(&mut self, to: f64, now: Instant, first: u32, then: u32) {
         let ms = if self.settled(now) {
             first
@@ -214,9 +211,9 @@ impl Tween {
     }
 }
 
-/// A rect gliding from where it was drawn toward a target its host names at each read. Each
-/// edge moves along one eased curve, so an edge the two share holds still. A host that aims it
-/// elsewhere mid-glide starts a new one from [`RectGlide::edges`], so no motion queues.
+/// A glide toward a target its host names at each read; an edge that start and target share holds
+/// still. A host that aims it elsewhere mid-glide starts a new one from [`RectGlide::edges`], so no
+/// motion queues.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RectGlide {
     from: [f64; 4],
@@ -224,8 +221,7 @@ pub struct RectGlide {
 }
 
 impl RectGlide {
-    /// A glide from the left, top, right and bottom `from`, over `ms` eased by `ease`, starting
-    /// at `now`.
+    /// `from` is left, top, right and bottom.
     pub fn new(from: [f64; 4], now: Instant, ms: u32, ease: Ease) -> RectGlide {
         RectGlide {
             from,
@@ -240,7 +236,7 @@ impl RectGlide {
         std::array::from_fn(|i| self.from[i] + (to[i] - self.from[i]) * t)
     }
 
-    /// The rect at `now` on the way to `to`, its edges times `scale` rounded to whole pixels.
+    /// Its edges times `scale`, rounded to whole pixels.
     pub fn rect(&self, to: Rect, scale: i32, now: Instant) -> Rect {
         let [x, y, r, b] = self
             .edges(to, now)
@@ -253,7 +249,6 @@ impl RectGlide {
     }
 }
 
-/// `r`'s left, top, right and bottom.
 pub fn edges(r: Rect) -> [f64; 4] {
     [r.x, r.y, r.right(), r.bottom()].map(f64::from)
 }
@@ -283,7 +278,6 @@ impl UnrollFrom {
         }
     }
 
-    /// For a submenu at `menu` opened beside its parent at `parent`.
     pub fn beside(menu: Rect, parent: Rect) -> UnrollFrom {
         if 2 * menu.x + menu.width >= 2 * parent.x + parent.width {
             UnrollFrom::Left
@@ -293,9 +287,8 @@ impl UnrollFrom {
     }
 }
 
-/// One frame of a box of `size` unrolling from `from` at `t` (0 to 1, linear in time):
-/// the box draws moved by `shift` from its place and cut to `clip` (box-local), so its far
-/// edge leads in from the near one.
+/// The box draws moved by `shift` from its place and cut to `clip` (box-local), so its far edge
+/// leads in from the near one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unroll {
     pub shift: (i32, i32),
@@ -348,11 +341,9 @@ pub const PULSE_MIN_FRAME: Duration = Duration::from_millis(40);
 /// A progress glint's run across the fill, then its rest before the next.
 pub const GLINT_SWEEP: Duration = Duration::from_millis(1600);
 pub const GLINT_REST: Duration = Duration::from_millis(1200);
-/// How often a sweeping glint is drawn again.
 pub const GLINT_FRAME: Duration = Duration::from_millis(33);
 
-/// How lit a pulsing default button is at host clock `t`: 0 at rest, 1 at the peak, eased
-/// both ways.
+/// 0 at rest, 1 at the peak, at host clock `t`.
 pub fn pulse(t: Duration) -> f64 {
     (1.0 - (std::f64::consts::TAU * pulse_phase(t)).cos()) / 2.0
 }
@@ -379,10 +370,9 @@ fn pulse_phase(t: Duration) -> f64 {
 /// How many breaths a default button's pulse takes before it rests lit.
 pub const PULSE_BREATHS: u128 = 5;
 
-/// One window's default-button pulse. It runs on its own time, which follows the host's clock
-/// from when the window draws active and stops at the peak of the [`PULSE_BREATHS`]th breath:
-/// there the button rests lit and asks no frames. Input in the window ([`Pulse::stir`]) runs it
-/// on for as many breaths more, from where it is, so the light never jumps.
+/// One window's default-button pulse. It runs from when the window draws active and stops at the
+/// peak of the [`PULSE_BREATHS`]th breath, where it rests lit and asks no frames. Input
+/// ([`Pulse::stir`]) runs it on from where it is, so the light never jumps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pulse {
     /// The host clock at the start or the last stir, and the pulse's own time then.
@@ -409,7 +399,6 @@ impl Pulse {
         (pulse(t), (t < self.rest).then(|| pulse_frame(t)))
     }
 
-    /// Input reached the window: the pulse breathes [`PULSE_BREATHS`] more from where it is.
     /// True when it was resting, so the host draws the window again to start it.
     pub fn stir(&mut self, clock: Duration) -> bool {
         let t = self.time(clock);
@@ -505,8 +494,7 @@ mod tests {
         assert_eq!(pulse_frame(ms(2500 + 625)), ms(101), "every breath alike");
     }
 
-    /// Follows a pulse's own asks from host clock `from`, the lit level at each frame, until it
-    /// rests or `until`.
+    /// The lit level at each frame a pulse asks for, until it rests or `until`.
     fn breathe(p: &Pulse, from: Duration, until: Duration) -> (Vec<f64>, Duration) {
         let mut t = from;
         let mut lit = Vec::new();

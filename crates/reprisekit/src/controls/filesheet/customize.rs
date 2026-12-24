@@ -12,11 +12,8 @@ pub const CHOOSE_PICTURE: &str = "cu_choose";
 pub const RESTORE_PICTURE: &str = "cu_restore";
 pub const PREVIEW_PX: i32 = 96;
 
-/// Greyed: the template list and "Also apply this template to all
-/// subfolders" stand for a view per kind of folder, which nothing here
-/// keeps, so the list shows no template and the box no tick. Choose
-/// Picture... and Restore Default start greyed too: one folder's sheet
-/// turns them on ([`set_picture_buttons`]).
+/// The template list and its box stay greyed: nothing here keeps a view per kind of folder.
+/// [`set_picture_buttons`] turns the picture buttons on for one folder's sheet.
 pub fn customize_page() -> Form {
     let mut items = vec![
         Item::group(
@@ -116,8 +113,8 @@ pub fn customize_page() -> Form {
     Form::new(items)
 }
 
-/// Customize's Choose Picture... takes clicks with `choose`, and Restore Default with `restore`,
-/// while the folder shows a picture. A focus on a button greyed moves to Choose Picture....
+/// `restore` is true for a folder that shows a picture. The focus of a button that greys moves to
+/// Choose Picture....
 pub fn set_picture_buttons(
     sheet: &mut crate::controls::propsheet::PropSheet,
     choose: bool,
@@ -142,8 +139,7 @@ pub const CHANGE_ICON_BROWSE: &str = "ci_browse";
 pub const CHANGE_ICON_OK: &str = "ci_ok";
 pub const CHANGE_ICON_CANCEL: &str = "ci_cancel";
 pub const CHANGE_ICON_RESTORE: &str = "ci_restore";
-/// The standard folder's icon, which Restore Defaults picks and which
-/// writes no icon of the folder's own.
+/// Restore Defaults picks it, which writes no icon of the folder's own.
 pub const STANDARD_FOLDER_ICON: &str = "folder";
 
 pub const FOLDER_ICON_NAMES: &[&str] = &[
@@ -184,8 +180,8 @@ pub const FOLDER_ICON_NAMES: &[&str] = &[
     "system-shutdown",
 ];
 
-/// The Change Icon box over `icons`: a folder's with `restore`, which has Restore Defaults, else a
-/// launcher's, whose Browse... takes a picture.
+/// A folder's with `restore`, which adds Restore Defaults, else a launcher's, whose Browse... takes
+/// a picture.
 pub fn change_icon_form(
     source: &str,
     mut icons: crate::controls::iconlist::IconList,
@@ -264,7 +260,7 @@ pub fn change_icon_list_mut(form: &mut Form) -> Option<&mut crate::controls::ico
     }
 }
 
-/// Puts icon `name` first on Change Icon's list, unless it is there already, and picks it.
+/// Puts icon `name` first, unless it is listed already, and picks it.
 pub fn change_icon_add(form: &mut Form, name: &str, icon: crate::raster::Canvas) {
     let Some(lay) = form.icon_list_layout(CHANGE_ICON_LIST) else {
         return;
@@ -280,7 +276,7 @@ pub fn change_icon_add(form: &mut Form, name: &str, icon: crate::raster::Canvas)
     }
 }
 
-/// Takes the icons in `gone` off Change Icon's list, keeping the pick in view.
+/// Drops the icons in `gone`, keeping the pick in view.
 pub fn change_icon_drop(form: &mut Form, gone: &[String]) {
     let Some(lay) = form.icon_list_layout(CHANGE_ICON_LIST) else {
         return;

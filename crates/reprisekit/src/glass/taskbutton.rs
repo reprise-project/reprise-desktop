@@ -1,31 +1,14 @@
-//! Reprise Glass's task buttons, drawn from the glass settings at the bar's
-//! height: the icon button and the small bar's, the labelled button and its
-//! end column pairs, the edges stacked behind a button for several windows,
-//! the pager tile, and the lit frames the spot lights with its gain over them.
+//! Reprise Glass's task buttons, drawn from the glass settings at the bar's height.
 //!
-//! Every frame is a light rounded box over the bar: a dark outline, a light
-//! line inside it, and glass with a sheen falling from the top left. Active,
-//! an icon button's light line rounds its inner corners at the foot; lit, a
-//! second light column runs inside it ([`Inner`]). The outline is the bar's
-//! own glass made denser, covering a share of what the bar lets through in
-//! the glass's colour ([`Bar::veil_over`]), so it follows colour, intensity
-//! and material and stops where the bar under it (with the labelled row's
-//! veil under a labelled frame) reaches [`DENSE_CEILING`]. The lighter parts
-//! (light line, glass's white, sheen) are white laid over as is, so over
-//! Smoked's dense bar the button reads darker and over Molten's clear one
-//! lighter. With transparency off the bar is opaque and frames lie over it
-//! as over translucent glass.
+//! A frame's outline is the bar's own glass made denser ([`Bar::veil_over`]), so it follows colour,
+//! intensity and material and stops where the bar under it reaches [`DENSE_CEILING`]. The lighter
+//! parts are white laid over as is, so over Smoked's dense bar a button reads darker and over
+//! Molten's clear one lighter.
 //!
-//! A frame lit by the spot is drawn without it; the spot's gain on each pixel
-//! comes from the frame's shape and look ([`Gain`]). Where a lit frame is drawn
-//! without a pointer ([`buttons`]' lit states, the pager tile, a lit labelled
-//! button's end pairs), the spot lies on it as under a pointer at the frame's
-//! middle, without a hue.
-//!
-//! Every frame is painted at `n` pixels per design pixel: outline and light
-//! line `n` px wide, cut corners on the curve of [`corner_radius`] times `n`,
-//! each ring laid as far as it covers the pixel, and sheen, white and gains
-//! worked out at each pixel's middle ([`centre`]). At `n` = 1 corners are cut whole.
+//! A frame lit by the spot is drawn without it; the spot's gain on each pixel comes from the
+//! frame's shape and look ([`Gain`]). A lit frame drawn without a pointer has the spot at its
+//! middle, without a hue. Past `n` = 1 pixels per design pixel, cut corners are drawn on the curve
+//! of [`corner_radius`].
 //!
 //! [`DENSE_CEILING`]: super::panel::DENSE_CEILING
 
@@ -65,10 +48,8 @@ pub const SPOT: SpotFit = SpotFit {
     },
 };
 
-/// The spot's gain on a lit look's frame, in 32nds of a layer: none on the
-/// outline, `line` on the light line, `inner` on a second light column
-/// ([`Inner::Column`]), and on the glass `glass.0` on its first row (y = 2)
-/// to `glass.1` on its last (y = h - 3), even between.
+/// The spot's gain on a lit look's frame, in 32nds of a layer. `inner` is for [`Inner::Column`];
+/// `glass` runs evenly from its first row to its last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Gain {
     line: u8,
@@ -120,10 +101,9 @@ const CORNERS: Corners = Corners::Cut {
     bottom: true,
 };
 
-/// Where a design's sheen lies, as shares of the frame's width and height.
-/// Its lower edge is `band` of the height down, and `deep` at its left end,
-/// easing across `cut` of the width. It fades to nothing at `rows` of the
-/// height; across, it eases from whole to its look's end share over `fade`.
+/// Where a design's sheen lies, as shares of the frame's width and height: its lower edge falls
+/// from `deep` at the left to `band` across `cut`, it is gone at `rows`, and it eases to the look's
+/// end share over `fade`.
 struct Shape {
     band: f64,
     deep: f64,
@@ -132,51 +112,48 @@ struct Shape {
     fade: (f64, f64),
 }
 
-/// One state's frame, in levels of alpha. `line` and `outline` are at the
-/// frame's top left, top right, bottom left and bottom right corners,
-/// bilinear between; the outline's is the share of what the bar lets through
-/// that it covers, times 255.
+/// One state's frame, in levels of alpha. `line` and `outline` are at the top left, top right,
+/// bottom left and bottom right corners, bilinear between; the outline's is the share of what the
+/// bar lets through that it covers, times 255.
 struct Look {
     line: [f64; 4],
     outline: [f64; 4],
     /// The sheen's white at its top left, and the share left at its right end.
     sheen: (f64, f64),
-    /// The glass's white on the first glass row and the last, even between.
+    /// The glass's white on the first glass row and the last.
     body: (f64, f64),
-    /// Down the sides between the top and bottom lines, where they differ from `line` and `outline`.
+    /// Between the top and bottom lines, where they differ from `line` and `outline`.
     sides: Option<Sides>,
     inner: Inner,
     gain: Gain,
 }
 
-/// The glass just inside a closed frame's light line: the columns next to its
-/// sides and the row above its foot. Each pixel takes the lighter of the glass and what is drawn here.
+/// The glass just inside a closed frame's light line. Each pixel takes the lighter of the glass and
+/// this.
 #[derive(Clone, Copy)]
 enum Inner {
     Glass,
-    /// The line rounds its two inner corners at the foot: the glass pixel in each
-    /// takes this share of the way from glass to line.
+    /// The line rounds its two inner corners at the foot, taking this share of the way from glass
+    /// to line.
     Corners(f64),
-    /// A second light column inside the line down both sides and along the foot,
-    /// its white at the frame's top left, top right, bottom left and bottom right, bilinear between.
+    /// A second light column inside the line at both sides and the foot; corners as in
+    /// [`Look::line`].
     Column([f64; 4]),
 }
 
-/// A frame's sides at rest, where the labelled row's end pairs show them: the
-/// outline at `outline`, the light line at `line.0` on the first glass row,
-/// fading by `line.1` a row to no less than `line.2`.
+/// The light line is `line.0` on the first glass row, fading by `line.1` a row to no less than
+/// `line.2`.
 struct Sides {
     outline: f64,
     line: (f64, f64, f64),
 }
 
-/// A family of frames: icon buttons or labelled ones. Its looks are at rest,
-/// active, lit (under the pointer, without the spot) and active and lit (also held).
+/// Its looks are in [`Lit`]'s order.
 struct Design {
     shape: Shape,
     looks: [Look; 4],
-    /// The shade of the bar under the frames, where their outline stops at the
-    /// ceiling: none under icons, the labelled row's veil under labelled ones.
+    /// The bar's shade under the frames, which counts towards the outline's ceiling: the labelled
+    /// row's veil under labelled ones.
     under: f64,
 }
 
@@ -188,12 +165,6 @@ enum Lit {
     ActiveHot,
 }
 
-/// The icon buttons, 60x40 and the small bar's 44x30: a sheen down to half
-/// the height, deeper at the left end, fading across to under a third of its
-/// strength at rest and two thirds active. Active, the glass brightens
-/// toward the foot and the light line rounds its inner corners there. Lit, a
-/// second light column runs inside the line, brightest along the foot;
-/// active and lit, brighter still.
 const ICONS: Design = Design {
     shape: Shape {
         band: 0.5,
@@ -243,10 +214,9 @@ const ICONS: Design = Design {
     under: 0.0,
 };
 
-/// How far an active icon button's inner corners at the foot go from glass toward light line.
+/// How far the inner corners at the foot go from glass toward light line.
 const ACTIVE_CORNER: f64 = 0.3;
 
-/// The labelled buttons, 154x40: a shallow sheen along the top, falling most of the way down its left end.
 const LABELS: Design = Design {
     shape: Shape {
         band: 0.23,
@@ -305,11 +275,11 @@ const LABEL_SIZING: Insets = Insets::new(110, 3, 4, 3);
 
 const BUTTON_SIZING: Insets = Insets::new(4, 3, 4, 3);
 
-/// How much of a button's last four columns the edge stacked right behind it shows, and the one behind that.
+/// How much of a button's last four columns shows on the edge right behind it, and on the next.
 const STACK_NEAR: f64 = 0.55;
 const STACK_FAR: f64 = 0.25;
 
-/// How much of a labelled button's light line and outline shows on the column it shares with the next.
+/// How much of a labelled button's light line and outline shows on the column shared with the next.
 const SHARED: f64 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -330,11 +300,8 @@ fn ring(x: i32, y: i32, w: i32, h: i32, open: bool) -> Ring {
     }
 }
 
-/// How much of device pixel (`x`, `y`) of a `w` x `h` (design) frame painted
-/// at `n` > 1 lies on the frame, inside its outline and inside its light
-/// line: each ring `n` px wide, corners round over [`corner_radius`] of
-/// [`CORNERS`] times `n`, each ring's curve `n` px tighter than the one
-/// round it. An `open` frame runs on past its sides.
+/// How much of device pixel (`x`, `y`) lies on the frame, inside its outline and inside its light
+/// line, at `n` > 1. An `open` frame runs on past its sides.
 fn rings_at(x: i32, y: i32, w: i32, h: i32, open: bool, n: i32) -> [f64; 3] {
     let (x, w) = if open { (x + 2 * n, w + 4) } else { (x, w) };
     let k = f64::from(n);
@@ -352,7 +319,7 @@ fn rings_at(x: i32, y: i32, w: i32, h: i32, open: bool, n: i32) -> [f64; 3] {
     })
 }
 
-/// `c` (top left, top right, bottom left, bottom right) at (`x`, `y`) in design pixels ([`centre`]).
+/// `c` is top left, top right, bottom left, bottom right; (`x`, `y`) in design px.
 fn bilinear(c: [f64; 4], x: f64, y: f64, w: i32, h: i32) -> f64 {
     let u = x / f64::from((w - 1).max(1));
     let v = y / f64::from((h - 1).max(1));
@@ -360,7 +327,8 @@ fn bilinear(c: [f64; 4], x: f64, y: f64, w: i32, h: i32) -> f64 {
     (tl * (1.0 - u) + tr * u) * (1.0 - v) + (bl * (1.0 - u) + br * u) * v
 }
 
-/// A drawn frame: per pixel what it lays over the bar, and the spot's gain in 32nds. `w` and `h` count pixels.
+/// Per pixel, what a frame lays over the bar and the spot's gain in 32nds; `w` and `h` count
+/// pixels.
 struct Drawn {
     w: i32,
     h: i32,
@@ -375,8 +343,7 @@ impl Drawn {
     }
 }
 
-/// `d`'s frame in `lit` at `w` x `h` (design) over `bar`, painted at `n`;
-/// `open` leaves its sides to the end pairs.
+/// `w` x `h` design px; `open` leaves the sides to the end pairs.
 fn draw(bar: &Bar, d: &Design, lit: Lit, w: i32, h: i32, open: bool, n: i32) -> Drawn {
     let look = &d.looks[lit as usize];
     let sh = &d.shape;
@@ -396,8 +363,8 @@ fn draw(bar: &Bar, d: &Design, lit: Lit, w: i32, h: i32, open: bool, n: i32) -> 
         for x in 0..dw {
             let (col, xc) = (x / n, centre(x, n));
             let xf = xc + 0.5;
-            // A ring is a design pixel wide: along it the pixel's middle, across it the
-            // design pixel's, so it is one colour across.
+            // Along a ring the pixel's middle, across it the design pixel's, so it is one colour
+            // across.
             let (rx, ry) = if row < 2 || row >= h - 2 {
                 (xc, f64::from(row))
             } else {
@@ -470,8 +437,7 @@ fn draw(bar: &Bar, d: &Design, lit: Lit, w: i32, h: i32, open: bool, n: i32) -> 
     }
 }
 
-/// Rings' pixels and gains laid each as far as it covers a pixel: premultiplied
-/// channels summed by cover, the gain the covered part's mean.
+/// Each ring counts by its cover; the gain is the covered part's mean.
 fn laid(rings: &[((u32, u8), f64)]) -> (u32, u8) {
     let covered: f64 = rings.iter().map(|&(_, k)| k).sum();
     if covered <= 0.0 {
@@ -493,8 +459,7 @@ fn faded(px: u32, share: f64) -> u32 {
     ch(24) << 24 | ch(16) << 16 | ch(8) << 8 | ch(0)
 }
 
-/// [`SPOT`] without a hue over a `w` x `h` frame, under a pointer at its
-/// middle: `spot(px, gain, x, y)` lights the pixel whose middle is (`x`, `y`) design px.
+/// [`SPOT`] without a hue, under a pointer at the middle of a `w` x `h` frame.
 fn spot_at_middle(w: f32, h: f32) -> impl Fn(u32, u8, f32, f32) -> u32 {
     let light = SPOT.in_colour(None, w, h);
     let cx = (w / 2.0).floor() + 0.5 + SPOT.dx;
@@ -505,7 +470,6 @@ fn mid(v: i32, n: i32) -> f32 {
     (v as f32 + 0.5) / n as f32
 }
 
-/// Which look a state takes, and whether it is lit. Held is the active, lit frame.
 fn look_of(state: State) -> Lit {
     match state {
         State::Hot => Lit::Hot,
@@ -515,7 +479,7 @@ fn look_of(state: State) -> Lit {
     }
 }
 
-/// Frames of `w` x `h` pixels laid along `layout`, one per state, each pixel from `pixel(state, x, y)`.
+/// One frame of `w` x `h` pixels per state, each pixel from `pixel(state, x, y)`.
 fn frames(
     states: &[State],
     (w, h): (i32, i32),
@@ -553,10 +517,8 @@ const BUTTON_STATES: [State; 5] = [
 
 const LIT_STATES: [State; 3] = [State::Hot, State::CheckedHot, State::Pressed];
 
-/// A task button `size` (60x40, or the small bar's 44x30) in each state, as
-/// a nine-grid (4 px sides, 3 px top and bottom). Lit or held it is the lit
-/// frame with the spot at its middle; on the bar those are
-/// [`spot_buttons`]' frames under the spot instead.
+/// The icon buttons in each state, the lit ones with the spot at their middle; the bar draws those
+/// from [`spot_buttons`] instead.
 pub fn buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> PartImage {
     let bar = Bar::new(s);
     let drawn = BUTTON_STATES.map(|st| draw(&bar, &ICONS, look_of(st), w, h, false, n));
@@ -578,8 +540,7 @@ pub fn buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> PartImage {
     .sizing(BUTTON_SIZING)
 }
 
-/// The tile behind a pager number: [`buttons_with_attention`]' lit, active, active lit and
-/// attention frames, shorter than the bar and narrower than the cell.
+/// The tile behind a pager number: [`buttons_with_attention`]' lit, active and attention frames.
 pub fn pager_tiles(s: &Settings, size: (i32, i32), n: i32) -> PartImage {
     let all = buttons_with_attention(s, size, n);
     let (w, h) = size;
@@ -596,7 +557,7 @@ pub fn pager_tiles(s: &Settings, size: (i32, i32), n: i32) -> PartImage {
     .sizing(BUTTON_SIZING)
 }
 
-/// [`SpotFrames`] of `drawn` frames, one per state, laid along `layout`; each state has a pair of frames.
+/// Each state has a pair of frames.
 fn spot_frames(
     states: &[State],
     drawn: &[Drawn],
@@ -623,9 +584,7 @@ pub fn spot_buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> SpotFrames {
     })
 }
 
-/// The edge stacked behind a button `size` in `state`: its last four columns
-/// (glass, glass, light line, outline) at [`STACK_NEAR`], then the same at
-/// [`STACK_FAR`], side by side.
+/// A button's last four columns at [`STACK_NEAR`], then the same at [`STACK_FAR`].
 fn stack_pair(bar: &Bar, state: State, (w, h): (i32, i32), n: i32) -> Drawn {
     let f = draw(bar, &ICONS, look_of(state), w, h, false, n);
     let mut px = Vec::with_capacity((8 * n * f.h) as usize);
@@ -647,12 +606,8 @@ fn stack_pair(bar: &Bar, state: State, (w, h): (i32, i32), n: i32) -> Drawn {
     }
 }
 
-/// The edges stacked behind a task button `size` for two or more windows: per
-/// state two 4 px frames side by side, the one against the button first, each
-/// the strip of a button behind showing past the one in front (2 px of glass,
-/// light line and outline), the farther one fainter. `lit` gives the lit and
-/// held states their frames (without the spot, which lies over them); without
-/// it there are pairs at rest and active only.
+/// The edges stacked behind a task button for two or more windows: per state two 4 px frames, the
+/// one against the button first. `lit` adds the lit and held states, without the spot.
 pub fn stacks(s: &Settings, size: (i32, i32), lit: bool, n: i32) -> PartImage {
     let bar = Bar::new(s);
     let states: &[State] = if lit {
@@ -704,13 +659,8 @@ fn label_part(p: PartImage) -> PartImage {
     p.sizing(LABEL_SIZING).clip_ends()
 }
 
-/// A labelled button's frame between its 3 px end pairs ([`label_edges`]),
-/// [`LABEL_WIDTH`] x `h`: framed glass with a sheen falling from the top
-/// left, brighter active, its sides left to the pairs. Its left 110 px and
-/// right 4 px are fixed and the middle squeezes; a button narrower than both
-/// keeps its ends' pixels. The top and bottom 3 rows are fixed and the rows
-/// between stretch on a bar of another height. Its lit states here are
-/// [`spot_label`]'s frame without the spot.
+/// A labelled button's frame between its end pairs ([`label_edges`]). Its ends are fixed and the
+/// middle squeezes. Its lit states are [`spot_label`]'s frame without the spot.
 pub fn label(s: &Settings, h: i32, n: i32) -> PartImage {
     let bar = Bar::new(s);
     let drawn = BUTTON_STATES.map(|st| draw(&bar, &LABELS, look_of(st), LABEL_WIDTH, h, true, n));
@@ -735,20 +685,14 @@ enum Pair {
     End,
     Left,
     Right,
-    /// A resting button's left pair beside a lit one before it: the lit one's light line on its own glass.
+    /// A resting button's left pair beside a lit one before it.
     NextLeft,
-    /// A resting button's right pair beside a lit one after it: its glass, then the lit one's light line and outline.
+    /// A resting button's right pair beside a lit one after it.
     PrevRight,
 }
 
-/// The pairs at a labelled button's ends, 3 x `h` each, in the order
-/// [`crate::style::taskbar::EDGE_LEFT`] and the constants after it name: per
-/// state the left pair where the button follows another and the right pair
-/// where another follows it; at rest the row's first pair and last; lit or
-/// held, the next button's left pair and the previous one's right pair as
-/// they show beside a resting neighbour. A lit or held button's own pairs
-/// carry the spot as under the pointer, without a hue. The top and bottom 3
-/// rows are fixed as [`label`]'s are.
+/// The pairs at a labelled button's ends, in the order [`crate::style::taskbar::EDGE_LEFT`] and the
+/// constants after it name. A lit or held button's own pairs carry the spot, without a hue.
 pub fn label_edges(s: &Settings, h: i32, n: i32) -> PartImage {
     let bar = Bar::new(s);
     let w = LABEL_WIDTH;
@@ -800,8 +744,7 @@ pub fn label_edges(s: &Settings, h: i32, n: i32) -> PartImage {
     image.sizing(Insets::new(0, 3, 0, 3))
 }
 
-/// Row `y` of the column two abutting labelled buttons share: on the top and
-/// bottom lines the open frame's own, else [`SHARED`] of the closed frame's light line over the same share of its outline.
+/// Row `y` of the column two abutting labelled buttons share.
 fn shared(closed: &Drawn, open: &Drawn, sub: i32, y: i32, n: i32) -> u32 {
     let w = closed.w;
     if !(2..closed.h / n - 2).contains(&(y / n)) {
@@ -812,23 +755,21 @@ fn shared(closed: &Drawn, open: &Drawn, sub: i32, y: i32, n: i32) -> u32 {
     pack(over(line, outline))
 }
 
-/// How far a lit labelled button's own end pairs take on its icon's colour,
-/// in levels, at their strongest: under the pointer the glow gathers at the
-/// foot ([`GLOW_HOT`]); active and lit it is fainter and fullest halfway down ([`GLOW_HELD`]).
+/// How far a lit labelled button's end pairs take on its icon's colour at most, in levels: hot,
+/// then active and lit.
 const GLOW_HOT: f64 = 32.0;
 const GLOW_HELD: f64 = 10.0;
 
 const GLOW_HOT_TOP: f64 = 0.1;
 
-/// The glow runs down the pair's glass from this many rows below its top to as many above its foot.
+/// Rows left out at the top and foot of the pair's glass.
 const GLOW_INSET: f64 = 2.0;
 
-/// How much of the glow each column of a pair takes: the left pair's two inner
-/// columns; the right pair's inner column and a little of its outline.
+/// The glow's share on each column of a pair.
 const GLOW_LEFT_COLUMNS: [f64; 3] = [0.0, 1.0, 1.0];
 const GLOW_RIGHT_COLUMNS: [f64; 3] = [1.0, 0.0, 0.6];
 
-/// The glow of a lit or held pair at design column `col` and row `y` (design px down a pair `h` tall), in levels; 0 outside the run.
+/// In levels, at column `col` and row `y` (design px) of a pair `h` tall.
 fn glow(lit: Lit, columns: &[f64; 3], col: usize, y: f64, h: f64) -> f64 {
     let run = h - 1.0 - 2.0 * GLOW_INSET;
     let t = (y - GLOW_INSET) / run;
@@ -842,10 +783,8 @@ fn glow(lit: Lit, columns: &[f64; 3], col: usize, y: f64, h: f64) -> f64 {
     along * columns.get(col).copied().unwrap_or(0.0)
 }
 
-/// [`label_edges`]' `n`th pair in lit or held `state`: a lit button's own pairs
-/// ([`EDGE_LEFT`], [`EDGE_RIGHT`]) glow in `c` ([`glow`]), each pixel's channels
-/// moved toward `c`'s hue by its glow and kept within its alpha; the pairs it
-/// gives its neighbours stay as they are. The glow is worked out at each pixel's middle.
+/// [`label_edges`]' `n`th pair in `state`, a lit button's own pairs glowing in `c`; the pairs it
+/// gives its neighbours stay as they are.
 pub fn glowing_label_edge(edges: &PartImage, state: State, n: usize, c: Color) -> PartImage {
     let lit = look_of(state);
     let columns = match (lit, n) {
@@ -874,22 +813,20 @@ pub fn glowing_label_edge(edges: &PartImage, state: State, n: usize, c: Color) -
     image.sizing(edges.sizing)
 }
 
-/// The amber a task button glows in while its window wants attention.
+/// For a window that wants attention.
 const AMBER: [f64; 3] = [255.0, 162.0, 42.0];
 
-/// The amber's share of full alpha at the middle of the frame's foot and along its top.
+/// The amber's share at the middle of the frame's foot and along its top.
 const AMBER_FOOT: f64 = 0.78;
 const AMBER_TOP: f64 = 0.30;
 
-/// The share of the middle's amber left at the frame's left and right ends.
+/// The share of the middle's amber left at the ends.
 const AMBER_ENDS: f64 = 0.55;
 
-/// How much more amber a bar that lets everything through takes than an opaque one, so the glow
-/// reads alike over clear and dense glass.
+/// How much more amber a clear bar takes than an opaque one, so the glow reads alike over both.
 const AMBER_CLEAR: f64 = 0.25;
 
-/// `d`'s resting frame `w` x `h` with amber laid over everything inside its outline: strongest at
-/// the middle of its foot, rising toward the foot and fading toward the ends.
+/// `d`'s resting frame with amber laid over everything inside its outline.
 fn asking(bar: &Bar, d: &Design, w: i32, h: i32, open: bool, n: i32) -> Drawn {
     let mut f = draw(bar, d, Lit::Rest, w, h, open, n);
     let lift = 1.0 + AMBER_CLEAR * (1.0 - bar.density());
@@ -917,7 +854,7 @@ fn asking(bar: &Bar, d: &Design, w: i32, h: i32, open: bool, n: i32) -> Drawn {
     f
 }
 
-/// `p` with `extra` frames, each the size of `p`'s, laid after its own as `state`.
+/// `extra` frames, each the size of `p`'s, go after its own as `state`.
 fn with_frames(mut p: PartImage, state: State, extra: &[Drawn]) -> PartImage {
     let f = p.frame(p.states[0]);
     let (w, h) = (p.atlas.width as i32, p.atlas.height as i32);
@@ -948,20 +885,19 @@ fn with_frames(mut p: PartImage, state: State, extra: &[Drawn]) -> PartImage {
     p
 }
 
-/// [`buttons`] and a [`State::Attention`] frame after them: the resting frame glowing amber ([`asking`]).
+/// [`buttons`] and an amber [`State::Attention`] frame.
 pub fn buttons_with_attention(s: &Settings, (w, h): (i32, i32), n: i32) -> PartImage {
     let extra = asking(&Bar::new(s), &ICONS, w, h, false, n);
     with_frames(buttons(s, (w, h), n), State::Attention, &[extra])
 }
 
-/// [`label`] and a [`State::Attention`] frame after them, glowing as [`buttons_with_attention`]' does.
+/// [`label`] and an amber [`State::Attention`] frame.
 pub fn label_with_attention(s: &Settings, h: i32, n: i32) -> PartImage {
     let extra = asking(&Bar::new(s), &LABELS, LABEL_WIDTH, h, true, n);
     with_frames(label(s, h, n), State::Attention, &[extra])
 }
 
-/// [`label_edges`] and the [`EDGE_LEFT`] and [`EDGE_RIGHT`] pairs of a [`label_with_attention`]
-/// button after them, as [`State::Attention`].
+/// [`label_edges`] and the amber [`State::Attention`] pairs.
 pub fn label_edges_with_attention(s: &Settings, h: i32, n: i32) -> PartImage {
     let bar = Bar::new(s);
     let w = LABEL_WIDTH;
@@ -994,8 +930,7 @@ pub fn label_edges_with_attention(s: &Settings, h: i32, n: i32) -> PartImage {
     with_frames(label_edges(s, h, n), State::Attention, &pairs)
 }
 
-/// The 40 px bar's lit task buttons: [`SPOT`] over the frames of [`buttons`],
-/// [`label`] and [`stacks`] without the spot. Held is the active, lit frame.
+/// [`SPOT`] over the 40 px bar's frames without the spot.
 pub fn task_spot(s: &Settings, n: i32) -> TaskSpot {
     let h = super::BAR_HEIGHT;
     let size = (super::ICON_BUTTON.0, h);
@@ -1007,7 +942,7 @@ pub fn task_spot(s: &Settings, n: i32) -> TaskSpot {
     }
 }
 
-/// The small bar's lit task buttons, as [`task_spot`] on its 44x30 frames; its stacked edges keep their own pairs.
+/// As [`task_spot`]; its stacked edges keep their own pairs.
 pub(crate) fn small_task_spot(s: &Settings, n: i32) -> TaskSpot {
     let size = (super::SMALL_ICON_BUTTON.0, super::SMALL_TASKBAR_HEIGHT);
     TaskSpot {
@@ -1240,9 +1175,8 @@ mod tests {
         stack(row.atlas.get(super::super::bar::VEIL_END, 20), bar(s))
     }
 
-    /// An outline pixel: what it is, the pixel, the share of what the bar lets
-    /// through that its frame's outline covers, how much of that the part keeps
-    /// (a stacked edge fades it), and whether it lies over the labelled row's veil.
+    /// What an outline pixel is, the pixel, the share its frame's outline covers, how much of that
+    /// the part keeps (a stacked edge fades it), and whether it lies over the labelled row's veil.
     type OutlinePx = (String, u32, f64, f64, bool);
 
     fn outline_pixels(s: &Settings) -> Vec<OutlinePx> {
@@ -1310,10 +1244,7 @@ mod tests {
 
     #[test]
     fn the_outline_covers_a_share_of_what_the_bar_lets_through_and_the_rest_is_white() {
-        // The outline is the bar's glass made denser by a share of what the bar
-        // under it (the labelled row's veil included) lets through, in its colour,
-        // until the ceiling; light line, sheen and glass are the same white over any
-        // bar. The bar's alpha, the veil and the outline are each rounded, hence 1.5.
+        // The bar's alpha, the veil and the outline are each rounded, hence 1.5.
         let sky = buttons(&Settings::default(), BUTTON, 1);
         let mut capped = 0;
         for s in settings() {
@@ -1491,8 +1422,7 @@ mod tests {
 
     #[test]
     fn the_spots_gain_lies_on_a_lit_frame_by_its_look() {
-        // In 32nds of a layer: lit, even down the glass; active and lit, rising
-        // from the top of the glass to its foot, none on the light line.
+        // In 32nds of a layer.
         let s = Settings::default();
         let points = [
             ("the light line along the top", (30, 1)),
@@ -1705,9 +1635,8 @@ mod tests {
         near(x, w) && near(y, h)
     }
 
-    /// Whether row `y` lies within a pixel and a half of `d`'s sheen's lower
-    /// edge on column `x`: there the edge is placed within the pixel at scale 2,
-    /// so the glass beside it runs past the scale-1 pixels round it.
+    /// Whether row `y` lies near the sheen's lower edge on column `x`: at scale 2 the edge is
+    /// placed within the pixel, so the glass beside it runs past the scale-1 pixels round it.
     fn by_sheen_edge(d: &Design, x: i32, y: i32, w: i32, h: i32) -> bool {
         let sh = &d.shape;
         let (wf, xf) = (f64::from(w), f64::from(x) + 0.5);
@@ -1718,21 +1647,17 @@ mod tests {
         (f64::from(y) + 0.5 - edge).abs() < 1.5
     }
 
-    /// Whether design pixel (`x`, `y`) of an icon frame is its inner column or
-    /// row ([`Inner`]) or the glass beside them: that glass runs a quarter pixel
-    /// past its scale-1 pixel toward the brighter column at scale 2.
+    /// Whether (`x`, `y`) is an icon frame's inner column or row ([`Inner`]) or beside it, where
+    /// the glass runs a quarter pixel past its scale-1 pixel at scale 2.
     fn by_inner(x: i32, y: i32, w: i32, h: i32) -> bool {
         [2, 3, w - 4, w - 3].contains(&x) || [h - 4, h - 3].contains(&y)
     }
 
     #[test]
     fn every_frame_at_scale_2_is_its_scale_1_design_twice_over() {
-        // Each frame drawn at 1 and painted and drawn at 2, as `part_twice_over`
-        // holds them: buttons, pager tile, stacked edges, labelled frame and end
-        // pairs, lit frames without the spot and their gain. Left out: round corners
-        // (`a_frames_corners_at_scale_2_are_round_and_antialiased`), rows the sheen's
-        // lower edge crosses (`by_sheen_edge`) and an icon frame's inner column and
-        // row (`by_inner`).
+        // Left out: round corners (`a_frames_corners_at_scale_2_are_round_and_antialiased`), rows
+        // the sheen's lower edge crosses (`by_sheen_edge`) and an icon frame's inner column and row
+        // (`by_inner`).
         use crate::look::styled::fixture::part_twice_over;
         let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap().color;
         for s in [
@@ -1755,7 +1680,7 @@ mod tests {
                     n if n.contains("stacks") => (&ICONS, BUTTON.0, Some(BUTTON.0 - 4)),
                     _ => (&ICONS, w, Some(0)),
                 };
-                // A pager tile's attention frame is the buttons' amber, pinned by its own test.
+                // The buttons' amber has a pin of its own.
                 let skip = |state, _, x: i32, y: i32| {
                     let edge = match at_x {
                         Some(x0) => by_sheen_edge(design, x0 + x, y, from_w, h),
@@ -1784,9 +1709,7 @@ mod tests {
 
     #[test]
     fn a_frames_corners_at_scale_2_are_round_and_antialiased() {
-        // The cut corner's curve, radius 2 design px, 4 at scale 2: clear where a
-        // pixel lies wholly outside it, covered where wholly inside, partly along it
-        // in several levels, the four corners cut alike. At scale 1 the pixel is cut whole.
+        // Radius 2 design px.
         let s = Settings::default();
         let r = 4;
         for (name, img) in [

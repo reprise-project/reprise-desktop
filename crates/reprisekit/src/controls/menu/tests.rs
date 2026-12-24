@@ -680,8 +680,6 @@ fn compute_columns_wraps_by_count() {
 
 #[test]
 fn compute_columns_counts_separators_as_rows() {
-    // A separator still ends a column at max_rows, even though its own
-    // height differs from an entry's.
     let m = Metrics {
         menu_width: 180,
         ..wide_metrics()
@@ -750,9 +748,7 @@ fn a_child_menu_overlaps_its_parent_by_both_borders() {
 
 #[test]
 fn place_submenu_pins_to_usable_left_when_flip_still_overflows() {
-    // A submenu wider than the usable area: after flipping left of the
-    // parent it would still start left of `usable.x`, so it pins there
-    // instead of running off-screen.
+    // Flipped left of the parent it would still start left of `usable.x`.
     let usable = Rect::new(0, 0, 400, 600);
     let parent = Rect::new(0, 50, 180, 200);
     let row = Rect::new(3, 90, 174, 20);
@@ -763,8 +759,7 @@ fn place_submenu_pins_to_usable_left_when_flip_still_overflows() {
 
 #[test]
 fn open_submenu_wiring_aligns_first_entry_with_programs_row() {
-    // Composes a root row layout, the row-to-absolute translation and
-    // `place_submenu`; the row must be absolute, not menu-local.
+    // `place_submenu` takes the row in screen coordinates, not the menu's.
     let m = wide_metrics();
     let root_items = vec![
         MenuItem::entry("Programs"),
@@ -808,8 +803,6 @@ fn hit_skips_separators() {
 
 #[test]
 fn hit_uses_kind_not_height() {
-    // menu_item_height equal to the separator height must not make
-    // entries unclickable or the separator clickable.
     let m = Metrics {
         menu_item_height: 8,
         ..wide_metrics()
@@ -991,8 +984,6 @@ fn band_is_drawn_with_gradient_and_banner() {
     assert!(has_text, "expected banner pixels in the band");
 }
 
-/// The Start menu's band and its banner grow with the text size, and the labels start past the
-/// grown icons: the banner keeps its ink across the band at every size and at scale 2.
 #[test]
 fn the_start_band_grows_with_the_text_and_holds_the_banner() {
     crate::pins::fonts();
@@ -2353,9 +2344,6 @@ fn a_level_taller_than_the_screen_wraps_into_columns_inside_it() {
     assert!(first_of_second.x > p.levels()[0].layout.rows[0].x);
 }
 
-/// Draws a submenu and a context menu with icons in each look at 100-200% text, scale 1 and 2:
-/// the icon column grows with the text, each icon stands whole in its row with no label ink on it,
-/// and no line's ink is cut. Hashes each menu at 200%.
 #[test]
 fn menu_icons_grow_with_the_text_and_labels_clear_them() {
     crate::pins::fonts();
@@ -2452,7 +2440,6 @@ fn folders(icon: i32) -> Vec<MenuItem> {
 /// The two short work areas (logical width, height) a 200% menu wraps in.
 const SHORT_ROOMS: [(i32, i32); 2] = [(720, 410), (960, 500)];
 
-/// A Start submenu's and a context menu's style in each look at 200% text.
 fn styles_at_200() -> Vec<(String, Theme, MenuStyle)> {
     let mut out = Vec::new();
     for interface in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -2610,7 +2597,7 @@ fn a_menu_in_columns_gives_each_row_its_place_to_a_reader() {
     }
 }
 
-/// A 200% menu of twenty-four folders wrapped into the 720x410 room, in each look at scale 1 and 2.
+/// Twenty-four folders at 200% in the 720x410 room.
 #[test]
 fn a_menu_in_columns_draws_its_columns_whole() {
     crate::pins::fonts();
@@ -2693,9 +2680,7 @@ fn a_greyed_check_or_bullet_is_etched_in_classic() {
     crate::pins::check("controls/menu_greyed_marks", &hashes);
 }
 
-/// A context menu with a check mark, a radio dot and a submenu arrow at 200% text, in each look at
-/// scale 1 and 2: the marks and the arrow draw at twice their 100% size, and Classic's 7x7 check
-/// mark inks a 14x14 box clear of the label.
+/// Classic's 7x7 check mark inks a 14x14 box clear of the label.
 #[test]
 fn menu_marks_and_arrows_grow_twice_at_200_percent() {
     crate::pins::fonts();
@@ -2749,8 +2734,6 @@ fn menu_marks_and_arrows_grow_twice_at_200_percent() {
     crate::pins::check("controls/menu_marks_200", &hashes);
 }
 
-/// A jump list's Recent and Tasks headings in each look at scale 1 and 2: the title inks, a rule
-/// runs on past it, the pointer and the arrows pass over it, and a reader hears a heading.
 #[test]
 fn a_heading_sets_its_title_before_a_rule_and_takes_no_hover_or_key() {
     crate::pins::fonts();
@@ -2819,7 +2802,7 @@ fn long_programs(n: usize) -> Vec<MenuItem> {
         .collect()
 }
 
-/// Thirty long labels in a 300x200 room: too wide for columns, so one column that scrolls.
+/// Thirty labels too long for columns in a 300x200 room.
 fn scrolling(theme: &Theme, text: &TextRenderer) -> MenuLayout {
     let items = long_programs(30);
     MenuStyle::submenu(theme).layout_within(text, &items, theme.fonts.size_px, (300, 200))
@@ -2908,8 +2891,6 @@ fn a_relisted_scrolling_menu_keeps_its_height_and_top_row() {
     assert_eq!((l.height, l.scroll.map(|sc| sc.first)), (height, Some(4)));
 }
 
-/// A scrolled menu in each look at scale 1 and 2: both arrows inked, the top one greyed once
-/// the menu is back at its first row, and only whole rows between them.
 #[test]
 fn a_scrolling_menu_pins_in_each_look_at_scale_1_and_2() {
     crate::pins::fonts();
@@ -3009,8 +2990,7 @@ fn a_popup_scrolls_under_its_arrows_by_the_wheel_and_to_a_key_picked_row() {
     );
 }
 
-/// DejaVu Sans' hinted glyphs at 44 px run wider than twice its 22 px ones, so a menu fitted at
-/// 200% text for scale 2 measures its labels there.
+/// DejaVu Sans' hinted glyphs at 44 px run wider than twice its 22 px ones.
 #[test]
 fn a_menu_fitted_for_scale_2_draws_every_label_whole_there() {
     let items = vec![
@@ -3052,8 +3032,6 @@ fn a_menu_fitted_for_scale_2_draws_every_label_whole_there() {
     });
 }
 
-/// Glass rows wearing glyphs in the gutter, lit, greyed, and checked (the glyph in the check's
-/// box), with a plain checked row, in light and dark at scale 1 and 2.
 #[test]
 fn glass_icon_rows_pin_in_light_and_dark_at_scale_1_and_2() {
     use crate::art::cmdglyph::{self, CmdGlyph};
@@ -3349,8 +3327,6 @@ fn the_turned_banner_draws_grey_for_a_subpixel_renderer() {
     assert_eq!(draw(t.for_target(target(Some(Lcd::Rgb)))), draw(&t));
 }
 
-/// A window menu's caption glyphs in each look at 100% and 200% text, scale 1 and 2: at 200% each
-/// glyph's ink is twice its 100% size, as the check marks are, and stays clear of the label.
 #[test]
 fn window_menu_glyphs_grow_with_the_text() {
     crate::pins::fonts();

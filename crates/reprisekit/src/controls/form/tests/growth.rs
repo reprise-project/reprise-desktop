@@ -1,7 +1,5 @@
 use super::*;
 
-/// At 200% text a growing picture's 48 px canvas room doubles inside its 2 px frame; a plain
-/// picture keeps its size; both move with the text.
 #[test]
 fn a_growing_picture_doubles_inside_its_kept_frame() {
     let picture = |id, y| {
@@ -23,7 +21,6 @@ fn a_growing_picture_doubles_inside_its_kept_frame() {
     assert_eq!(f.rect("grows"), Some(Rect::new(10, 20, 52, 52)), "at 100%");
 }
 
-/// The form [`grown_form_draws_rects_with_the_text_and_keeps_glyphs`] draws at each size.
 fn sized_form() -> Form {
     let mut f = Form::new(vec![
         Item::group("g", Rect::new(6, 10, 200, 120), "Group"),
@@ -40,10 +37,6 @@ fn sized_form() -> Form {
     f
 }
 
-/// At 150% and 200% every control's rect grows with the text from its 100% place (both
-/// edges, so neighbours stay apart), a picture keeps its size, a check box's 13 px box grows with
-/// the text centred on its taller row, and the open combo's rows grow; 100% is the rect as laid
-/// out.
 #[test]
 fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
     let theme = Theme::default();
@@ -85,7 +78,6 @@ fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
         );
         assert_eq!(f.rect("p").unwrap().width, 32, "the picture keeps its size");
 
-        // The check box: 13 px grown with the text, centred down the row.
         let row = f.rect("c").unwrap();
         assert_eq!(row.height, u.len(52 + CHECK) - u.len(52));
         let side = u.len(CHECK);
@@ -111,11 +103,9 @@ fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
             "{pct}%: {side} px wide"
         );
 
-        // A click on the grown button's far corner lands on it.
         let hit = f.hit(ok.right() - 1, ok.bottom() - 1, &text, px);
         assert_eq!(hit.map(|h| h.item), f.index_of("ok"), "{pct}%");
 
-        // The open combo's rows hold a line of the grown text.
         f.focus_id("cb");
         f.key(Key::Drop);
         draw(&mut c, &text, &p, &f, false, px);
@@ -137,8 +127,6 @@ fn grown_form_draws_rects_with_the_text_and_keeps_glyphs() {
     }
 }
 
-/// A grown form grows its calendar, clock and tree with the text: their rects grow from the
-/// form's origin, a day is hit at its grown cell, and the tree's rows take the grown pitch.
 #[test]
 fn a_grown_form_grows_its_calendar_clock_and_tree() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -212,8 +200,6 @@ fn a_grown_rule_grows_along_its_length_only() {
     assert_eq!(f.rect("down"), Some(Rect::new(40, 20, 2, 120)));
 }
 
-/// At 200% a growing icon list's cells and its bar double, 72x88 and 32 px, and its height takes
-/// them: the bar sits as far above the frame's foot as at 100%.
 #[test]
 fn a_growing_icon_list_doubles_its_cells() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -328,8 +314,6 @@ fn change_icon_drop_keeps_a_shown_pick_in_view_at_grown_text() {
     );
 }
 
-/// A form drawn at an origin keeps that offset as it is and grows only its own layout from
-/// there.
 #[test]
 fn a_grown_form_keeps_its_origin() {
     let theme = Theme::default();
@@ -347,8 +331,6 @@ fn a_grown_form_keeps_its_origin() {
     assert_eq!((r.x, r.y), (3 + u.len(130), 21 + u.len(140)));
 }
 
-/// A note's rows keep every descender at a text size whose rows grow by a fraction of a pixel:
-/// each row is at least the font's line tall, live or greyed, at scale 1 and 2.
 #[test]
 fn a_grown_notes_rows_keep_their_descenders() {
     crate::pins::fonts();
@@ -384,9 +366,6 @@ fn a_grown_notes_rows_keep_their_descenders() {
     );
 }
 
-/// A label, a check box's and a radio's label, a group title and a group box's label keep every
-/// descender at 100%, 125% and 150% text, live or greyed, at scale 1 and 2, on every row a
-/// fractional text size rounds short.
 #[test]
 fn grown_labels_keep_their_descenders() {
     crate::pins::fonts();
@@ -423,8 +402,6 @@ fn grown_labels_keep_their_descenders() {
     );
 }
 
-/// A program draws its form on a canvas at the output's scale: a label as wide as its ink at
-/// scale 1 keeps all of it at scale 2, in Tahoma and in DejaVu Sans.
 #[test]
 fn labels_fitted_to_their_ink_keep_it_on_a_scale_2_canvas() {
     crate::pins::fonts();
@@ -480,9 +457,7 @@ fn labels_fitted_to_their_ink_keep_it_on_a_scale_2_canvas() {
     assert_eq!(cut, Vec::new(), "(font, scale, label, ink columns cut)");
 }
 
-/// A label, a check box's and a radio's label, a group title, a group box's label and a note
-/// keep a `|` whole: Tahoma's hangs a row past the font's descent at 14 and 22 px. At every text
-/// size, drawn at scale 2 by the paint and by the canvas.
+/// Tahoma's `|` hangs a row past the font's descent at 14 and 22 px.
 #[test]
 fn a_bar_hanging_past_the_descent_keeps_its_ink() {
     crate::pins::fonts();
@@ -521,9 +496,7 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
     );
 }
 
-/// A canvas at 1x drawn at scale 2 with twice the px widens a label wider than its rect, and a
-/// button wider than its label room, as scale 1 does, by as much as the text drawn at twice the
-/// px needs, so neither is shortened.
+/// A canvas at 1x drawn at scale 2 with twice the px fits its text as scale 1 does.
 #[test]
 fn a_form_fits_its_text_at_scale_1_and_2() {
     crate::pins::fonts();
@@ -563,9 +536,7 @@ fn a_form_fits_its_text_at_scale_1_and_2() {
     );
 }
 
-/// A label, a check box's and a radio's label whose first glyph inks left of its pen (DejaVu
-/// Sans' J) move right to keep that ink, drawn at scale 2 by the paint and by the canvas;
-/// Tahoma's J starts at its pen.
+/// DejaVu Sans' J inks left of its pen, Tahoma's starts at it.
 #[test]
 fn a_label_keeps_a_first_glyph_that_hooks_left_of_its_pen() {
     crate::pins::fonts();
@@ -597,8 +568,6 @@ fn a_label_keeps_a_first_glyph_that_hooks_left_of_its_pen() {
     assert_eq!(cut, Vec::new(), "(scale, drawn by, label, ink columns cut)");
 }
 
-/// At 200% text the Appearance sample's box doubles with the form and its windows fill it, in
-/// each look at scale 1 and 2.
 #[test]
 fn the_appearance_sample_grows_with_the_text_in_every_look() {
     use crate::interface::Interface;
@@ -640,8 +609,6 @@ fn the_appearance_sample_grows_with_the_text_in_every_look() {
     crate::pins::check("form/sample_text_200", &got);
 }
 
-/// The small controls a form holds: check boxes in each state, radio buttons, a drop-down list,
-/// a spinner, a checked list long enough for its scrollbar, and a tree with expanders.
 fn small_controls_form() -> Form {
     let mut list = ListBox::new((1..=8).map(|i| format!("Item {i}")).collect(), Some(1));
     list.checks = vec![true, false, true, false, true, false, true, false];
@@ -682,8 +649,6 @@ fn small_controls_form() -> Form {
     f
 }
 
-/// At 200% text the check boxes, radio buttons, drop button, spin arrows, scrollbar and tree
-/// expanders draw at twice their 100% size in every look, at scale 1 and 2.
 #[test]
 fn a_form_grows_its_small_controls_twice_at_200_percent_in_every_look() {
     use crate::interface::Interface;
@@ -724,8 +689,6 @@ fn a_form_grows_its_small_controls_twice_at_200_percent_in_every_look() {
     crate::pins::check("form/small_controls_200", &got);
 }
 
-/// Classic's check box at 200% text is its 100% box drawn twice as large, pixel for pixel, and its
-/// scrollbar is twice as thick, its arrow buttons the 100% ones doubled.
 #[test]
 fn classic_draws_its_check_box_and_scrollbar_doubled_at_200_percent() {
     use crate::look::widgets::{draw_checkbox, draw_scrollbar};
@@ -758,9 +721,6 @@ fn classic_draws_its_check_box_and_scrollbar_doubled_at_200_percent() {
     );
 }
 
-/// At 200% text a form's trackbars, ticked and plain, enabled and greyed, draw their thumbs,
-/// channels and ticks twice their 100% size in every look, at scale 1 and 2, and the click on the
-/// grown thumb's far corner grabs it.
 #[test]
 fn a_forms_trackbars_grow_twice_at_200_percent_in_every_look() {
     use crate::interface::Interface;
@@ -817,9 +777,6 @@ fn a_forms_trackbars_grow_twice_at_200_percent_in_every_look() {
     crate::pins::check("form/trackbars_200", &got);
 }
 
-/// A combo sized for its rows at 1x widens in the fit for a longer row, and that row is drawn
-/// whole, neither cut nor shortened, at scale 2 by the paint and by the canvas, at every text
-/// size.
 #[test]
 fn a_combo_fitted_to_its_widest_row_keeps_it_at_scale_2() {
     crate::pins::fonts();
@@ -859,8 +816,6 @@ fn a_combo_fitted_to_its_widest_row_keeps_it_at_scale_2() {
     );
 }
 
-/// At 150% text a long check box or radio label takes a click up to its text's end, well past
-/// 200 units in, and not past it.
 #[test]
 fn a_grown_choice_label_takes_clicks_to_its_text_end() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -896,8 +851,6 @@ fn a_grown_choice_label_takes_clicks_to_its_text_end() {
     }
 }
 
-/// At 150% text a check box label cut by a static label to its right on its row takes clicks and
-/// shows its tip up to the cut, and leaves the static label alone.
 #[test]
 fn a_cut_check_label_ends_where_the_static_label_on_its_row_starts() {
     crate::pins::fonts();

@@ -1,8 +1,5 @@
 use super::*;
 
-/// A check box's label rect starts at the scaled label x and is the
-/// text's device width plus 2 px per scale step, so at scale 2 the
-/// focus ring ends 5 px past the 22 px text, not twice its width out.
 #[test]
 fn a_check_boxs_focus_ring_at_scale_two_spans_the_scaled_label() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -28,8 +25,7 @@ fn a_check_boxs_focus_ring_at_scale_two_spans_the_scaled_label() {
             .find(|&x| (0..80).any(|y| c.get(x, y) != cs.button_face.argb()))
             .expect("the check box draws")
     };
-    // The ring runs from 1 px left of the label rect to 1 px past it;
-    // the rect starts at the scaled label x and is the text plus 2 px.
+    // The label rect is the text plus 2 px, and the ring ends 1 px past it.
     let x = 10 + classic_paint(cs, 1).look.controls_at_100().check_label;
     for s in [1, 2] {
         let want = s * x + text.measure(label, false, 11 * s as u32) + 3 * s - 1;
@@ -98,8 +94,7 @@ fn a_disabled_trackbar_is_not_a_tab_stop() {
 
 #[test]
 fn an_editing_key_outside_a_field_drives_the_control_it_stood_for() {
-    // Arrows reach the form as EditKeys, so a focused combo must
-    // still step: the form degrades what is not going into a field.
+    // Arrows reach the form as EditKeys.
     let (mut flat, mut rich) = (form(), form());
     flat.focus_id("combo");
     rich.focus_id("combo");
@@ -129,8 +124,7 @@ fn an_editing_key_outside_a_field_drives_the_control_it_stood_for() {
 
 #[test]
 fn an_editing_key_reaches_an_open_drop_list() {
-    // The popup guard returns before the focused control is
-    // consulted, so the degrade has to happen above it.
+    // The popup guard returns before the focused control is asked, so the degrade happens above it.
     let (mut flat, mut rich) = (form(), form());
     flat.focus_id("combo");
     rich.focus_id("combo");
@@ -236,7 +230,6 @@ fn a_spinner_left_and_tabbed_back_to_replaces_its_number() {
     f.key(Key::Tab { back: true });
     assert_eq!(f.key(Key::Char('1')), Event::Changed("spin"));
     assert_eq!((spin(&f).value(), spin(&f).shown().as_str()), (1, "1"));
-    // Digits past the range clamp, and leaving shows the clamped value.
     f.key(Key::Char('2'));
     f.key(Key::Char('3'));
     assert_eq!((spin(&f).value(), spin(&f).shown().as_str()), (99, "123"));
@@ -251,8 +244,6 @@ fn tabbing_into_a_spinner_selects_its_number() {
     f.key(Key::Tab { back: false });
     assert_eq!(f.focus(), f.index_of("spin"));
     assert!(spin(&f).editing());
-    // A host's editing keys: the digit replaces the selection, Left
-    // steps the caret back over it, and the next digit goes in there.
     let ins = |s: &str| Key::Edit(EditKey::Insert(s.into()));
     assert_eq!(f.key(ins("5")), Event::Changed("spin"));
     assert_eq!(f.key(ins("7")), Event::Changed("spin"));
@@ -264,7 +255,7 @@ fn tabbing_into_a_spinner_selects_its_number() {
     assert_eq!(f.key(ins("1")), Event::Changed("spin"));
     assert_eq!(spin(&f).shown(), "517");
     assert_eq!(spin(&f).value(), 99);
-    // A letter is no digit: it is the check box's access key.
+    // "p" is the check box's access key.
     assert_eq!(f.key(ins("p")), Event::Changed("check"));
 }
 
@@ -282,8 +273,7 @@ fn a_double_click_in_a_spinner_selects_its_digits() {
 #[test]
 fn clicking_a_spinner_puts_the_caret_under_the_pointer() {
     let mut f = form();
-    // The field's white part runs from x 12; "10" sits right-aligned
-    // against x 41, so x 13 is before its first digit.
+    // "10" sits right-aligned against x 41, so x 13 is before its first digit.
     let h = f.hit(13, 90, &tr(), PX).unwrap();
     assert_eq!(h.part, Part::UpDown(updown::Hit::Edit(0)));
     assert_eq!(f.click(Some(h)), Event::Redraw);
@@ -368,9 +358,7 @@ fn draws_focus_and_the_default_ring() {
     draw(&mut c2, &text, &classic_paint(cs, 1), &f, true, 11);
     assert_eq!(c2.get(90, 115), cs.button_text.argb());
     assert_eq!(c2.get(10, 115), cs.button_hilight.argb());
-    // The dotted rectangle stays hidden until the keyboard is used,
-    // so the same focus without cues keeps the ring and drops the
-    // dots.
+    // Without cues the ring stays and the dots go.
     let ring = Rect::new(
         90,
         110,
@@ -435,7 +423,7 @@ fn hidden_access_keys_drop_only_the_underline_in_every_look() {
                 .filter(|&(x, y)| hidden.get(x, y) != shown.get(x, y))
                 .map(|(_, y)| y)
                 .collect();
-            // An etched (greyed Classic) underline takes its highlight's row too.
+            // An etched underline takes its highlight's row too.
             let (first, last) = (rows.first().copied(), rows.last().copied());
             assert!(
                 first.is_some_and(|f| last.is_some_and(|l| l - f <= 1)),
@@ -451,10 +439,7 @@ fn an_edit_fills_by_its_state_and_blinks_only_when_focused() {
     let text = TextRenderer::load(&FontConfig::default());
     let cs = &theme.colors;
     let mut f = edit_form();
-    // The field is (80, 10, 100, 20) and the pen starts FIELD_PAD
-    // inside it, so an empty field's caret is the column at x 83 and
-    // (120, 20) is clear interior. The text is empty, so no glyph can
-    // land on either sample.
+    // An empty field's caret stands at x 83; (120, 20) is clear interior.
     let (caret_x, caret_y) = (83, 15);
     let (fill_x, fill_y) = (120, 20);
     let shot = |f: &Form| {
@@ -493,9 +478,6 @@ fn an_edit_fills_by_its_state_and_blinks_only_when_focused() {
     );
 }
 
-/// An Open With list: a letter jumps to the next row starting with
-/// it (the focus stays on the list), Enter is the default button and
-/// a double click on a row is Enter.
 #[test]
 fn a_list_box_takes_type_ahead_and_a_double_click_is_the_default() {
     let names = ["Write", "Notepad", "Picture Editor"]
@@ -566,7 +548,7 @@ fn picture(f: &Form) -> &str {
     }
 }
 
-/// `typed` into the list as a keyboard sends it, and whether each check box is ticked after.
+/// Returns whether each check box is ticked after.
 fn typed_on_pictures(f: &mut Form, typed: &str) -> [bool; 2] {
     for ch in typed.chars() {
         f.key(Key::Edit(EditKey::Insert(ch.to_string())));
@@ -609,8 +591,6 @@ fn space_in_a_name_typed_on_a_check_box_list_ticks_the_row() {
     assert_eq!(list.checks, [false, true, false]);
 }
 
-/// A list box given the keyboard with nothing picked marks its first row, in every look, and the
-/// first Down picks that row; a list without the keyboard, or with the cues hidden, marks none.
 #[test]
 fn a_list_box_with_the_keyboard_marks_its_first_row_and_down_picks_it() {
     use crate::interface::Interface;
@@ -888,9 +868,6 @@ fn a_reader_scrolls_a_list_box_row_in_without_picking_it() {
     assert_eq!(f.reveal(x, y, 12, &tr(), PX), Event::None);
 }
 
-/// A list with check boxes: a click on a row's box selects the row
-/// and flips it, a click on its label only selects, and Space flips
-/// the selected row.
 #[test]
 fn a_checked_list_box_flips_on_its_box_and_on_space() {
     let names = ["Volume Control", "Firefox"].map(String::from).to_vec();
@@ -1044,7 +1021,6 @@ fn a_time_field_left_and_reentered_takes_a_separator_afresh() {
     assert_eq!(time(&f), (5, 1), "the 5 is no second digit of the 1");
 }
 
-/// A tree in a form is named by its caption's labelled-by, not by a label of its own.
 #[test]
 fn a_forms_tree_takes_its_caption_as_its_name() {
     use crate::access::{ROOT, Tree};
@@ -1068,10 +1044,6 @@ fn a_forms_tree_takes_its_caption_as_its_name() {
     assert_eq!(tree.get(caption).unwrap().value(), Some("Folders:"));
 }
 
-/// The tree a form gives a screen reader: its group holds the radios
-/// inside it, a field is labelled by the text before it, labels lose
-/// their `&`, a check box carries its state, the focused field is
-/// the focus and a greyed group is disabled.
 #[test]
 fn a_forms_tree_nests_labels_and_reports_state_and_focus() {
     use crate::access::{ROOT, Tree};
@@ -1120,8 +1092,6 @@ fn a_forms_tree_nests_labels_and_reports_state_and_focus() {
     assert!(tree.get(group).unwrap().is_disabled(), "a greyed group");
 }
 
-/// A notch over a Change Icon list scrolls it one column, down to the
-/// right, held to the ends; the pick stays.
 #[test]
 fn the_wheel_scrolls_an_icon_list_a_column_a_notch() {
     let n = 40;
@@ -1174,7 +1144,6 @@ fn icon_left(f: &Form) -> (usize, Option<usize>) {
     }
 }
 
-/// The icon list's thumb is grabbed, lights pressed and drags the columns by where it lands.
 #[test]
 fn dragging_the_icon_list_thumb_scrolls() {
     use crate::classic::widgets::{BarHit, ScrollHit, scrollbar_parts};
@@ -1431,8 +1400,6 @@ fn a_slider_reads_its_value_label_and_a_spin_button_its_range() {
     assert_eq!(spin.numeric_value_step(), Some(1.0));
 }
 
-/// Under Glass a form's list box and tree light the row under the pointer, go cold when it
-/// leaves, and grey their selection while the focus is elsewhere in the window.
 #[test]
 fn a_glass_forms_lists_follow_the_pointer_and_grey_without_the_focus() {
     use crate::controls::treeview::{self, Node, TreeView};

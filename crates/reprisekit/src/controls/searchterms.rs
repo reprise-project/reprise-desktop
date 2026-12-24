@@ -1,10 +1,7 @@
 //! A search box's terms list: while the box takes the keyboard and its text is empty or ends in a
-//! space, a [`DropList`] under it names the keys a term starts with. Picking a key types it and
-//! lists its values; picking a value types it and a space. Typing after a key lists the values it
-//! starts. Escape closes the list until the text changes or the box takes the keyboard again, and
-//! Down opens it again; in an empty box with no row lit by Up or Down, Escape goes on to the box's
-//! own Escape. The host gives the keys and values ([`TermKey`]): a label to show and the text each
-//! types.
+//! space, a [`DropList`] names the keys a term starts with; a picked key is typed and its values
+//! listed. Escape closes the list until the text changes or the box takes the keyboard again, and
+//! Down opens it again.
 
 use crate::controls::droplist::{DropList, Drops};
 use crate::controls::form;
@@ -24,7 +21,6 @@ pub struct TermKey {
     pub values: Vec<TermValue>,
 }
 
-/// What the rows are.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Shows {
     #[default]
@@ -57,8 +53,8 @@ impl SearchTerms {
         }
     }
 
-    /// Follows the box: whether it takes the keyboard (`focused`) and its `text`. A change opens,
-    /// fills or closes the list; returns whether the list changed.
+    /// The box takes the keyboard (`focused`) or loses it, or its text changed. True when the list
+    /// changed.
     pub fn follow(&mut self, focused: bool, text: &str) -> bool {
         let before = self.list.clone();
         if !focused {
@@ -116,10 +112,8 @@ impl SearchTerms {
         }
     }
 
-    /// A key while the box takes the keyboard: true when the list took it. Down opens a closed
-    /// list that has rows to show and lights its first; Up and Down walk an open one; Enter takes
-    /// the row Up or Down lit; Escape closes the list, or goes on in an empty box with no such
-    /// row. Enter without one and Tab close it and go on.
+    /// True when the list took it. In an empty box with no row lit by Up or Down, Escape goes on to
+    /// the box's own; Enter without such a row and Tab close the list and go on.
     pub fn key(&mut self, edit: &mut TextEdit, key: &form::Key) -> bool {
         self.follow(true, edit.text());
         let open = self.list.is_open();

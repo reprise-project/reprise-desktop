@@ -15,14 +15,12 @@ pub fn follow(sv: &mut ShellView, lay: &Layout) {
     }
 }
 
-/// How far down `sv` draws under `lay`: `sv.top` held to [`Layout::max_top`], so a view
-/// that grew after a scroll shows from its first row rather than leaving rows above out of reach.
+/// `sv.top` held to [`Layout::max_top`], as the view may have grown since the scroll.
 pub fn top_in(sv: &ShellView, lay: &Layout) -> usize {
     sv.top.min(lay.max_top)
 }
 
-/// Scroll cell `i` into view: `sv.left` in List, `sv.top` in the icon modes
-/// (px) and Details (rows). Does nothing when `i` is already inside `lay.body`.
+/// Does nothing when cell `i` is already inside `lay.body`.
 pub fn ensure_visible(sv: &mut ShellView, i: usize, lay: &Layout) {
     let Some(&cell) = lay.cells.get(i) else {
         return;
@@ -129,7 +127,6 @@ pub fn page(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
     }
 }
 
-/// List's horizontal bar parts: `left` and the columns' width in px, as `draw` hands the bar.
 pub(super) fn list_hparts(sv: &ShellView, lay: &Layout, hb: Rect) -> ScrollParts {
     scrollbar_parts(
         hb,
@@ -142,15 +139,12 @@ pub(super) fn list_hparts(sv: &ShellView, lay: &Layout, hb: Rect) -> ScrollParts
     )
 }
 
-/// How far List's columns are scrolled under `lay`: `sv.left` held to what
-/// overflows the body. A window widening after a scroll leaves `sv.left` past
-/// the end; this keeps the last column's end at the body's.
+/// `sv.left` held to what overflows the body, as the view may have widened since the scroll.
 pub(super) fn list_left(sv: &ShellView, lay: &Layout) -> i32 {
     scrollbar::held(sv.left, lay.body.width, lay.content.0)
 }
 
-/// Scroll sideways by `by` px, clamped to what overflows: List's columns, or
-/// Details' through its `listview`. The icon modes never scroll sideways.
+/// `by` px, held to what overflows. The icon modes never scroll sideways.
 pub fn hscroll(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
     match sv.mode {
         Mode::List => {
@@ -171,8 +165,7 @@ pub fn hstep(sv: &mut ShellView, dir: i32, lay: &Layout) -> bool {
     }
 }
 
-/// Scroll List `cols` column edges sideways (right positive): the columns' left edges and the
-/// content's end, each column as wide as [`layout`](super::layout) fitted it.
+/// `cols` column edges, right positive: the columns' left edges and the content's end.
 fn list_step(sv: &mut ShellView, cols: i32, lay: &Layout) -> bool {
     let (from, first) = (list_left(sv, lay), lay.cells.first().map_or(0, |c| c.x));
     let mut edges: Vec<i32> = lay.cells.iter().map(|c| c.x - first).collect();
@@ -218,7 +211,6 @@ pub fn drag_hthumb(sv: &mut ShellView, x: i32, grab: i32, lay: &Layout) -> bool 
     }
 }
 
-/// The icon modes' vertical bar parts: `top` and content height are px, as `draw` hands the bar.
 pub(super) fn icon_vparts(sv: &ShellView, lay: &Layout, vb: Rect) -> ScrollParts {
     scrollbar_parts(
         vb,
@@ -231,8 +223,7 @@ pub(super) fn icon_vparts(sv: &ShellView, lay: &Layout, vb: Rect) -> ScrollParts
     )
 }
 
-/// The vertical thumb, grabbed `grab` px below its top, dragged to pointer
-/// `y`. In Details the thumb is `listview`'s; List never scrolls vertically.
+/// The vertical thumb, grabbed `grab` px below its top, dragged to pointer `y`.
 pub fn drag_thumb(sv: &mut ShellView, y: i32, grab: i32, lay: &Layout) -> bool {
     match sv.mode {
         Mode::List => false,

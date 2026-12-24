@@ -73,7 +73,6 @@ fn states() -> Vec<(&'static str, Logon)> {
     ]
 }
 
-/// The administrator's form for `action` over the tiles, with `name` typed and a password.
 fn admin(action: PowerAction, name: &str) -> Logon {
     let mut m = Logon::new(Interface::Blue, users(), true, Some("carol"));
     m.admin(action);
@@ -91,7 +90,7 @@ fn going_down() -> Logon {
     m
 }
 
-/// The tiles with the first user connected remotely and the second logged on here.
+/// The first user is connected remotely, the second logged on here.
 fn remote() -> Logon {
     let mut m = Logon::new(Interface::Blue, users(), true, Some("carol"));
     m.users[0].note = Some(UserNote::Remote);
@@ -321,7 +320,6 @@ fn over_a_picture_the_field_dims_it_and_the_bands_stay() {
     }
 }
 
-/// `m` drawn at `s` over a picture of one colour, `picture`.
 fn laid_over(m: &Logon, picture: Color, s: i32) -> (Canvas, LogonLayout) {
     let (screen, l) = drawn(m, Variant::Blue, s);
     let mut c = Canvas::new(screen.width, screen.height);
@@ -330,7 +328,7 @@ fn laid_over(m: &Logon, picture: Color, s: i32) -> (Canvas, LogonLayout) {
     (c, l)
 }
 
-/// The WCAG contrast ratio of two opaque pixels.
+/// The WCAG ratio of two opaque pixels.
 fn contrast(a: u32, b: u32) -> f64 {
     let lum = |p: u32| {
         let [b, g, r, _] = p.to_le_bytes();
@@ -669,7 +667,6 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     ]
 }
 
-/// `lines` hold the Caps Lock notice when it shows, then the text shown whole: no line is cut.
 /// At 125% the longest IPv6 address is wider than the area and breaks inside itself.
 fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
     let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
@@ -767,8 +764,7 @@ fn blue_lock_pins_at_scale_1_and_2() {
     crate::pins::check("blue/logon-locked", &got);
 }
 
-/// The focused arrow wears the dotted rectangle Turn off computer wears, `FOCUS_PAD` px round
-/// it, and nothing else changes but the arrow's own shade and the field it took the focus from.
+/// Nothing else changes but the arrow's own shade and the field it took the focus from.
 #[test]
 fn the_focused_arrow_wears_a_dotted_rectangle() {
     let rest = Logon::locked(Interface::Blue, users().remove(0), true, true);
@@ -980,7 +976,6 @@ fn the_user_name_shows_its_start_while_the_password_has_the_focus() {
     );
 }
 
-/// The tiles with Ease of Access offered, at rest, focused and hot.
 fn ease_states() -> Vec<(&'static str, Logon)> {
     let mut rest = Logon::new(Interface::Blue, users(), true, Some("carol"));
     rest.ease_of_access = true;

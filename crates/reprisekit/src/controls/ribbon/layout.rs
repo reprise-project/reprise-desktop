@@ -1,5 +1,4 @@
-//! Where the ribbon's rows, tabs, groups and commands sit, logical px. Heights grow with the text;
-//! icons keep their 16 and 32 px.
+//! Logical px. Heights grow with the text; icons keep their 16 and 32 px.
 
 use super::{Command, Group, Icon, Kind, Ribbon, Size, Tab, Target};
 use crate::controls::palette::SWATCH;
@@ -8,30 +7,24 @@ use crate::raster::Rect;
 use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 
-/// The quick access row, the tab row and the panel under them at 100% text.
+/// At 100% text.
 pub const QUICK_H: i32 = 24;
 pub const TAB_H: i32 = 24;
 pub const PANEL_H: i32 = 94;
-/// A small command's row; a group holds three.
 pub const ROW_H: i32 = 22;
 const ROWS: i32 = 3;
-/// The panel's edge to a group's, top and bottom; the first group's left and the last's right.
 const GROUP_TOP: i32 = 3;
 const LEAD: i32 = 4;
-/// A group's top to its commands, its sides to theirs, and the label row along its foot.
 const CONTENT_TOP: i32 = 2;
 const GROUP_PAD: i32 = 4;
 pub const LABEL_H: i32 = 16;
-/// Between two commands, and between two groups (where the separator runs).
 const GAP: i32 = 2;
 const GROUP_GAP: i32 = 2;
-/// A small command's padding, its icon and the gap to its label; the arrow a menu adds.
 const PAD: i32 = 3;
 pub const ICON: i32 = 16;
 pub const LARGE_ICON: i32 = 32;
 const ICON_GAP: i32 = 4;
 pub const ARROW_W: i32 = 11;
-/// A large command's padding round its label, and its least width.
 const LARGE_PAD: i32 = 5;
 const LARGE_MIN: i32 = 40;
 /// A large split command's button part: the icon and the rows round it.
@@ -39,7 +32,6 @@ pub const LARGE_MAIN_H: i32 = 38;
 const FOLDED_MIN: i32 = 46;
 const CHECK: i32 = 13;
 const SWATCH_GAP: i32 = 2;
-/// The application button's and a tab's padding round its label, and the gap after each.
 const APP_PAD: i32 = 14;
 const APP_MIN: i32 = 52;
 const TAB_PAD: i32 = 11;
@@ -67,8 +59,7 @@ impl Slot {
     }
 }
 
-/// A group: all of it, its label row, and its commands' slots, or none when folded into one
-/// button over `bounds`.
+/// Folded into one button over `bounds`, a group has no slots.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GroupLayout {
     pub bounds: Rect,
@@ -96,12 +87,10 @@ pub struct Layout {
     pub tab_row: Rect,
     pub app: Rect,
     pub tabs: Vec<Rect>,
-    /// The current tab's panel; none while minimized, or when some tab's groups do not fit even
-    /// folded, which lays the ribbon out as minimized.
+    /// None while minimized or without [`Layout::fits`].
     pub panel: Option<Rect>,
     pub groups: Vec<GroupLayout>,
-    /// Every tab's groups fit the width, folded where they must; without room there is no panel
-    /// to minimize.
+    /// Every tab's groups fit the width, folded where they must.
     pub fits: bool,
 }
 
@@ -255,8 +244,7 @@ fn folded_at(
     }
 }
 
-/// `tab`'s groups across a panel `width` wide from its corner, the rightmost folded first while
-/// they do not fit; none when they do not fit all folded.
+/// The rightmost groups fold first; `None` when they do not fit all folded.
 pub fn groups(
     tab: &Tab,
     width: i32,

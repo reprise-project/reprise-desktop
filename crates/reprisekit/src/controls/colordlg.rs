@@ -1,7 +1,5 @@
-//! The Color dialog: 48 basic colours and 16 custom wells, and once Define Custom Colors >> widens
-//! it, a hue and saturation field, a luminosity bar, Hue/Sat/Lum and Red/Green/Blue spinners and a
-//! preview. Hue, saturation and luminosity are whole steps: hue 0..=239, the others 0..=240.
-//! [`view`] lays the window out as a form with the wells, field and bar drawn over its blanks.
+//! The Color dialog; [`view`] lays its window out as a form with the wells, field and bar drawn
+//! over its blanks. Hue runs 0..=239, saturation and luminosity 0..=240, in whole steps.
 
 use crate::controls::form::{self, Form};
 use crate::textedit::EditKey;
@@ -13,10 +11,10 @@ pub use view::*;
 #[cfg(test)]
 mod tests;
 
-/// Steps of saturation and luminosity, and of hue round the circle (hue 240 is hue 0).
+/// Steps of saturation and luminosity, and of hue round the circle.
 pub const HLS_MAX: i32 = 240;
 const RGB_MAX: i32 = 255;
-/// The hue a grey reads with: it has none of its own.
+/// A grey has no hue of its own.
 pub const GREY_HUE: i32 = 160;
 
 pub const COLS: usize = 8;
@@ -28,7 +26,7 @@ const fn from_hex(v: u32) -> Color {
     Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-/// The basic colours, row by row: tints, full colours, two darker rows, then greys.
+/// Row by row: tints, full colours, two darker rows, then greys.
 pub const BASIC: [Color; COLS * BASIC_ROWS] = [
     from_hex(0xFF8080),
     from_hex(0xFFFF80),
@@ -80,7 +78,7 @@ pub const BASIC: [Color; COLS * BASIC_ROWS] = [
     from_hex(0xFFFFFF),
 ];
 
-/// A colour as hue (0..=239), saturation and luminosity (0..=240).
+/// Hue 0..=239, the others 0..=240.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hsl {
     pub h: i32,
@@ -88,8 +86,7 @@ pub struct Hsl {
     pub l: i32,
 }
 
-/// `c` in whole hue, saturation and luminosity steps, each rounded to the nearest; a grey takes
-/// [`GREY_HUE`].
+/// Each rounded to the nearest whole step; a grey takes [`GREY_HUE`].
 pub fn hsl_of(c: Color) -> Hsl {
     let (r, g, b) = (i32::from(c.r), i32::from(c.g), i32::from(c.b));
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
@@ -124,7 +121,7 @@ pub fn hsl_of(c: Color) -> Hsl {
     }
 }
 
-/// The colour of `hsl`, each channel rounded to the nearest.
+/// Each channel is rounded to the nearest.
 pub fn rgb_of(hsl: Hsl) -> Color {
     let Hsl { h, s, l } = hsl;
     let (s, l) = (s.clamp(0, HLS_MAX), l.clamp(0, HLS_MAX));
@@ -206,7 +203,7 @@ impl Grid {
     }
 }
 
-/// A well: which grid, and its index in it, row by row.
+/// `i` counts row by row in its grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Well {
     pub grid: Grid,
@@ -221,7 +218,6 @@ enum Drag {
     Lum,
 }
 
-/// What the dialog asks of its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     None,
@@ -239,7 +235,7 @@ pub struct ColorDlg {
     pub custom: [Color; CUSTOM],
     picked: Option<Well>,
     expanded: bool,
-    /// The grid with the keyboard; `None` while one of the form's controls has it.
+    /// `None` while one of the form's controls has the keyboard.
     grid: Option<Grid>,
     /// Each grid's keyboard well, where its arrows start.
     cursor: [usize; 2],
@@ -249,7 +245,7 @@ pub struct ColorDlg {
 }
 
 impl ColorDlg {
-    /// The dialog on `color`, its well picked if it has one, with `custom` in the custom wells.
+    /// Picks `color`'s well if it has one.
     pub fn new(color: Color, custom: [Color; CUSTOM]) -> ColorDlg {
         let picked = BASIC
             .iter()
@@ -312,7 +308,7 @@ impl ColorDlg {
         }
     }
 
-    /// Well `w` becomes the colour, and its grid takes the keyboard.
+    /// Its grid takes the keyboard too.
     pub fn pick(&mut self, w: Well) {
         self.color = self.well_color(w);
         self.hsl = hsl_of(self.color);
@@ -354,8 +350,8 @@ impl ColorDlg {
         }
     }
 
-    /// An arrow or Home / End in the grid with the keyboard: its well moves (stopping at the
-    /// grid's ends) and becomes the colour. False without a grid.
+    /// The keyboard's well moves, stopping at the grid's ends, and becomes the colour. False
+    /// without a grid.
     pub fn step(&mut self, step: Step) -> bool {
         let Some(grid) = self.grid else {
             return false;
@@ -366,8 +362,7 @@ impl ColorDlg {
         true
     }
 
-    /// Add to Custom Colors: the colour goes into the picked custom well, else the next one in
-    /// turn, which becomes the pick.
+    /// The picked custom well takes the colour, else the next one in turn, which becomes the pick.
     pub fn add_custom(&mut self) {
         let i = match self.picked {
             Some(Well {
@@ -388,13 +383,12 @@ impl ColorDlg {
         self.cursor[Grid::Custom.index()] = i;
     }
 
-    /// Define Custom Colors >>: the field, bar and spinners show from now on.
+    /// Define Custom Colors >>.
     pub fn expand(&mut self) -> bool {
         !std::mem::replace(&mut self.expanded, true)
     }
 
-    /// A press on hue `h` and saturation `s` of the field: the colour takes them at its
-    /// luminosity, and a drag carries on from here.
+    /// The colour takes `h` and `s` at its luminosity, and a drag carries on from here.
     pub fn press_field(&mut self, h: i32, s: i32) -> bool {
         self.drag = Some(Drag::Field);
         self.set_hsl(Hsl { h, s, ..self.hsl })
@@ -405,8 +399,7 @@ impl ColorDlg {
         self.set_hsl(Hsl { l, ..self.hsl })
     }
 
-    /// The pointer at hue `h`, saturation `s` and luminosity `l` (each clamped into range) during
-    /// a drag begun on the field or the bar: the one pressed follows it. False with no drag.
+    /// The field or bar pressed follows the pointer, clamped into range. False with no drag.
     pub fn drag_to(&mut self, h: i32, s: i32, l: i32) -> bool {
         match self.drag {
             Some(Drag::Field) => self.set_hsl(Hsl { h, s, ..self.hsl }),
@@ -423,13 +416,13 @@ impl ColorDlg {
         self.drag.take().is_some()
     }
 
-    /// The grid takes the keyboard from the form.
+    /// Takes the keyboard from the form.
     pub fn focus_grid(&mut self, f: &mut Form, grid: Grid) {
         self.grid = Some(grid);
         f.set_focus(None);
     }
 
-    /// Tab or Shift+Tab: basic wells, custom wells, then the form's controls, round again.
+    /// Basic wells, custom wells, then the form's controls, round again.
     pub fn tab(&mut self, f: &mut Form, back: bool) {
         match (self.grid, back) {
             (Some(Grid::Basic), false) => self.grid = Some(Grid::Custom),
@@ -447,8 +440,8 @@ impl ColorDlg {
         }
     }
 
-    /// A key ahead of the form's: Tab and the grids' keys, and the grids' access keys. `None`
-    /// leaves it to the form, whose answer goes through [`ColorDlg::form_event`].
+    /// Ahead of the form: `None` leaves the key to it, and its answer goes through
+    /// [`ColorDlg::form_event`].
     pub fn key(&mut self, f: &mut Form, key: form::Key) -> Option<Outcome> {
         if f.popup_open() {
             return None;
@@ -480,7 +473,6 @@ impl ColorDlg {
         Some(Outcome::Redraw)
     }
 
-    /// What the form's event means: a spinner moved the colour, a button pressed, OK or Cancel.
     pub fn form_event(&mut self, f: &mut Form, ev: form::Event) -> Outcome {
         if f.focus().is_some() {
             self.grid = None;

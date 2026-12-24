@@ -1,4 +1,4 @@
-//! Blue's common controls in each variant: push buttons, check boxes, radios, group boxes, scrollbars, fields, combo drops, spinners, tabs, progress and trackbars, in their states.
+//! Blue's common controls in their states.
 
 use reprisekit::classic::widgets::{Arrow, CheckState};
 use reprisekit::look::widgets::{
@@ -106,11 +106,7 @@ fn draw_group_a(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     draw_size_grip(c, &p, Rect::new(g.right() + 16, g.bottom() - 17, 17, 17));
 }
 
-/// The open tab over its page with a closed tab, a hot one and a greyed one beside it;
-/// full, half and greyed progress bars at the heights hosts draw; the
-/// calendar's weekday band in use and greyed; a trackbar at rest, under
-/// the pointer, held and greyed; an upright one at rest, under the
-/// pointer and held.
+/// Tabs, progress bars, the calendar's weekday band and trackbars.
 fn draw_group_c(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let p = theme.paint();
     let px = theme.fonts.size_px;
@@ -184,12 +180,7 @@ fn draw_group_c(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     }
 }
 
-/// Scrollbars, fields, combo boxes and spinners in their states: four
-/// vertical bars (at rest, up arrow lit, thumb lit, down arrow held), four
-/// horizontal ones (at rest, left arrow lit, thumb lit, and a 16 px bar
-/// with its right arrow held), an edit, a greyed edit and a list frame,
-/// three combo boxes (at rest, lit, greyed) and three spinners (at rest,
-/// up lit, greyed).
+/// Scrollbars, fields, combo boxes and spinners.
 fn draw_group_b(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let p = &theme.paint();
     let cs = &theme.colors;

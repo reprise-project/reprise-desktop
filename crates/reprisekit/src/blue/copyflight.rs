@@ -4,7 +4,7 @@ use crate::copyart::{self, Flight, Palette};
 use crate::raster::Canvas;
 use crate::theme::{Color, ColorScheme};
 
-/// The bin's can is a cool grey leaning toward the scheme's highlight by these shares (of 255).
+/// The bin's cool grey can, which leans toward the scheme's highlight by [`BIN_TINT`] of 255.
 const BIN_LIT: Color = Color::rgb(0xF4, 0xF6, 0xFA);
 const BIN_SHADE: Color = Color::rgb(0x9C, 0xA6, 0xB6);
 const BIN_TINT: (u8, u8) = (28, 56);

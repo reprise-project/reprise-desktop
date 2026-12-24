@@ -32,14 +32,12 @@ pub struct CaptionTabs<'a> {
     pub selected: usize,
     pub hot: Option<TabHit>,
     pub held: Option<TabHit>,
-    /// The tab standing in for a window held over the caption, at the slot
-    /// a release puts it in.
+    /// The tab of a window held over the caption, in the slot a release puts it in.
     pub ghost: Option<usize>,
 }
 
 impl CaptionTabs<'_> {
-    /// The tab after the selected one, round to the first after the last;
-    /// with `backwards` the one before it. The ghost is never a step.
+    /// The tab after the selected one, or before it, wrapping round. The ghost is never a step.
     pub fn step(&self, backwards: bool) -> usize {
         let real: Vec<usize> = (0..self.tabs.len())
             .filter(|&i| !self.is_ghost(i))
@@ -158,8 +156,7 @@ pub fn hit(l: &Layout, x: i32, y: i32) -> Option<TabHit> {
     Some(TabHit { tab, close })
 }
 
-/// The tab at `x`, the first or last beyond either end. Laid out with a
-/// ghost tab, the slot the ghost takes under the pointer.
+/// The tab at `x`, the first or last beyond either end; with a ghost, the slot it takes.
 pub fn slot_at(l: &Layout, x: i32) -> usize {
     let n = l.tabs.len();
     if n == 0 {

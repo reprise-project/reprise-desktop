@@ -70,7 +70,7 @@ pub fn name_hit(
         return None;
     };
     let named = match sv.mode {
-        // The name as its column cuts it short, not the rename box's rect, which runs on for the whole name.
+        // The name as its column cuts it, not the rename box's rect for the whole name.
         Mode::Details => {
             let (lv, lv_lay) = details_in(sv, lay);
             x < lv.name_rect(&lv_lay, i, text, px).right()

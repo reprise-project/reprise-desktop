@@ -1,17 +1,11 @@
-//! An explorer bar through the style's [`Part::ExplorerBarHeader`],
-//! [`Part::ExplorerBarClose`]: each drawer returns `false` when the style
-//! lacks its parts, so the forwarder in [`crate::look::widgets`] falls
-//! back to Classic.
-//!
-//! The strip's part reaches past the bottom of the strip's rect over the
-//! line under it (its `outset`); the close box's frames carry the X.
+//! An explorer bar through the style's [`Part::ExplorerBarHeader`], whose outset reaches over the
+//! line under the strip, and [`Part::ExplorerBarClose`], whose frames carry the X.
 
 use crate::look::styled::state;
 use crate::pointer::Interaction;
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, State, Style};
 
-/// [`crate::look::widgets::explorerbar::draw_strip`] through `st`.
 pub fn draw_strip(st: &Style, c: &mut Canvas, header: Rect, s: i32) -> bool {
     if st.part(Part::ExplorerBarHeader).is_none() {
         return false;
@@ -20,7 +14,6 @@ pub fn draw_strip(st: &Style, c: &mut Canvas, header: Rect, s: i32) -> bool {
     true
 }
 
-/// [`crate::look::widgets::explorerbar::draw_close`] through `st`.
 pub fn draw_close(st: &Style, c: &mut Canvas, r: Rect, ptr: Interaction, s: i32) -> bool {
     if st.part(Part::ExplorerBarClose).is_none() {
         return false;
@@ -39,8 +32,6 @@ mod tests {
     use crate::raster::{Canvas, Rect};
     use crate::theme::Color;
 
-    /// The strip's colour runs from its light left column to its right,
-    /// every row alike, over a one-row line in the scheme's rim colour.
     #[test]
     fn a_blue_strip_runs_its_gradient_over_its_line() {
         let sum = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
@@ -75,8 +66,6 @@ mod tests {
         }
     }
 
-    /// At rest the box is the X alone; lit it is a raised box with its
-    /// corners open round the X; held a sunken box, the X a pixel right.
     #[test]
     fn a_blue_close_box_draws_its_x_and_its_box() {
         let dark = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF) < 150;
@@ -117,8 +106,6 @@ mod tests {
         }
     }
 
-    /// Blue's bar has no ring: the strip from the bar's top, the body from
-    /// its left edge under the line, the close box against the strip's top.
     #[test]
     fn a_blue_bar_lays_out_without_a_ring() {
         let cm = blue_theme(Variant::Blue).look.controls_at_100();
@@ -132,9 +119,8 @@ mod tests {
         assert_eq!(lay.close, Rect::new(179, 83, 20, 17));
     }
 
-    /// At 2 the strip and the close box are drawn again, not doubled:
-    /// the box's rounded corner and the X's slanted edges hold 2x2 blocks
-    /// that are not one colour.
+    /// Not doubled: the box's rounded corner and the X's slanted edges hold 2x2 blocks of more than
+    /// one colour.
     #[test]
     fn the_blue_explorer_bar_is_redrawn_at_scale_2() {
         for v in Variant::ALL {

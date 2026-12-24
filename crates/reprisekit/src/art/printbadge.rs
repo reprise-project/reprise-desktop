@@ -1,7 +1,5 @@
-//! The badges on a printer's icon in Printers, 8x8 discs from the PNGs
-//! in [`icons`]: a check on the default printer (lower left), and two
-//! bars on a paused printer or a cross on one stopped on an error (lower
-//! right).
+//! The badges on a printer's icon in Printers: a check on the default printer, two bars on a paused
+//! one, a cross on one stopped on an error.
 
 use crate::art::icons;
 use crate::raster::Canvas;
@@ -17,8 +15,6 @@ pub enum Badge {
 
 pub const ALL: [Badge; 3] = [Badge::Default, Badge::Paused, Badge::Error];
 
-/// A black disc with a white check, an amber disc with two black bars,
-/// a red disc with a white cross.
 fn icon_of(b: Badge) -> &'static icons::Icon {
     match b {
         Badge::Default => &icons::PRINT_DEFAULT,
@@ -27,12 +23,10 @@ fn icon_of(b: Badge) -> &'static icons::Icon {
     }
 }
 
-/// `b` on its own, 8x8.
 pub fn draw(b: Badge) -> Canvas {
     icon_of(b).canvas()
 }
 
-/// `b` on its own at `dpx` device px.
 pub fn sized(b: Badge, dpx: i32) -> Canvas {
     icons::sized(&[icon_of(b)], dpx)
 }
@@ -52,9 +46,9 @@ pub fn apply(icon: &Canvas, badges: &[Badge]) -> Canvas {
     c
 }
 
-/// A copy of `icon` with `b` over the lower right corner of its ink (its pixels that are not
-/// clear), so a picture centred in a larger slot wears it on the picture. Each badge pixel is as
-/// many logical px as the ink is 32 logical px wide, rounded, at least one.
+/// Over the lower right corner of the icon's ink, so a picture centred in a larger slot wears it on
+/// the picture. Each badge pixel is as many logical px as the ink is 32 px wide, rounded, at least
+/// one.
 pub fn over_ink(icon: &Canvas, b: Badge) -> Canvas {
     let s = icon.scale() as u32;
     let (w, h) = icon.device_size();

@@ -997,7 +997,7 @@ fn a_glass_dialog_at_scale_2_draws_the_help_strip_painted_at_2() {
     }
 }
 
-/// A Glass style for `frame` at scale `n`, its buttons built for a strip grown by `grow` rows.
+/// Its buttons are built for a strip `grow` rows taller.
 fn grown_style(
     frame: crate::glass::Frame,
     n: i32,
@@ -1015,7 +1015,7 @@ fn grown_style(
 const FRAMES: [crate::glass::Frame; 2] =
     [crate::glass::Frame::Rounded, crate::glass::Frame::Square];
 
-/// Rows a strip grows by at 150% and 200% text size.
+/// Rows, at 150% and 200% text.
 const GROWN: [i32; 2] = [7, 13];
 
 const GROWN_PARTS: [Part; 5] = [
@@ -1111,7 +1111,7 @@ fn a_grown_strip_draws_each_state_apart() {
     }
 }
 
-/// The bounding box of `img`'s white glyph pixels in its Normal frame's columns `x0..x1`.
+/// Of the white glyph pixels in the Normal frame's columns `x0..x1`.
 fn glyph_box(img: &PartImage, x0: i32, x1: i32) -> (i32, i32) {
     let f = img.frame(State::Normal);
     let white = |x: i32, y: i32| {

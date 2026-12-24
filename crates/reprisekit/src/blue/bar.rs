@@ -1,4 +1,5 @@
-//! Blue's taskbar band and notification area, drawn from the scheme's shading at the output scale. Both are vertical bands: a flat 1 design px line along the top and foot, the shading between shaded per device row so a band at scale 2 is smooth.
+//! Blue's taskbar band and notification area: vertical bands with a flat 1 design px line along the
+//! top and foot, the shading between shaded per device row so a band at scale 2 is smooth.
 
 use crate::blue::scheme::{Face, Scheme, stops};
 use crate::raster::{Canvas, Insets};
@@ -8,7 +9,7 @@ use crate::style::{Layout, PartImage, State};
 /// Atlas width in design px: one stretched column would do, a few leave the stretch room.
 const BAND_WIDTH: i32 = 4;
 
-/// The shade of device row `y` of an `h`-row band at `d`, from the band's `down` stops (one per design row). Rows 0 and `h - 1` are the band's lines, flat over their `d` device rows; the rows between are shaded at the device row's middle, held clear of the lines.
+/// The shade of device row `y` of an `h`-row band at `d`; `down` holds one stop per design row.
 fn band(down: &Stops, h: i32, y: i32, d: i32) -> Px {
     let row = y / d;
     let at = if row == 0 || row == h - 1 {
@@ -19,7 +20,7 @@ fn band(down: &Stops, h: i32, y: i32, d: i32) -> Px {
     down.at((at + 0.5) / f64::from(h))
 }
 
-/// The bar across the bottom at `d`: one frame, [`BAND_WIDTH`] columns of the band, stretched to the screen's width. A top bar draws it turned over.
+/// One frame, stretched to the screen's width; a top bar draws it turned over.
 pub fn taskbar(s: &Scheme, d: i32) -> PartImage {
     let h = s.metrics.taskbar_height;
     let down = stops(s.taskbar.normal.down);
@@ -36,7 +37,8 @@ enum Edge {
     Lift([f64; 3]),
 }
 
-/// The tray's left edge columns, outside in: `face.across` read at each of the `edge` columns, set against the fill column right of them.
+/// Outside in: `face.across` read at each of the `edge` columns, set against the fill column right
+/// of them.
 fn edges(face: &Face, edge: i32) -> Vec<Edge> {
     let across = stops(face.across);
     let across = Stops(&across);
@@ -56,7 +58,8 @@ fn edges(face: &Face, edge: i32) -> Vec<Edge> {
         .collect()
 }
 
-/// The notification area at `d`, one frame: its left edge (`Metrics::tray_edge` design px: a dark rim, then highlights following the band) stays put, and the column right of it stretches to the tray's width. The highlights leave the top and foot lines whole.
+/// One frame: its left edge (`Metrics::tray_edge` design px) stays put, and the column right of it
+/// stretches to the tray's width. The highlights leave the top and foot lines whole.
 pub fn tray_area(s: &Scheme, d: i32) -> PartImage {
     let h = s.metrics.taskbar_height;
     let edge = s.metrics.tray_edge;

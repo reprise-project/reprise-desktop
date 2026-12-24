@@ -17,11 +17,11 @@ use crate::text::{Align, TextRenderer};
 use crate::textedit::Caret;
 use crate::theme::Theme;
 
-/// The narrowest a field reads at 100% text, for [`FileDlg::overflows`].
+/// The narrowest a field reads at 100% text.
 const FIELD_LEAST: i32 = 60;
 
 impl FileDlg {
-    /// Draws the client area into `r`; the title bar is the host's chrome.
+    /// Draws the client area; the title bar is the host's.
     pub fn draw(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
         self.drawn_with(p);
         self.drawn.6.set(c.scale() * p.s.max(1));
@@ -33,7 +33,6 @@ impl FileDlg {
         self.draw_band_rows(c, text, p, &lay, r, px);
     }
 
-    /// Look in, the toolbar, the places bar and the view, over the dialog's face.
     fn draw_places_and_view(
         &self,
         c: &mut Canvas,
@@ -101,8 +100,7 @@ impl FileDlg {
         shellview::draw(c, text, &shell, &self.shell, &lay.shell, None, px);
     }
 
-    /// File name, the type filter, the buttons and the extra rows, then whatever lies open over
-    /// the dialog: lists, File name's completion, the menus.
+    /// Also whatever lies open over the dialog: lists, File name's completion, the menus.
     fn draw_band_rows(
         &self,
         c: &mut Canvas,
@@ -283,13 +281,9 @@ impl FileDlg {
         }
     }
 
-    /// The texts that run past their boxes in the client at its size with text at `px`, as the
-    /// last [`FileDlg::draw`] or [`FileDlg::drawn_with`] laid it out, by name and how many px
-    /// over, for an audit: a label into its field, a button's label to its sides less 3 px
-    /// each, a place's lines past its tile, a part outside the client or over the next, a field too
-    /// narrow to read, and the extra rows' [`form::Form::overflows`] and any of them past the
-    /// client's right margin or its bottom. The combos' values and rows, the places'
-    /// lines and the extra check boxes' labels end in an ellipsis where they run out of room.
+    /// The parts that run past their boxes in the client as last laid out, by name and by how many
+    /// px, for an audit. Text that ends in an ellipsis (combo values and rows, the places' lines,
+    /// the extra check boxes' labels) does not count.
     pub fn overflows(&self, text: &TextRenderer, px: u32) -> Vec<(&'static str, i32)> {
         let cm = self.drawn.0.get();
         let u = cm.text;
@@ -410,8 +404,8 @@ impl FileDlg {
         over
     }
 
-    /// Lays the dialog out with `p`'s look and text size from here on, as [`FileDlg::draw`]
-    /// does: for `hit`, `access` and [`FileDlg::overflows`] before a draw.
+    /// Lays the dialog out with `p`'s look and text size, for `hit`, `access` and
+    /// [`FileDlg::overflows`] before a draw.
     pub fn drawn_with(&self, p: &Paint) {
         self.drawn.0.set(p.look.controls_at_100().grown(p.text));
         self.drawn.1.set(p.look.lights_pointer());

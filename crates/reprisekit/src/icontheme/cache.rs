@@ -7,8 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Cache key for one lookup; extra directories are part of it, since the same name from
-/// different `IconThemePath`s is a different icon.
+/// The same name from different `IconThemePath`s is a different icon.
 fn cache_key(name: &str, extra: &[PathBuf]) -> String {
     if extra.is_empty() {
         return name.to_string();
@@ -21,55 +20,51 @@ fn cache_key(name: &str, extra: &[PathBuf]) -> String {
     key
 }
 
-/// The theme, read on first use by [`IconCache::deferred`]'s closure.
+/// Read on first use, by [`IconCache::deferred`]'s closure.
 type Theme = LazyCell<Arc<IconTheme>, Box<dyn FnOnce() -> Arc<IconTheme> + Send>>;
 
-/// Decoded icons by `(name, px, scale)`. Misses are cached as `None`, and forgotten once the
-/// SVG decoder draws again after a wait. `get_shared` costs a refcount; `get` copies.
+/// Decoded icons by `(name, px, scale)`. Misses are cached as `None`, and forgotten once the SVG
+/// decoder draws again after a wait.
 pub struct IconCache {
     theme: Theme,
     cache: HashMap<(String, i32, i32), Option<Arc<Canvas>>>,
     /// The canvas scale icons come back at; see [`IconCache::set_scale`].
     scale: i32,
-    /// `has` answers by name: folder scans ask per candidate name per file.
+    /// `has`'s answers: folder scans ask per candidate name per file.
     known: RefCell<HashMap<String, bool>>,
     /// Device px `has` decodes a name at ([`IconCache::set_probe_px`]).
     probe_px: i32,
-    /// The image `has` decoded for a name and its device px, until the first fetch at that size
-    /// takes it.
+    /// The image `has` decoded for a name and its device px, until a fetch at that size takes it.
     probed: RefCell<HashMap<String, (i32, Canvas)>>,
-    /// Entries of `cache` by [`Kind`], kept for the caps.
+    /// Entries of `cache` by [`Kind`].
     pub(super) counts: [usize; 3],
     pub(super) file_cap: usize,
     /// Times the icon files were dropped at their cap; see [`IconCache::file_drops`].
     file_drops: u64,
-    /// Icon files and theme names [`IconCache::get_unread`] lacked, until
-    /// [`IconCache::take_wanted`].
+    /// What [`IconCache::get_unread`] lacked, until [`IconCache::take_wanted`].
     wanted: Vec<(String, i32)>,
-    /// Theme names (and px) wanted until [`IconCache::put_icons`] brings them, with the
-    /// [`held_count`] when they were wanted.
+    /// Names wanted until [`IconCache::put_icons`] brings them, with the [`held_count`] when they were
+    /// wanted.
     pending: HashMap<(String, i32), u64>,
     /// Times [`IconCache::get_unread`] answered None; see [`IconCache::waits`].
     waits: u64,
-    /// Names [`IconCache::has_unread`] counted without decoding, until a decode at the probe
-    /// size says whether they decode.
+    /// Names [`IconCache::has_unread`] counted without decoding, until a decode at the probe size.
     guessed: RefCell<HashSet<String>>,
     /// Guessed names that turned out to decode at no size; see [`IconCache::take_refused`].
     refused: Vec<String>,
-    /// The count of icons the SVG decoder could not draw yet when the misses in `cache`, and the
-    /// names `known` not to decode, were last forgotten ([`IconCache::forget_held_misses`]).
+    /// The [`held_count`] when the misses in `cache`, and the names `known` not to decode, were
+    /// last forgotten.
     held_seen: u64,
     known_held_seen: Cell<u64>,
 }
 
-/// Names come from peers, so every set is bounded: past its cap a set is dropped whole and
-/// rebuilt. Each kind is counted apart, so made-up names never evict the icons on screen and
-/// theme lookups never evict the icon files a host decoded off its loop.
+/// Names come from peers, so every set is bounded and dropped whole past its cap. Each kind counts
+/// apart, so made-up names never evict the icons on screen or the files a host decoded off its
+/// loop.
 pub(super) const HIT_CAP: usize = 2048;
 pub(super) const MISS_CAP: usize = 512;
 const FILE_CAP: usize = 2048;
 
-/// What a `cache` entry counts against: a theme icon, a miss, or an icon file decoded.
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Hit = 0,
@@ -92,12 +87,11 @@ impl IconCache {
         IconCache::sharing(Arc::new(theme))
     }
 
-    /// An empty cache looking names up in `theme`, which another cache may use too.
     pub fn sharing(theme: Arc<IconTheme>) -> IconCache {
         IconCache::with(Box::new(|| theme))
     }
 
-    /// An empty cache that calls `read` for its theme when a name is first looked up.
+    /// Calls `read` for the theme when a name is first looked up.
     pub fn deferred(read: impl FnOnce() -> IconTheme + Send + 'static) -> IconCache {
         IconCache::with(Box::new(|| Arc::new(read())))
     }
@@ -123,8 +117,7 @@ impl IconCache {
         }
     }
 
-    /// Looks names up in `theme` from now on. Icon files decoded, and what
-    /// [`IconCache::take_wanted`] has yet to hand out, stay.
+    /// Icon files decoded, and what [`IconCache::take_wanted`] has yet to hand out, stay.
     pub fn set_theme(&mut self, theme: IconTheme) {
         self.theme = LazyCell::new(Box::new(|| Arc::new(theme)));
         self.known.get_mut().clear();
@@ -138,7 +131,7 @@ impl IconCache {
         }
     }
 
-    /// [`IconCache::set_theme`] with the current theme read afresh ([`IconTheme::reload`]).
+    /// Takes the current theme read afresh ([`IconTheme::reload`]).
     pub fn reload(&mut self) {
         let theme = self.theme.reload();
         self.set_theme(theme);
@@ -152,19 +145,17 @@ impl IconCache {
         self.cache.is_empty()
     }
 
-    /// Make every later `get` return a canvas at `scale` (at least 1): a `px` icon loads at `px
-    /// * scale` device pixels and keeps its logical `px`. The compositor keeps 1.
+    /// Later `get`s return canvases at `scale`: a `px` icon loads at `px * scale` device px.
     pub fn set_scale(&mut self, scale: i32) {
         self.scale = scale.max(1);
     }
 
-    /// Device pixels per logical pixel the program's windows draw at.
     pub fn scale(&self) -> i32 {
         self.scale
     }
 
-    /// `has` decodes at `px` device px from now on: the size the host fetches the names it asks
-    /// about at, so the first fetch at that size reads no file.
+    /// `has` decodes at `px` device px from now on. At the size the host fetches at, the first
+    /// fetch reads no file.
     pub fn set_probe_px(&mut self, px: i32) {
         self.probe_px = px.max(1);
     }
@@ -178,8 +169,8 @@ impl IconCache {
         self.insert_unchecked(key, canvas);
     }
 
-    /// Drops every miss once the SVG decoder draws again after it could not draw some icons for a
-    /// while, as any miss may be one of those.
+    /// Once the SVG decoder draws again after a wait, any miss may be an icon it could not draw
+    /// then.
     fn forget_held_misses(&mut self) {
         if let Some(held) = held_misses_over(self.held_seen) {
             self.held_seen = held;
@@ -189,7 +180,7 @@ impl IconCache {
         self.forget_held_unknown();
     }
 
-    /// [`IconCache::forget_held_misses`] for the names `known` not to decode.
+    /// The same for the names `known` not to decode.
     fn forget_held_unknown(&self) {
         if let Some(held) = held_misses_over(self.known_held_seen.get()) {
             self.known_held_seen.set(held);
@@ -230,20 +221,18 @@ impl IconCache {
         self.shared(name, px, &[])
     }
 
-    /// Takes icon file `path`'s image at `px`, made by [`decode_file`](super::decode_file) at this
-    /// cache's scale, so `get(path, px)` answers without reading the file.
+    /// Takes icon file `path`'s image, decoded by [`decode_file`](super::decode_file) at this
+    /// cache's scale.
     pub fn put_file(&mut self, path: &str, px: i32, canvas: Option<Canvas>) {
         self.put_files(vec![(path.to_string(), px, canvas)]);
     }
 
-    /// [`IconCache::put_file`] for one read's files at once: they all land, the cap dropping
-    /// the files put in before them at most once, never one of these.
+    /// One read's files at once: the cap may drop the files put in before them, never one of these.
     pub fn put_files(&mut self, files: Vec<(String, i32, Option<Canvas>)>) {
         self.put_files_at(files, self.scale);
     }
 
-    /// [`IconCache::put_files`] for images decoded at `scale`, which may no longer be the
-    /// cache's own.
+    /// For images decoded at `scale`, which may no longer be the cache's own.
     pub fn put_files_at(&mut self, files: Vec<(String, i32, Option<Canvas>)>, scale: i32) {
         let files: Vec<_> = files
             .into_iter()
@@ -258,40 +247,37 @@ impl IconCache {
         }
     }
 
-    /// Bumped each time the cap drops every icon file put in: a host that saw it change since
-    /// its puts reads again what [`IconCache::file_put`] no longer has.
+    /// Bumped each time the cap drops every icon file: a host that saw it change reads again what
+    /// [`IconCache::file_put`] no longer has.
     pub fn file_drops(&self) -> u64 {
         self.file_drops
     }
 
-    /// Icon file `path` at `px` as [`IconCache::put_file`] left it, without reading the file:
-    /// None when it was never put at this size and scale (or was dropped since).
+    /// What [`IconCache::put_file`] left; None when nothing was put at this size and scale.
     pub fn file_put(&self, path: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
         self.held(path, px)
     }
 
-    /// [`IconCache::file_put`] for a theme name too: what the cache holds for `name` at `px` and
-    /// its scale, without a lookup.
+    /// What the cache holds for `name` at `px` and its scale, without a lookup.
     pub fn held(&self, name: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
         self.cache
             .get(&(cache_key(name, &[]), px, self.scale))
             .cloned()
     }
 
-    /// The theme `get` looks names up in, for a job loading icons with [`load_icon`] to hand
-    /// to [`IconCache::put_icons`].
+    /// For a job loading icons with [`load_icon`] for [`IconCache::put_icons`].
     pub fn theme(&self) -> Arc<IconTheme> {
         Arc::clone(&self.theme)
     }
 
-    /// Takes icons [`load_icon`] loaded from `theme` at this cache's scale, so `get` answers
-    /// them without a lookup; dropped when the cache looks names up in another theme now.
+    /// Takes icons [`load_icon`] loaded from `theme`; dropped when the cache uses another theme
+    /// now.
     pub fn put_icons(&mut self, theme: &Arc<IconTheme>, icons: Vec<(String, i32, Option<Canvas>)>) {
         self.put_icons_at(theme, icons, self.scale);
     }
 
-    /// [`IconCache::put_icons`] for icons loaded at `scale`, which may no longer be the cache's
-    /// own: they answer at that scale, and the names wanted at this one are asked for again.
+    /// For icons loaded at `scale`, which may no longer be the cache's own: they answer at that
+    /// scale, and the names wanted at this one are asked for again.
     pub fn put_icons_at(
         &mut self,
         theme: &Arc<IconTheme>,
@@ -304,8 +290,8 @@ impl IconCache {
         for (name, px, canvas) in icons {
             let key = (cache_key(&name, &[]), px, scale);
             let wanted_at = self.pending.remove(&(name.clone(), px));
-            // A miss while the SVG decoder could not draw may be one it draws later: the guess
-            // stands, and the miss goes once the decoder draws again.
+            // A miss while the SVG decoder could not draw may be one it draws later, so the guess
+            // stands.
             let held = canvas.is_none() && wanted_at.is_some_and(|at| at != held_count());
             if px == self.probe_px && self.guessed.get_mut().remove(&name) && !held {
                 self.settle_guess(name, canvas.is_some());
@@ -316,7 +302,7 @@ impl IconCache {
         }
     }
 
-    /// A guessed name's decode came back: one that failed no longer counts for `has`.
+    /// A guessed name that failed to decode no longer counts for `has`.
     fn settle_guess(&mut self, name: String, decodes: bool) {
         if !decodes {
             self.known.get_mut().insert(name.clone(), false);
@@ -324,22 +310,21 @@ impl IconCache {
         }
     }
 
-    /// `name` counts for [`IconCache::has`] and [`IconCache::has_unread`] as a name that decodes at
-    /// no size, until the theme changes: a host that saw it land broken picks the next name.
+    /// `name` decodes at no size, until the theme changes: a host that saw it land broken picks the
+    /// next.
     pub fn refuse(&mut self, name: &str) {
         self.known.get_mut().insert(name.to_string(), false);
     }
 
-    /// The names [`IconCache::has_unread`] counted that turned out to decode at no size, since the
-    /// last call: a host picks again where one of them was picked.
+    /// Names [`IconCache::has_unread`] counted that turned out to decode at no size, since the last
+    /// call.
     pub fn take_refused(&mut self) -> Vec<String> {
         std::mem::take(&mut self.refused)
     }
 
     /// [`IconCache::get_shared`] for a host whose loop must neither wait on a mount nor draw an
-    /// SVG: None while `name` at `px` is not ready. An icon file not put yet, and a theme icon
-    /// whose file is an SVG or a large PNG, go on [`IconCache::take_wanted`]; other theme icons
-    /// load here as `get_shared` loads them.
+    /// SVG: None while `name` is not ready. What it lacks goes on [`IconCache::take_wanted`]; a
+    /// theme icon that is cheap to decode loads here.
     pub fn get_unread(&mut self, name: &str, px: i32) -> Option<Option<Arc<Canvas>>> {
         let got = if name.starts_with('/') {
             self.file_unread(name, px)
@@ -370,9 +355,8 @@ impl IconCache {
         }
     }
 
-    /// Icon files `files` may be new or other ones: each held at this scale goes on
-    /// [`IconCache::take_wanted`], one that was missing too, and what is held answers until the
-    /// host puts it again.
+    /// `files` may have changed: each held at this scale, a miss too, goes on
+    /// [`IconCache::take_wanted`], and what is held answers until the host puts it again.
     pub fn read_files_again<'a>(&mut self, files: impl IntoIterator<Item = &'a str>) {
         let files: HashSet<&str> = files.into_iter().filter(|f| f.starts_with('/')).collect();
         let held: Vec<(String, i32)> = (self.cache.keys())
@@ -384,16 +368,14 @@ impl IconCache {
         }
     }
 
-    /// How many times [`IconCache::get_unread`] has answered None: a host that reads it before
-    /// and after a draw learns whether the draw showed something in an icon's place.
+    /// How often [`IconCache::get_unread`] answered None: read before and after a draw, it says
+    /// whether the draw showed a stand-in.
     pub fn waits(&self) -> u64 {
         self.waits
     }
 
-    /// The icon files and theme names (with px) [`IconCache::get_unread`] lacked since the last
-    /// call, each once: the host loads a file with [`decode_file`](super::decode_file) for
-    /// [`IconCache::put_file`] and a name with [`load_icon`] for [`IconCache::put_icons`], off
-    /// its loop.
+    /// What [`IconCache::get_unread`] lacked since the last call, each once: files for
+    /// [`IconCache::put_file`], names for [`load_icon`] and [`IconCache::put_icons`].
     pub fn take_wanted(&mut self) -> Vec<(String, i32)> {
         let px = self.probe_px;
         let guessed: Vec<String> = self.guessed.get_mut().iter().cloned().collect();
@@ -421,20 +403,17 @@ impl IconCache {
         self.theme.chain.first().cloned().unwrap_or_default()
     }
 
-    /// Whether the theme chain has a file of `name` that decodes, at any size: a name whose
-    /// files are all broken gives way to the next name a caller tries. A name Reprise draws
+    /// Whether the theme chain has a file of `name` that decodes, at any size. A name Reprise draws
     /// itself ([`Own`], [`own::last`]) always counts.
     pub fn has(&self, name: &str) -> bool {
         self.has_with(name, false)
     }
 
-    /// [`IconCache::has`] for a loop that draws no SVG: a name whose file is an SVG or a large
-    /// PNG counts as one that decodes, without decoding it.
+    /// [`IconCache::has`] for a loop that draws no SVG: a costly file counts without being decoded.
     pub fn has_unread(&self, name: &str) -> bool {
         self.has_with(name, true)
     }
 
-    /// [`IconTheme::rank`]: `names`, alternatives for one icon, in the order to try them.
     pub fn rank<'a>(&self, names: &[&'a str]) -> Vec<&'a str> {
         self.theme.rank(names)
     }
@@ -462,7 +441,7 @@ impl IconCache {
         };
         let mut known = self.known.borrow_mut();
         let mut probed = self.probed.borrow_mut();
-        // Peer-driven names: bounded like the cache's misses, dropped whole at the cap.
+        // Peer-driven names: bounded like the cache's misses.
         if known.len() >= HIT_CAP {
             known.clear();
             probed.clear();
@@ -479,9 +458,8 @@ impl IconCache {
         found
     }
 
-    /// A tray or notification icon: `name` is an icon name or an absolute path, `extra`
-    /// directories (`IconThemePath`) are searched first, and a theme's glyph stays a glyph, for
-    /// the bar to ink.
+    /// For a tray or notification icon: `extra` directories (`IconThemePath`) are searched first,
+    /// and a theme's glyph stays a glyph, for the bar to ink.
     pub fn get_with_extra(&mut self, name: &str, px: i32, extra: &[PathBuf]) -> Option<Canvas> {
         let found = self.lookup(name, px, extra, false, false).flatten();
         found.map(Arc::unwrap_or_clone)
@@ -491,9 +469,7 @@ impl IconCache {
         self.lookup(name, px, extra, false, true).flatten()
     }
 
-    /// `name` at `px` from the cache, else looked up and loaded; with `defer`, None for a theme
-    /// icon whose file [`costly`] judges, put on `wanted` instead of decoded. `colour_first` as
-    /// in [`load_with_extra`].
+    /// With `defer`, None for a theme icon whose file is [`costly`], which goes on `wanted`.
     fn lookup(
         &mut self,
         name: &str,
@@ -518,8 +494,8 @@ impl IconCache {
         if defer && self.pending.contains_key(&wanted) {
             return None;
         }
-        // `has`'s decode stands in for `load_with_extra`'s, except for a [`Sharp`] name: `has`
-        // never weighs its file against the slot.
+        // `has`'s decode stands in for `load_with_extra`'s, except for a [`Sharp`] name, whose file
+        // it never weighed against the slot.
         let probe = colour_first
             && extra.is_empty()
             && !name.starts_with('/')
@@ -560,9 +536,9 @@ impl IconCache {
     }
 }
 
-/// What a theme lookup takes from a file: its image, or, for a loop that draws no SVG, word
-/// that the file is too costly to decode there. `Held` ends the lookup with no image: the SVG
-/// decoder could not draw the file yet, and another file would stand in for good.
+/// What a theme lookup takes from a file: its image, or word that it is too costly to decode here.
+/// `Held` ends the lookup without one: the SVG decoder could not draw the file yet, and another
+/// file would stand in for good.
 enum Found {
     Art(Canvas),
     Costly,
@@ -572,8 +548,7 @@ enum Found {
 /// Bytes past which a PNG is [`costly`]: a few hundred px a side.
 const COSTLY_PNG_BYTES: u64 = 64 << 10;
 
-/// Whether decoding `path` would hold a loop for a frame or more: an SVG (or a file named so,
-/// whatever it holds), or a PNG past [`COSTLY_PNG_BYTES`].
+/// Whether decoding `path` would hold a loop for a frame or more.
 fn costly(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if ext.eq_ignore_ascii_case("svg") {
@@ -583,8 +558,7 @@ fn costly(path: &Path) -> bool {
         && std::fs::metadata(path).is_ok_and(|m| m.len() > COSTLY_PNG_BYTES)
 }
 
-/// `path` decoded at `dpx` for a theme lookup; a failed decode gives way to the next file,
-/// unless the SVG decoder could not draw meanwhile.
+/// A failed decode gives way to the next file, unless the SVG decoder could not draw meanwhile.
 fn take(path: &Path, dpx: i32, defer: bool) -> Option<Found> {
     if defer && costly(path) {
         return Some(Found::Costly);
@@ -597,15 +571,14 @@ fn take(path: &Path, dpx: i32, defer: bool) -> Option<Found> {
     }
 }
 
-/// Whether `found` is a glyph that gives way to a colour file of `name` in its theme; never
-/// for a `-symbolic` name or without `colour_first`.
+/// Whether a glyph gives way to a colour file of its theme; never for a `-symbolic` name.
 fn glyph(name: &str, colour_first: bool) -> impl Fn(&Found) -> bool {
     let keep = !colour_first || name.ends_with("-symbolic");
     move |f| !keep && matches!(f, Found::Art(art) if crate::icon::is_symbolic(art))
 }
 
-/// `icon`, fetched for `want` logical px with text grown by `u`, grown as the text when the theme
-/// had it only smaller, up to `want`: a 16 px icon asked for at 32 px for 200% text draws at 32 px.
+/// `icon`, fetched for `want` logical px with text grown by `u`, grown when the theme had it only
+/// smaller: a 16 px icon asked for at 32 px for 200% text draws at 32 px.
 pub fn grown_icon(icon: Canvas, want: i32, u: crate::theme::TextUnits) -> Canvas {
     let side = u.len(icon.width as i32).min(want);
     if icon.width as i32 >= side || icon.width != icon.height {
@@ -614,8 +587,7 @@ pub fn grown_icon(icon: Canvas, want: i32, u: crate::theme::TextUnits) -> Canvas
     icon.resample_box(side as u32, side as u32)
 }
 
-/// `name` (an icon name or an absolute path) at `px` and `scale` as [`IconCache::get`] loads it,
-/// without a cache: for a job filling one through [`IconCache::put_icons`].
+/// [`IconCache::get`] without a cache, for a job filling one through [`IconCache::put_icons`].
 pub fn load_icon(theme: &IconTheme, name: &str, px: i32, scale: i32) -> Option<Canvas> {
     loadable(name, px)
         .then(|| load_with_extra(theme, name, px, scale.max(1), &[], false, true))
@@ -627,12 +599,11 @@ pub fn load_icon(theme: &IconTheme, name: &str, px: i32, scale: i32) -> Option<C
 }
 
 fn loadable(name: &str, px: i32) -> bool {
-    // A theme icon name has no path separator; a relative path would resolve against the
-    // compositor's working directory.
+    // A relative path would resolve against the compositor's working directory.
     !name.is_empty() && px > 0 && (name.starts_with('/') || !name.contains('/'))
 }
 
-/// `name` without the extension some `.desktop` files carry in `Icon=`; the spec says to strip it.
+/// Without the extension some `.desktop` files carry in `Icon=`, as the spec says.
 pub fn bare_name(name: &str) -> &str {
     name.strip_suffix(".png")
         .or_else(|| name.strip_suffix(".svg"))
@@ -640,15 +611,13 @@ pub fn bare_name(name: &str) -> &str {
         .unwrap_or(name)
 }
 
-/// The largest device px a deferring loop draws a [`Sharp`] icon at; past it a job draws it.
+/// The largest device px a deferring loop draws a [`Sharp`] icon at.
 const DRAWN_ON_LOOP: i32 = 64;
 
-/// The device px [`IconCache::has`] decodes a name at until a host sets its own: a list's small
-/// icon size, which the theme usually has as a bitmap.
+/// Until a host sets its own: a list's small icons, which the theme usually has as bitmaps.
 const PROBE_PX: i32 = 16;
 
-/// `name` at `px` and `scale`; with `colour_first`, a theme's glyph gives way to its colour
-/// drawing ([`IconTheme::find_colour_first`]).
+/// With `colour_first`, a theme's glyph gives way to its colour drawing.
 fn load_with_extra(
     theme: &IconTheme,
     name: &str,
@@ -663,12 +632,11 @@ fn load_with_extra(
         decode(Path::new(name), dpx as u32).map(Found::Art)
     } else {
         let bare = bare_name(name);
-        // Theme lookup is in device pixels at scale 1: a 32 px request at 2x and a 32 px
-        // icon at 1x want the same file. A file that fails to decode gives way to the next.
-        // No name has two rules (`own::tests`).
+        // Lookup is in device px at scale 1: 32 px at 2x and 64 px at 1x want the same file. No
+        // name has two rules (`own::tests`).
         match (Own::of(bare), Sharp::of(bare)) {
             _ if let Some(badged) = Badged::of(bare) => {
-                // Every size and spelling of the base, as any of them may be the file linked.
+                // Any size or spelling of the base may be the file linked.
                 let mut bases = Vec::new();
                 for n in badged.base_names() {
                     let mut collect = |p: PathBuf| -> Option<()> {
@@ -684,8 +652,8 @@ fn load_with_extra(
                 let glyph = glyph(bare, colour_first);
                 let theirs = theme.find_named(bare, dpx, 1, extra, true, &mut distinct, &glyph);
                 if theirs.is_none() {
-                    // Colour first even for the tray, as the badge never goes on a glyph
-                    // (`Badged::draw`); it is sized in logical px, so it goes on after the scale.
+                    // Colour first even for the tray: the badge never goes on a glyph
+                    // (`Badged::draw`). It is sized in logical px, so it goes on after the scale.
                     let base = load_with_extra(theme, badged.base, px, scale, extra, defer, true);
                     return match base? {
                         Found::Art(c) => Some(Found::Art(badged.draw(c, dpx))),
@@ -695,7 +663,7 @@ fn load_with_extra(
                 theirs
             }
             (_, Some(sharp)) => {
-                // `Some(None)`: the best file is too small, so the search stops at it.
+                // `Some(None)`: the best file is too small, so the search stops.
                 let mut theirs = |p: PathBuf| match own::too_small(&p, dpx) {
                     true => Some(None),
                     false => take(&p, dpx, defer).map(Some),

@@ -3,7 +3,6 @@ use crate::interface::Interface;
 use crate::interfaces::{theme_for, theme_with};
 use crate::theme::FontConfig;
 
-/// Favorites (open: Desktop, Downloads), Computer (open: Local Disk), Network.
 fn nav() -> TreeView {
     let mut fav = Node::new("Favorites", true);
     fav.children = vec![Node::new("Desktop", false), Node::new("Downloads", false)];
@@ -85,7 +84,6 @@ fn a_nav_click_selects_without_opening_or_closing_branches() {
     assert!(!tv.roots[1].children[0].expanded, "a click opens nothing");
 }
 
-/// Every root has its expander left of its icon; a level indents 10 px.
 #[test]
 fn nav_roots_and_children_hit_their_expanders() {
     let tv = nav();
@@ -127,7 +125,6 @@ fn expanders_show_only_while_the_pointer_is_over_the_pane() {
     assert_eq!(tv.expanders.level(), 0.0, "hidden once the pointer left");
 }
 
-/// The rows' access items skip the gaps and nest under their groups.
 #[test]
 fn access_lists_the_groups_and_their_rows_without_the_gaps() {
     let tv = nav();
@@ -148,8 +145,7 @@ fn access_lists_the_groups_and_their_rows_without_the_gaps() {
     assert_eq!(kids, [disk]);
 }
 
-/// The pane in Glass light or dark at scale `s`: the rows laid out at 100%, drawn at the
-/// theme's scale, `set` applied first.
+/// Laid out at 100%, drawn at the theme's scale.
 fn render(mode: crate::glass::Mode, s: i32, set: impl Fn(&mut TreeView)) -> Canvas {
     let g = crate::glass::Settings {
         mode,
@@ -230,7 +226,6 @@ fn every_nav_state_draws_differently() {
     }
 }
 
-/// Half faded in, an expander's triangle is lighter than fully shown and darker than none.
 #[test]
 fn a_half_faded_expander_draws_between_hidden_and_shown() {
     let at = |level: f32| {

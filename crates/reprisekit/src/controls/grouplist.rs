@@ -1,7 +1,5 @@
-//! The grouped list of the Open With chooser: headers with indented entries, 18 px rows. It
-//! behaves as a listview: a header takes the selection like any row, and the highlight covers the
-//! label only. A list given icons grows its 16 px icon column with the text ([`icon_px`]): a
-//! header's label keeps its gap past the icon, and an entry's icon stays under its header's label.
+//! The grouped list of the Open With chooser: headers with indented entries. A header takes the
+//! selection like any row, and the highlight covers the label only.
 
 use crate::classic::widgets::{BarHit, draw_focus_ring_screen};
 use crate::controls::metrics::ControlMetrics;
@@ -19,12 +17,12 @@ const GROUP_ICON_X: i32 = 5;
 const GROUP_TEXT_X: i32 = 26;
 const ITEM_ICON_X: i32 = 25;
 const ITEM_TEXT_X: i32 = 45;
-/// The highlight starts this far before the pen and runs this far past the label's advance.
+/// How far the highlight starts before the pen and runs past the label's advance.
 const SEL_PAD: (i32, i32) = (2, 7);
 /// Between a row's label and its detail, px at 100% text.
 const DETAIL_GAP: i32 = 8;
 
-/// A row: a group header, or an entry under the header above it carrying the host's `data`.
+/// An entry carries the host's `data` and belongs to the header above it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row<T> {
     Group(String),
@@ -43,22 +41,19 @@ impl<T> Row<T> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupList<T> {
     pub rows: Vec<Row<T>>,
-    /// The highlighted row: a header can hold it as well as an entry.
+    /// A header or an entry.
     pub selected: Option<usize>,
-    /// First row in view.
     pub top: usize,
-    /// Per row, how many px at 100% text at its right end the label stays clear of, for what the
-    /// host draws there (the history's times and its groups' Clear buttons); empty for none. It
-    /// grows with the text as the rows do.
+    /// Per row, the 100% px at its right end that the label stays clear of, for what the host draws
+    /// there; empty for none.
     pub trail: Vec<i32>,
-    /// Per row, grey text after its label, cut short of the trail; empty for none.
+    /// Per row, grey text after its label; empty for none.
     pub detail: Vec<String>,
-    /// The letters typed on the list in a row, for type-ahead.
     pub typed: TypeAhead,
 }
 
 impl<T> GroupList<T> {
-    /// The rows with the first entry selected, if there is one.
+    /// Selects the first entry.
     pub fn new(rows: Vec<Row<T>>) -> GroupList<T> {
         let selected = rows.iter().position(|r| matches!(r, Row::Item { .. }));
         GroupList {
@@ -71,7 +66,7 @@ impl<T> GroupList<T> {
         }
     }
 
-    /// The selected entry's data; None on a header or with nothing selected.
+    /// None on a header or with nothing selected.
     pub fn chosen(&self) -> Option<&T> {
         match self.selected.and_then(|i| self.rows.get(i)) {
             Some(Row::Item { data, .. }) => Some(data),
@@ -79,8 +74,7 @@ impl<T> GroupList<T> {
         }
     }
 
-    /// Select row `i` and scroll it into a list of `visible` rows, bringing a header just above it
-    /// into view too.
+    /// Selects row `i` and scrolls it into a list of `visible` rows, with a header just above it.
     pub fn select(&mut self, i: usize, visible: usize) {
         if i >= self.rows.len() {
             return;
@@ -89,8 +83,8 @@ impl<T> GroupList<T> {
         self.show(i, visible);
     }
 
-    /// Scroll row `i` into a box of `visible` rows without picking it, for a reader's
-    /// ScrollIntoView. True when it moved.
+    /// Scrolls row `i` into view without picking it, for a reader's ScrollIntoView. True when it
+    /// moved.
     pub fn reveal(&mut self, i: usize, visible: usize) -> bool {
         let top = self.top;
         if i < self.rows.len() {
@@ -99,7 +93,7 @@ impl<T> GroupList<T> {
         self.top != top
     }
 
-    /// Scroll so row `i` shows, with the group heading right above it.
+    /// Also shows the header right above row `i`.
     fn show(&mut self, i: usize, visible: usize) {
         let above = if i > 0 && matches!(self.rows[i - 1], Row::Group(_)) {
             i - 1
@@ -113,8 +107,7 @@ impl<T> GroupList<T> {
         }
     }
 
-    /// Up / Down / Home / End / PageUp / PageDown: move the highlight `delta` rows, clamped at the
-    /// list's ends.
+    /// Moves the highlight `delta` rows, clamped at the list's ends.
     pub fn step(&mut self, delta: i64, visible: usize) -> bool {
         let Some(next) = step_index(self.selected, delta, self.rows.len()) else {
             return false;
@@ -126,8 +119,7 @@ impl<T> GroupList<T> {
         true
     }
 
-    /// A letter typed on the list: type-ahead over every row, the headers included ("o" lands on
-    /// "Other Programs:").
+    /// Type-ahead over every row, the headers included.
     pub fn jump(&mut self, ch: char, visible: usize) -> bool {
         match self
             .typed
@@ -141,7 +133,7 @@ impl<T> GroupList<T> {
         }
     }
 
-    /// Scroll by whole rows. Returns whether the view moved.
+    /// By whole rows. True when the view moved.
     pub fn scroll(&mut self, rows: i32, visible: usize) -> bool {
         let top = self.at(visible).scrolled(rows);
         let moved = top != self.top;
@@ -163,18 +155,16 @@ pub struct Layout {
     pub frame: Rect,
     /// Inside the sunken edge, less the scrollbar.
     pub inner: Rect,
-    /// Rows fully in view; the strip under the last one stays empty.
+    /// Rows fully in view.
     pub visible: usize,
     pub scrollbar: Option<Rect>,
-    /// The look's shortest scrollbar thumb, which hit and drag lay the bar out with as `draw` does.
+    /// The look's shortest scrollbar thumb.
     pub thumb_min: i32,
-    /// A row's height, grown with the text.
     pub row_h: i32,
     pub text: TextUnits,
 }
 
-/// A row's icon edge (logical px): 16 px at 100% text, grown with the text and never smaller.
-/// Hosts load the rows' icons at it.
+/// A row's icon edge in logical px, at which hosts load the icons. Never under 16.
 pub fn icon_px(u: TextUnits) -> i32 {
     u.icon(ICON_PX)
 }
@@ -183,7 +173,7 @@ pub fn layout<T>(list: &GroupList<T>, frame: Rect, cm: &ControlMetrics) -> Layou
     layout_rows(list, frame, cm, ROW_H)
 }
 
-/// [`layout`] with rows `row` px tall at 100% text, for a host that draws more than text on them.
+/// [`layout`] with rows `row` px tall at 100% text.
 pub fn layout_rows<T>(list: &GroupList<T>, frame: Rect, cm: &ControlMetrics, row: i32) -> Layout {
     let mut inner = frame.inset(2);
     let row_h = cm.text.len(row);
@@ -210,8 +200,7 @@ pub enum Hit {
     Bar(BarHit),
 }
 
-/// Row `i`'s box while it is in view, in the layout's coordinates: the list's inside across, one
-/// row tall.
+/// `None` for a row out of view.
 pub fn row_rect<T>(list: &GroupList<T>, lay: &Layout, i: usize) -> Option<Rect> {
     let k = i
         .checked_sub(list.top)
@@ -220,7 +209,7 @@ pub fn row_rect<T>(list: &GroupList<T>, lay: &Layout, i: usize) -> Option<Rect> 
     Some(Rect::new(lay.inner.x, y, lay.inner.width, lay.row_h))
 }
 
-/// What a point lands on: a row in view, or a part of the scrollbar.
+/// A row in view, or a part of the scrollbar.
 pub fn hit<T>(list: &GroupList<T>, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if let Some(sb) = lay.scrollbar.filter(|sb| sb.contains(x, y)) {
         return list
@@ -237,7 +226,7 @@ pub fn hit<T>(list: &GroupList<T>, lay: &Layout, x: i32, y: i32) -> Option<Hit> 
 }
 
 impl Hit {
-    /// The part of the scrollbar this is on; `None` for a row.
+    /// `None` for a row.
     pub fn bar(self) -> Option<BarHit> {
         match self {
             Hit::Bar(b) => Some(b),
@@ -246,15 +235,14 @@ impl Hit {
     }
 }
 
-/// The top row a thumb grabbed `grab` px below its own top scrolls to when the pointer sits at `y`.
+/// The top row for a thumb grabbed `grab` px below its own top, with the pointer at `y`.
 pub fn top_at<T>(list: &GroupList<T>, lay: &Layout, y: i32, grab: i32) -> usize {
     lay.scrollbar.map_or(list.top, |sb| {
         list.at(lay.visible).top_at(sb, lay.thumb_min, y, grab)
     })
 }
 
-/// Row `i`'s label box while it is in view, in the layout's coordinates: from its pen to short of
-/// its trail.
+/// Row `i`'s label box while it is in view, from its pen to short of its trail.
 pub fn label_rect<T>(
     list: &GroupList<T>,
     lay: &Layout,
@@ -272,8 +260,7 @@ pub fn label_rect<T>(
     ))
 }
 
-/// Whether row `i`'s label and detail fit its [`label_rect`] whole at scale `s` and text size
-/// `px`, so `draw` cuts neither short.
+/// Whether `draw` cuts neither row `i`'s label nor its detail short.
 pub fn shows_whole<T>(
     list: &GroupList<T>,
     lay: &Layout,
@@ -293,7 +280,7 @@ pub fn shows_whole<T>(
     w <= r.width * s
 }
 
-/// The icon column's width: [`icon_px`] in a list given an icon.
+/// 0 in a list without icons.
 fn icon_slot(lay: &Layout, icons: &[Option<&Canvas>]) -> i32 {
     match icons.iter().any(Option::is_some) {
         true => icon_px(lay.text),
@@ -310,18 +297,16 @@ fn columns<T>(row: &Row<T>, slot: i32) -> (i32, i32) {
     }
 }
 
-/// How the pick shows: whether the list has the focus, and the keyboard cues.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
-    /// Focus elsewhere or window inactive: the pick filled with the face colour, label in button
-    /// text.
+    /// Focus elsewhere or window inactive: the pick is filled with the face colour.
     Away,
     Focused,
     /// Focused with the keyboard cues: the pick ringed, else the first row.
     Cued,
 }
 
-/// Draw the list; `icons` is parallel to the rows ([`icon_px`] at the scale, or None for none).
+/// `icons` is parallel to the rows, at [`icon_px`]'s size.
 #[allow(clippy::too_many_arguments)]
 pub fn draw<T>(
     c: &mut Canvas,
@@ -352,13 +337,13 @@ pub fn draw<T>(
     let rh = lay.row_h * s;
     let last = list.rows.len().min(list.top + lay.visible);
     let slot = icon_slot(lay, icons);
-    // With nothing picked, a cued list rings the first row, where Up and Down land.
+    // With nothing picked, Up and Down land on the first row.
     let ringed = (shown == Shown::Cued && list.selected.is_none()).then_some(0);
     for (k, i) in (list.top..last).enumerate() {
         let y = inner.y + k as i32 * rh;
         let (icon_x, text_x) = columns(&list.rows[i], slot);
         if let Some(Some(ic)) = icons.get(i) {
-            // An icon smaller than the column (not yet loaded at the text size) sits centred in it.
+            // An icon not yet loaded at the text size sits centred in the column.
             let dx = ((slot * s - ic.width as i32) / 2).max(0);
             c.blit_over(
                 frame.x + icon_x * s + dx,
@@ -380,8 +365,7 @@ pub fn draw<T>(
             } else {
                 c.fill_rect(hi, cs.hilight);
                 if shown == Shown::Cued {
-                    // Black where x + y counts even from the list's inside, the inverted highlight
-                    // between.
+                    // The ring's pixels are phased from the list's inside.
                     draw_focus_ring_screen(c, hi, s, cs.hilight.inverted(), o);
                     draw_focus_ring_screen(c, hi, s, cs.button_text, (o.0 + 1, o.1));
                 }
@@ -405,11 +389,9 @@ pub fn draw<T>(
     }
 }
 
-/// The list's `access` part: a list box with an option per row, headers included (they take the
-/// selection too), the selected one marked. The list's bounds are the rows shown whole, so a row
-/// scrolled out lies outside them, where a reader can ask to scroll it in ([`GroupList::reveal`]).
-/// The list is read as `name`. Returns the node focused when the list is: the selected row, else
-/// the list.
+/// A list box with an option per row, headers included. Its bounds are the rows shown whole, so a
+/// reader can ask to scroll in a row outside them ([`GroupList::reveal`]). Returns the selected
+/// row's node, else the list's.
 pub fn access<T>(
     list: &GroupList<T>,
     lay: &Layout,
@@ -711,11 +693,7 @@ mod tests {
         assert!(!row(45, right, 20, 38, cs.hilight_text.argb()));
     }
 
-    /// Draws a list with icons in each look at 100-200% text, scale 1 and 2: the icon column
-    /// grows with the text, each icon stands whole in its row where the columns put it, an
-    /// entry's icon stays under its header's label, the labels keep their 100% gaps past the
-    /// icon with no ink before them, and no line's ink is cut. A list given no icons keeps the
-    /// 100% columns. Hashes each list at 200%.
+    /// Hashes each list at 200%.
     #[test]
     fn icons_grow_with_the_text_and_labels_clear_them() {
         use crate::interface::Interface;

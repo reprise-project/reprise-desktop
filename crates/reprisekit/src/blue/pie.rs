@@ -1,5 +1,3 @@
-//! The capacity pie, its used share in the scheme's highlight.
-
 use super::Tone;
 use crate::pieart::Palette;
 use crate::theme::Color;

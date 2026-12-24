@@ -1,5 +1,4 @@
-//! freedesktop icon theme lookup: `index.theme` parsing, the inherits chain and the size-matching
-//! rules from the Icon Theme Specification, read through each theme's current `icon-theme.cache`.
+//! freedesktop icon theme lookup, read through each theme's current `icon-theme.cache`.
 
 mod cache;
 mod decode;
@@ -36,10 +35,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
-/// Env var carrying the icon theme name from the compositor; clients without it load `hicolor`.
+/// Carries the icon theme name from the compositor; clients without it load `hicolor`.
 pub const ENV: &str = "REPRISE_ICONS";
 
-/// Most threads [`IconTheme::warm`] reads directories on.
 const WARM_THREADS: usize = 4;
 
 const EXTENSIONS: [&str; 3] = ["png", "svg", "xpm"];
@@ -48,35 +46,35 @@ const EXTENSION_FLAGS: [u16; 3] = [themecache::PNG, themecache::SVG, themecache:
 /// Reads the roots under home, which may sit on a network mount that stopped answering.
 static HOME_READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("icon theme"));
 
-/// The read of home that went on past its wait, per theme name and roots: while the worker is
-/// stuck, every load of that theme shares it, so each takes the whole theme once it lands.
+/// Reads of home that went on past their wait, per theme name and roots, so every load of that
+/// theme shares one and takes the whole theme once it lands.
 static HOME_PENDING: LazyLock<Mutex<HashMap<String, Weak<HomeRead>>>> =
     LazyLock::new(Mutex::default);
 
 pub struct IconTheme {
-    /// Theme names in lookup order: configured, its inherits, `hicolor`, then Adwaita
-    /// and breeze when installed.
+    /// In lookup order: configured, its inherits, `hicolor`, then Adwaita and breeze when
+    /// installed.
     pub chain: Vec<String>,
     pub dirs: Vec<DirEntry>,
-    /// Range into `dirs` per theme in `chain`, so the exact-then-closest pass runs one theme at
-    /// a time.
+    /// Range into `dirs` per theme in `chain`: the exact-then-closest pass runs one theme at a
+    /// time.
     groups: Vec<std::ops::Range<usize>>,
-    /// How many of `dirs` belong to the configured theme, its inherits and `hicolor`: a stand-in
-    /// there beats the name in Adwaita or breeze.
+    /// How many of `dirs` come before Adwaita's and breeze's: a stand-in there beats the name in
+    /// those.
     own: usize,
-    /// The `dirs` of the configured theme and its inherits, `hicolor` aside unless configured:
-    /// [`IconTheme::rank`] puts the names they carry first.
+    /// The `dirs` of the configured theme and its inherits, `hicolor` aside unless configured
+    /// ([`IconTheme::rank`]).
     mine: Vec<std::ops::Range<usize>>,
     roots: Vec<PathBuf>,
-    /// Each theme's directory under each root that has it, and the one each entry of `dirs` is in.
+    /// Each theme's directory under each root that has it; `dir_home` maps `dirs` to them.
     homes: Vec<Home>,
     dir_home: Vec<usize>,
-    /// What each entry of `dirs`, then `roots`, holds, read on first visit so a miss costs a
-    /// hash probe instead of a stat. `extra` directories are not cached.
+    /// What each entry of `dirs`, then `roots`, holds, so a miss costs a hash probe and no stat.
+    /// `extra` directories are not cached.
     listings: Vec<OnceLock<Listing>>,
-    /// The `dirs` indices `find_with_extra` visits per (size, scale), groups in chain order.
+    /// The `dirs` indices a lookup visits per (size, scale), groups in chain order.
     orders: Mutex<HashMap<(i32, i32), DirOrder>>,
-    /// Set when the roots under home did not answer in time and this theme was read without them.
+    /// Set when the roots under home did not answer in time.
     without_home: Option<WithoutHome>,
 }
 
@@ -88,13 +86,13 @@ impl std::fmt::Debug for IconTheme {
     }
 }
 
-/// The roots a theme read without home's was asked for, and the read of them all that went on.
+/// `roots` are all the roots asked for, `read` the read of them that went on.
 struct WithoutHome {
     roots: Vec<PathBuf>,
     read: Arc<HomeRead>,
 }
 
-/// The whole theme a read past its wait found, once it ends.
+/// The theme a read past its wait found, once it ends.
 #[derive(Default)]
 struct HomeRead {
     landed: Mutex<Landed>,
@@ -105,12 +103,11 @@ struct Landed {
     ended: bool,
     found: bool,
     theme: Option<IconTheme>,
-    /// What [`HomeReadWait::on_end`] holds until the read ends.
+    /// [`HomeReadWait::on_end`]'s tokens.
     on_end: Vec<Box<dyn Send>>,
 }
 
-/// Ends its [`HomeRead`] when dropped: after the read lands, or when its job panicked, never ran
-/// or was replaced by a later one.
+/// Ends its [`HomeRead`] when dropped: also when the job panicked, never ran or was replaced.
 struct Ends(Arc<HomeRead>);
 
 impl Drop for Ends {
@@ -124,13 +121,11 @@ impl Drop for Ends {
     }
 }
 
-/// The read of a theme's roots under home that went on past its wait; see
-/// [`IconTheme::home_read`].
+/// See [`IconTheme::home_read`].
 pub struct HomeReadWait(Arc<HomeRead>);
 
 impl HomeReadWait {
-    /// Drops `token` when the read ends, or now if it has: a host hands it the stop of the wait
-    /// it ends.
+    /// Drops `token` when the read ends, or now if it has.
     pub fn on_end(&self, token: impl Send + 'static) {
         let mut landed = lock(&self.0.landed);
         if !landed.ended {
@@ -146,20 +141,18 @@ impl HomeReadWait {
 
 type DirOrder = Arc<[usize]>;
 
-/// One theme's directory under one root.
 struct Home {
     path: PathBuf,
     state: OnceLock<HomeState>,
 }
 
 enum HomeState {
-    /// Not a directory when first visited: none of its size directories exist.
+    /// Not a directory when first visited.
     Missing,
-    /// No usable `icon-theme.cache`: size directories are listed, after the entries of each
-    /// directory above them, so one that doesn't exist costs no probe.
+    /// No usable `icon-theme.cache`. Holds the entries of the directories above each size
+    /// directory, so one that doesn't exist costs no probe.
     Listed(Mutex<HashMap<PathBuf, HashSet<OsString>>>),
-    /// Answered from the cache, with which ancestors of a size directory are unchanged since
-    /// the cache was written.
+    /// With which ancestors of a size directory are unchanged since the cache was written.
     Cached(ThemeCache, Mutex<HashMap<PathBuf, bool>>),
     /// Every size directory listed on its own.
     #[cfg(test)]
@@ -168,7 +161,7 @@ enum HomeState {
 
 enum Listing {
     Names(HashSet<OsString>),
-    /// A directory unchanged since its home's cache was written, by its index there.
+    /// By its index in the home's cache, which it has not changed since.
     Cached(u16),
 }
 
@@ -185,8 +178,7 @@ impl Home {
         })
     }
 
-    /// What size directory `dir` holds: listed, or from the cache when the cache still
-    /// describes it.
+    /// Listed, or from the cache when that still describes `dir`.
     fn listing(&self, dir: &Path) -> Listing {
         match self.state() {
             HomeState::Missing => Listing::Names(HashSet::new()),
@@ -199,8 +191,7 @@ impl Home {
         }
     }
 
-    /// `dir` listed, or empty without a probe when a directory above it lacks the next step;
-    /// `entries` keeps each of those directories' entry names.
+    /// Empty without a probe when a directory above `dir` lacks the next step.
     fn listed(&self, entries: &Mutex<HashMap<PathBuf, HashSet<OsString>>>, dir: &Path) -> Listing {
         let rel = dir.strip_prefix(&self.path).unwrap_or(dir);
         if !rel
@@ -224,8 +215,8 @@ impl Home {
         Listing::Names(list_files(dir))
     }
 
-    /// None when `dir` changed after `cache` was written. A directory the cache doesn't name
-    /// had no icons then, if it existed: its ancestors are unchanged too.
+    /// None when `dir` changed after `cache` was written. A directory the cache doesn't name had no
+    /// icons then: its ancestors are unchanged too.
     fn cached(
         &self,
         cache: &ThemeCache,
@@ -264,8 +255,7 @@ impl Home {
     }
 }
 
-/// Names Reprise's programs wear that common themes lack, each with the names those themes carry
-/// for it instead, tried in order.
+/// Names Reprise's programs wear that common themes lack, and what those carry instead, in order.
 pub const STAND_INS: &[(&str, &[&str])] = &[
     (
         "preferences-system-power-management",
@@ -293,7 +283,6 @@ pub const STAND_INS: &[(&str, &[&str])] = &[
 ];
 
 impl IconTheme {
-    /// `$XDG_DATA_HOME/icons`, `~/.icons`, each `$XDG_DATA_DIRS/icons`, then `/usr/share/pixmaps`.
     pub fn default_roots() -> Vec<PathBuf> {
         let mut roots = Vec::new();
         let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -308,10 +297,10 @@ impl IconTheme {
         roots
     }
 
-    /// Load `name`, its inherits (depth first, de-duplicated), then `hicolor`, Adwaita and
-    /// breeze. Directories merge across roots, so a user override still sees the system copy's
-    /// dirs. Roots under home are read on a worker for [`WAIT`]; past it the theme is read from
-    /// the other roots, and [`IconTheme::reload`] takes the whole theme once the read ends.
+    /// Loads `name`, its inherits (depth first), then `hicolor`, Adwaita and breeze. Directories
+    /// merge across roots, so a user override still sees the system copy's. Roots under home are
+    /// read on a worker for [`WAIT`]; past it the theme does without them until
+    /// [`IconTheme::reload`].
     pub fn load(name: &str, roots: &[PathBuf]) -> IconTheme {
         IconTheme::load_at(name, roots, &HOME_READS, WAIT, reprisexdg::under_home)
     }
@@ -358,7 +347,7 @@ impl IconTheme {
         IconTheme::read_without_home(name, roots, &away, read)
     }
 
-    /// `name` read from the roots `away` from home, taking the whole theme from `read`.
+    /// Reads the roots `away` from home; `read` brings the whole theme later.
     fn read_without_home(
         name: &str,
         roots: &[PathBuf],
@@ -393,8 +382,7 @@ impl IconTheme {
             .filter(|(k, (t, _))| *k == 0 || t.as_str() != "hicolor")
             .map(|(_, (_, g))| g.clone())
             .collect();
-        // Fallbacks beyond `hicolor` so standard names (`system-run`, ...) resolve with a bare
-        // `hicolor`; only added when a root has their index, with their parents.
+        // So that standard names (`system-run`, ...) resolve with a bare `hicolor`.
         for fallback in ["hicolor", "Adwaita", "breeze"] {
             let installed = roots
                 .iter()
@@ -412,8 +400,7 @@ impl IconTheme {
         theme
     }
 
-    /// Append `name` and its `Inherits` chain (depth first, skipping known themes) to
-    /// `chain`/`dirs`/`groups`, with a home per theme and root that has it.
+    /// Appends `name` and its `Inherits` chain, depth first, skipping known themes.
     fn walk(&mut self, name: &str) {
         let IconTheme {
             chain,
@@ -432,12 +419,10 @@ impl IconTheme {
             chain.push(theme.clone());
             let start = dirs.len();
             let mut inherits_all: Vec<String> = Vec::new();
-            // Every subdirectory any root's index names: a theme's directories count in every
-            // root, with or without an `index.theme` there.
+            // A theme's directories count in every root, with or without an `index.theme` there.
             let mut subdirs: Vec<DirEntry> = Vec::new();
             let mut seen: HashSet<PathBuf> = HashSet::new();
-            // A root without the theme holds none of its directories: leaving it out keeps
-            // lookups and size orders from walking them.
+            // Leaving out a root without the theme keeps lookups and size orders from walking it.
             let bases: Vec<PathBuf> = roots
                 .iter()
                 .map(|root| root.join(&theme))
@@ -478,10 +463,8 @@ impl IconTheme {
         }
     }
 
-    /// The same theme read afresh: what an install or removal since this one read its
-    /// directories changed shows. Hosts call it when a [`IconTheme::watch_dirs`] entry changes,
-    /// and when [`IconTheme::home_read`] ends. A theme read without home's takes the whole theme
-    /// that read found, else reads every root again.
+    /// The theme read afresh. Hosts call it when a [`IconTheme::watch_dirs`] entry changes and when
+    /// [`IconTheme::home_read`] ends; a theme read without home's then takes what that read found.
     pub fn reload(&self) -> IconTheme {
         match &self.without_home {
             Some(w) => {
@@ -493,16 +476,14 @@ impl IconTheme {
         }
     }
 
-    /// For a theme read without the roots under home, the read of them that went on. Hosts wait
-    /// for it on the thread watching the theme, and [`IconTheme::reload`] once it found a theme.
+    /// The read of home that went on, for a theme read without it. Hosts wait for it off their
+    /// loop, then [`IconTheme::reload`].
     pub fn home_read(&self) -> Option<HomeReadWait> {
         (self.without_home.as_ref()).map(|w| HomeReadWait(w.read.clone()))
     }
 
-    /// Reads every cache and checks or lists every directory now, so later lookups touch the
-    /// file system only for the icon files. Hosts run it on a thread right after `load`; it
-    /// spreads the directories over a few threads, so fewer are left for the first lookups on
-    /// the caller's loop to read.
+    /// Reads every cache and directory now, on a few threads, so later lookups touch the file
+    /// system only for the icon files. Hosts run it on a thread right after `load`.
     pub fn warm(&self) {
         let next = AtomicUsize::new(0);
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -514,7 +495,7 @@ impl IconTheme {
         });
     }
 
-    /// Reads the directories `warm` hands out through `next` until none is left.
+    /// Takes directories through `next` until none is left.
     fn warm_from(&self, next: &AtomicUsize) {
         loop {
             let i = next.fetch_add(1, Ordering::Relaxed);
@@ -529,8 +510,8 @@ impl IconTheme {
         }
     }
 
-    /// The directories whose entries lookups depend on: the roots, made or not, each theme's
-    /// directory, each size directory, or the closest one above a size directory not made yet.
+    /// The directories lookups depend on: the roots, made or not, each theme's directory and each size
+    /// directory, or the closest one above a size directory not made yet.
     pub fn watch_dirs(&self) -> Vec<PathBuf> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
@@ -538,7 +519,7 @@ impl IconTheme {
         let sizes = (self.dirs.iter().zip(&self.dir_home))
             .filter_map(|(d, &h)| closest_made(&d.path, &self.homes[h].path));
         let roots = self.roots.iter().map(PathBuf::as_path);
-        // By bytes: every path here is a root or joined onto one, so equal paths are equal bytes.
+        // By bytes: every path is a root or joined onto one, so equal paths are equal bytes.
         for dir in roots.chain(homes).chain(sizes) {
             if seen.insert(dir.as_os_str()) {
                 out.push(dir.to_path_buf());
@@ -547,9 +528,8 @@ impl IconTheme {
         out
     }
 
-    /// The theme GTK programs are told to draw with: the configured one when installed,
-    /// else Adwaita or breeze when installed, else the configured name. `hicolor` counts as
-    /// missing: it lacks most of the names those programs ask for.
+    /// The theme GTK programs are told to draw with. `hicolor` counts as missing, as it lacks most
+    /// of the names they ask for: Adwaita or breeze then, when installed.
     pub fn toolkit_theme(&self) -> &str {
         let installed = |name: &str| {
             let k = self.chain.iter().position(|t| t == name);
@@ -568,8 +548,8 @@ impl IconTheme {
         self.lookup_with_extra(name, size, scale, &[])
     }
 
-    /// `FindIconHelper` plus fallback from the spec. `extra` directories are searched before
-    /// the chain, each as an [`ExtraTree`].
+    /// The spec's `FindIconHelper` with fallback. `extra` directories come before the chain, each
+    /// as an [`ExtraTree`].
     pub fn lookup_with_extra(
         &self,
         name: &str,
@@ -580,10 +560,8 @@ impl IconTheme {
         self.find_with_extra(name, size, scale, extra, Some)
     }
 
-    /// The first of `name`'s files, best first, that `take` turns into a value: the one
-    /// [`IconTheme::lookup_with_extra`] picks, then the next-best sizes and the later themes.
-    /// A name the configured theme's chain lacks tries its [`STAND_INS`] there before Adwaita
-    /// and breeze.
+    /// The first of `name`'s files, best first, that `take` turns into a value. A name the
+    /// configured theme's chain lacks tries its [`STAND_INS`] there before Adwaita and breeze.
     pub fn find_with_extra<T>(
         &self,
         name: &str,
@@ -595,8 +573,8 @@ impl IconTheme {
         self.find_colour_first(name, size, scale, extra, take, |_| false)
     }
 
-    /// [`IconTheme::find_with_extra`], where a value `glyph` accepts gives way to a later file of
-    /// its theme (or extra folder) that it rejects, and stands when there is none.
+    /// [`IconTheme::find_with_extra`], where a value `glyph` accepts gives way to a later one of
+    /// its theme (or extra folder) that it rejects.
     pub fn find_colour_first<T>(
         &self,
         name: &str,
@@ -615,10 +593,9 @@ impl IconTheme {
             })
     }
 
-    /// `names`, alternatives for one icon, in the order to try them: those the configured theme
-    /// or its inherits carry (a name or its [`STAND_INS`], at any size) first, then the rest,
-    /// each in list order. So a fallback theme's first name never beats the configured theme's
-    /// second; `hicolor`, Adwaita and breeze come last.
+    /// `names`, alternatives for one icon, in the order to try them: those the configured theme or
+    /// its inherits carry, then the rest, so a fallback theme's first name never beats the
+    /// configured theme's second.
     pub fn rank<'a>(&self, names: &[&'a str]) -> Vec<&'a str> {
         let (mut mine, rest): (Vec<&str>, Vec<&str>) =
             names.iter().copied().partition(|n| self.mine_carries(n));
@@ -668,7 +645,7 @@ impl IconTheme {
             }
         }
         let files = EXTENSIONS.map(|ext| OsString::from(format!("{name}.{ext}")));
-        // A glyph and the `groups` range of the theme it came from.
+        // A glyph, and the `groups` range of its theme.
         let mut held: Option<(std::ops::Range<usize>, T)> = None;
         for &i in self.order(size, scale).iter() {
             if (i < self.own) != own {
@@ -706,14 +683,12 @@ impl IconTheme {
         None
     }
 
-    /// The `groups` range holding `dirs` entry `i`.
     fn group_of(&self, i: usize) -> std::ops::Range<usize> {
         (self.groups.iter().find(|g| g.contains(&i)).cloned()).unwrap_or(i..i + 1)
     }
 
-    /// One theme at a time in chain order: a themed icon, even a size mismatch, beats an
-    /// inherited exact one. After the exact sizes comes the closest, but a bigger icon
-    /// scaled down beats a smaller one scaled up: upscaled bitmaps blur.
+    /// A themed icon, even a size mismatch, beats an inherited exact one. After the exact sizes
+    /// comes the closest, but a bigger icon beats a smaller one, as upscaled bitmaps blur.
     fn order(&self, size: i32, scale: i32) -> DirOrder {
         let mut orders = lock(&self.orders);
         let order = orders.entry((size, scale)).or_insert_with(|| {
@@ -734,7 +709,7 @@ impl IconTheme {
         Arc::clone(order)
     }
 
-    /// What `dir`, entry `i` of `dirs` then `roots`, holds, read on first use.
+    /// `dir` is entry `i` of `dirs`, then `roots`.
     fn listing(&self, i: usize, dir: &Path) -> &Listing {
         self.listings[i].get_or_init(|| match self.dir_home.get(i) {
             Some(&h) => self.homes[h].listing(dir),
@@ -742,8 +717,7 @@ impl IconTheme {
         })
     }
 
-    /// Those of `files`, `name` with each of [`EXTENSIONS`], directly in `dir`, through
-    /// `listings[i]`, read on first use.
+    /// Those of `files` (`name` with each of [`EXTENSIONS`]) directly in `dir`.
     fn files_listed(&self, i: usize, dir: &Path, name: &str, files: &[OsString]) -> Vec<PathBuf> {
         match self.listing(i, dir) {
             Listing::Names(names) => files
@@ -767,11 +741,12 @@ impl IconTheme {
     }
 }
 
-/// `dir` or its closest ancestor that is a directory, strictly inside `home`.
+/// The closest directory at or above `dir`, strictly inside `home`.
 fn closest_made<'a>(dir: &'a Path, home: &Path) -> Option<&'a Path> {
     use std::os::unix::ffi::OsStrExt;
     let (d, h) = (dir.as_os_str().as_bytes(), home.as_os_str().as_bytes());
-    // `walk` joins plain names onto `home`: step up by cutting at each '/', no component parsing.
+    // `walk` joins plain names onto `home`, so cutting at each '/' steps up without parsing
+    // components.
     let rel = d.strip_prefix(h).and_then(|r| r.strip_prefix(b"/"));
     let plain = rel.is_some_and(|r| {
         !h.ends_with(b"/")
@@ -794,8 +769,8 @@ fn closest_made<'a>(dir: &'a Path, home: &Path) -> Option<&'a Path> {
     }
 }
 
-/// File names directly in `dir` other than directories; empty if unreadable. Symlinks are not
-/// followed (a theme is thousands of links); `decode` refuses non-regular files.
+/// Empty if unreadable. Symlinks are not followed (a theme is thousands of links); `decode` refuses
+/// non-regular files.
 fn list_files(dir: &Path) -> HashSet<OsString> {
     std::fs::read_dir(dir)
         .map(|rd| {
@@ -807,12 +782,12 @@ fn list_files(dir: &Path) -> HashSet<OsString> {
         .unwrap_or_default()
 }
 
-/// Every entry name directly in `dir`; empty if unreadable.
+/// Empty if unreadable.
 fn list_entries(dir: &Path) -> HashSet<OsString> {
     list_at_most(dir, usize::MAX)
 }
 
-/// At most `max` of the entry names in `dir`; empty when it can't be read.
+/// Empty if unreadable.
 pub fn list_at_most(dir: &Path, max: usize) -> HashSet<OsString> {
     std::fs::read_dir(dir)
         .map(|rd| {

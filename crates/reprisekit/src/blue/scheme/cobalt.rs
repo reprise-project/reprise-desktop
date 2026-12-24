@@ -1,9 +1,6 @@
-//! Cobalt: Blue's cobalt scheme as named colours and metrics.
-
 use super::*;
 use crate::theme::Color;
 
-/// Cobalt's scheme.
 pub const COBALT: Scheme = Scheme {
     name: "cobalt",
     system: System {
@@ -2025,7 +2022,6 @@ pub const COBALT: Scheme = Scheme {
             mark: None,
         },
     },
-    // The tray arrow's round button: a white bead with a pale blue rim, a soft blue lower half when lit and held.
     tray_arrow: ArrowRecipe {
         radius: 9.5,
         rim_width: 2.0,

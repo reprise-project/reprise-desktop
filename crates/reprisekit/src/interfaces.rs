@@ -1,6 +1,5 @@
-//! The interfaces put together: each one's starting theme and its previews, switcher, overview,
-//! snap panel and the Glass Start panel. This module picks Blue's or Glass's style by name, so it
-//! sits above every interface.
+//! The interfaces put together: this module picks Blue's or Glass's style by name, so it sits above
+//! every interface.
 
 use crate::interface::Interface;
 use crate::look::{self, Look};
@@ -25,14 +24,12 @@ mod powerpanel;
 pub mod security;
 pub use powerpanel::{draw_power_panel, draw_updates_box, power_panel_variant};
 
-/// Drops the dials the clock faces keep between repaints; a host calls it as its clock popup
-/// closes.
+/// For a host whose clock popup closed: drops the dials kept between repaints.
 pub fn forget_clock_faces() {
     glass::clock::forget();
 }
 
-/// Drops the art and fonts this process and thread keep from drawing in `old`; a host calls it once
-/// a switch has drawn the new interface. Asked for again, they are made again.
+/// Drops the art and fonts kept from drawing in `old`; a host calls it once the new look has drawn.
 pub fn forget(old: Interface) {
     match old {
         Interface::Classic => classic::trayart::SET.forget(),
@@ -44,13 +41,11 @@ pub fn forget(old: Interface) {
     startpanel::search::forget_text();
 }
 
-/// Drops the Glass styles nothing draws with once `glass` is worn; a host calls it once a change
-/// of look has drawn and the old theme is gone.
+/// Drops the Glass styles `glass` does not use; a host calls it once the old theme is gone.
 pub fn forget_unused_styles(glass: &glass::Settings) {
     glass::forget_unused(glass);
 }
 
-/// `art` as interface `i` draws it in the notification area, `px` square.
 pub fn tray_art(i: Interface, art: TrayArt, px: i32) -> Canvas {
     match i {
         Interface::Classic => classic::trayart::draw(art, px),
@@ -59,7 +54,7 @@ pub fn tray_art(i: Interface, art: TrayArt, px: i32) -> Canvas {
     }
 }
 
-/// The interface `theme` draws in. A program's theme follows a switch made while it runs.
+/// A program's theme follows a switch made while it runs, and so does this.
 pub fn interface_of(theme: &Theme) -> Interface {
     match theme.look.style() {
         None => Interface::Classic,
@@ -89,8 +84,7 @@ pub fn theme_for(i: Interface) -> Theme {
     theme_with(i, blue::Variant::Blue, false, &glass::Settings::default())
 }
 
-/// Classic, Blue in each scheme and Glass light and dark, each named ("Blue Olive"), for pins and
-/// the gallery to draw a control in every look.
+/// Classic, Blue in each scheme and Glass light and dark, each named ("Blue Olive").
 pub fn every_look() -> Vec<(String, Theme)> {
     let mut out = vec![("Classic".to_string(), Theme::default())];
     for v in blue::Variant::ALL {
@@ -109,10 +103,8 @@ pub fn every_look() -> Vec<(String, Theme)> {
     out
 }
 
-/// The theme an interface starts from, before the config's overrides;
-/// Blue paints in `variant`'s colour scheme (its dark twin when `dark`),
-/// Glass in `glass`'s colour, dark when `dark` or `glass.mode` is. Each
-/// interface ignores the others' arguments.
+/// The theme an interface starts from, before the config's overrides. `dark` also darkens a light
+/// `glass`; each interface ignores the others' arguments.
 pub fn theme_with(
     i: Interface,
     variant: blue::Variant,
@@ -141,13 +133,12 @@ pub fn blue_theme(v: blue::Variant) -> Theme {
     blue_theme_in(v, false)
 }
 
-/// Blue in `v`'s scheme, or its dark twin when `dark`.
 pub fn blue_theme_in(v: blue::Variant, dark: bool) -> Theme {
     styled(blue::style_in(v, dark))
 }
 
-/// A sample of interface `i` in `scheme` (a Classic scheme's or a Blue variant's name), dark or
-/// light, over `background`.
+/// `scheme` is a Classic scheme's or a Blue variant's name; any other gives the interface's
+/// default.
 pub fn sample_theme(
     i: Interface,
     scheme: &str,
@@ -168,10 +159,8 @@ pub fn sample_theme(
     t
 }
 
-/// What runs over in the forms `build` makes for each interface, its theme at every text size
-/// and the text they are measured with, in each installed face of the interface's font
-/// ([`faces`]): one line per item ([`controls::form::Form::overflows`]), empty when all the
-/// text fits. For a program's audit test.
+/// What runs over in the forms `build` makes for each interface, at every text size and in each of
+/// its [`faces`]: one line per item, empty when all the text fits. For a program's audit test.
 pub fn form_overflows(
     mut build: impl FnMut(Interface, &Theme, &TextRenderer) -> Vec<(String, controls::form::Form)>,
 ) -> Vec<String> {
@@ -187,10 +176,8 @@ pub fn form_overflows(
     })
 }
 
-/// The labels in `pairs` (a label's id, the id of the control after it on its row) whose ink,
-/// as `build`'s form draws in a `size` client, comes nearer that control than the fit gap: for
-/// each interface and installed face of [`faces`] at scale 1 and 2, as
-/// `"<face>, <interface>@<scale>: <label>"`.
+/// The labels in `pairs` (a label's id, the id of the control after it on its row) whose ink comes
+/// nearer that control than the fit gap, as `"<face>, <interface>@<scale>: <label>"`.
 #[cfg(test)]
 pub(crate) fn short_label_gaps(
     build: impl Fn() -> controls::form::Form,
@@ -235,10 +222,8 @@ pub(crate) fn short_label_gaps(
     short
 }
 
-/// What `check` finds running over, by surface name, part and px, for each interface, its
-/// theme at every text size and the text it is measured with, in each installed face of the
-/// interface's font ([`faces`]): one line per part, empty when all the text fits. For an audit
-/// test of a control that lays out its own text.
+/// [`form_overflows`] for a control that lays out its own text: `check` gives what runs over as
+/// surface name, part and px.
 pub fn overflows(
     mut check: impl FnMut(Interface, &Theme, &TextRenderer) -> Vec<(String, &'static str, i32)>,
 ) -> Vec<String> {
@@ -267,8 +252,8 @@ pub fn overflows(
     over
 }
 
-/// The faces interface `i`'s layouts are drawn for, which its audits measure text in: Tahoma and
-/// DejaVu Sans, Glass's [`glass::FACES`] (DejaVu Sans, its last resort, cuts some labels).
+/// The faces the audits measure interface `i`'s text in. DejaVu Sans, Glass's last resort, cuts
+/// some labels there, so Glass leaves it out.
 pub fn faces(i: Interface) -> Vec<String> {
     match i {
         Interface::Glass => glass::FACES.map(String::from).to_vec(),
@@ -276,9 +261,8 @@ pub fn faces(i: Interface) -> Vec<String> {
     }
 }
 
-/// Each line of the property sheets `build` makes for each interface that DejaVu Sans cuts or
-/// ellipsizes more often than Tahoma ([`crate::pins::unfit_without_tahoma`]), every page drawn as
-/// a program draws it at scale 1 and 2, as `"<interface>@<scale> <sheet>, <tab>"`. For a program's text fit test.
+/// Each line of the property sheets `build` makes that DejaVu Sans cuts more often than Tahoma
+/// ([`crate::pins::unfit_without_tahoma`]), as `"<interface>@<scale> <sheet>, <tab>"`.
 pub fn sheets_unfit_without_tahoma(
     build: impl Fn(Interface) -> Vec<(String, controls::propsheet::PropSheet)> + Sync,
 ) -> Vec<(String, String)> {
@@ -311,8 +295,7 @@ pub fn small_bar(theme: &mut Theme, glass: &glass::Settings) {
     theme.look = Look::Styled(glass::small_bar_style(glass));
 }
 
-/// `theme`, Glass's as [`theme_with`] (and [`small_bar`] when `small`) built it from `glass`,
-/// with its taskbar over opaque glass ([`glass::opaque_bar`]).
+/// `theme` with its taskbar over opaque glass; `glass` and `small` are what `theme` was built from.
 pub fn opaque_bar(theme: &Theme, glass: &glass::Settings, small: bool) -> Theme {
     let g = glass::opaque_bar(glass);
     let style = match small {
@@ -339,8 +322,8 @@ fn styled(s: Arc<Style>) -> Theme {
     }
 }
 
-/// The task preview grid in `theme`'s look; Onyx sizes its cells to a `picture` of that many px
-/// (one window's, the panel showing only it).
+/// `picture` is the one window's size in px when the panel shows only one; Onyx sizes its cell to
+/// it.
 pub fn task_preview_grid(
     theme: &Theme,
     glass: &glass::Settings,
@@ -355,16 +338,13 @@ pub fn task_preview_grid(
     }
 }
 
-/// Whether `theme`'s task preview leaves the titles out of the panel: Onyx shows a one-window
-/// panel's title in a tip over it once the panel has stayed up a while. Under a High Contrast
-/// scheme Onyx draws Glass's panel, whose parts wear the scheme.
+/// Whether the panel leaves out the titles, which Onyx shows in a tip over it. Under High Contrast
+/// Onyx draws Glass's panel, whose parts wear the scheme.
 pub fn onyx_previews(theme: &Theme, glass: &glass::Settings) -> bool {
     theme.glass().is_some() && glass.style == glass::Style::Onyx && glass.contrast.is_none()
 }
 
-/// The task preview panel in `theme`'s look, then `media`'s buttons. `text`
-/// is Classic's renderer for `theme.fonts`; Glass sets the titles in its
-/// caption face.
+/// `text` is Classic's renderer for `theme.fonts`; Glass sets the titles in its caption face.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_task_preview(
     canvas: &mut Canvas,
@@ -380,7 +360,7 @@ pub fn draw_task_preview(
     draw_task_preview_cells(canvas, theme, glass, text, layout, cells, hot, media);
 }
 
-/// The task preview panel's frame alone, sized to `layout.rect`: drawn apart while the panel glides.
+/// For a host that draws the frame apart while the panel glides.
 pub fn draw_task_preview_frame(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -394,8 +374,7 @@ pub fn draw_task_preview_frame(
     }
 }
 
-/// [`draw_task_preview`] without the frame: the cells and media buttons, onto a clear canvas or
-/// over a frame drawn apart.
+/// [`draw_task_preview`] without the frame, onto a clear canvas or over a frame drawn apart.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_task_preview_cells(
     canvas: &mut Canvas,
@@ -487,7 +466,6 @@ pub fn draw_switcher_title(
     }
 }
 
-/// Glass's switcher title face and its size in `layout`'s pixels.
 fn glass_switcher_title(s: &Style, layout: &SwitcherLayout) -> (std::rc::Rc<TextRenderer>, u32) {
     let px = layout.grid.map_or(0, |g| g.title_px);
     let px = if px == 0 { s.caption_text.size_px } else { px };
@@ -514,9 +492,9 @@ pub fn draw_overview(
     }
 }
 
-/// The titles [`draw_overview`] is to draw for `layout`'s cells, each with whether its cell has an
-/// icon: one that would be cut to the same text as another's is cut before what tells them apart
-/// ([`TextRenderer::ellipsize_apart`]), any other is whole.
+/// `titles` (each with whether its cell has an icon) as [`draw_overview`] takes them: those that
+/// would be cut to the same text are cut before what tells them apart
+/// ([`TextRenderer::ellipsize_apart`]).
 pub fn overview_titles(
     theme: &Theme,
     text: &TextRenderer,
@@ -546,7 +524,7 @@ pub fn overview_titles(
     }
 }
 
-/// The dim the overview lays over the screen (premultiplied RGBA); under Glass drawn from `glass`.
+/// Premultiplied RGBA; `glass` counts under Glass alone.
 pub fn overview_dim(theme: &Theme, glass: &glass::Settings) -> [f32; 4] {
     match theme.look.style() {
         Some(s) if s.glass.is_some() => glass::overview::dim(glass),
@@ -554,9 +532,8 @@ pub fn overview_dim(theme: &Theme, glass: &glass::Settings) -> [f32; 4] {
     }
 }
 
-/// The overview's desktops `row` (device pixels) into a clear `canvas` over its area, each desktop
-/// a cell with its [`overview::draw_map`] of `screen`, `current` selected, `hot` lit and `focus`,
-/// the one the keys are on, ringed.
+/// Draws `row` (device px) onto a clear `canvas` over its area, each cell with its
+/// [`overview::draw_map`] of `screen`; `focus`, the desktop the keys are on, wears a ring.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_overview_desktops(
     canvas: &mut Canvas,
@@ -632,7 +609,7 @@ pub fn draw_snap_picker(
     controls::snappicker::draw(theme, layout, icons, hot)
 }
 
-/// The display switcher, `layout` in device pixels at `theme.scale`, captions in `text`.
+/// `layout` is in device px at `theme.scale`.
 pub fn draw_projector(
     theme: &Theme,
     layout: &projector::ProjectorLayout,
@@ -685,7 +662,7 @@ fn with_icons<'a>(cells: &[ThumbCell<'a>], fallback: Option<&'a Canvas>) -> Vec<
         .collect()
 }
 
-/// Draws the Blue Start menu `p` laid out as `l` onto a clear `canvas`, in `variant`'s colours.
+/// `canvas` starts clear.
 pub fn draw_blue_start_panel(
     canvas: &mut Canvas,
     variant: blue::Tone,
@@ -697,8 +674,8 @@ pub fn draw_blue_start_panel(
     blue::startpanel::draw(canvas, variant.scheme(), text, p, l, pressed);
 }
 
-/// `theme` for the menus the Blue Start menu opens, in `variant`'s colours: Blue's style at
-/// `theme`'s scale with [`blue::menus::look`] as its menu look. Fonts and metrics stay `theme`'s.
+/// `theme` for the menus the Blue Start menu opens: colours and look are Blue's in `variant`, fonts
+/// and metrics stay `theme`'s.
 pub fn blue_start_menus(theme: &Theme, variant: blue::Tone) -> Theme {
     let st = blue::style_for(variant).at_scale(theme.scale);
     let look = blue::menus::look(variant.scheme());
@@ -728,8 +705,7 @@ pub fn draw_start_panel(
     draw_start_panel_backed(&mut back, canvas, theme, glass, text, p, l, pressed, caret);
 }
 
-/// [`draw_start_panel`] onto a clear `canvas`, reusing the frame `back` kept from an earlier
-/// draw of the same size and look ([`glass::startpanel::draw_backed`]).
+/// [`draw_start_panel`] onto a clear `canvas`, reusing the frame `back` kept from an earlier draw.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_start_panel_backed(
     back: &mut glass::startpanel::Backing,
@@ -898,7 +874,6 @@ mod tests {
             };
             theme_with(Interface::Glass, Default::default(), false, &settings)
         };
-        // Each look with the ring's colour on a desktop beside the current one and on that one.
         let mut looks: Vec<(String, Theme, [Color; 2])> =
             [Interface::Classic, Interface::Blue, Interface::Glass]
                 .map(|i| {
@@ -1231,7 +1206,6 @@ mod tests {
             sample_theme(Interface::Blue, "Olive Green", false, &g, None),
             blue_theme(blue::Variant::Olive)
         );
-        // A name of another interface's, or none, is the interface's own.
         assert_eq!(
             sample_theme(Interface::Blue, "Brick", false, &g, None),
             blue_theme(blue::Variant::Blue)
@@ -1350,7 +1324,6 @@ mod tests {
         assert_eq!(t.metrics.taskbar_height, 30);
     }
 
-    /// A 1280x720 overview of windows titled `titles`, its cells' titles as `theme` draws them.
     fn overview_of(
         theme: &Theme,
         titles: &[&str],
@@ -1496,8 +1469,7 @@ mod tests {
             ..Default::default()
         };
         let b = theme_with(Interface::Glass, blue::Variant::Blue, false, &opaque);
-        // Row 10 of the caption atlas's stretched middle: plain glass,
-        // clear of the outline and the light line.
+        // Row 10 of the atlas's stretched middle is plain glass, clear of outline and light line.
         let fa = a
             .look
             .style()

@@ -1,6 +1,5 @@
-//! A raster editor's colour box: the primary and secondary colours in a sunken box, then the
-//! swatches in rows of sunken wells. Layout is logical and grows by the strip's whole-step `unit`,
-//! frames kept; `draw` scales by `s`.
+//! A raster editor's colour box: the primary and secondary colours, then rows of swatches. Layout
+//! is logical and grows by the strip's whole-step `unit`; `draw` scales by `s`.
 
 use crate::access::{self, Tree, accesskit};
 use crate::gridstep::Step;
@@ -18,7 +17,6 @@ const PRIMARY_AT: (i32, i32) = (4, 4);
 const SECONDARY_AT: (i32, i32) = (11, 12);
 const GAP: i32 = 4;
 pub const SWATCH: i32 = 16;
-/// The focus mark's inset from a swatch's edge, inside its sunken frame.
 const FOCUS_INSET: i32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +25,7 @@ pub struct Palette {
     pub rows: usize,
     pub primary: Color,
     pub secondary: Color,
-    /// The swatch the keyboard is on, drawn with a focus mark.
+    /// The swatch the keyboard is on.
     pub focus: Option<usize>,
     /// The whole multiple of its 100% size the strip is laid out at, the text's
     /// [`crate::theme::TextUnits::small`].
@@ -35,7 +33,7 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// Swatch `k` becomes the primary colour, or the secondary one; false when nothing changed.
+    /// False when nothing changed.
     pub fn pick(&mut self, k: usize, secondary: bool) -> bool {
         let Some(&(c, _)) = self.swatches.get(k) else {
             return false;
@@ -67,7 +65,6 @@ pub struct Layout {
     pub swatches: Vec<Rect>,
 }
 
-/// The height a host reserves for a strip laid out at `unit`.
 pub fn height(unit: i32) -> i32 {
     HEIGHT * unit.max(1)
 }
@@ -78,7 +75,6 @@ pub fn width(swatches: usize, rows: usize, unit: i32) -> i32 {
     (PAD + CURRENT.0 + GAP + cols * SWATCH) * unit.max(1)
 }
 
-/// The current-colours box at `r`'s left, the swatches right of it, both centred down `r`.
 pub fn layout(pal: &Palette, r: Rect) -> Layout {
     let u = pal.unit.max(1);
     let rows = pal.rows.max(1) as i32;
@@ -105,12 +101,10 @@ pub fn layout(pal: &Palette, r: Rect) -> Layout {
     }
 }
 
-/// Swatch `at` of `swatches` in `rows` rows moved by an arrow, Home or End.
 pub fn step(swatches: usize, rows: usize, at: usize, step: Step) -> usize {
     step.from(at, swatches, swatches.div_ceil(rows.max(1)))
 }
 
-/// The swatch under (`x`, `y`).
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<usize> {
     lay.swatches.iter().position(|r| r.contains(x, y))
 }
@@ -139,8 +133,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, pal: &Palette, lay: &Layout) {
     }
 }
 
-/// A group holding the current colours, read by name, and a button per swatch. Returns the node
-/// the keyboard is on: the focused swatch's, else the group's.
+/// Returns the node the keyboard is on: the focused swatch's, else the group's.
 pub fn access(pal: &Palette, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let group = tree.push(
         parent,
@@ -322,7 +315,6 @@ mod tests {
 
     #[test]
     fn arrows_walk_the_rows_and_stop_at_the_ends() {
-        // Eight swatches in two rows of four.
         assert_eq!(step(8, 2, 0, Step::Down), 4);
         assert_eq!(step(8, 2, 3, Step::Right), 4);
         assert_eq!(step(8, 2, 6, Step::Up), 2);

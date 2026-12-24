@@ -1,6 +1,6 @@
-//! A raster editor's tool box: square toggle buttons in two columns, the current one latched
-//! down, over a sunken well of the current tool's options. Layout is logical and grows by the
-//! box's whole-step `unit`, bevels and frames kept; `draw` scales by `s`.
+//! A raster editor's tool box: toggle buttons in two columns over a sunken well of the current
+//! tool's options. Layout is logical and grows by the box's whole-step `unit`, bevels and frames
+//! kept.
 
 use crate::access::{self, Tree, accesskit};
 use crate::gridstep::Step;
@@ -16,20 +16,19 @@ const COLS: i32 = 2;
 const PAD: i32 = 3;
 const WELL_GAP: i32 = 4;
 pub const WELL_H: i32 = 66;
-/// The well's sunken frame, which the option cells sit inside.
+/// The well's sunken frame.
 const WELL_EDGE: i32 = 2;
-/// The focus mark's inset from a tool button's edge.
 const FOCUS_INSET: i32 = 3;
 
-/// A tool button. `glyph` is a coverage mask drawn at the paint scale times the box's `unit`
-/// (16x16 logical); only its alpha is read.
+/// `glyph` is a 16x16 coverage mask, drawn at the paint scale times the box's `unit`; only its
+/// alpha is read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tool {
     pub name: String,
     pub glyph: Option<Canvas>,
 }
 
-/// One cell of the options well, a coverage mask like [`Tool::glyph`].
+/// `glyph` is a coverage mask like [`Tool::glyph`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choice {
     pub name: String,
@@ -42,13 +41,11 @@ pub struct ToolBox {
     pub current: usize,
     pub hot: Option<usize>,
     pub pressed: Option<usize>,
-    /// The tool the keyboard is on, drawn with a focus mark.
     pub focus: Option<usize>,
     pub options: Vec<Choice>,
     pub option_cols: usize,
     pub option: Option<usize>,
-    /// The whole multiple of its 100% size the box is laid out at, the text's
-    /// [`crate::theme::TextUnits::small`].
+    /// The whole multiple of its 100% size, the text's [`crate::theme::TextUnits::small`].
     pub unit: i32,
 }
 
@@ -80,22 +77,18 @@ fn rows_of(tools: usize) -> i32 {
     (tools as i32 + COLS - 1) / COLS
 }
 
-/// The width a host reserves for a box laid out at `unit`.
 pub fn width(unit: i32) -> i32 {
     WIDTH * unit.max(1)
 }
 
-/// The height the box needs: its buttons and the options well.
 pub fn height(tb: &ToolBox) -> i32 {
     height_of(tb.tools.len(), tb.unit())
 }
 
-/// [`height`] of a box of `tools` buttons laid out at `unit`.
 pub fn height_of(tools: usize, unit: i32) -> i32 {
     (PAD + rows_of(tools) * CELL + WELL_GAP + WELL_H + PAD) * unit.max(1)
 }
 
-/// The buttons centred across `r` from its top, the well under them and its option cells.
 pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
     let k = tb.unit();
     let cell = CELL * k;
@@ -126,7 +119,6 @@ pub fn layout(tb: &ToolBox, r: Rect) -> Layout {
     }
 }
 
-/// Tool `at` of `tools` moved by an arrow, Home or End over the box's rows.
 pub fn step(tools: usize, at: usize, step: Step) -> usize {
     step.from(at, tools, COLS as usize)
 }
@@ -138,7 +130,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
         .or_else(|| find(&lay.options).map(Hit::Option))
 }
 
-/// `glyph`'s coverage in `ink`, centred in device rect `r` and moved `off` right and down.
+/// `r` is in device px; `off` moves the glyph right and down.
 fn draw_glyph(c: &mut Canvas, r: Rect, glyph: Option<&Canvas>, ink: Color, off: i32) {
     let Some(g) = glyph else {
         return;
@@ -182,8 +174,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, tb: &ToolBox, lay: &Layout) {
     }
 }
 
-/// A toolbar of toggle buttons named by their tools, the current one pressed, and a radio group
-/// of the options. Returns the node the keyboard is on: the focused tool's, else the toolbar's.
+/// Returns the node the keyboard is on: the focused tool's, else the toolbar's.
 pub fn access(tb: &ToolBox, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let bar = tree.push(
         parent,
@@ -260,7 +251,6 @@ mod tests {
         }
     }
 
-    /// [`sample`] laid out at `unit`, its glyphs drawn to match.
     fn sample_at(s: i32, unit: i32) -> ToolBox {
         ToolBox {
             unit,

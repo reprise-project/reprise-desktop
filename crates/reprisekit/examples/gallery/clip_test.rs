@@ -5,9 +5,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-/// Draws every page with its themes at 200% text and lists each line whose rect cuts its ink, by
-/// page and text, against `tests/pins/text_clip_200.txt`: a line that newly clips fails, and so
-/// does one listed that no longer does. `REPRISE_BLESS` rewrites the list.
+/// Checked against `tests/pins/text_clip_200.txt`: a line that newly clips fails, and so does a
+/// listed one that no longer does. `REPRISE_BLESS` rewrites the list.
 #[test]
 fn every_page_at_200_percent_text_cuts_no_line_beyond_the_listed_ones() {
     pins::fonts();

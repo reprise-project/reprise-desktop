@@ -1,8 +1,5 @@
-//! Glass's security page over the host's wallpaper: the items in a centred column, each lit like
-//! the login screen's tiles while focused or under the pointer, Cancel under them, the power
-//! button and the mark where the lock has them. Under a High Contrast scheme the page is the
-//! desktop colour, a lit or focused item a highlight bar, and `interfaces::security` draws Cancel
-//! as the look's push button.
+//! Glass's security page over the host's wallpaper. Under a High Contrast scheme the page is the
+//! desktop colour and `interfaces::security` draws Cancel as the look's push button.
 
 use super::{
     BUTTON_H, BUTTON_MIN_W, BUTTON_PAD, BUTTON_R, EDGE, Face, INK, Ink, LIFT, MARK, MARK_PX,
@@ -16,15 +13,14 @@ use crate::security::{Part, Security, SecurityLayout};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, ColorScheme, Theme};
 
-/// Design px: the items' text, their rows, the gap between rows, the least row width and the
-/// room either side of the widest item's words.
+/// Design px; [`ITEM_W`] is the least row width.
 const ITEM_PX: u32 = 16;
 const ITEM_H: i32 = 34;
 const ITEM_GAP: i32 = 4;
 const ITEM_W: i32 = 240;
 const ITEM_PAD: i32 = 24;
 
-/// An item the machine cannot do.
+/// For an item the machine cannot do.
 const GREYED_INK: Color = Color::rgb(0xA8, 0xB4, 0xC4);
 
 pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) -> SecurityLayout {
@@ -77,13 +73,12 @@ fn face(m: &Security, part: Part) -> Face {
     }
 }
 
-/// Whether `theme` wears a High Contrast scheme, so the page draws in its colours.
 pub fn in_contrast(theme: &Theme) -> bool {
     is_high_contrast(&theme.colors)
 }
 
-/// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper, or
-/// under a High Contrast scheme this fills it. Cancel is left out under a High Contrast scheme.
+/// `c` covers `l.output` at scale `s` and starts clear: the host lays it over the wallpaper. Under
+/// a High Contrast scheme this fills it and leaves Cancel out.
 pub fn draw(
     c: &mut Canvas,
     m: &Security,
@@ -147,8 +142,6 @@ pub fn draw(
     wordmark(c, text, at(mark), u.px(MARK_PX) * s as u32, flat, s);
 }
 
-/// An item's words in a High Contrast scheme: the highlight's text while lit or focused, grey
-/// while greyed, else the window text.
 fn ink_of(cs: &ColorScheme, live: bool, f: Face) -> Option<Color> {
     match (live, f) {
         (false, _) => Some(cs.gray_text),
@@ -157,8 +150,7 @@ fn ink_of(cs: &ColorScheme, live: bool, f: Face) -> Option<Color> {
     }
 }
 
-/// An item row in a High Contrast scheme: `ink` on the desktop colour, or with `None` the
-/// highlight bar under the highlight's text; the label's access key underlined while `keys`.
+/// `ink` None draws the highlight bar.
 fn contrast_item(
     c: &mut Canvas,
     text: &TextRenderer,

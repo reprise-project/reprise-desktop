@@ -1,5 +1,5 @@
-//! General properties page for a file, folder or set, plus the Advanced Attributes
-//! and Confirm Attribute Changes boxes. All coordinates are client coordinates.
+//! The General properties page of a file, folder or set, and the boxes it opens, in client
+//! coordinates.
 
 use crate::classic::widgets::CheckState;
 use crate::controls::form::{CHECK, Control, Form, Item};
@@ -72,9 +72,9 @@ pub struct Facts {
     pub read_only: bool,
     /// The owner's execute bit; a folder's box is unticked and greyed.
     pub executable: bool,
-    /// The Executable box takes a click.
+    /// Its box takes a click.
     pub can_set_executable: bool,
-    /// The name starts with a dot, which is what hides a file here.
+    /// The name starts with a dot.
     pub hidden: bool,
     pub fixed: Fixed,
     pub rights: Option<RightsFacts>,
@@ -94,7 +94,6 @@ pub struct SetFacts {
     pub rights: Option<RightsFacts>,
 }
 
-/// An item's owner and permissions, in words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RightsFacts {
     /// The owner, and how many bytes at the end stay whole when a long name is cut.
@@ -102,8 +101,7 @@ pub struct RightsFacts {
     /// Each line, with its kept bytes as `owner` has them. At most [`RIGHTS`] are shown; a link has
     /// none.
     pub lines: Vec<(String, usize)>,
-    /// The choices of the group and of everyone else, whose labels are the second and third of
-    /// `lines`.
+    /// The group's and everyone else's, labelled by the second and third of `lines`.
     pub choices: Option<ChoiceFacts>,
 }
 
@@ -113,11 +111,11 @@ pub struct ChoiceFacts {
     pub others: Choice,
     /// The box that takes a folder's choices to everything inside; None without a folder.
     pub inside: Option<bool>,
-    /// What the page says of what a folder holds or gets later: each its own paragraph, in as many
-    /// lines as [`FolderNote::rows`] keeps room for, since a choice picked later may say more.
+    /// What the page says of what a folder holds or gets later, in room for [`FolderNote::rows`]
+    /// lines, since a choice picked later may say more.
     pub folder: Option<FolderNote>,
-    /// Why a choice is greyed, or what else keeps people out, each with its kept bytes as
-    /// [`RightsFacts::owner`] has them: at most [`CHOICE_NOTES`] are shown.
+    /// Why a choice is greyed, or what else keeps people out, with kept bytes as
+    /// [`RightsFacts::owner`] has them; at most [`CHOICE_NOTES`] are shown.
     pub notes: Vec<(String, usize)>,
 }
 
@@ -148,7 +146,7 @@ pub fn name_field() -> String {
     tr!("filesheet-name-field")
 }
 
-/// The name row's field in `rect`, opening on `name` selected so typing replaces it.
+/// Opens with `name` selected, so typing replaces it.
 fn name_edit(rect: Rect, name: &str) -> Item {
     Item::new(
         NAME,
@@ -166,7 +164,7 @@ pub const ALLOW_GROUP: &str = "allow_group";
 pub const ALLOW_OTHERS: &str = "allow_others";
 pub const ALLOW_INSIDE: &str = "allow_inside";
 pub const HIDDEN: &str = "hidden";
-/// The line under the attribute boxes saying where hidden items show again.
+/// Says where hidden items show again.
 pub const HIDDEN_NOTE: &str = "n_hidden";
 pub const EXECUTABLE: &str = "executable";
 pub const ADVANCED: &str = "advanced";
@@ -187,7 +185,7 @@ const FIELD_TO_SEP: i32 = 11;
 const SEP_TO_ROW: i32 = 13;
 const ROW_PITCH: i32 = 26;
 const APP_ICON_X: i32 = 95;
-/// The opens-with program's icon, grown with the text as the sheet's own icon is.
+/// Grown with the text, as the sheet's own icon is.
 pub const APP_ICON_PX: i32 = 16;
 const APP_NAME_X: i32 = 120;
 const ROW_BUTTON_W: i32 = 105;
@@ -254,17 +252,12 @@ pub enum Row {
         /// The value may run onto a second line, inside its row's pitch: a long date.
         wraps: bool,
     },
-    /// The owner and the permissions, a line each.
     Rights(RightsFacts),
     OpensWith {
         name: String,
     },
-    /// "Attributes:" with Read-only and Hidden, and Advanced... A box
-    /// that starts indeterminate has three states. A file's two boxes
-    /// share a line; a folder's and a set's stack. A folder's Read-only
-    /// starts indeterminate, since the bit means nothing for the folder
-    /// itself. A file's and a folder's Executable goes on a line of its
-    /// own below them; a set has none.
+    /// A box that starts indeterminate has three states. A folder's Read-only does, since the bit
+    /// means nothing for the folder itself.
     Attributes {
         read_only: CheckState,
         hidden: CheckState,
@@ -274,7 +267,6 @@ pub enum Row {
     },
 }
 
-/// The Executable box: ticked, and whether it takes a click.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Executable {
     pub on: bool,
@@ -313,7 +305,7 @@ fn check_enabled(
     )
 }
 
-/// An etched line from `SEP_X` to `right` with its top at `y`.
+/// From `SEP_X` to `right`.
 fn sep(id: &'static str, y: i32, right: i32) -> Item {
     Item::new(
         id,
@@ -322,7 +314,7 @@ fn sep(id: &'static str, y: i32, right: i32) -> Item {
     )
 }
 
-/// The text in each of `ids`' fields, empty for one the page lacks.
+/// Empty for a field the page lacks.
 fn field_texts<const N: usize>(page: &Form, ids: [&str; N]) -> [String; N] {
     ids.map(|id| match page.item(id).map(|i| &i.control) {
         Some(Control::Edit { edit, .. }) => edit.text().to_string(),
@@ -331,7 +323,6 @@ fn field_texts<const N: usize>(page: &Form, ids: [&str; N]) -> [String; N] {
     })
 }
 
-/// The fields of `now` that differ from `opened`, by index.
 fn moves<const N: usize>(now: [String; N], opened: &[String; N]) -> Vec<(usize, String)> {
     now.into_iter()
         .enumerate()

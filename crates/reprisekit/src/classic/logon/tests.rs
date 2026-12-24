@@ -40,7 +40,6 @@ fn states() -> Vec<(&'static str, Logon)> {
     ]
 }
 
-/// The administrator's form for `action` with `name` typed and, after it, a password.
 fn admin(action: PowerAction, name: &str) -> Logon {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     m.admin(action);
@@ -58,7 +57,6 @@ fn going_down() -> Logon {
     m
 }
 
-/// The administrator's form under Caps Lock with the layout badge.
 fn admin_caps() -> Logon {
     let mut m = admin(PowerAction::PowerOff, "");
     m.caps_lock = true;
@@ -286,7 +284,6 @@ fn busy_says_verifying_on_the_first_free_message_line() {
     assert_eq!(inked(&caps), [true, true], "under the Caps Lock notice");
 }
 
-/// Device pixels that differ between `a` and `b`, which are the same size.
 fn differing(a: &Canvas, b: &Canvas) -> Vec<(i32, i32)> {
     let (w, h) = (a.width as i32, a.height as i32);
     (0..h)
@@ -597,8 +594,6 @@ fn the_classic_lock_states_are_distinct() {
     );
 }
 
-/// Checks the admin form at scale `s`, with and without Caps Lock: the message gets the heading's
-/// lines plus the notice's row, and every one of them is inked.
 fn assert_admin_heading_whole(theme: &Theme, text: &TextRenderer, s: i32) {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, None);
     m.admin(PowerAction::PowerOff);
@@ -675,7 +670,6 @@ fn the_admin_heading_shows_whole_in_a_wider_face_under_caps_lock_too() {
     }
 }
 
-/// The message's lines keep every descender at 100%, 125% and 150% text, at scale 1 and 2.
 #[test]
 fn the_message_keeps_its_descenders_at_every_text_size_and_scale() {
     crate::pins::fonts();
@@ -735,7 +729,6 @@ fn the_user_name_shows_its_start_while_the_password_has_the_focus() {
     );
 }
 
-/// The login screen with Ease of Access offered, at rest, focused and pressed.
 fn ease_states() -> Vec<(&'static str, Logon)> {
     let mut rest = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     rest.ease_of_access = true;

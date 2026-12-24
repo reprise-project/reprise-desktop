@@ -1,11 +1,4 @@
-//! The file dialog's places bar: the vertical strip of tiles down its left
-//! edge (`reprisefs::places::dialog_places` lists them).
-//!
-//! The panel and the tiles' frames are the look's
-//! ([`crate::look::widgets::placesbar`]): Classic a sunken `button_shadow`
-//! panel with the selected tile inside a one-pixel sunken frame, Blue a light
-//! panel in a pale frame, Glass a flat panel whose tiles light, select and
-//! sink in boxes of their own.
+//! The file dialog's places bar (`reprisefs::places::dialog_places` lists its tiles).
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::draw_disabled_label;
@@ -23,26 +16,18 @@ use accesskit::{NodeId, Role};
 
 pub const WIDTH: i32 = 87;
 
-/// Classic's tile height, and so the pitch from one icon's top to the
-/// next. A look sets its own in
-/// [`PlacesMetrics::tile`](crate::metrics::PlacesMetrics::tile).
 pub const TILE_H: i32 = PlacesMetrics::CLASSIC.tile;
 
 /// An icon's side at 100%; [`PlacesMetrics::icon`] at the text size.
 pub const ICON_PX: i32 = PlacesMetrics::CLASSIC.icon;
 
-/// The panel's own border thickness on each side, unscaled: the two
-/// rings `EdgeStyle::ButtonSunken` draws (`ring_t` at `t` then `t` again
-/// on the inset rect), so content starts `2 * s` px inside `r`.
+/// The panel's two sunken rings, unscaled.
 const BORDER: i32 = 2;
 
 /// The focus mark's gap beside the widest label line, unscaled.
 const LABEL_RING_PAD: i32 = 2;
 
-/// One tile: its label, the icon the host looked up for it (`None` draws only
-/// the label) and whether it has anywhere to go. A tile with `enabled: false`
-/// draws its label in `gray_text` and refuses selection and activation. A
-/// `pinned` tile is a folder the user pinned, which has its own menu.
+/// `icon: None` draws only the label. A `pinned` tile has its own menu.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Place {
     pub label: String,
@@ -51,9 +36,7 @@ pub struct Place {
     pub pinned: bool,
 }
 
-/// The bar's state: its places, which one is selected (the folder shown), which one is under the
-/// pointer, which one the held button went down on, the first tile in view when they overflow the
-/// bar, and the tile the keyboard is on.
+/// `selected` is the folder shown, `top` the first tile in view.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlacesBar {
     pub places: Vec<Place>,
@@ -61,14 +44,11 @@ pub struct PlacesBar {
     pub hot: Option<usize>,
     pub pressed: Option<usize>,
     pub top: usize,
-    /// The tile Up and Down moved the focus mark to; `None` leaves it on [`PlacesBar::keyed`]'s
-    /// fallback.
+    /// The tile Up and Down moved to; `None` falls back as [`PlacesBar::keyed`] says.
     pub cursor: Option<usize>,
 }
 
-/// The tiles' metrics fitted to `r` ([`PlacesMetrics::fit`]), the scrollbar down its right side
-/// inside the border when the tiles, labels and all, would end past it, and the first tile in
-/// view: [`PlacesBar::top`] held to the tiles there are now, 0 without a scrollbar.
+/// The tiles' metrics fitted to `r`, the scrollbar when they overflow, and the first tile in view.
 fn fitted(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> (PlacesMetrics, Option<Rect>, usize) {
     let pm = cm.places.fit(pb.places.len(), r.height);
     let bar = scrolls(pb, r.height, cm).then(|| {
@@ -83,14 +63,12 @@ fn fitted(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> (PlacesMetrics, Optio
     (pm, bar, top)
 }
 
-/// Whether the tiles overflow a bar `h` tall, which then has a scrollbar. A host gives the bar
-/// that much more width, so the labels keep theirs.
+/// Whether a bar `h` tall needs a scrollbar; a host then widens the bar by it.
 pub fn scrolls(pb: &PlacesBar, h: i32, cm: &ControlMetrics) -> bool {
     let n = pb.places.len();
     n as i32 * cm.places.fit(n, h).tile > h
 }
 
-/// The furthest [`PlacesBar::top`] goes: the last tile ends the view.
 fn last_top(pb: &PlacesBar, pm: &PlacesMetrics, bar: Option<Rect>, r: Rect) -> usize {
     match bar {
         Some(_) => pb.places.len().saturating_sub(in_view(pm, r)),
@@ -98,13 +76,11 @@ fn last_top(pb: &PlacesBar, pm: &PlacesMetrics, bar: Option<Rect>, r: Rect) -> u
     }
 }
 
-/// How many whole tiles show in `r`, at least one.
 fn in_view(pm: &PlacesMetrics, r: Rect) -> usize {
     (r.height / pm.tile.max(1)).max(1) as usize
 }
 
 impl PlacesBar {
-    /// Tile `i`'s look: held, then selected (lit or not), then lit; `None` for a plain tile.
     pub fn state(&self, i: usize) -> Option<State> {
         let (selected, hot) = (self.selected == Some(i), self.hot == Some(i));
         match () {
@@ -116,8 +92,7 @@ impl PlacesBar {
         }
     }
 
-    /// The tile carrying the focus mark, which Enter and Space open: the cursor, else the
-    /// selected tile, else the first live one.
+    /// The tile with the focus mark, which Enter and Space open.
     pub fn keyed(&self) -> Option<usize> {
         let live = |i: &usize| self.places.get(*i).is_some_and(|p| p.enabled);
         (self.cursor.filter(live))
@@ -125,8 +100,7 @@ impl PlacesBar {
             .or_else(|| (0..self.places.len()).find(live))
     }
 
-    /// Moves the focus mark to the nearest live tile up or down, skipping greyed ones; the
-    /// selection stays. Returns the tile it moved to.
+    /// The focus mark skips greyed tiles; the selection stays.
     pub fn step(&mut self, down: bool) -> Option<usize> {
         let from = self.keyed()?;
         let live = |i: &usize| self.places[*i].enabled;
@@ -144,13 +118,13 @@ impl PlacesBar {
         self.cursor = None;
     }
 
-    /// Lights tile `i` (`None` for none). True when that changed.
+    /// True when the lit tile changed.
     pub fn hover(&mut self, i: Option<usize>) -> bool {
         let i = i.filter(|&i| self.places.get(i).is_some_and(|p| p.enabled));
         std::mem::replace(&mut self.hot, i) != i
     }
 
-    /// The first tile in view moved to `top`, held to the tiles there are; true when it moved.
+    /// True when the view moved.
     fn scroll_to(&mut self, top: isize, r: Rect, cm: &ControlMetrics) -> bool {
         let (pm, bar, _) = fitted(self, r, cm);
         let most = last_top(self, &pm, bar, r);
@@ -158,13 +132,13 @@ impl PlacesBar {
         std::mem::replace(&mut self.top, top) != top
     }
 
-    /// Scrolls `by` tiles (down is positive); true when the view moved.
+    /// `by` tiles, down positive. True when the view moved.
     pub fn scroll(&mut self, by: isize, r: Rect, cm: &ControlMetrics) -> bool {
         let top = fitted(self, r, cm).2;
         self.scroll_to(top as isize + by, r, cm)
     }
 
-    /// Scrolls as little as it takes for tile `i` to show whole; true when the view moved.
+    /// As little as it takes; true when the view moved.
     pub fn reveal(&mut self, i: usize, r: Rect, cm: &ControlMetrics) -> bool {
         let (pm, _, now) = fitted(self, r, cm);
         let n = in_view(&pm, r);
@@ -183,7 +157,6 @@ impl PlacesBar {
         self.scroll_to(self.top as isize, r, cm);
     }
 
-    /// A press on part `hit` of the scrollbar: an arrow steps a tile, the track a view.
     pub fn bar_press(&mut self, hit: BarHit, r: Rect, cm: &ControlMetrics) -> bool {
         let (pm, _, _) = fitted(self, r, cm);
         let page = in_view(&pm, r) as i64;
@@ -199,7 +172,6 @@ impl PlacesBar {
     }
 }
 
-/// The scrollbar's parts when the tiles overflow `r`.
 pub fn bar_parts(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> Option<ScrollParts> {
     let (pm, bar, top) = fitted(pb, r, cm);
     let n = pb.places.len();
@@ -214,9 +186,8 @@ pub fn bar_parts(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> Option<ScrollP
     ))
 }
 
-/// Each tile's rect inside `r`, stacked top to bottom from [`PlacesBar::top`], shrunk to fit it
-/// ([`PlacesMetrics::fit`]) and cut to `r`, so a tile out of view is empty. The panel's border
-/// belongs to `draw`, so a click anywhere in a tile's band selects it.
+/// Each tile's rect cut to `r`, empty when scrolled out. It spans the panel's border, so a click
+/// anywhere in the band selects the tile.
 pub fn layout(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> Vec<Rect> {
     let (pm, bar, top) = fitted(pb, r, cm);
     let w = bar.map_or(r.width, |b| b.x - r.x);
@@ -228,20 +199,15 @@ pub fn layout(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> Vec<Rect> {
         .collect()
 }
 
-/// The tile under `(x, y)`, or `None` below the last one.
 pub fn hit(rects: &[Rect], x: i32, y: i32) -> Option<usize> {
     rects.iter().position(|r| r.contains(x, y))
 }
 
-/// The bar: the look's panel, then each tile in view: its frame for its [`PlacesBar::state`],
-/// icon and up to two centred label lines (`iconview::wrap_label`), and the scrollbar when they
-/// overflow. An icon larger than a shrunk tile's draws resampled to it.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pb: &PlacesBar, r: Rect, px: u32) {
     draw_focused(c, text, p, pb, r, false, px);
 }
 
-/// [`draw`] for a bar that may hold the keyboard: with `ring`, a dotted rect round the label of
-/// [`PlacesBar::keyed`]'s tile.
+/// [`draw`] with, for `ring`, a dotted rect round [`PlacesBar::keyed`]'s label.
 pub fn draw_focused(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -287,8 +253,7 @@ pub fn draw_focused(
                 let icon = shrunk.as_ref().unwrap_or(icon);
                 let ix = content_x + (content_w - icon.width as i32) / 2;
                 let iy = tile_y + pm.icon_top * s;
-                // The panel and tile are art: the ground is read under the icon's middle, the
-                // face where that is off the canvas or not opaque.
+                // The panel is art: read the ground under the icon's middle.
                 let (mx, my) = (ix + icon.width as i32 / 2, iy + icon.height as i32 / 2);
                 let mid = (c.bounds().contains(mx, my).then(|| c.get(mx, my)))
                     .filter(|p| p >> 24 == 0xff);
@@ -344,8 +309,7 @@ pub fn draw_focused(
     }
 }
 
-/// How far the label lines reaching furthest run past their tile's bottom in `r` with text at
-/// `px`, at 1x, as `draw` sets them: for an audit.
+/// How far the lowest label runs past its tile's bottom, in px at 1x: for an audit.
 pub fn overflow(pb: &PlacesBar, text: &TextRenderer, r: Rect, cm: &ControlMetrics, px: u32) -> i32 {
     let (pm, bar, _) = fitted(pb, r, cm);
     let max_w = r.width - 2 * BORDER - 4 - bar.map_or(0, |b| b.width);
@@ -362,9 +326,7 @@ pub fn overflow(pb: &PlacesBar, text: &TextRenderer, r: Rect, cm: &ControlMetric
         .unwrap_or(0)
 }
 
-/// The places bar's `access` part: a list of its places at their tiles,
-/// the selected one marked. Returns the node that has the focus when the
-/// bar does: [`PlacesBar::keyed`]'s place, else the bar.
+/// Returns the node with the focus when the bar has it: [`PlacesBar::keyed`]'s place, else the bar.
 pub fn access(
     pb: &PlacesBar,
     r: Rect,
@@ -399,10 +361,6 @@ mod tests {
     use crate::text::TextRenderer;
     use crate::theme::{FontConfig, Theme};
 
-    /// A disabled tile etches its label instead of flat-greying it. This
-    /// panel fills with `button_shadow`, and the Standard scheme's
-    /// `gray_text` is the same (128, 128, 128), so a flat grey label
-    /// would disappear into the bar entirely.
     #[test]
     fn a_disabled_tile_etches_its_label() {
         let theme = Theme::default();
@@ -420,9 +378,7 @@ mod tests {
         let mut c = Canvas::new(WIDTH as u32, (5 * TILE_H) as u32);
         draw(&mut c, &text, &classic_paint(cs, 1), &pb, r, px);
         let rects = layout(&pb, r, &ControlMetrics::CLASSIC);
-        // Only the label area each tile actually writes into: the panel's
-        // own sunken border is `button_hilight` down the right edge, which
-        // would otherwise read as an etched label on every tile.
+        // The label area only: the panel's sunken border is `button_hilight` too.
         let band = |t: Rect| {
             let (mut hilight, mut ink) = (0, 0);
             for y in (t.y + PlacesMetrics::CLASSIC.icon_top + ICON_PX)..t.bottom() {
@@ -461,8 +417,6 @@ mod tests {
         assert_eq!(rects[4].bottom(), r.bottom());
     }
 
-    /// The selected tile draws the one-px sunken frame around its full content
-    /// width; an unselected tile leaves the bar's `button_shadow` fill untouched.
     #[test]
     fn the_selected_tile_is_sunken() {
         const EXPECTED_BORDER: i32 = 2;
@@ -505,8 +459,6 @@ mod tests {
         assert_eq!(hit(&rects, 4, r.bottom() + 5), None);
     }
 
-    /// Under Blue a tile is 67 px and its icon sits 5 px down, so the
-    /// second tile's icon starts 72 px below the bar's top.
     #[test]
     fn blues_tiles_are_67_px_with_the_icon_5_px_down() {
         use crate::theme::Color;
@@ -544,8 +496,6 @@ mod tests {
         );
     }
 
-    /// A Blue bar with room for the last tile's icon but not its label scrolls, so the label
-    /// never hangs below the bar.
     #[test]
     fn a_bar_short_of_the_last_label_scrolls_and_draws_nothing_below_it() {
         let theme = crate::interfaces::blue_theme(crate::blue::Variant::Blue);
@@ -608,7 +558,6 @@ mod tests {
         assert!(!pb.hover(None));
     }
 
-    /// Classic frames the selected tile only: a lit one stays plain.
     #[test]
     fn classic_leaves_a_lit_tile_plain() {
         let theme = Theme::default();
@@ -623,8 +572,6 @@ mod tests {
         assert_eq!(draw_with(Some(1)).pixels, draw_with(None).pixels);
     }
 
-    /// Under Glass a tile is 61 px, its icon 2 px down and its label's first line 1 px under
-    /// the icon.
     #[test]
     fn glass_tiles_are_61_px_with_the_icon_2_px_down() {
         use crate::theme::Color;
@@ -655,8 +602,6 @@ mod tests {
         }
     }
 
-    /// At 200% text a Classic tile is 3 + 2 * 62 px with a 64 px icon 3 px down, and the label
-    /// starts under that icon.
     #[test]
     fn at_200_percent_the_icon_grows_and_the_label_sits_under_it() {
         use crate::theme::{Color, TextUnits};
@@ -711,8 +656,6 @@ mod tests {
         assert_eq!(red, 37, "a squeezed tile draws its icon at 37 px");
     }
 
-    /// Writes target/placesbar-blue-preview.png: the five places, no
-    /// icons, 338 px tall.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_placesbar_blue() {
@@ -730,8 +673,6 @@ mod tests {
         crate::raster::write_preview(&c, "placesbar-blue-preview.png");
     }
 
-    /// Writes target/placesbar-glass-preview.png: the five places with icons, the first lit,
-    /// the third selected and the fourth held.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_placesbar_glass() {
@@ -757,8 +698,6 @@ mod tests {
         crate::raster::write_preview(&out, "placesbar-glass-preview.png");
     }
 
-    /// Every label line, live or greyed, keeps its ink at every text size, at scale 2 drawn by
-    /// the paint and by the canvas.
     #[test]
     fn the_labels_keep_their_ink_at_every_text_size_and_scale() {
         use crate::theme::{TextUnits, text_px};
@@ -818,8 +757,6 @@ mod tests {
         }
     }
 
-    /// A bar given its scrollbar's width more shows a label of the bar's own width on one line,
-    /// scrolled as unscrolled.
     #[test]
     fn a_scrolled_bar_made_wider_by_its_scrollbar_keeps_its_labels_whole() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -919,8 +856,7 @@ mod tests {
 
     use crate::pins::fnv;
 
-    /// A bar of nine tiles drawn under each interface at 1x and 2x, scrolled to its end with a
-    /// pinned tile selected. Labels are left blank so the pins hold under any font.
+    /// Labels are left blank so the pins hold under any font.
     #[test]
     fn a_scrolled_bar_draws_its_tiles_and_scrollbar_in_every_interface() {
         use crate::interface::Interface;
@@ -964,8 +900,6 @@ mod tests {
         crate::pins::check("controls/places_bar_scrolled", &got);
     }
 
-    /// With the keyboard on the bar, a dotted rect rings the marked tile's label under each
-    /// interface at 1x and 2x, and nothing else changes: the selected tile keeps its box.
     #[test]
     fn the_marked_tile_rings_its_label_in_every_interface() {
         use crate::interface::Interface;
@@ -1023,9 +957,7 @@ mod tests {
         assert_eq!((pb.selected, pb.keyed()), (Some(4), Some(4)));
     }
 
-    /// A symbolic theme icon on each Blue dark twin's bar, at 1x and 2x, plain and selected: it
-    /// takes the labels' ink and reads on the tile. Labels are left blank so the pins hold under
-    /// any font.
+    /// Labels are left blank so the pins hold under any font.
     #[test]
     fn a_dark_glyph_reads_on_every_blue_twins_bar() {
         use crate::icon::testing::{dark_glyph, drawn_contrast};
@@ -1057,8 +989,6 @@ mod tests {
         crate::pins::check("controls/places_bar_dark_glyph", &got);
     }
 
-    /// Writes target/placesbar-pinned-preview.png: nine tiles with labels under Classic, Blue
-    /// and Glass, scrolled one tile down, a pinned tile selected and the last one greyed.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_placesbar_pinned() {

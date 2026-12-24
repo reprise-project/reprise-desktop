@@ -486,8 +486,7 @@ fn a_thumb_drag_follows_the_pointer_up_and_down() {
 #[test]
 fn a_thumb_released_after_a_drag_is_hot_under_the_pointer() {
     let mut vp = VolumePopup::new(&master(10, false, true));
-    // The host's layout from before the drag: the thumb moves away
-    // from where it says.
+    // The host's layout is from before the drag.
     let l = lay(&vp);
     let t = col(&l, 0).track.clone();
     let (x, y) = mid(t.thumb);
@@ -1211,7 +1210,7 @@ fn inked(c: &Canvas, r: Rect, ink: u32) -> usize {
         .count()
 }
 
-/// With a second dialog font of 9 px a glyph loaded, "Output:" sizes the label column at 63 px and master's "Volume" inks six pens from 21 px in.
+/// At 9 px a glyph "Output:" sizes the label column at 63 px.
 #[test]
 fn the_text_is_set_in_the_second_dialog_font() {
     let theme = Theme::default();
@@ -1316,7 +1315,7 @@ fn only_a_programs_cut_name_reads_out_for_its_tip() {
     );
 }
 
-/// Two programs whose names share a start past the column's width.
+/// Names that share a start past the column's width.
 fn twins() -> VolumePopup {
     let mut dummy = app("sd-dummy", 8);
     dummy.label = "speech-dispatcher-dummy".into();
@@ -1338,7 +1337,6 @@ fn names_that_would_cut_the_same_are_cut_in_the_middle() {
     }
 }
 
-/// A name row as drawn, its pixels from the row's left edge.
 fn name_pixels(c: &Canvas, l: &Layout, i: usize) -> Vec<u32> {
     let r = col(l, i).label;
     (r.y..r.bottom())
@@ -1375,8 +1373,6 @@ fn a_name_keeps_its_cut_as_its_twin_scrolls_out_of_view() {
     }
 }
 
-/// `vp` drawn in each look at scale 1 and 2, with program 2's whole name in its tip, pinned as
-/// `pin`.
 fn pin_cut_name_and_tip(vp: &VolumePopup, pin: &str) {
     crate::pins::fonts();
     let mut got = Vec::new();
@@ -1402,13 +1398,11 @@ fn pin_cut_name_and_tip(vp: &VolumePopup, pin: &str) {
     crate::pins::check(pin, &got);
 }
 
-/// [`twins`], with the second's whole name in its tip.
 #[test]
 fn names_cut_apart_and_their_tip_are_pinned_in_each_look_at_scale_1_and_2() {
     pin_cut_name_and_tip(&twins(), "controls/volume_popup_twin_names");
 }
 
-/// A program named with what it plays, cut in its column, with the tip of its whole name.
 #[test]
 fn a_cut_stream_name_and_its_tip_are_pinned_in_each_look_at_scale_1_and_2() {
     let mut tone = app("pw-play", 8);
@@ -1570,9 +1564,7 @@ fn blue_and_glass_draw_the_same_parts_in_their_own_art() {
     for look in [Interface::Blue, Interface::Glass] {
         let theme = theme_for(look);
         let (c, l) = drawn(&theme, &vp);
-        // Glass frames the panel as a window round white, 12 px wider
-        // and taller about the same anchor: its columns stand 6 px
-        // higher, where Blue's stand as Classic's.
+        // Glass frames the panel as a window, 12 px wider and taller about the same anchor.
         let (fill, up) = if look == Interface::Glass {
             (theme.colors.window, 6)
         } else {
@@ -1708,7 +1700,6 @@ fn access_lists_the_choosers_and_each_column() {
     );
 }
 
-/// Writes target/volumepopup-preview.png: Classic, Blue and Glass states.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_volumepopup() {
@@ -1970,11 +1961,7 @@ fn sync_follows_the_player_and_drops_a_button_that_greyed() {
     assert_eq!(lay(&vp).panel.height, 362, "back to the bare panel");
 }
 
-/// The strip in Classic: the etched separator, the title and artist,
-/// the raised buttons, and their glyphs. Play is 4 columns from 7
-/// rows down to 1, centred: from (14, 10) in a 32x28 button. Pause is
-/// two 2 px bars from (13, 10). A greyed Previous is etched, its 2 px bar
-/// in shadow at (13, 10) with a hilight copy a pixel down and right.
+/// In a 32x28 button Play's glyph starts at (14, 10), Pause's and a greyed Previous's at (13, 10).
 #[test]
 fn the_strip_draws_its_text_and_glyph_buttons_in_classic() {
     let theme = Theme::default();
@@ -2311,7 +2298,6 @@ fn at_200_percent_on_a_720_line_screen_the_trackbars_give_up_height_and_the_pane
 
 use crate::pins::fnv;
 
-/// Two programs with their output combos, the second muted, the focus ring on the first's thumb, at scale 1 and 2.
 #[test]
 fn the_popup_is_pinned_in_each_look_at_scale_1_and_2() {
     crate::pins::fonts();
@@ -2346,8 +2332,7 @@ fn the_popup_is_pinned_in_each_look_at_scale_1_and_2() {
     crate::pins::check("controls/volume_popup", &got);
 }
 
-/// The panel drawn over the compositor's glass in Glass light and dark, at scale 1 and 2: its
-/// border lets the glass through where it is opaque over no backdrop.
+/// The border lets the glass through where it is opaque over no backdrop.
 #[test]
 fn the_popup_over_glass_is_pinned_light_and_dark_at_scale_1_and_2() {
     use crate::flyout::Backdrop;
@@ -2584,8 +2569,7 @@ fn access_names_a_programs_output_combo() {
     assert_eq!(n.label(), Some("Output"));
 }
 
-/// DejaVu Sans' line at 22 px is taller than a 13 px row at scale 2: the rows draw its
-/// descenders whole.
+/// DejaVu Sans' line at 22 px is taller than a 13 px row at scale 2.
 #[test]
 fn a_face_taller_than_its_row_keeps_its_descenders_at_scale_2() {
     let cuts = crate::pins::without_tahoma(|| {
@@ -2778,8 +2762,6 @@ fn access_reads_each_columns_level_and_a_muted_one_is_greyed() {
     }
 }
 
-/// Master and two programs metered, the second muted, each fallen from a held peak, at scale 1
-/// and 2.
 #[test]
 fn the_metered_popup_is_pinned_in_each_look_at_scale_1_and_2() {
     crate::pins::fonts();
@@ -2874,8 +2856,6 @@ fn the_popup_is_silent_once_every_shown_meter_rests_at_zero() {
     assert!(vp.silent());
 }
 
-/// Master's speaker as a symbolic theme icon on each Blue dark twin, at scale 1 and 2: it takes
-/// the labels' ink and reads on the panel.
 #[test]
 fn a_dark_speaker_glyph_reads_on_every_blue_twin() {
     use crate::icon::testing::{dark_glyph, drawn_contrast};

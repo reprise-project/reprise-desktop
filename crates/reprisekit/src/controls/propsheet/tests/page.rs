@@ -23,7 +23,6 @@ fn glass_themes() -> [(&'static str, Theme); 2] {
 
 const GROUP: Rect = Rect::new(20, 48, 358, 80);
 
-/// A list sheet whose pages hold a group box over a check box, then a link.
 fn section_sheet() -> PropSheet {
     let page = || {
         Form::new(vec![
@@ -44,9 +43,6 @@ fn draw_at(s: &PropSheet, theme: &Theme, scale: i32) -> Canvas {
     c
 }
 
-/// Under Glass a list sheet is a settings page: the pane's ground under the list and past it,
-/// down to the band; the open page's name in the heading ink; no frame round the page; a group
-/// box drawn as its label over a rule.
 #[test]
 fn a_glass_list_sheet_is_a_settings_page() {
     let mut got = Vec::new();
@@ -100,8 +96,6 @@ fn a_glass_list_sheet_is_a_settings_page() {
     crate::pins::check("controls/settings_page", &got);
 }
 
-/// The pointer on a pane row or a page link lights it: the hot ink, underlined; off them both
-/// go back to their own ink without a line.
 #[test]
 fn the_pointer_underlines_a_pane_row_and_a_page_link() {
     let mut got = Vec::new();

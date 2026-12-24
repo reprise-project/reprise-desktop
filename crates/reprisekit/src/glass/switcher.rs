@@ -1,9 +1,5 @@
-//! Reprise Glass's Alt+Tab panel: a glass panel over the blurred backdrop with
-//! a soft shadow, the hovered (else selected) entry's title centred on top in
-//! the caption face over its glow, and rows of pictures each with a shadow,
-//! the selected cell in a light rounded box and the hovered one in a fainter
-//! one. Layout and hit test are the shared ones in `crate::switcher`, given
-//! Glass's [`GRID`]; this module draws the [`PANEL`] parts, the boxes and the panel.
+//! Reprise Glass's Alt+Tab panel. Layout and hit test are the shared ones in `crate::switcher`,
+//! given Glass's [`GRID`]; this module draws the [`PANEL`] parts, the boxes and the panel.
 
 use super::Settings;
 use super::panel::{self, Corners, Ends, Fade, LightBox, Panel, Shadow};
@@ -13,10 +9,6 @@ use crate::switcher::{Grid, ICON_PX, SwitcherLayout, ThumbCell, badge};
 use crate::text::TextRenderer;
 use crate::theme::Color;
 
-/// Glass's panel: `controls::switcher::CLASSIC`'s cell, padding, title and
-/// picture numbers with the title at 16 px. The shadow reaches 13 px left, 12
-/// up, 18 right and 19 down; 5, 3, 2, 1 and 1 px of the outer rows lie
-/// outside the rounded corners.
 pub const GRID: Grid = Grid {
     cell: (144, 85),
     row_gap: 8,
@@ -30,10 +22,7 @@ pub const GRID: Grid = Grid {
     corner: &[5, 3, 2, 1, 1],
 };
 
-/// The panel: the focused window's plain glass with the caption's sheen at
-/// both ends, brightest along the top, the frame's outline and light line, cut
-/// corners per [`GRID`], over a soft shadow down and right. The backdrop's
-/// streaks show through; the panel adds none.
+/// The backdrop's streaks show through; the panel adds none.
 pub const PANEL: Panel = Panel {
     corners: Corners::Cut {
         rows: GRID.corner,
@@ -61,9 +50,7 @@ const ENDS: Ends = Ends {
     fade: (90.0, STRETCHED_ROW as f64),
 };
 
-/// The icon style's panel (`[switcher] style = "icons"`): [`GRID`]'s padding,
-/// title, shadow and corners round 56 px square cells with a 32 px icon each.
-/// Up to 7 to a row.
+/// For `[switcher] style = "icons"`.
 pub const ICON_GRID: Grid = Grid {
     cell: (56, 56),
     picture: Rect::new(12, 12, 32, 32),
@@ -72,11 +59,11 @@ pub const ICON_GRID: Grid = Grid {
 
 const ICON_H: i32 = ICON_GRID.pad.top + ICON_GRID.cell.1 + ICON_GRID.pad.bottom;
 
-/// The row a taller icon panel stretches: as far above its bottom as [`STRETCHED_ROW`] is in a thumbnail panel.
+/// As far above the bottom as [`STRETCHED_ROW`] is in a thumbnail panel.
 const ICON_STRETCHED_ROW: i32 =
     ICON_H - (GRID.pad.top + GRID.cell.1 + GRID.pad.bottom - STRETCHED_ROW);
 
-/// [`PANEL`] for the icon panel, its sheen easing out above [`ICON_STRETCHED_ROW`].
+/// The sheen eases out above [`ICON_STRETCHED_ROW`].
 const ICON_PANEL: Panel = Panel {
     ends: Some(Ends {
         fade: (60.0, ICON_STRETCHED_ROW as f64),
@@ -85,22 +72,19 @@ const ICON_PANEL: Panel = Panel {
     ..PANEL
 };
 
-/// How far in from either end of the panel its sheen reaches; past it the glass is plain.
+/// From either end; past it the glass is plain.
 const SHEEN_REACH: i32 = 176;
 
-/// The row of a one-row panel that a taller one stretches: the end sheens
-/// have eased out by it and the shadow beside it matches every taller row's.
+/// The row a taller panel stretches: the end sheens have eased out by it, and the shadow beside it
+/// matches every taller row's.
 const STRETCHED_ROW: i32 = 122;
 
-/// White of the boxes round the selected and hot cells: over the panel's glass it lightens that
-/// glass, so a box reads as the panel's own material lit, in every glass colour.
+/// White lightens the panel's own glass, so a box reads as that glass lit in every colour.
 const LIT: Color = Color::rgb(255, 255, 255);
-/// The boxes' outer hairline: neutral dark, so a box keeps a rim on light glass, where white
-/// barely shows.
+/// Dark, so a box keeps a rim on light glass, where white barely shows.
 const RIM: Color = Color::rgb(0, 0, 0);
 
-/// The box round the selected cell: a rounded pane of lit glass, a dark hairline round a light
-/// edge round a soft fill brightest along the top.
+/// The box round the selected cell.
 pub const SELECT: LightBox = LightBox {
     outline: (RIM, 96),
     line: Some(((LIT, 210), (LIT, 170))),
@@ -109,7 +93,7 @@ pub const SELECT: LightBox = LightBox {
     fade: Fade::Box,
 };
 
-/// The box round the hot cell: [`SELECT`]'s shape, fainter, its edge and fill flat.
+/// The box round the hot cell: [`SELECT`] fainter.
 pub const HOT: LightBox = LightBox {
     outline: (RIM, 48),
     line: Some(((LIT, 96), (LIT, 96))),
@@ -118,8 +102,7 @@ pub const HOT: LightBox = LightBox {
     fade: Fade::Box,
 };
 
-/// The shadow round a picture, over its rect grown by 4: a soft black rect a
-/// pixel right of and below the picture, showing about 2 px above and left, 4 px right and below.
+/// Round a picture, over its rect grown by 4.
 pub const PICTURE_SHADOW: Shadow = Shadow {
     margin: Insets::new(4, 4, 4, 4),
     alpha: 142.0,
@@ -129,10 +112,9 @@ pub const PICTURE_SHADOW: Shadow = Shadow {
     radius: 0.0,
 };
 
-/// The panel over its whole canvas ([`PANEL`]), shadow included, for `s`,
-/// painted at `d`: one row of cells tall and [`SHEEN_REACH`] past both
-/// sheens wide, nine-gridded so the plain middle column and [`STRETCHED_ROW`]
-/// stretch. A canvas narrower than both ends shares them, each keeping its own pixels.
+/// [`PANEL`] with its shadow, one row of cells tall and [`SHEEN_REACH`] past both sheens wide, so
+/// the plain middle column and [`STRETCHED_ROW`] stretch. A canvas narrower than both ends shares
+/// them.
 pub fn frame_part(s: &Settings, d: i32) -> PartImage {
     let h = GRID.pad.top + GRID.cell.1 + GRID.pad.bottom;
     let fixed = Insets::new(
@@ -144,7 +126,7 @@ pub fn frame_part(s: &Settings, d: i32) -> PartImage {
     panel::part(&PANEL, s, 2 * SHEEN_REACH + 1, h, fixed, d)
 }
 
-/// [`ICON_PANEL`] over its whole canvas, one row of icon cells tall, as [`frame_part`].
+/// [`ICON_PANEL`], as [`frame_part`].
 pub fn icon_frame_part(s: &Settings, d: i32) -> PartImage {
     let fixed = Insets::new(
         SHEEN_REACH,
@@ -155,8 +137,7 @@ pub fn icon_frame_part(s: &Settings, d: i32) -> PartImage {
     panel::part(&ICON_PANEL, s, 2 * SHEEN_REACH + 1, ICON_H, fixed, d)
 }
 
-/// `b` as a part for a cell, painted at `d`: a cell tall, nine-gridded with
-/// 4 px borders, rows between stretched so the fill keeps its fade.
+/// A cell tall; the rows between the borders stretch, so the fill keeps its fade.
 fn cell_box(b: &LightBox, d: i32) -> PartImage {
     PartImage::new(
         panel::light_box(b, 9, GRID.cell.1, d),
@@ -175,9 +156,8 @@ pub fn hot_part(d: i32) -> PartImage {
     cell_box(&HOT, d)
 }
 
-/// [`PICTURE_SHADOW`] as a part painted at `d`, 17x17 design px with 8 px borders. The shadow
-/// is a ring: clear under the picture, so a picture with see-through parts (a glass frame, round
-/// corners) shows the panel there, not the shadow.
+/// [`PICTURE_SHADOW`] as a ring, clear under the picture, so a picture with see-through parts shows
+/// the panel there and not the shadow.
 pub fn shadow_part(d: i32) -> PartImage {
     let m = PICTURE_SHADOW.margin;
     let mut ring = panel::shadow(&PICTURE_SHADOW.at(d), 9 * d, 9 * d);
@@ -192,18 +172,12 @@ pub fn shadow_part(d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The title band's top rows the glow leaves alone: the outline and light line.
+/// Rows of the title band the glow leaves alone: the outline and light line.
 const GLOW_TOP: i32 = 2;
 
-/// Draw the panel into `canvas`, sized to `layout.canvas()` at `layout.scale`:
-/// the frame and shadow (the icon panel's on [`ICON_GRID`]), then per shown
-/// cell (`cells[0]` is entry `layout.first`) the box if it is `selected` (drawn at
-/// `layout.gliding` first, under every picture, mid-glide), else
-/// the fainter one if `hot`, its picture's shadow and still picture, or its
-/// icon centred in the picture's box when it has none. The preview well, when
-/// the layout has one, draws `well` the same way. Last the `title` in
-/// `text` (caption face, `size_px`) centred over the caption's glow. Live
-/// pictures and their badges are the host's.
+/// Draws the panel into `canvas`, sized to `layout.canvas()` at `layout.scale`. `cells[0]` is entry
+/// `layout.first`; a cell without a picture shows its icon. Mid-glide the selection box lies at
+/// `layout.gliding`, under every picture. Live pictures and their badges are the host's.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     canvas: &mut Canvas,
@@ -265,7 +239,7 @@ pub fn draw(
     draw_panel_title(canvas, style, text, size_px, layout, title);
 }
 
-/// The title alone, as [`draw`] puts it over the band, over a panel drawn with an empty title.
+/// Over a panel drawn with an empty title.
 pub fn draw_panel_title(
     canvas: &mut Canvas,
     style: &Style,
@@ -286,8 +260,8 @@ pub fn draw_panel_title(
     );
 }
 
-/// The ink of a title on the panel or a tile: the caption's, or under High Contrast, whose panels
-/// are the face colour, the text colour that goes with it.
+/// The caption's ink, or under High Contrast, whose panels are the face colour, the text colour
+/// that goes with it.
 pub(super) fn title_ink(style: &Style) -> Color {
     match style.high_contrast {
         true => style.colors.button_text,
@@ -295,11 +269,8 @@ pub(super) fn title_ink(style: &Style) -> Color {
     }
 }
 
-/// `title` centred on `band` with its baseline at `baseline`, in `ink` over the
-/// caption's glow: coverage rendered into a scratch mask over the band's
-/// rows, reaching past the text as far as the glow does, the glow's alpha
-/// worked out from it and laid down from the band's third row, clipped to
-/// `glass`, then the ink through the same mask.
+/// `title` centred on `band` with its baseline at `baseline`, over the caption's glow, which is
+/// clipped to `glass`.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn draw_title(
     canvas: &mut Canvas,
@@ -377,9 +348,8 @@ pub(super) fn draw_title(
     }
 }
 
-/// Draw the icons of the pictured cells into `canvas` (`layout.canvas()` size,
-/// otherwise clear, since it goes over the live pictures), each with its
-/// bottom-right 3 px past its picture's. A cell without an icon gets none.
+/// Into a clear `canvas` that goes over the live pictures; each icon lies 3 px past its picture's
+/// bottom right.
 pub fn draw_badges(canvas: &mut Canvas, layout: &SwitcherLayout, cells: &[ThumbCell]) {
     let s = layout.scale.max(1);
     let area = layout.canvas();
@@ -443,12 +413,12 @@ mod tests {
         assert!(tall[2] * 10 >= tall[0] * 18, "200% against 100%: {tall:?}");
     }
 
-    /// The 3-entry panel, cell 1 selected and `hot` under the pointer, over grey with the backdrop's streaks inside it.
+    /// Three entries, cell 1 selected, over grey with the backdrop's streaks.
     fn panel(hot: Option<usize>) -> (Canvas, SwitcherLayout) {
         panel_gliding(hot, |_| None)
     }
 
-    /// [`panel`] with the selection box at `gliding` of the layout.
+    /// `gliding` picks the selection box's rect from the layout.
     fn panel_gliding(
         hot: Option<usize>,
         gliding: impl Fn(&SwitcherLayout) -> Option<Rect>,
@@ -462,7 +432,7 @@ mod tests {
         let a = l.canvas();
         let mut c = Canvas::new(a.width as u32, a.height as u32);
         c.fill_rect(c.bounds(), Color::rgb(128, 128, 128));
-        // The backdrop's streaks blended over grey and rounded, inside the panel only.
+        // The backdrop's streaks lie inside the panel only.
         for y in 0..l.rect.height {
             for x in 0..l.rect.width {
                 let (sx, sy) = (x + PANEL_AT.0, y + PANEL_AT.1);
@@ -693,7 +663,8 @@ mod tests {
 
     #[test]
     fn the_frame_part_draws_the_panel_as_drawn_at_its_size() {
-        // One to three rows of 3 cells and up: the fixed ends reach past both sheens and the stretched row lies clear of the shadow's corners.
+        // One to three rows: the fixed ends reach past both sheens, and the stretched row lies
+        // clear of the shadow's corners.
         let mut rows = std::collections::BTreeSet::new();
         for n in 3..=21 {
             let (c, l) = frame_only(n);
@@ -742,7 +713,6 @@ mod tests {
 
     #[test]
     fn a_panel_at_scale_2_is_its_scale_1_design_twice_over() {
-        // Panel, shadow, selection and hot boxes and a picture's shadow through the scale-2 style: the scale-1 panel at twice the size (`panel::assert_twice_over`), but for the round corners.
         let style = crate::glass::style(&Settings::default());
         let style2 = style.at_scale(2);
         let text = crate::look::caption_text(&style);
@@ -780,7 +750,7 @@ mod tests {
         let at = |r: Rect| Rect::new(r.x - a.x, r.y - a.y, r.width, r.height);
         let panel = at(Rect::new(0, 0, two.rect.width, two.rect.height));
         let boxes = [at(two.cells[0]), at(two.cells[1])];
-        // The shadow ring's edge against the cleared picture.
+        // The shadow ring against the cleared picture.
         let picture = at(pic.scaled(2));
         panel::assert_twice_over(
             "Alt+Tab",
@@ -797,7 +767,7 @@ mod tests {
         );
     }
 
-    /// The icon panel for `n` entries, the second selected, each a solid red 32 px icon, over clear.
+    /// `n` entries, the second selected, each a solid red icon, over clear.
     fn icon_panel(n: usize) -> (Canvas, SwitcherLayout) {
         let theme = crate::interfaces::theme_for(Interface::Glass);
         let style = theme.look.style().unwrap();
@@ -860,7 +830,7 @@ mod tests {
         );
     }
 
-    /// The three-entry icon panel with the well, at scale `d`, drawing `well` in it.
+    /// Three entries, with `well` in the preview well.
     fn well_panel(d: i32, well: impl Fn(Rect) -> ThumbCell<'static>) -> (Canvas, SwitcherLayout) {
         let style = crate::glass::style(&Settings::default()).at_scale(d);
         let text = crate::look::caption_text(&style);
@@ -1002,7 +972,7 @@ mod tests {
 
     #[test]
     fn the_icon_frame_part_draws_the_panel_as_drawn_at_its_size() {
-        // A full row of seven and up to three rows: as wide as both sheens.
+        // As wide as both sheens.
         let theme = crate::interfaces::theme_for(Interface::Glass);
         let style = theme.look.style().unwrap();
         let text = crate::look::caption_text(style);
@@ -1091,7 +1061,7 @@ mod tests {
                 c
             };
             let (boxed, plain) = (paint(1, Some(2)), paint(usize::MAX, None));
-            // The most a cell's left edge, three columns in, moves a channel at mid-height.
+            // The most a cell's left edge moves a channel at mid-height.
             let edge = |c: &Canvas, other: &Canvas, k: usize| {
                 let cell = l.cells[k];
                 let y = cell.y + cell.height / 2 - a.y;

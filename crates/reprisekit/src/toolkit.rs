@@ -1,7 +1,5 @@
-//! The GTK theme and Qt palette `[toolkits] ... = "reprise"` hands GTK and Qt programs, generated
-//! from the colour scheme in force. Pure text: the compositor writes it where GTK, qt6ct and qt5ct
-//! read it. GTK3 gets recoloured Adwaita plus `gtk3.css`, GTK4 its recoloured Default sheet plus
-//! `gtk3.css` and `gtk4.css`; Qt gets a qt5ct/qt6ct scheme of the 21 `QPalette` roles.
+//! The GTK theme and Qt palette that `[toolkits]` hands GTK and Qt programs, generated from the
+//! colour scheme in force. Pure text: the compositor writes it where GTK, qt6ct and qt5ct read it.
 
 use crate::interface::Interface;
 use crate::theme::{Color, ColorScheme, FontConfig};
@@ -19,8 +17,7 @@ fn hex(c: Color) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
-/// How GTK's text grows at `text_size` percent: GTK scales its text by `text_size / 100` and
-/// leaves its widgets' sizes to the theme.
+/// GTK scales its text by `text_size / 100` and leaves its widgets' sizes to the theme.
 fn gtk_units(text_size: u32) -> crate::theme::TextUnits {
     crate::theme::TextUnits::new(text_size, 100)
 }
@@ -40,9 +37,8 @@ pub fn gtk3_css(cs: &ColorScheme, interface: Interface, text_size: u32) -> Strin
     out
 }
 
-/// The generated theme's `gtk-4.0/gtk.css`: GTK4's own Default sheet with GTK3's named colours
-/// and rules laid over it, plus rules for the nodes only GTK4 has, and Classic's edges under
-/// Classic. libadwaita ignores the theme.
+/// GTK4's own Default sheet with GTK3's named colours and rules laid over it, plus rules for the
+/// nodes only GTK4 has. libadwaita ignores the theme.
 pub fn gtk4_theme_css(cs: &ColorScheme, interface: Interface, text_size: u32) -> String {
     let default = if cs.is_dark() {
         "Default-dark.css"
@@ -108,8 +104,8 @@ fn recoloured(cs: &ColorScheme, interface: Interface, sheet: &str, rules: &[&str
     out
 }
 
-/// The `@define-color` lines `gtk3.css`, `gtk4.css` and Classic's edges read. Glass has no caption
-/// colour, so its header bars take the face.
+/// What `gtk3.css`, `gtk4.css` and Classic's edges read. Glass has no caption colour, so its header
+/// bars take the face.
 fn named_colors(cs: &ColorScheme, interface: Interface) -> String {
     let glass = interface == Interface::Glass;
     let (caption, caption_text, inactive, inactive_text) = if glass {

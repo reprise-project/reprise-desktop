@@ -1,6 +1,6 @@
-//! What Reprise's own notification-area pictures show, named by meaning so each interface draws
-//! its own (`interfaces::tray_art`). A program's tray item sends [`TrayArt::id`] next to its own
-//! icon; the compositor parses it back with [`TrayArt::parse`], which takes nothing else.
+//! Reprise's own notification-area pictures, named by meaning so each interface draws its own
+//! (`interfaces::tray_art`). A program's tray item sends [`TrayArt::id`] next to its icon; the
+//! compositor parses it back with [`TrayArt::parse`].
 
 use crate::art::signalbars;
 
@@ -29,7 +29,7 @@ pub enum TrayArt {
         held: u32,
         locked: bool,
     },
-    /// MouseKeys; `paused` while Num Lock is off and MouseKeys waits for it.
+    /// `paused` while Num Lock is off and MouseKeys waits for it.
     MouseKeys {
         pick: MouseButton,
         held: bool,
@@ -37,7 +37,7 @@ pub enum TrayArt {
     },
     /// SlowKeys or BounceKeys holds keys back: a key cap with a clock.
     KeyDelay,
-    /// The displays cell, `warm` while night light is warming.
+    /// `warm` while night light is warming.
     Displays {
         warm: bool,
     },
@@ -65,13 +65,12 @@ pub enum NetIcon {
 }
 
 impl NetIcon {
-    /// A wireless link at signal `strength` in percent: the list's bars less one.
+    /// `strength` is in percent; the list's five bars less one.
     pub fn wireless(strength: u8) -> NetIcon {
         NetIcon::Wireless(signalbars::five(strength).saturating_sub(1))
     }
 }
 
-/// What powers the machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Ac,
@@ -190,8 +189,8 @@ impl TrayArt {
         }
     }
 
-    /// [`TrayArt::parse`] for an id a tray item sent: only a program's kinds, so no item shows
-    /// as one of the compositor's own cells.
+    /// [`TrayArt::parse`] for a tray item: only a program's kinds, so no item shows as one of the
+    /// compositor's own cells.
     pub fn from_item(id: &str) -> Option<TrayArt> {
         TrayArt::parse(id).filter(|art| match art {
             TrayArt::Net { .. }
@@ -215,8 +214,7 @@ impl TrayArt {
         })
     }
 
-    /// The art [`TrayArt::id`] wrote, or None for anything else, a flag the name doesn't take
-    /// included.
+    /// None for anything [`TrayArt::id`] does not write, a flag the name doesn't take included.
     pub fn parse(id: &str) -> Option<TrayArt> {
         if id.len() > MAX_ID {
             return None;
@@ -319,8 +317,8 @@ impl TrayArt {
     }
 }
 
-/// A system icon the taskbar can turn off (`[taskbar] icons_off`): the clock, the tray
-/// item of a Reprise program, known by its art's kind, or a cell the compositor draws.
+/// What `[taskbar] icons_off` can hide: the clock, a Reprise program's tray item, known by its
+/// art's kind, or a cell the compositor draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SystemIcon {
     Clock,
@@ -329,7 +327,6 @@ pub enum SystemIcon {
     Power,
     /// The keyboard layout indicator.
     Layout,
-    /// The notification bell.
     Notifications,
 }
 
@@ -370,8 +367,7 @@ impl SystemIcon {
         }
     }
 
-    /// The system icon a tray item or cell showing `art` is; None for the clock, the layout
-    /// indicator and other items.
+    /// None for the clock, the layout indicator and items that are no system icon.
     pub fn of_art(art: TrayArt) -> Option<SystemIcon> {
         match art {
             TrayArt::Volume(_) => Some(SystemIcon::Volume),
@@ -382,8 +378,8 @@ impl SystemIcon {
         }
     }
 
-    /// A picture standing for it where its item is not registered: None for the clock and the
-    /// layout indicator, which draw text.
+    /// Stands for it where its item is not registered; None for the clock and the layout indicator,
+    /// which draw text.
     pub fn art(self) -> Option<TrayArt> {
         match self {
             SystemIcon::Clock | SystemIcon::Layout => None,
@@ -402,7 +398,6 @@ impl SystemIcon {
     }
 }
 
-/// Every kind of art in its states, for tests drawing or reading each.
 #[cfg(test)]
 pub(crate) fn every() -> Vec<TrayArt> {
     let mut all = Vec::new();

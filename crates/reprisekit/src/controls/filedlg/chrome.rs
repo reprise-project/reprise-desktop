@@ -1,19 +1,11 @@
 //! The shell's chrome, under a look whose frame's glass runs down under the client
-//! ([`crate::look::client_glass`]): the nav row over the glass (Back and Forward with the recent
-//! places, the crumbs, the search field), the command bar (Organize, New folder, Views, the help
-//! mark), the navigation pane of places beside the view, and the dialog band under them holding
+//! ([`crate::look::client_glass`]): nav row, command bar, navigation pane, and the band holding
 //! File name, the type filter, the host's extra rows and the buttons. Other looks keep Look in,
 //! the toolbar and the places bar.
 //!
-//! The crumbs are the folder's Look in chain down to it; each carries its folder's id. A chevron
-//! after the last crumb lists the folders the view holds; any other asks the host
-//! ([`Event::NeedChevron`]), and its menu shows "(Empty)" until [`FileDlg::set_chevron`] answers
-//! for the folder it asked about while that menu is still open. The search narrows the listing
-//! to the names holding what is typed, with no listing of its own; Enter in it searches below the
-//! folder ([`super::found`]).
-//!
-//! The navigation pane holds a Favorites heading over the places but Computer and the pinned
-//! folders, then Computer over its drives ([`FileDlg::set_drives`]). Its width is fixed.
+//! A chevron after the last crumb lists the folders the view holds; any other asks the host
+//! ([`Event::NeedChevron`]) and shows "(Empty)" until [`FileDlg::set_chevron`] answers. The search
+//! narrows the listing shown; Enter in it searches below the folder ([`super::found`]).
 
 use super::context::{Cmd, Row};
 use super::{
@@ -46,39 +38,30 @@ use crate::theme::{Theme, line_growth};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// The client the dialog opens at under the shell chrome, at 100% text: as wide as the
-/// navigation pane and a Details view of four columns need, as tall as that width keeps the
-/// dialog's 1.86 to 1.
+/// The opening client at 100% text, wide enough for the navigation pane and four Details columns.
 pub const SHELL_CLIENT: (i32, i32) = (780, 420);
-/// The narrowest client under the chrome at 100% text, unless the nav row needs more.
+/// At 100% text; the nav row may need more.
 const SHELL_MIN_W: i32 = 420;
-/// The navigation pane's width at 100% text; its divider follows it.
+/// Without its divider.
 const PANE_W: i32 = 158;
-/// The band's rows: in from the client's sides, down from the band's top to File name, File
-/// name's field from the label's left edge, between the rows, and under the buttons.
 const FOOT_X: i32 = 12;
 const FOOT_TOP: i32 = 10;
 const FOOT_FIELD_X: i32 = FOOT_X + FIELD_X - ROW_LABEL_X;
 const FOOT_GAP: i32 = 8;
 const FOOT_BOTTOM: i32 = 10;
-/// The type filter's width, right of File name, and the room between them.
 const TYPE_W: i32 = 180;
 const TYPE_GAP: i32 = 10;
-/// The room between the accept button and Cancel.
 const BUTTON_GAP: i32 = 10;
-/// The recent places menu's rows on either side of the folder shown.
+/// On either side of the folder shown.
 const RECENT_ROWS: usize = 8;
 
-/// The command bar's left commands.
 const ORGANIZE: u32 = 0;
 const NEW_FOLDER: u32 = 1;
 
-/// The pane's node ids: a place's is its index, a drive's is its index past `DRIVE`, and the
-/// Favorites heading's opens nothing.
+/// The pane's node ids: a place's is its index, a drive's its index past `DRIVE`.
 const DRIVE: u64 = 1 << 32;
 const HEADING: u64 = u64::MAX;
 
-/// A drive the navigation pane lists under Computer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NavDrive {
     pub label: String,
@@ -86,8 +69,7 @@ pub struct NavDrive {
     pub id: FolderId,
 }
 
-/// A menu the chrome opens: from Organize, Views, », the recent places, the chevron after
-/// crumb `i`, or «.
+/// `More` is »'s, `Folded` is «'s, and `Chevron` follows the crumb at its index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Menu {
     Organize,
@@ -98,39 +80,36 @@ pub(super) enum Menu {
     Folded,
 }
 
-/// The chrome's state; under a look without it the dialog keeps it but shows none of it.
+/// Kept but not shown under a look without the chrome.
 #[derive(Clone, Debug)]
 pub(super) struct Chrome {
     pub(super) nav: NavRow,
     pub(super) bar: Commandbar,
     pub(super) tree: TreeView,
-    /// Organize > Layout > Navigation pane.
     pub(super) pane: bool,
     /// Each folder shown so far, by id: its name and icon, which the recent places wear.
     seen: HashMap<FolderId, (String, Option<Canvas>)>,
     /// The whole listing while a search narrows the view to `shell.entries`.
     pub(super) unsearched: Option<Vec<shellview::Entry>>,
     pub(super) found: super::found::Found,
-    /// The subfolders the host listed for the chevron menu open now.
+    /// The host's subfolders for the open chevron menu.
     pub(super) chevron: Option<(FolderId, Vec<(String, FolderId)>)>,
     drives: Vec<NavDrive>,
     /// The place Computer is, which the drives sit under.
     computer: Option<usize>,
     favorites_icon: Option<Canvas>,
-    /// The places' icons in the pane, in the places' order.
+    /// In the places' order.
     pane_icons: Vec<Option<Canvas>>,
-    /// The address's text in edit mode: the folder's path.
+    /// The folder's path, as the address edits it.
     place_text: String,
-    /// The crumbs' folders, in the crumbs' order.
+    /// In the crumbs' order.
     trail: Vec<FolderId>,
-    /// A drag rests on the navigation pane.
     pub(super) pane_drop: bool,
-    /// A drag of files rests on the file list.
     pub(super) list_drop: bool,
 }
 
 /// The address field has no equality: its icon and typed text stand in for it. Hot and pressed
-/// parts are left out, as they follow the pointer.
+/// parts are left out.
 impl PartialEq for Chrome {
     fn eq(&self, o: &Chrome) -> bool {
         let (a, b) = (&self.nav, &o.nav);
@@ -195,28 +174,26 @@ fn command_items() -> Vec<commandbar::Item> {
     ]
 }
 
-/// Whether `look` takes the chrome: its frame's glass runs down under the client.
+/// Whether the look's frame glass runs down under the client.
 pub(super) fn takes_chrome(look: &crate::look::Look) -> bool {
     let part = crate::style::Part::MaxClientGlass;
     look.style().and_then(|s| s.part(part)).is_some()
 }
 
-/// The chrome's parts in a client, laid out without text: what the view, the keys and the
-/// size limits need.
+/// The parts laid out without text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Frame {
     pub(super) nav: Rect,
     pub(super) bar: Rect,
-    /// Between the command bar and the band.
     pub(super) content: Rect,
-    /// The pane and its divider while it shows.
+    /// With its divider.
     pub(super) pane: Option<Rect>,
     /// The view's frame, grown by [`FIELD_PAD`] so its ring falls outside `content`.
     pub(super) view: Rect,
     pub(super) band_y: i32,
 }
 
-/// The chrome's parts laid out with text.
+/// The parts laid out with text.
 #[derive(Clone, Debug)]
 pub(super) struct Layout {
     pub(super) frame: Frame,
@@ -226,7 +203,6 @@ pub(super) struct Layout {
     pub(super) tree: Option<treeview::Layout>,
 }
 
-/// The pane's divider bar, for [`explorerbar::nav_layout`].
 fn pane_bar(width: i32) -> ExplorerBar {
     ExplorerBar {
         title: String::new(),
@@ -236,7 +212,7 @@ fn pane_bar(width: i32) -> ExplorerBar {
     }
 }
 
-/// `crumbs`' chain down to row `at`: each row before it one level shallower than the last taken.
+/// `crumbs`' chain down to row `at`, each one level deeper than the last.
 fn chain(crumbs: &[Crumb], at: usize) -> Vec<usize> {
     let Some(last) = crumbs.get(at) else {
         return Vec::new();
@@ -256,7 +232,6 @@ fn chain(crumbs: &[Crumb], at: usize) -> Vec<usize> {
     out
 }
 
-/// What a pane row opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PaneRow {
     Heading,
@@ -272,7 +247,6 @@ fn pane_row(id: u64) -> PaneRow {
     }
 }
 
-/// The edit key a dialog key types into a field, as the rename box reads it.
 pub(super) fn edit_key(key: form::Key) -> Option<EditKey> {
     Some(match key {
         form::Key::Edit(ek) => ek,
@@ -294,18 +268,13 @@ pub(super) fn edit_key(key: form::Key) -> Option<EditKey> {
 }
 
 impl FileDlg {
-    /// Whether the dialog lays out with the shell's chrome: the look it was last drawn with
-    /// ([`FileDlg::drawn_with`]) takes it.
+    /// Whether the look last drawn with takes the chrome.
     pub(super) fn glass(&self) -> bool {
         self.drawn.4.get()
     }
 
-    /// The dialog follows `p`'s look and text units from here on, as [`FileDlg::drawn_with`]
-    /// does, and a client at its opening size takes the new one. When the look takes the chrome
-    /// and the last did not, or the other way round, its menus and lists close, the keyboard
-    /// leaves a part the new layout lacks, and a search waits for the next look with the chrome
-    /// while its folder shows. The folder, the selection, File name and the view stay. True when
-    /// the layout changed.
+    /// Moves the dialog to `p`'s look and text units: a client at its opening size takes the new
+    /// one, and a search waits for the next look with a search field. True when the layout changed.
     pub fn follow_look(&mut self, p: &Paint) -> bool {
         let (was, open, text) = (self.glass(), self.open_client(), self.text);
         self.drawn_with(p);
@@ -344,7 +313,6 @@ impl FileDlg {
         true
     }
 
-    /// Every menu, list and popup closes.
     pub(super) fn close_popups(&mut self) {
         self.context = None;
         self.complete.close();
@@ -357,8 +325,7 @@ impl FileDlg {
         }
     }
 
-    /// The least client under the chrome: the nav row whole, the band's rows, and a view of a
-    /// header and three rows.
+    /// The least client under the chrome: the view keeps a header and three rows.
     pub(super) fn chrome_min(&self) -> (i32, i32) {
         let cm = self.drawn.0.get();
         let u = |v: i32| cm.text.len(v);
@@ -381,7 +348,6 @@ impl FileDlg {
         cm.text.len(rows)
     }
 
-    /// The chrome's parts in client `r`, laid out without text.
     pub(super) fn chrome_frame(&self, r: Rect, cm: &ControlMetrics) -> Frame {
         let nav = Rect::new(r.x, r.y, r.width, navrow::height(cm));
         let bar = Rect::new(
@@ -413,7 +379,7 @@ impl FileDlg {
         }
     }
 
-    /// The chrome laid out with text, as the last layout for the keys.
+    /// Keeps the layout for the keys.
     pub(super) fn chrome_parts(
         &self,
         text: &TextRenderer,
@@ -439,7 +405,7 @@ impl FileDlg {
         lay
     }
 
-    /// The last chrome layout, or one without text before the first.
+    /// Without text before the first draw.
     fn chrome_last(&self, r: Rect) -> Layout {
         if let Some(l) = self.drawn.5.borrow().as_ref() {
             return l.clone();
@@ -466,8 +432,6 @@ impl FileDlg {
         }
     }
 
-    /// The dialog's layout under the chrome: the band's rows from its top, the buttons at the
-    /// client's foot, and none of Look in, the toolbar or the places bar.
     pub(super) fn chrome_layout(
         &self,
         text: &TextRenderer,
@@ -535,8 +499,8 @@ impl FileDlg {
         }
     }
 
-    /// Where the extra rows' form has its (0, 0) under the chrome: its `FIELD_X` on File name's
-    /// field, its `EXTRA_Y` a row under File name.
+    /// Where the extra form's (0, 0) falls, so that its `FIELD_X` meets File name's field and its
+    /// `EXTRA_Y` the row under it.
     pub(super) fn chrome_extra_origin(&self, r: Rect) -> (i32, i32) {
         let cm = self.drawn.0.get();
         let u = |v: i32| cm.text.len(v);
@@ -545,13 +509,12 @@ impl FileDlg {
         (r.x + u(FOOT_FIELD_X) - u(FIELD_X), top - u(super::EXTRA_Y))
     }
 
-    /// The right end of client `r`'s rows in the extra rows' form.
+    /// In the extra form's coordinates.
     pub(super) fn chrome_extra_end(&self, r: Rect, cm: &ControlMetrics) -> i32 {
         let u = |v: i32| cm.text.len(v);
         r.width - u(FOOT_X) - (u(FOOT_FIELD_X) - u(FIELD_X))
     }
 
-    /// The menus' theme: the look the dialog was drawn with, at its text size.
     pub(super) fn menu_theme(&self, u: crate::theme::TextUnits) -> Theme {
         let mut theme = Theme {
             look: self.drawn.3.borrow().clone(),
@@ -568,7 +531,6 @@ impl FileDlg {
         Some(cmdglyph::canvas(g, px, self.drawn.6.get().max(1)))
     }
 
-    /// The rows of chrome menu `m`.
     pub(super) fn menu_rows(&self, m: Menu) -> Vec<Row> {
         let worn = |item: MenuItem, g: CmdGlyph| item.icon(self.glyph(g));
         match m {
@@ -652,8 +614,7 @@ impl FileDlg {
         MenuItem::entry(label).bold(bold).icon(icon)
     }
 
-    /// The places ahead, farthest first, the folder shown checked, then the places behind,
-    /// nearest first.
+    /// The places ahead, farthest first, the folder shown, then the places behind, nearest first.
     fn recent_rows(&self) -> Vec<Row> {
         let name =
             |id: FolderId| (self.chrome.seen.get(&id)).map_or_else(String::new, |(n, _)| n.clone());
@@ -681,7 +642,7 @@ impl FileDlg {
         rows
     }
 
-    /// The folders under crumb `i`, the next crumb's bold, or "(Empty)" until the host answers.
+    /// The next crumb's row is bold.
     fn chevron_rows(&self, i: usize) -> Vec<Row> {
         let next = self.chrome.trail.get(i + 1).copied();
         let rows: Vec<Row> = match (self.chrome.chevron.as_ref(), self.chrome.trail.get(i)) {
@@ -699,7 +660,7 @@ impl FileDlg {
         rows
     }
 
-    /// The crumbs folded into «, nearest first.
+    /// Nearest first.
     fn folded_rows(&self) -> Vec<Row> {
         (0..self.drawn.7.get())
             .rev()
@@ -711,8 +672,7 @@ impl FileDlg {
             .collect()
     }
 
-    /// The listing just set: the crumbs, the recent places' name for it, the search's cue and
-    /// the pane's selection follow it. `same` is a relist of the folder shown.
+    /// `same` is a relist of the folder shown.
     pub(super) fn chrome_listed(&mut self, same: bool) {
         let Some(folder) = self.folder else {
             return;
@@ -749,7 +709,7 @@ impl FileDlg {
         self.sync_pane();
     }
 
-    /// The address's text in edit mode for the folder shown: its path, as the host words it.
+    /// The shown folder's path, as the host words it.
     pub fn set_place_text(&mut self, text: &str) {
         let crumbs = &mut self.chrome.nav.crumbs;
         if crumbs.editing() {
@@ -763,9 +723,7 @@ impl FileDlg {
         crumbs.searching = searching;
     }
 
-    /// Folder `id` renamed `label` ([`FileDlg::rename_crumb`]): its name among the places seen,
-    /// its address segments (or, while shown, the search's crumb and cue) follow. True when one
-    /// changed.
+    /// The chrome's half of [`FileDlg::rename_crumb`]. True when a name changed.
     pub(super) fn chrome_renamed(&mut self, id: FolderId, label: &str) -> bool {
         let mut changed = false;
         if let Some((seen, _)) = self.chrome.seen.get_mut(&id)
@@ -790,7 +748,7 @@ impl FileDlg {
         changed
     }
 
-    /// The crumbs' place icon: the deepest crumb's own, else the folder icon.
+    /// The deepest crumb's own icon, else the folder icon.
     pub(super) fn sync_crumb_icon(&mut self) {
         let Some(folder) = self.folder else {
             return;
@@ -804,8 +762,7 @@ impl FileDlg {
         self.chrome.nav.crumbs.edit.combo.icon = icon;
     }
 
-    /// The drives the navigation pane lists under the place at `computer`, which lists none
-    /// without it.
+    /// `computer` is the index of the place the drives sit under; without it none show.
     pub fn set_drives(&mut self, computer: Option<usize>, drives: Vec<NavDrive>) {
         if (self.chrome.computer, &self.chrome.drives) == (computer, &drives) {
             return;
@@ -814,7 +771,7 @@ impl FileDlg {
         self.build_pane();
     }
 
-    /// The navigation pane's icon for each place, in the order `new` took the places.
+    /// In the places' order.
     pub fn set_pane_icons(&mut self, icons: Vec<Option<Canvas>>) {
         if self.chrome.pane_icons == icons {
             return;
@@ -823,20 +780,16 @@ impl FileDlg {
         self.build_pane();
     }
 
-    /// Whether the dialog shows the shell's chrome: the look it follows takes it
-    /// ([`FileDlg::follow_look`]).
     pub fn has_chrome(&self) -> bool {
         self.glass()
     }
 
-    /// The icon the navigation pane's Favorites heading wears.
     pub fn set_favorites_icon(&mut self, icon: Option<Canvas>) {
         self.chrome.favorites_icon = icon;
         self.build_pane();
     }
 
-    /// The pane's rows from the places, the drives and the heading's icon, its scroll and the
-    /// rows open kept.
+    /// Keeps the pane's scroll and open rows.
     pub(super) fn build_pane(&mut self) {
         let icons = &self.chrome.pane_icons;
         let place = |i: usize, p: &crate::controls::placesbar::Place| Node {
@@ -891,7 +844,6 @@ impl FileDlg {
         self.sync_pane();
     }
 
-    /// The pane selects the row of the folder shown: a place's, else a drive's.
     pub(super) fn sync_pane(&mut self) {
         let shown = self.folder;
         let place = shown.and_then(|f| self.place_folders.iter().position(|p| *p == Some(f)));
@@ -913,7 +865,7 @@ impl FileDlg {
         });
     }
 
-    /// The listing just set narrows to the search's names; a new folder ends the search.
+    /// A new folder ends the search.
     pub(super) fn narrow_listing(&mut self, same: bool) {
         self.chrome.unsearched = None;
         if !same && !self.chrome.nav.search.text().is_empty() {
@@ -924,8 +876,8 @@ impl FileDlg {
         self.note_misses();
     }
 
-    /// Narrows the view to the names the search's text matches ([`glob::name_matches`]), keeping
-    /// the whole listing to come back to; false with no text.
+    /// Narrows the view to the names matching the search, the whole listing kept; false with no
+    /// text.
     fn narrow_to_search(&mut self) -> bool {
         let text = self.chrome.nav.search.text().to_string();
         if text.is_empty() {
@@ -940,7 +892,6 @@ impl FileDlg {
         true
     }
 
-    /// A search that keeps no name says so in place of the view's items.
     pub(super) fn note_misses(&mut self) {
         let missed = self.chrome.unsearched.is_some() && self.shell.entries.is_empty();
         self.shell.note = missed.then(|| shellview::Note {
@@ -949,10 +900,8 @@ impl FileDlg {
         });
     }
 
-    /// The search's text changed: Enter's search ends, the view narrows to the names matching
-    /// it, from the whole listing, nothing selected, and the crumbs name the search. A search
-    /// emptied, or one whose results the folder's listing replaced, asks for the folder again,
-    /// for what came back while hidden.
+    /// The search's text changed. A search emptied, or one whose results took the listing's place,
+    /// asks for the folder again, which may have changed while hidden.
     pub(super) fn searched(&mut self) -> Event {
         let ended = self.end_found();
         if let Some(mut all) = self.chrome.unsearched.take() {
@@ -979,7 +928,6 @@ impl FileDlg {
         }
     }
 
-    /// The crumbs while a search narrows the view: one segment naming it, behind the magnifier.
     fn search_crumbs(&mut self, searching: bool) {
         let crumbs = &mut self.chrome.nav.crumbs;
         if crumbs.searching == searching {
@@ -1020,8 +968,8 @@ impl FileDlg {
         }
     }
 
-    /// The host's subfolders of `id` for the chevron menu: taken only while the chevron that
-    /// asked for them is open on that folder. True when the menu took them.
+    /// The subfolders of `id`, taken only while the chevron that asked for them is still open. True
+    /// when it took them.
     pub fn set_chevron(&mut self, id: FolderId, rows: Vec<(String, FolderId)>) -> bool {
         let open = match self.context.as_ref().and_then(|c| c.menu) {
             Some(Menu::Chevron(i)) => self.chrome.trail.get(i).copied(),
@@ -1038,7 +986,6 @@ impl FileDlg {
         true
     }
 
-    /// Opens chrome menu `m` with its corner at the foot of `under`.
     pub(super) fn open_menu(&mut self, m: Menu, under: Rect, keys: bool) {
         self.open_context(false, (under.x, under.bottom()), keys);
         let items: Vec<MenuItem> = self.menu_rows(m).iter().map(Row::item).collect();
@@ -1054,8 +1001,7 @@ impl FileDlg {
         }
     }
 
-    /// The chevron after crumb `i` opens: on the last crumb with the folders the view lists,
-    /// on any other once the host lists them.
+    /// The last crumb's lists the folders the view holds, any other asks the host.
     fn open_chevron(&mut self, i: usize, under: Rect, keys: bool) -> Event {
         let Some(&id) = self.chrome.trail.get(i) else {
             return Event::None;
@@ -1075,8 +1021,7 @@ impl FileDlg {
         }
     }
 
-    /// Back or ahead `steps` places at once, from the recent places: the places passed move to
-    /// the other stack.
+    /// Back or, for positive `steps`, ahead; the places passed move to the other stack.
     pub(super) fn jump(&mut self, steps: i32) -> Event {
         if steps == 0 {
             return Event::Redraw;
@@ -1108,7 +1053,7 @@ impl FileDlg {
         Event::NeedListing(target)
     }
 
-    /// New folder, from the command bar or Organize: the search ends first, so the folder shows.
+    /// Ends the search first, so that the new folder shows.
     pub(super) fn new_folder(&mut self) -> Event {
         if !self.chrome.nav.search.text().is_empty() {
             self.chrome.nav.search.clear();
@@ -1117,7 +1062,6 @@ impl FileDlg {
         Event::CreateFolder(tr!("filedlg-new-folder"))
     }
 
-    /// A menu, a dropped list or the rename box is open.
     pub(super) fn popup_open(&self) -> bool {
         self.context.is_some()
             || self.shell.edit.is_some()
@@ -1173,8 +1117,8 @@ impl FileDlg {
         Some(self.left_address(ev))
     }
 
-    /// The text a pick in the focused field ([`FileDlg::focused_edit`]) settled on, for the host
-    /// to offer as the primary selection on the left release and Shift's key-up.
+    /// The text a pick in the focused field settled on, for the host to offer as the primary
+    /// selection.
     pub fn settle_pick(&mut self) -> Option<String> {
         let nav = &mut self.chrome.nav;
         let edit = if let Some((_, ed)) = &mut self.shell.edit {
@@ -1190,10 +1134,8 @@ impl FileDlg {
         edit.settle_pick()
     }
 
-    /// A middle press at (`x`, `y`) on a text field: the caret moves to the press, the field
-    /// takes the keyboard and the primary selection's text is asked for, which [`FileDlg::paste`]
-    /// puts in. The rename box when it is open, else File name, the address while it edits, or
-    /// the search. `false` anywhere else, or over an open menu.
+    /// A middle press on a text field: the caret moves there, the field takes the keyboard, and the
+    /// host pastes the primary selection through [`FileDlg::paste`]. `false` anywhere else.
     pub fn middle_press(
         &mut self,
         text: &TextRenderer,
@@ -1360,7 +1302,6 @@ impl FileDlg {
         let Some(tl) = lay.tree else {
             return Event::None;
         };
-        // A greyed row refuses the click, as a greyed place tile does.
         if let treeview::Hit::Row(i) = h
             && !self.chrome.tree.pickable(i)
         {
@@ -1392,7 +1333,6 @@ impl FileDlg {
         }
     }
 
-    /// The pane's selected row opens: a place as its tile would, a drive's folder.
     fn open_pane_row(&mut self) -> Event {
         let tree = &self.chrome.tree;
         let Some(id) = tree
@@ -1419,7 +1359,7 @@ impl FileDlg {
         }
     }
 
-    /// A right press on the pane: a pinned place's row opens its menu.
+    /// Only a pinned place's row has a menu.
     pub(super) fn pane_context(&mut self, h: treeview::Hit, at: (i32, i32)) -> Event {
         let treeview::Hit::Row(i) = h else {
             return Event::None;
@@ -1439,9 +1379,8 @@ impl FileDlg {
         }
     }
 
-    /// The button came up at (`x`, `y`) after a press the chrome or the dialog holds: Back,
-    /// Forward, a crumb, Refresh and the clear button fire over the part they went down on, as
-    /// do New folder and the Views icon. Then [`FileDlg::release`].
+    /// The release after a press: buttons fire over the part they went down on, then
+    /// [`FileDlg::release`] runs.
     pub fn release_with(&mut self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> Event {
         if !self.glass() {
             return self.release();
@@ -1471,7 +1410,6 @@ impl FileDlg {
         self.release()
     }
 
-    /// A command bar part fires.
     fn run_bar(&mut self, h: commandbar::Hit) -> Event {
         match h {
             commandbar::Hit::Item(i) => match self.chrome.bar.left.get(i).map(|it| it.command) {
@@ -1486,8 +1424,7 @@ impl FileDlg {
         }
     }
 
-    /// The pointer at (`x`, `y`) over the chrome: its parts light, and the pane's expanders show
-    /// while it is over the pane. True when one changed.
+    /// Lights the part under the pointer. True when one changed.
     pub(super) fn chrome_motion(
         &mut self,
         text: &TextRenderer,
@@ -1524,7 +1461,6 @@ impl FileDlg {
         tree.expanders.level() != was
     }
 
-    /// The pointer left the window.
     pub(super) fn chrome_leave(&mut self) -> bool {
         let mut lit = self.chrome.nav.leave();
         lit |= self.chrome.bar.hot.take().is_some();
@@ -1532,7 +1468,6 @@ impl FileDlg {
         lit | self.show_expanders(self.focus == Focus::NavPane)
     }
 
-    /// The chrome's part at (`x`, `y`) in client `r`.
     pub(super) fn chrome_hit(
         &self,
         lay: &Layout,
@@ -1554,8 +1489,7 @@ impl FileDlg {
         Some(Hit::NavPane(self.chrome.tree.hit(&tl, x, y)))
     }
 
-    /// A key the chrome's part with the keyboard takes: the address's and the search's editing,
-    /// the command bar's arrows and the pane's. `None` for a key it leaves to the dialog.
+    /// `None` for a key the chrome leaves to the dialog.
     pub(super) fn chrome_key(&mut self, key: &form::Key, r: Rect) -> Option<Event> {
         match self.focus {
             Focus::Address => Some(self.address_key(key.clone())),
@@ -1587,7 +1521,6 @@ impl FileDlg {
         }
     }
 
-    /// A path typed into the address goes where the host finds it; the keyboard goes to the view.
     fn go_typed(&mut self, typed: String) -> Event {
         self.focus = Focus::Shell;
         self.chrome.nav.crumbs.focus_lost();
@@ -1696,7 +1629,6 @@ impl FileDlg {
         })
     }
 
-    /// The chrome's shortcuts: Alt+D and F4 edit the address, Ctrl+E and Ctrl+F take the search.
     pub(super) fn chrome_shortcut(&mut self, sym: u32, ctrl: bool, alt: bool) -> Option<Event> {
         if !self.glass() {
             return None;
@@ -1720,7 +1652,6 @@ impl FileDlg {
         None
     }
 
-    /// Draws the chrome and the band behind the dialog's own band rows.
     pub(super) fn draw_chrome(
         &self,
         c: &mut Canvas,
@@ -1781,7 +1712,7 @@ impl FileDlg {
         navrow::draw(c, text, p, &nav, &ch.nav, field, focus, caret, px, &cm);
     }
 
-    /// The address's open list, over everything but the menus.
+    /// Over everything but the menus.
     pub(super) fn draw_chrome_lists(
         &self,
         c: &mut Canvas,
@@ -1799,7 +1730,7 @@ impl FileDlg {
         crate::controls::addressbar::draw_list(c, text, p, &crumbs.edit, &al, px);
     }
 
-    /// The chrome's nodes under `parent`, and the one with the keyboard while a part has it.
+    /// Returns the node with the keyboard, if a part has it.
     pub(super) fn chrome_access(
         &self,
         ch: &Layout,
@@ -1849,7 +1780,6 @@ fn mode_glyph(mode: Mode) -> CmdGlyph {
     }
 }
 
-/// The view the Views icon steps to from `m`.
 fn next_mode(m: Mode) -> Mode {
     match m {
         Mode::LargeThumbnails => Mode::Thumbnails,

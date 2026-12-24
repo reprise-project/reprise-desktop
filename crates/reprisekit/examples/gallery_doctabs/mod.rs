@@ -1,5 +1,4 @@
-//! Document tab strips in every look, Blue scheme and state, Glass light and dark, written to
-//! `target/reprisekit-gallery-doc-tabs@<scale>.png`.
+//! Document tab strips in every look, Blue scheme and state.
 
 use crate::interfaces;
 use reprisekit::controls::tabstrip::{self, AdderPart, ArrowPart, DocHit, Drag, TabStrip};
@@ -69,7 +68,7 @@ fn states() -> Vec<(&'static str, TabStrip)> {
     ]
 }
 
-/// Twelve tabs, more than fit, the fourth open, scroll arrow `hot` lit and `held`.
+/// More than fit, with scroll arrow `hot` lit and `held`.
 fn many(hot: Option<ArrowPart>, held: bool) -> TabStrip {
     let mut s = TabStrip::document((0..12).map(|i| format!("shell {i}")).collect(), 3);
     s.hot_arrow = hot;
@@ -77,7 +76,7 @@ fn many(hot: Option<ArrowPart>, held: bool) -> TabStrip {
     s
 }
 
-/// A folder icon 16 px square at scale `s`, on a canvas at scale 1 as the strips' device px are.
+/// On a canvas at scale 1, as the strips' device px are.
 fn folder(s: i32) -> Canvas {
     reprisekit::art::standin::draw(&["folder"], tabstrip::DOC_ICON * s, 1)
 }

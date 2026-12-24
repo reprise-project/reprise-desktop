@@ -1,5 +1,5 @@
-//! The copy progress dialog: what a copy or move has done and has left, Pause and Cancel. A look
-//! with a [`GraphLook`] shows a throughput graph and a details toggle, the others a paper flight.
+//! The copy progress dialog. A look with a [`GraphLook`] shows a throughput graph and a details
+//! toggle, the others a paper flight.
 
 use crate::access::{self, ROOT, Tree, accesskit::Role};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
@@ -26,25 +26,23 @@ pub enum Kind {
     Delete,
     /// For good, past the Recycle Bin.
     Erase,
-    /// Emptying the Recycle Bin.
     Empty,
-    /// Out of the Recycle Bin back where it came from.
+    /// Out of the Recycle Bin.
     Restore,
     /// Out of an archive into a folder.
     Extract,
     /// Into a new zip.
     Compress,
-    /// Shortcuts to the items made in a folder.
+    /// Shortcuts made to the items.
     Shortcut,
     /// Pictures turned in their files.
     Rotate,
     /// Who can open everything inside a folder.
     Rights,
-    /// A zip written again with a password added, removed or changed.
+    /// A zip written again with its password changed.
     Password(Lock),
 }
 
-/// What a [`Kind::Password`] job does to the zip's password.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lock {
     Add,
@@ -64,8 +62,7 @@ impl Lock {
 }
 
 impl Kind {
-    /// Whether the job is measured in items rather than bytes: a delete, Empty, Restore, Extract,
-    /// Rotate or Shortcut.
+    /// Whether the job is measured in items rather than bytes.
     pub fn by_items(self) -> bool {
         !matches!(
             self,
@@ -73,7 +70,6 @@ impl Kind {
         )
     }
 
-    /// Whether the job names where its items go as well as where they come from.
     fn has_dest(self) -> bool {
         matches!(
             self,
@@ -98,7 +94,7 @@ pub enum Phase {
     Finishing,
 }
 
-/// Where the put stands, as the host reads it from the job.
+/// Where the job stands, as the host reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub phase: Phase,
@@ -111,7 +107,7 @@ pub struct Status {
     pub items: u64,
     pub total_items: u64,
     pub current: String,
-    /// Puts queued behind this one.
+    /// Jobs queued behind this one.
     pub waiting: usize,
     /// When the job last began copying or came out of a hold; a dialog that comes up mid-copy
     /// measures its rate from there.
@@ -130,7 +126,7 @@ pub struct Mark {
 pub enum Outcome {
     None,
     Redraw,
-    /// The window changes size: the details were shown or hidden.
+    /// The details were shown or hidden.
     Resized,
     Pause(bool),
     Cancel,
@@ -138,22 +134,20 @@ pub enum Outcome {
 
 /// A rate is shown once the copy has run this long.
 const SETTLE_MS: u64 = 1000;
-/// The rate is read over at least this long.
+/// The least time a rate is read over.
 const RATE_MS: u64 = 500;
-/// The longest time the line gives: past it the hours would take three figures, so a longer
-/// estimate (a stalled copy's) reads as none.
+/// The hours would take three figures past it, so a longer estimate (a stalled copy's) reads as
+/// none.
 const LONGEST_S: f64 = 99.0 * 3600.0;
-/// The flight's frame time: it moves at about 15 frames a second. A host ticks the dialog at it
-/// while [`CopyProgress::wants_ticks`].
+/// A host ticks the dialog at this rate while [`CopyProgress::wants_ticks`].
 pub const FRAME_MS: u64 = 66;
-/// A put done sooner than this never shows the dialog.
+/// A job done sooner never shows the dialog.
 pub const SHOW_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 const STEPS: usize = 100;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CopyProgress {
     pub kind: Kind,
-    /// The source and destination folders' names.
     pub from: String,
     pub to: String,
     /// The graph's colour.
@@ -171,15 +165,14 @@ pub struct CopyProgress {
     pub form: Form,
 }
 
-/// Whether the flight holds still for `s`: paused, or held on a failed item's question.
+/// Paused, or held on a failed item's question: the flight stands still.
 fn held(s: &Status) -> bool {
     s.paused || s.asking
 }
 
-/// The end balloon's summary and body for a `kind` job from `from` to `to` that dealt with
-/// `landed` items, `first` the first of them, whether or not its dialog is still up; none for a
-/// job that dealt with no items, as its failure box already said why. A password job rewrites one
-/// zip and always has a note. An Extract with no `first` took its items out of the archive `from`.
+/// The end balloon's summary and body; `first` is the first of the `landed` items. None for a job
+/// that dealt with no items, as its failure box already said why. A password job always has a note,
+/// and an Extract with no `first` names the archive `from`.
 pub fn ended_note(
     kind: Kind,
     first: &str,
@@ -309,7 +302,7 @@ impl CopyProgress {
         .clamp(0.0, 1.0)
     }
 
-    /// What the bar measures done and in all: items for a [`Kind::by_items`] job, else bytes.
+    /// Done and in all: items for a [`Kind::by_items`] job, else bytes.
     fn measure(&self, s: &Status) -> (u64, u64) {
         if self.kind.by_items() {
             (s.items, s.total_items)
@@ -318,19 +311,17 @@ impl CopyProgress {
         }
     }
 
-    /// Bytes (items for a [`Kind::by_items`] job) a second, once the job has run long enough to
-    /// tell.
+    /// [`CopyProgress::measure`] a second, once the job has run long enough to tell.
     pub fn rate(&self) -> Option<f64> {
         let settled = matches!((self.copying_since, self.clock), (Some(t), Some(now)) if now >= t + SETTLE_MS);
         (self.rate > 0.0 && settled).then_some(self.rate)
     }
 
-    /// Take the job's `status` at `now_ms`, counted from the job's start; true when the dialog
-    /// draws differently.
+    /// `now_ms` counts from the job's start; true when the dialog draws differently.
     pub fn update(&mut self, status: Status, now_ms: u64) -> bool {
         let running = status.phase == Phase::Copying && !status.paused && !status.asking;
-        // A dialog first updated on a job already copying measures from the moment it began or
-        // resumed copying, so what it copied before the dialog showed counts towards the rate.
+        // A dialog first updated mid-copy measures from when the job began or resumed copying, so
+        // what it copied before counts towards the rate.
         let joined = (self.clock.is_none() && running)
             .then_some(status.resumed)
             .flatten()
@@ -389,8 +380,7 @@ impl CopyProgress {
         changed || self.anim_ms / FRAME_MS != frame
     }
 
-    /// Whether its host ticks it at [`FRAME_MS`]: not while its job is paused or waits on a
-    /// question, when nothing in it moves (the time line reads Paused or holds its estimate).
+    /// Whether the host ticks it at [`FRAME_MS`]: nothing in a held job moves.
     pub fn wants_ticks(&self) -> bool {
         !held(&self.status)
     }
@@ -413,7 +403,6 @@ impl CopyProgress {
         }
     }
 
-    /// The time remaining in words.
     pub fn remaining(&self) -> String {
         self.left(true)
     }
@@ -423,7 +412,7 @@ impl CopyProgress {
         self.left(false)
     }
 
-    /// The time left; `sentence` ends a known time with "remaining".
+    /// `sentence` ends a known time with "remaining".
     fn left(&self, sentence: bool) -> String {
         let s = &self.status;
         match s.phase {
@@ -508,7 +497,7 @@ impl CopyProgress {
         }
     }
 
-    /// Follow the look `p` draws in: the graph page or the flight. Call before laying out.
+    /// Takes the look `p` draws in. Call before laying out.
     pub fn follow(&mut self, p: &Paint) {
         let graph = graph_look(p).is_some();
         if graph != self.graph {
@@ -532,7 +521,7 @@ impl CopyProgress {
         self.form = f;
     }
 
-    /// The client size at 100% text.
+    /// At 100% text.
     pub fn client(&self) -> (i32, i32) {
         if self.graph {
             (GLASS_W, self.band_y() + BAND_H)
@@ -545,7 +534,7 @@ impl CopyProgress {
         if self.graph { GLASS_W } else { W }
     }
 
-    /// Where the buttons' row starts: the band's top on the graph page.
+    /// On the graph page the top of the buttons' band.
     fn band_y(&self) -> i32 {
         match (self.graph, self.details) {
             (false, _) => FLAT_BUTTONS_Y,
@@ -588,7 +577,7 @@ impl CopyProgress {
         f
     }
 
-    /// A form event read as what the dialog does: Escape and the close box cancel.
+    /// Escape and the close box cancel.
     pub fn event(&mut self, ev: form::Event) -> Outcome {
         match ev {
             form::Event::Pressed(PAUSE) => Outcome::Pause(!self.status.paused),
@@ -600,13 +589,12 @@ impl CopyProgress {
         }
     }
 
-    /// The details toggle's rect at 100%, on the graph page only.
+    /// At 100%, on the graph page only.
     fn toggle_rect(&self) -> Option<Rect> {
         self.graph
             .then(|| Rect::new(MARGIN, self.buttons_y() + 3, TOGGLE_W, TOGGLE_ICON))
     }
 
-    /// Whether (`x`, `y`) is on the details toggle.
     pub fn on_toggle(&self, x: i32, y: i32, u: TextUnits) -> bool {
         self.toggle_rect().is_some_and(|r| u.rect(r).contains(x, y))
     }
@@ -624,7 +612,7 @@ impl CopyProgress {
         form::draw(c, text, p, &self.form, true, px);
     }
 
-    /// The line above the bar: what the job does while it has not started, else the item it is on.
+    /// What the job does before it starts, then the item it is on.
     fn name_line(&self) -> String {
         match (self.status.phase, self.kind) {
             (Phase::Waiting, _) => tr!("copyprogress-waiting-other", to = self.to.as_str()),
@@ -678,8 +666,7 @@ impl CopyProgress {
         }
     }
 
-    /// The bar, glinting while the copy runs, or while the drive is flushed a block sweeping
-    /// across it.
+    /// It glints while the copy runs; while the drive is flushed a block sweeps across it.
     fn draw_bar(&self, c: &mut Canvas, p: &Paint, bar: Rect) {
         if self.status.phase != Phase::Finishing {
             match self.status.paused {
@@ -887,7 +874,7 @@ impl CopyProgress {
         }
     }
 
-    /// A round button with a chevron, pointing down to show the details and up to hide them.
+    /// The chevron points down to show the details, up to hide them.
     fn draw_toggle(&self, c: &mut Canvas, text: &TextRenderer, p: &Paint, r: Rect, px: u32) {
         let side = r.height;
         let d = p.s * c.scale();
@@ -1020,8 +1007,8 @@ const TOGGLE_ICON: i32 = 17;
 const TOGGLE_W: i32 = 130;
 const SWEEP_MS: u64 = 1400;
 
-/// `secs` left in words: "A few seconds", seconds in fives under a minute, then minutes, then
-/// hours and minutes. Each unit takes over once the smaller one rounds up to it.
+/// "A few seconds", seconds in fives, minutes, then hours and minutes; each unit takes over once
+/// the smaller one rounds up to it.
 pub fn remaining_text(secs: f64) -> String {
     tr!(
         "copyprogress-remaining",
@@ -1300,8 +1287,6 @@ mod tests {
         assert_eq!(cp.remaining(), "About 15 seconds remaining");
     }
 
-    /// A dialog that comes up on a job already copying counts what was copied before it showed:
-    /// a second into the job it has a rate and a time.
     #[test]
     fn a_dialog_shown_mid_copy_measures_from_the_jobs_start() {
         let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
@@ -1318,8 +1303,6 @@ mod tests {
         assert_eq!(cp.remaining(), "About 15 seconds remaining");
     }
 
-    /// A dialog that comes up once a failure box was answered 20 s into the job measures from
-    /// the answer, not across the wait.
     #[test]
     fn a_dialog_shown_after_a_held_job_measures_from_where_it_went_on() {
         let mut cp = CopyProgress::new(Kind::Copy, "Downloads", "KINGSTON", SKY);
@@ -1550,7 +1533,6 @@ mod tests {
         );
     }
 
-    /// The flight in each look and Blue scheme, each stage, at 1 and 2.
     #[test]
     fn the_flight_is_pinned_per_look_scheme_and_stage() {
         let mut themes = vec![("classic".to_string(), Theme::default())];
@@ -1628,7 +1610,7 @@ mod tests {
         }
     }
 
-    /// Writes target/copyprogress-*.png for a visual check.
+    /// Writes target/copyprogress-*.png.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_copyprogress() {

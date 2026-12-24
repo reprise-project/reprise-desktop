@@ -1,6 +1,4 @@
-//! Glyphs drawn from geometry at any scale: arrows, chevrons, the tick,
-//! the cross, the bullet, the plus, minus and dash bars, the speaker
-//! (sounding or crossed out) and the refresh arrow, each in a `size` x `size` design-pixel box.
+//! Glyphs drawn from geometry at any scale, each in a `size` x `size` design px box.
 
 use super::cover::{ellipse, polygon, segments};
 use super::{Px, scale};
@@ -20,21 +18,16 @@ pub enum Glyph {
     Plus,
     Minus,
     Dash,
-    /// A speaker facing right with two sound waves.
     Speaker,
-    /// The speaker with a cross where the waves were.
     SpeakerMuted,
-    /// Two chevrons pointing left, one after the other.
     ChevronsLeft,
-    /// An arrow running most of the way round a circle, clockwise, its head at the top right.
     Refresh,
 }
 
 type Pt = (f64, f64);
 
-/// The refresh arrow's circle, as a share of the glyph's size, and the arc it runs, in degrees
-/// clockwise from the top. The head reaches `REFRESH_HEAD_DEG` past the arc and stands out
-/// `REFRESH_HEAD` of the size either side of it.
+/// Shares of the glyph's size, and degrees clockwise from the top. The head reaches
+/// `REFRESH_HEAD_DEG` past the arc.
 const REFRESH_RADIUS: f64 = 0.32;
 const REFRESH_FROM: f64 = 70.0;
 const REFRESH_TO: f64 = 360.0;
@@ -70,9 +63,8 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
         Glyph::Cross => lines(vec![vec![(0.0, 0.0), (s, s)], vec![(s, 0.0), (0.0, s)]]),
         Glyph::ChevronUp | Glyph::ChevronDown => {
             let (cx, h) = (s / 2.0, s / 2.0);
-            // The point the arms meet sits a whole number of pixels from
-            // the middle column's line, so both arms run through pixel
-            // middles; the arms are centred down the box.
+            // The arms meet a whole number of px from the middle column's line, so both run through
+            // px middles.
             let cy = cx + ((s - h) / 2.0 - cx).round();
             let (tip, ends) = (cy, cy + h);
             let arm = if g == Glyph::ChevronUp {
@@ -89,8 +81,7 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
             lines(vec![vec![(0.0, vy - vx + dy), (vx, vy + dy), (s, dy)]])
         }
         Glyph::Speaker | Glyph::SpeakerMuted => {
-            // Drawn on a 16 px grid: a 3x6 box and a cone flaring to 14
-            // rows, then the waves or the cross in the right third.
+            // On a 16 px grid: a 3x6 box and a cone flaring to 14 rows.
             let k = s / 16.0;
             let at = |pts: &[Pt]| pts.iter().map(|&(x, y)| (x * k, y * k)).collect();
             let lines = if g == Glyph::Speaker {
@@ -136,7 +127,7 @@ fn shape(g: Glyph, size: i32, weight: f64) -> Shape {
                             + (REFRESH_TO - REFRESH_FROM) * f64::from(i) / f64::from(steps))
                     })
                     .collect();
-            // The head: a triangle across the arc's end, pointing along it.
+            // The head points along the arc's end.
             let (tip, a) = (at(REFRESH_TO + REFRESH_HEAD_DEG), REFRESH_TO.to_radians());
             let (nx, ny) = (a.sin(), -a.cos());
             let base = at(REFRESH_TO - 4.0);

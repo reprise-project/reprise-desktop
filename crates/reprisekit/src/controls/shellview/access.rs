@@ -21,15 +21,11 @@ pub(super) fn cells_area(sv: &ShellView, lay: &Layout) -> Rect {
     }
 }
 
-/// The shell view's `access` part, the same in every mode but for Details' column headers
-/// ([`listview::ListView::access_header`]) before it: a list named `name` (the folder it
-/// shows) with one option per entry in view, plus the focused entry and the one being
-/// renamed, each named by its name, described by its Details columns ("Size: 2 KB, Type: Text
-/// Document") and placed in the set by its index, the selected ones marked. The
-/// entries of a group sit in a group node named by its title, so a reader says the group as the
+/// A list named `name` with one option per entry in view, plus the focused entry and the one being
+/// renamed. Entries of a group sit in a node named by its title, so a reader says the group as the
 /// focus enters it. The list's bounds are the cells' area, so a focused entry scrolled out lies
-/// outside them, where a reader can ask to scroll it in ([`reveal`]). A rename in progress is a text
-/// input, and a [`super::Note`] its text and button. Returns the node that has the focus: the rename field, else the focused entry, else the list.
+/// outside them, where a reader can ask to scroll it in ([`reveal`]). Returns the node with the
+/// focus: the rename field, else the focused entry, else the list.
 #[allow(clippy::too_many_arguments)]
 pub fn access(
     sv: &ShellView,
@@ -113,15 +109,13 @@ pub fn access(
     focus
 }
 
-/// A group with entries published: its index in `sv.groups`, the entries it covers, and its
-/// bounds, its header and published cells within the cells' area.
+/// A group with entries published; `bounds` is cut to the cells' area.
 struct Head {
     index: usize,
     span: std::ops::Range<usize>,
     bounds: Rect,
 }
 
-/// The groups of `shown`, each with its header.
 fn groups_of(sv: &ShellView, lay: &Layout, area: Rect, shown: &[usize]) -> Vec<Head> {
     let ends = (sv.groups.iter().skip(1).map(|g| g.first)).chain([sv.entries.len()]);
     (sv.groups.iter().zip(ends).enumerate())

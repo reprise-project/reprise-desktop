@@ -1,18 +1,19 @@
-//! A wallpaper on a screen: Center at its own size, Tile from the top-left, Stretch to the screen's shape, Fill to cover it evenly cropped, Fit whole, or Span, one Fill over the box of every screen spanning it, each showing its part, composed over the desktop colour. The compositor composes each output with it, Reprise Settings its monitor preview.
+//! Places a wallpaper on a screen, over the desktop colour: for the compositor's outputs and
+//! Reprise Settings' monitor preview.
 
 use std::borrow::Cow;
 
 use crate::raster::{Canvas, Rect, RectF};
 use crate::theme::Color;
 
-/// The largest side of a wallpaper picture the desktop shows, in pixels.
+/// In pixels.
 pub const MAX_SIDE: u32 = 16384;
 
-/// The most bytes of file, and of decoded pixels, one wallpaper picture may take: the image
-/// crate's own allocation cap, so every format meets the same one.
+/// Of file, and of decoded pixels: the image crate's own allocation cap, so every format meets the
+/// same one.
 pub const MAX_BYTES: u64 = 512 << 20;
 
-/// How long reprise-decode may decode one JPEG XL or AVIF wallpaper.
+/// For one JPEG XL or AVIF wallpaper in reprise-decode.
 pub const DECODE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -25,8 +26,8 @@ pub enum Position {
     Fill,
     /// Scaled evenly to fit whole, centred on the desktop colour.
     Fit,
-    /// Fill over the layout box of every screen spanning the picture, each showing its part
-    /// ([`spanned`]); on one screen it is Fill.
+    /// Fill over the layout box of every screen spanning the picture ([`spanned`]); on one screen
+    /// it is Fill.
     Span,
 }
 
@@ -43,13 +44,13 @@ impl Position {
         }
     }
 
-    /// Sized to the screen in device pixels, so the draw scale does not apply.
+    /// In device pixels, so the draw scale does not apply.
     pub fn scales_to_screen(self) -> bool {
         !matches!(self, Position::Center | Position::Tile)
     }
 }
 
-/// The size a `sw` x `sh` picture takes scaled evenly to cover `w` x `h`.
+/// Scaled evenly to cover `w` x `h`.
 pub fn cover_size(sw: u32, sh: u32, w: u32, h: u32) -> (u32, u32) {
     let k = (w as f32 / sw.max(1) as f32).max(h as f32 / sh.max(1) as f32);
     (
@@ -58,9 +59,9 @@ pub fn cover_size(sw: u32, sh: u32, w: u32, h: u32) -> (u32, u32) {
     )
 }
 
-/// `img` placed on a `w` x `h` canvas of `bg` by `position`, borrowing `img` when it already is the
-/// result: an opaque picture stretched or filled to its own size. `scale` is the image's draw size
-/// relative to its own for Center and Tile; the others ignore it.
+/// Borrows `img` when it already is the result: an opaque picture stretched or filled to its own
+/// size. `scale` is the image's draw size relative to its own for Center and Tile; the others
+/// ignore it.
 pub fn composed(
     img: &Canvas,
     w: u32,
@@ -72,8 +73,8 @@ pub fn composed(
     composed_known(img, w, h, position, bg, scale, None)
 }
 
-/// [`composed`] for an `img` already known to be opaque or not, which spares a stretched picture
-/// the scan of its pixels.
+/// For an `img` already known to be opaque or not, which spares a stretched picture the scan of its
+/// pixels.
 pub fn composed_known(
     img: &Canvas,
     w: u32,
@@ -106,8 +107,8 @@ pub fn composed_known(
             } else {
                 Cow::Owned(img.resample_box(w, h))
             };
-            // The colour never shows under an opaque picture.
-            // A box resample keeps every alpha of an opaque picture at 0xFF.
+            // A box resample keeps an opaque picture's alphas at 0xFF, so the colour never shows
+            // under it.
             if known_opaque.map_or_else(|| opaque(&fitted), |o| o && fitted.scale() == 1) {
                 return fitted;
             }
@@ -139,7 +140,7 @@ pub fn composed_known(
             if position == Position::Center {
                 out.blit_over((w as i32 - sw as i32) / 2, (h as i32 - sh as i32) / 2, tile);
             } else {
-                // One band of tiles across the width, then its rows copied down: every band blends over the same colour.
+                // One band of tiles, its rows copied down: every band blends over the same colour.
                 let mut band = Canvas::new(w, sh.min(h));
                 band.fill_rect(band.bounds(), bg);
                 for x in (0..w).step_by(sw as usize) {
@@ -157,8 +158,8 @@ pub fn composed_known(
     Cow::Owned(out)
 }
 
-/// The fractional source pixels of a `sw` x `sh` picture that show on `part` when it fills `whole`
-/// evenly (Span, over layout boxes). Neighbouring parts share their edges; `whole` is Fill's crop.
+/// The source pixels that show on `part` when the picture fills `whole` evenly (Span, over layout
+/// boxes). Neighbouring parts share their edges.
 pub fn span_crop(sw: u32, sh: u32, whole: Rect, part: Rect) -> RectF {
     let (ww, wh) = (whole.width.max(1), whole.height.max(1));
     let (cw, ch) = crate::saver::fit_size(ww as u32, wh as u32, sw, sh);
@@ -175,8 +176,8 @@ pub fn span_crop(sw: u32, sh: u32, whole: Rect, part: Rect) -> RectF {
     }
 }
 
-/// `img` spanned over the layout box `whole` as `part` shows it in `w` x `h` device pixels, over
-/// `bg` where translucent. A part that is the whole box is Fill.
+/// What `part` of the layout box `whole` shows of `img`, in `w` x `h` device pixels. A part that is
+/// the whole box is Fill.
 pub fn spanned(img: &Canvas, w: u32, h: u32, whole: Rect, part: Rect, bg: Color) -> Canvas {
     if part == whole || img.width == 0 || img.height == 0 || w == 0 || h == 0 {
         return compose(img, w, h, Position::Fill, bg, 1.0);
@@ -194,7 +195,6 @@ pub fn spanned(img: &Canvas, w: u32, h: u32, whole: Rect, part: Rect, bg: Color)
     out
 }
 
-/// [`composed`] as an owned canvas.
 pub fn compose(img: &Canvas, w: u32, h: u32, position: Position, bg: Color, scale: f32) -> Canvas {
     composed(img, w, h, position, bg, scale).into_owned()
 }
@@ -306,7 +306,7 @@ mod tests {
         );
     }
 
-    /// A `w` x `h` picture of red with a green column at x 0 and a white one at the last x.
+    /// Red, with a green column at x 0 and a white one at the last x.
     fn edged(w: u32, h: u32) -> Canvas {
         let mut c = Canvas::new(w, h);
         c.fill_rect(c.bounds(), Color::rgb(255, 0, 0));
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(cover_size(11, 9, 20, 10), (20, 16));
     }
 
-    /// Two 200x100 screens side by side, and the box they make.
+    /// Two 200x100 screens and the box they make.
     fn pair() -> (Rect, Rect, Rect) {
         let (l, r) = (Rect::new(0, 0, 200, 100), Rect::new(200, 0, 200, 100));
         (l, r, l.union(&r))

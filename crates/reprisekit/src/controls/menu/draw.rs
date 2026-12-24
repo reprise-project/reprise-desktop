@@ -28,8 +28,7 @@ fn draw_arrow(canvas: &mut Canvas, x: i32, y: i32, s: i32, color: crate::theme::
     }
 }
 
-/// A scrolling menu's arrow bands in `bg`, each with its 7x4 arrow in `ink`, or in `greyed` once
-/// the menu can scroll no further that way.
+/// An arrow is `greyed` once the menu can scroll no further that way.
 #[allow(clippy::too_many_arguments)]
 fn draw_scroll_arrows(
     canvas: &mut Canvas,
@@ -95,12 +94,11 @@ fn band_color(stops: &[(f32, crate::theme::Color)], t: f32) -> crate::theme::Col
     prev.1
 }
 
-/// The banner's font size at `theme`'s scale.
 pub(super) fn banner_px(theme: &Theme) -> u32 {
     theme.fonts.size_px + (theme.text.len(BANNER_OVER) * theme.scale.max(1)) as u32
 }
 
-/// `banner` as the band draws it: up to its last word bold, the rest regular.
+/// Bold up to the last word, the rest regular.
 pub(super) fn banner_parts(banner: &str) -> impl Iterator<Item = (String, bool)> {
     let (bold, regular) = match banner.rsplit_once(' ') {
         Some((head, tail)) => (head.to_string(), format!(" {tail}")),
@@ -120,8 +118,7 @@ pub(super) fn draw_band(
 ) {
     let cs = &theme.colors;
     let s = theme.scale.max(1);
-    // Drawn sideways (text left to right, gradient bottom colour at the
-    // left) and then turned so the left edge becomes the bottom.
+    // Drawn sideways, then turned so the left edge becomes the bottom.
     let mut strip = Canvas::new(band.height as u32, band.width as u32);
     let stops = band_stops(cs);
     let denom = (band.height - 1).max(1) as f32;
@@ -148,9 +145,7 @@ pub(super) fn draw_band(
     canvas.blit_canvas(band.x, band.y, &strip.rotate_ccw());
 }
 
-/// The top of an `h` px (logical) glyph centred down row `r` at scale
-/// `s`, rounded in logical pixels so a scale-2 row is its scale-1 row
-/// doubled.
+/// Rounded in logical px, so a scale-2 row is its scale-1 row doubled. `h` is logical.
 pub(super) fn centred(r: &Rect, h: i32, s: i32) -> i32 {
     r.y + (r.height / s - h) / 2 * s
 }
@@ -196,7 +191,7 @@ pub fn draw_menu_at(
         layout.rows.len(),
         "menu layout does not match items"
     );
-    // A look with a gutter draws only the menus laid out with one; a gutterless look draws them all.
+    // A look with a gutter draws only the menus laid out with one.
     if let Some(st) = theme.look.style()
         && let Some(m) = &st.menu
         && (layout.gutter > 0 || m.gutter == 0)
@@ -323,8 +318,7 @@ pub fn draw_menu_at(
                     true => crate::look::widgets::draw_menu_row_lit(canvas, &paint, *r),
                     false => canvas.fill_rect(*r, bg),
                 }
-                // Classic greys a disabled label by etching it; a flat
-                // menu draws it grey alone.
+                // Classic etches a disabled label; a flat menu only greys it.
                 let etched = !*enabled && !hovered_here && !flat;
                 let glyph_y = centred(r, 7 * k, s);
                 match icon {
@@ -351,7 +345,6 @@ pub fn draw_menu_at(
                         } else {
                             (r.x + CHECK_X * g, glyph_y + CHECK_DY * g, draw_check)
                         };
-                        // Etched as the label is.
                         if etched {
                             mark(canvas, x + s, y + s, g, cs.button_hilight);
                         }
@@ -462,8 +455,7 @@ fn draw_label(
     s: i32,
 ) {
     text.draw(canvas, r, shown, bold, fg, Align::Left, size);
-    // An ellipsized label keeps a prefix of `label` before its three
-    // dots (or is only the dots that fit); an access key past that prefix is not drawn.
+    // An access key past the prefix an ellipsized label keeps is not drawn.
     let visible = if ellipsized {
         shown.chars().count().saturating_sub(3)
     } else {
@@ -479,8 +471,7 @@ fn draw_label(
     }
 }
 
-/// `detail` in `ink`, `gap` past the end of the drawn label `shown` in `r`, cut from its start
-/// ([`cut_detail`]) to end at `r`'s right; nothing when no room is left.
+/// `gap` past the end of the drawn label `shown`, cut by [`cut_detail`]; nothing without room.
 #[allow(clippy::too_many_arguments)]
 fn draw_detail(
     canvas: &mut Canvas,
@@ -502,8 +493,7 @@ fn draw_detail(
     (text.pinned(cut.lang)).draw(canvas, at, &cut.text, false, ink, Align::Left, size);
 }
 
-/// `detail` within `room`, cut from its start behind "...", so a folder keeps the parts that
-/// tell it from another.
+/// Cut from its start, so a folder keeps the parts that tell it from another.
 pub(super) fn cut_detail<'t>(
     text: &TextRenderer,
     detail: &'t str,
@@ -714,9 +704,8 @@ fn draw_gutter_menu(
     }
 }
 
-/// Row `row` of a menu [`draw_menu`] drew into `canvas`, its label turned into an in-place rename
-/// box holding `edit`: the box spans the row from where its label starts, so the text stays put.
-/// `caret` is the blink's shown half; an input method's `preedit` shows spliced in at the caret.
+/// Turns row `row`'s label in a menu [`draw_menu`] drew into a rename box that starts where the
+/// label does, so the text stays put. `caret` is the blink's shown half.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_row_rename(
     canvas: &mut Canvas,
@@ -746,8 +735,8 @@ pub fn draw_row_rename(
     canvas.set_preedit(None);
 }
 
-/// The mark where a row dragged in the menu would land: a two design pixel line in the menu's text
-/// colour along the top of row `slot`, or the bottom of the last row when `slot` is past it.
+/// Where a dragged row would land: a line along the top of row `slot`, or under the last row when
+/// `slot` is past it.
 pub fn draw_drop_mark(canvas: &mut Canvas, theme: &Theme, layout: &MenuLayout, slot: usize) {
     let s = theme.scale.max(1);
     let y = |r: &Rect, bottom: bool| if bottom { r.bottom() - s } else { r.y - s };
@@ -760,7 +749,7 @@ pub fn draw_drop_mark(canvas: &mut Canvas, theme: &Theme, layout: &MenuLayout, s
     canvas.fill_rect(line, theme.colors.menu_text);
 }
 
-/// The administrator shield centred in row `r`'s icon slot, grey unless `enabled`.
+/// In the icon slot, grey unless `enabled`.
 fn draw_row_shield(canvas: &mut Canvas, layout: &MenuLayout, r: Rect, enabled: bool, s: i32) {
     use crate::art::shield;
     let x = r.x + layout.icon_x + (layout.icon - shield::W * s) / 2;

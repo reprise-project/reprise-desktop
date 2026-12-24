@@ -1,5 +1,3 @@
-//! [`MenuTree`] and the open chain of [`PopupMenu`] levels: pointer, keys and placement.
-
 use super::draw::draw_menu_at;
 use super::keys::{KeyAct, MenuKey, key_act_in};
 use super::layout::{BORDER, INSET, MenuLayout, MenuStyle, ScrollArrow, place_submenu};
@@ -34,8 +32,7 @@ impl MenuTree {
         self.children.push(None);
     }
 
-    /// A row that opens `child`; the row gets the arrow whether or not
-    /// the caller asked for it.
+    /// The row gets the submenu arrow either way.
     pub fn push_sub(&mut self, mut item: MenuItem, child: MenuTree) {
         if let MenuItem::Entry { submenu, .. } = &mut item {
             *submenu = true;
@@ -44,7 +41,7 @@ impl MenuTree {
         self.children.push(Some(child));
     }
 
-    /// Rows `range` replaced by `items`, none of which opens a submenu.
+    /// None of `items` opens a submenu.
     pub fn splice(&mut self, range: std::ops::Range<usize>, items: Vec<MenuItem>) {
         self.children
             .splice(range.clone(), items.iter().map(|_| None));
@@ -77,8 +74,7 @@ impl From<Vec<MenuItem>> for MenuTree {
     }
 }
 
-/// Reading and editing the rows is what a flat menu did; the slice cannot
-/// resize, so the children stay paired with them.
+/// A slice cannot resize, so the children stay paired with the rows.
 impl std::ops::Deref for MenuTree {
     type Target = [MenuItem];
 
@@ -130,7 +126,7 @@ impl Level {
         )
     }
 
-    /// Where row `row` sits on screen.
+    /// In screen px.
     fn row_rect(&self, row: usize) -> Option<Rect> {
         let r = self.layout.rows.get(row)?;
         Some(Rect::new(
@@ -141,8 +137,7 @@ impl Level {
         ))
     }
 
-    /// `Some(row)` over an entry, `Some(None)` over a separator or the
-    /// border, `None` off the menu.
+    /// `Some(None)` over a separator or the border, `None` off the menu.
     fn hit(&self, x: i32, y: i32) -> Option<Option<usize>> {
         if !self.rect().contains(x, y) {
             return None;
@@ -180,19 +175,16 @@ fn greyed(item: Option<&MenuItem>) -> bool {
     matches!(item, Some(MenuItem::Entry { enabled: false, .. }))
 }
 
-/// How often a scroll arrow the pointer rests on scrolls its menu a row.
+/// While the pointer rests on a scroll arrow.
 pub const SCROLL_REPEAT: Duration = Duration::from_millis(60);
 
-/// The open chain. Hovering a row opens or closes a submenu after `[metrics] menu_hover_ms`,
-/// and resting on a scroll arrow scrolls every [`SCROLL_REPEAT`]: the host calls
-/// [`PopupMenu::settle`] once [`PopupMenu::due`] passes.
+/// The open chain. Submenus open and close after `[metrics] menu_hover_ms`, and a scroll arrow
+/// repeats: the host calls [`PopupMenu::settle`] once [`PopupMenu::due`] passes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PopupMenu {
     pub(super) levels: Vec<Level>,
-    /// What the hovered row does once the delay passes.
     pending: Option<Pending>,
-    /// Opened from the keyboard: the chain underlines its access keys
-    /// whatever its host's cues say.
+    /// Opened from the keyboard: access keys show whatever the host's cues say.
     pub(crate) keys: bool,
     /// What the root opens off: the point it was asked at, before the clamp into `within`.
     pub(crate) anchor: Anchor,
@@ -204,13 +196,11 @@ pub struct PopupMenu {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Pending {
-    /// The level whose row the pointer rests on.
     level: usize,
     at: Instant,
-    /// The submenu row it rests on; `None` for a plain row, a separator or the border.
+    /// The submenu row the pointer rests on.
     opens: Option<usize>,
-    /// The submenu to open, laid out when the row was hovered; `None` closes what is open past
-    /// `level`.
+    /// Laid out when the row was hovered; `None` closes what is open past `level`.
     open: Option<Level>,
 }
 
@@ -247,11 +237,9 @@ impl PopupMenu {
         }
     }
 
-    /// The open chain shows `tree`'s rows, for a menu whose rows changed while it is open. A row
-    /// is found again by its label, so rows that came or went before it move it. Each submenu
-    /// whose row is still one in `tree` and not greyed stays open, where it was while its size and
-    /// its row's place hold, and each level keeps its lit row while that row is there and not
-    /// greyed since; a level past one that went closes.
+    /// Shows `tree`'s rows in an open chain. A row is found again by its label. A submenu whose row
+    /// is still there and not greyed stays open, where it was while its size and its row's place
+    /// hold; a level past one that went closes.
     pub fn retree(&mut self, tree: &MenuTree, cx: &MenuCtx) {
         let old = std::mem::take(&mut self.levels);
         let at = match self.anchor {
@@ -293,8 +281,7 @@ impl PopupMenu {
         &self.levels
     }
 
-    /// The open levels' rows wear the icons `tree` gives them: the tree they opened from, its
-    /// icons swapped. The layout stays.
+    /// `tree` is the one the chain opened from with other icons; the layout stays.
     pub fn wear_icons(&mut self, tree: &MenuTree) {
         for level in &mut self.levels {
             let Some(from) = tree.at(&level.path) else {
@@ -322,9 +309,8 @@ impl PopupMenu {
         self.levels.last().and_then(|l| l.hovered)
     }
 
-    /// The level and row under a point, deepest menu first (a child
-    /// overlaps its parent). `Some((level, None))` is the border or a
-    /// separator; `None` is off the chain entirely.
+    /// The deepest menu wins, as a child overlaps its parent. `Some((level, None))` is the border
+    /// or a separator; `None` is off the chain.
     pub fn hit(&self, x: i32, y: i32) -> Option<(usize, Option<usize>)> {
         self.levels
             .iter()
@@ -337,7 +323,6 @@ impl PopupMenu {
         self.hit(x, y).is_some()
     }
 
-    /// The submenu row `row` of `level` opens, laid out beside its row.
     fn child_level(
         &self,
         tree: &MenuTree,
@@ -395,13 +380,11 @@ impl PopupMenu {
         }
     }
 
-    /// Hovering a submenu row opens it once the delay passes, and resting on another row of
-    /// the same menu closes it again ([`PopupMenu::settle`]). `true` when the lit rows changed.
+    /// True when the lit rows changed; submenus wait for [`PopupMenu::settle`].
     pub fn motion(&mut self, tree: &MenuTree, x: i32, y: i32, cx: &MenuCtx) -> bool {
         self.motion_at(tree, x, y, cx, Instant::now())
     }
 
-    /// [`PopupMenu::motion`] at time `now`.
     pub fn motion_at(
         &mut self,
         tree: &MenuTree,
@@ -452,8 +435,7 @@ impl PopupMenu {
         dirty | self.settle(now)
     }
 
-    /// The pointer rests on `arrow` (or none) of `level`: a new arrow scrolls a row at once and
-    /// again every [`SCROLL_REPEAT`]. `true` when it scrolled.
+    /// A new arrow scrolls a row at once, then every [`SCROLL_REPEAT`]. True when it scrolled.
     fn rest_on_arrow(&mut self, level: usize, arrow: Option<ScrollArrow>, now: Instant) -> bool {
         let Some(arrow) = arrow else {
             self.scrolling = None;
@@ -479,8 +461,7 @@ impl PopupMenu {
         moved
     }
 
-    /// The wheel turned `rows` rows over (x, y): the menu under it scrolls, and the row under the
-    /// pointer lights. `true` when it scrolled.
+    /// The row that comes under the pointer lights. True when the menu scrolled.
     pub fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
         let Some((level, _)) = self.hit(x, y) else {
             return false;
@@ -493,8 +474,7 @@ impl PopupMenu {
         true
     }
 
-    /// When the hovered row's submenu opens or closes, or a scroll arrow scrolls; none while
-    /// nothing waits.
+    /// When to call [`PopupMenu::settle`]; None while nothing waits.
     pub fn due(&self) -> Option<Instant> {
         let scroll = self.scrolling.map(|(_, _, at)| at);
         self.pending
@@ -505,8 +485,7 @@ impl PopupMenu {
             .min()
     }
 
-    /// Opens or closes the submenu the pointer rests on once its delay has passed by `now`, and
-    /// scrolls under a scroll arrow; `true` when the chain changed.
+    /// Does what was due by `now`; true when the chain changed.
     pub fn settle(&mut self, now: Instant) -> bool {
         let mut scrolled = false;
         if let Some((level, arrow, at)) = self.scrolling
@@ -573,7 +552,7 @@ impl PopupMenu {
         }
     }
 
-    /// Lights `row` of `level`, scrolled into view.
+    /// Scrolls the row into view.
     fn select(&mut self, level: usize, row: Option<usize>) {
         let l = &mut self.levels[level];
         l.hovered = row;
@@ -625,7 +604,6 @@ impl PopupMenu {
         MenuAction::Chosen(path)
     }
 
-    /// Each level casts the menu shadow ([`super::shadow_reach`]) over what lies under it first.
     /// `underline` is the host's cue; a chain opened from the keyboard underlines regardless.
     pub fn draw(&self, c: &mut Canvas, theme: &Theme, text: &TextRenderer, underline: bool) {
         if self.hosted {
@@ -668,7 +646,6 @@ impl PopupMenu {
         );
     }
 
-    /// Each level's [`Spot`]: the root off its anchor, a submenu beside its row.
     pub fn spots(&self) -> Vec<Spot> {
         (0..self.levels.len())
             .map(|i| Spot {
@@ -702,10 +679,9 @@ impl PopupMenu {
         }
     }
 
-    /// Where level `i` (a submenu) opens against its parent, for a host that lets the
-    /// compositor place it: an anchor rect in the parent level's own coordinates and the
-    /// child's offset down from it. The child's left edge sits on the rect's right end, or
-    /// flipped, its right edge on the rect's left end, as [`place_submenu`] puts it.
+    /// For a host that lets the compositor place submenu `i`: an anchor rect in the parent level's
+    /// coordinates and the child's offset down from it. The child's left edge sits on the rect's
+    /// right end or, flipped, its right edge on the left end, as [`place_submenu`] puts it.
     pub fn submenu_anchor(&self, i: usize) -> Option<(Rect, i32)> {
         let child = self.levels.get(i).filter(|_| i > 0)?;
         submenu_anchor(&self.levels[i - 1].layout, *child.path.last()?)
@@ -720,9 +696,8 @@ pub fn submenu_anchor(parent: &MenuLayout, row: usize) -> Option<(Rect, i32)> {
     Some((Rect::new(overlap, row.y, w, row.height), -INSET.top))
 }
 
-/// The rows a cascade keeps lit while the pointer is on menu `at`: each menu under it lights
-/// the row its submenu hangs off. `leads[i]` is that row of menu `i`, None when menu `i + 1`
-/// hangs off no row, which leaves menu `i` alone.
+/// The rows a cascade keeps lit while the pointer is on menu `at`. `leads[i]` is the row of menu
+/// `i` that menu `i + 1` hangs off, None when it hangs off no row.
 pub fn cascade_leads(
     leads: &[Option<usize>],
     at: usize,

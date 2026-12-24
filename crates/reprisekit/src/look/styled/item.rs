@@ -43,7 +43,6 @@ impl Mark {
     }
 }
 
-/// Whether `st` boxes its list and tree rows ([`crate::metrics::ControlMetrics::item_box`]).
 pub fn boxes_items(st: &Style) -> bool {
     st.controls.item_box
 }
@@ -58,8 +57,8 @@ pub fn draw_item(st: &Style, c: &mut Canvas, r: Rect, m: Mark, s: i32) -> bool {
     true
 }
 
-/// A desktop icon's box for `m`, where `m.dim` says the desktop lacks the keyboard: the focus
-/// shows only while it has it, on a selected icon as the lead's box.
+/// `m.dim` says the desktop lacks the keyboard, which hides the focus. On a selected icon the focus
+/// shows as the lead's box.
 pub fn draw_desktop_item(st: &Style, c: &mut Canvas, r: Rect, m: Mark, s: i32) -> bool {
     if st.part(Part::DesktopItem).is_none() {
         return false;

@@ -13,11 +13,9 @@ use crate::pointer::Lit;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 
-/// One List row as `draw_list_row` paints it.
 pub(super) struct ListRow<'a> {
     pub(super) name: &'a str,
     pub(super) icon: Option<&'a Canvas>,
-    /// The icon column's width, [`ICON_PX`] grown with the text.
     pub(super) slot: i32,
     pub(super) mark: Mark,
     pub(super) selected: bool,
@@ -25,8 +23,7 @@ pub(super) struct ListRow<'a> {
     pub(super) label: bool,
 }
 
-/// The label's part of an already-scaled List cell: all of it [`listview::NAME_GAP`] past an
-/// icon column `slot` px wide.
+/// `cell_s` is already scaled; the icon column is `slot` px wide.
 fn label_area(cell_s: Rect, s: i32, slot: i32) -> Rect {
     let x = (slot + listview::NAME_GAP) * s;
     Rect::new(
@@ -37,7 +34,6 @@ fn label_area(cell_s: Rect, s: i32, slot: i32) -> Rect {
     )
 }
 
-/// `row` in the already-scaled List cell `cell_s`, clipped to `clip_s`.
 pub(super) fn draw_list_row(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -51,7 +47,7 @@ pub(super) fn draw_list_row(
     let slot = row.slot;
     let label_full = label_area(cell_s, s, slot);
     let shown = text.ellipsize_name(row.name, label_full.width, false, px);
-    // A look that boxes its items boxes the icon and name, 3 px past its ink, under both; the text stays.
+    // A look that boxes its items boxes the icon and name, 3 px past the name's ink.
     let ink_w = text.pinned(shown.lang).measure(&shown.text, false, px);
     let item_box = Rect::new(
         cell_s.x,

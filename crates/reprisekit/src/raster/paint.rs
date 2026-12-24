@@ -6,16 +6,13 @@ use crate::theme::{Color, ColorScheme};
 pub enum EdgeStyle {
     WindowRaised,
     ButtonRaised,
-    /// A sunken field: shadow then dark shadow at the top-left.
+    /// A sunken field.
     ButtonSunken,
-    /// A pushed button: dark shadow then shadow at the top-left, the
-    /// pressed Start and task buttons.
+    /// A pushed button, the pressed Start and task buttons.
     ButtonPushed,
-    /// One px shadow top/left, hilight bottom/right; a side in the face's colour takes the dark
-    /// shadow.
+    /// One px; a side in the face's colour takes the dark shadow.
     ThinSunken,
-    /// One px hilight top/left, shadow bottom/right: a hot toolbar button. A side in the face's
-    /// colour takes the dark shadow, as in `ThinSunken`.
+    /// One px, a hot toolbar button; dark shadow as in `ThinSunken`.
     ThinRaised,
 }
 
@@ -33,11 +30,8 @@ impl Canvas {
         });
     }
 
-    /// The caption gradient: pixel `i` of `r` is `left` plus the
-    /// difference times `i / r.width`, rounded down to the step *below* an
-    /// exact one, so the run ends a step short of `right` and a rising
-    /// channel reaches each value a pixel later than plain flooring would.
-    /// A channel equal at both ends stays flat.
+    /// The caption gradient: `left` plus the difference times `i / r.width`, rounded to the step
+    /// below an exact one, so it ends a step short of `right`.
     pub fn hgradient_stepped(&mut self, r: Rect, left: Color, right: Color) {
         let den = r.width;
         self.fill_columns(r, |i| {
@@ -57,8 +51,7 @@ impl Canvas {
         });
     }
 
-    /// Fill `r` one row at a time, row `i` in `rows[i]`; rows past the
-    /// list repeat its last colour. An empty list paints nothing.
+    /// Row `i` in `rows[i]`, the last colour repeated past the list.
     pub fn fill_rows(&mut self, r: Rect, rows: &[Color]) {
         let Some(&last) = rows.last() else { return };
         for i in 0..r.height {
@@ -72,10 +65,9 @@ impl Canvas {
         self.fill_columns(r, |i| cols.get(i as usize).copied().unwrap_or(last));
     }
 
-    /// Draws `from` of the scale-1 atlas `src` into `to` as a nine-grid with
-    /// border `m` (see [`nine_source`](super::nine_source)), composed over what is there. Builds
-    /// only the part of `to` inside the canvas and clip, and with `border_only`
-    /// only the bands round the skipped centre.
+    /// Draws `from` of the scale-1 atlas `src` into `to` as a nine-grid with border `m`
+    /// ([`nine_source`](super::nine_source)), only where the clip shows it; `border_only` skips the
+    /// centre.
     #[allow(clippy::too_many_arguments)]
     pub fn blit_nine(
         &mut self,
@@ -138,7 +130,7 @@ impl Canvas {
             }
             self.blit_over(vis.x + x0 as i32, vis.y + y0 as i32, &out);
         };
-        // The middle rows and columns are one run each, so a skipped centre leaves four bands.
+        // The middle rows and columns are one run each.
         let run = |v: &[(i32, bool)]| {
             let a = v.iter().position(|e| e.1)?;
             Some((a, a + v[a..].iter().take_while(|e| e.1).count()))
@@ -154,9 +146,8 @@ impl Canvas {
         }
     }
 
-    /// Fill `r` with logical column `i` (counted from `r.x`) in
-    /// `color(i)`: one device row built once and copied into every row
-    /// inside the canvas.
+    /// Logical column `i`, from `r.x`, in `color(i)`: one device row is built and copied into the
+    /// others.
     fn fill_columns(&mut self, r: Rect, color: impl Fn(i32) -> Color) {
         let clip = self.device_area(r);
         if clip.is_empty() {
@@ -173,8 +164,7 @@ impl Canvas {
         }
     }
 
-    /// This canvas turned a quarter turn counter-clockwise: the left edge
-    /// becomes the bottom, so horizontal text ends up reading upward.
+    /// A quarter turn: the left edge becomes the bottom, so horizontal text reads upward.
     pub fn rotate_ccw(&self) -> Canvas {
         let (w, h) = self.device_size();
         let (w, h) = (w as usize, h as usize);
@@ -191,8 +181,7 @@ impl Canvas {
         self.fill_rect(Rect::new(x, y0, 1, y1 - y0), c);
     }
 
-    /// One 3D border ring `t` px thick: top/left in `tl`, bottom/right in
-    /// `br`. Bottom/right is drawn last so it owns the corners.
+    /// Bottom and right in `br` are drawn last, so they own the corners.
     pub fn ring_t(&mut self, r: Rect, tl: Color, br: Color, t: i32) {
         self.fill_rect(Rect::new(r.x, r.y, r.width, t), tl);
         self.fill_rect(Rect::new(r.x, r.y, t, r.height), tl);
@@ -200,7 +189,7 @@ impl Canvas {
         self.fill_rect(Rect::new(r.right() - t, r.y, t, r.height), br);
     }
 
-    /// A 3D edge `t` px per ring; its hilight sides take [`ColorScheme::lit_edge`].
+    /// `t` px per ring; the hilight sides take [`ColorScheme::lit_edge`].
     pub fn edge_t(&mut self, r: Rect, style: EdgeStyle, cs: &ColorScheme, t: i32) {
         let t = t.max(1);
         let lit = cs.lit_edge();
@@ -232,9 +221,8 @@ impl Canvas {
         self.fill_rect(Rect::new(x0, y + t, x1 - x0, t), cs.lit_edge());
     }
 
-    /// The divider across a dialog or a group box: like `etched_hline_t`,
-    /// but the hilight turns the right end as a group box's frame turns its
-    /// corner (shadow to `x1 - 1`, hilight to `x1` and one pixel over it).
+    /// Like `etched_hline_t`, but the hilight turns the right end as a group box's frame turns its
+    /// corner.
     pub fn etched_divider_t(&mut self, x0: i32, x1: i32, y: i32, cs: &ColorScheme, t: i32) {
         let t = t.max(1);
         self.fill_rect(Rect::new(x0, y, x1 - x0, t), cs.button_shadow);
@@ -248,18 +236,15 @@ impl Canvas {
         self.fill_rect(Rect::new(x + t, y0, t, y1 - y0), cs.lit_edge());
     }
 
-    /// The etched frame of a group box in `r`, `t` px per line: a sunken
-    /// rectangle around a raised one, each as two Ls (top-left, then
-    /// bottom-right over it) so the shared corners take the bottom-right
-    /// colour.
+    /// The etched frame of a group box, `t` px per line; bottom-right lines are drawn last, so they
+    /// own the corners.
     pub fn etched_frame_t(&mut self, r: Rect, cs: &ColorScheme, t: i32) {
         let t = t.max(1);
         self.ring_t(r, cs.button_shadow, cs.lit_edge(), t);
         self.ring_t(r.inset(t), cs.lit_edge(), cs.button_shadow, t);
     }
 
-    /// Checkerboard of `t` x `t` logical cells of `a` and `b`, phase
-    /// locked to canvas coordinates.
+    /// Cells of `t` x `t` logical px, phase locked to canvas coordinates.
     pub fn dither_rect_t(&mut self, r: Rect, a: Color, b: Color, t: i32) {
         let t = t.max(1) * self.scale;
         let r = self.device_area(r);
@@ -287,8 +272,7 @@ pub fn rounded_border(c: &mut Canvas, r: Rect, radius: i32, color: Color, t: i32
     });
 }
 
-/// Paint the device pixels of `r` inside the canvas whose logical pixel
-/// has `inside(x, y)`, rows indexed directly after one clip.
+/// Paints the px of `r` whose logical px has `inside(x, y)`.
 fn fill_where(c: &mut Canvas, r: Rect, color: Color, inside: impl Fn(i32, i32) -> bool) {
     let r = c.device_area(r);
     let (v, w, s) = (color.argb(), c.device_size().0 as usize, c.scale);

@@ -1,6 +1,3 @@
-//! Glass notification parts: the sheet, the icon's well, the pills, the close
-//! button and the "+N more" chip, each lit glass drawn at the output scale.
-
 use super::paint::dominant_colour;
 use super::tint::{self, Surface};
 use super::{NotifyStyle, Settings};
@@ -27,14 +24,14 @@ const LOZENGE_MARGIN: Insets = Insets {
     bottom: 40,
 };
 
-/// The well's glow reaches `GLOW_REACH` above it, inside the top margin.
+/// Room for the well's glow over the sheet.
 const HALO_MARGIN: Insets = Insets {
     top: 36,
     ..LOZENGE_MARGIN
 };
 
-/// The tint toned by `tone` ([`toned`]), at `top`, `mid` (at `WASH_MID` down) and `foot`. Dark
-/// deepens it so the light inks keep their contrast over a bright backdrop.
+/// Alphas of the icon's tint toned by `tone` ([`toned`]). Dark deepens it, so the light inks keep
+/// their contrast over a bright backdrop.
 struct Wash {
     tone: f64,
     top: u8,
@@ -72,14 +69,14 @@ const BLACK: Color = Color::rgb(0, 0, 0);
 
 type Ink = (Color, u8);
 
-/// A shadow cast by a body: moved `drop` down, shrunk by `spread`, blurred by `sigma`, design px.
+/// Design px: moved `drop` down, shrunk by `spread`, blurred by `sigma`.
 struct Cast {
     drop: f64,
     spread: f64,
     sigma: f64,
 }
 
-/// A deep drop that lifts the sheet, under a close, tighter one.
+/// Lifts the sheet; the ambient shadow lies close under it.
 const KEY_SHADOW: Cast = Cast {
     drop: 10.0,
     spread: 8.0,
@@ -91,12 +88,11 @@ const AMBIENT_SHADOW: Cast = Cast {
     sigma: 5.0,
 };
 
-/// The pool is whole out to `POOL_CORE` of its reach, then fades.
+/// The share of its reach out to which the pool is whole.
 const POOL_CORE: f64 = 0.35;
 
-/// One mode's sheet glass. `veil` lies over the glass colour's plain glass with at least its
-/// alpha, more where the ink needs it ([`veiled`]). `pool` is the light pooled at (0.2 w, 0),
-/// reaching 0.8 w across and 1.5 h down. `shadow` is the key and ambient alphas.
+/// `veil` lies over the plain glass at its alpha, or more where the ink needs it ([`veiled`]).
+/// `shadow` is the key and ambient alphas.
 struct SheetGlass {
     veil: Ink,
     rim: Ink,
@@ -149,9 +145,7 @@ impl NotifyStyle {
     }
 }
 
-/// `s`'s sheets: the focused frame's plain glass in the glass colour ([`tint::plain`]) under the
-/// mode's veil. Glass a frame inks white, dark mode's or Smoked's, takes the dark sheet and its
-/// light inks.
+/// Glass a frame inks white, dark mode's or Smoked's, takes the dark sheet and its light inks.
 pub fn look(s: &Settings) -> NotifyLook {
     let dark = !super::light_glass(s.material, s.mode);
     let (glass, inks) = match dark {
@@ -176,12 +170,12 @@ pub fn look(s: &Settings) -> NotifyLook {
 
 /// The backdrop a sheet's inks are read against.
 const READ_OVER: Color = Color::rgb(0x80, 0x80, 0x80);
-/// The least contrast of the title and body text, and of the app line, over [`READ_OVER`].
+/// The least contrast over [`READ_OVER`].
 const TEXT_CONTRAST: f64 = 4.5;
 const APP_CONTRAST: f64 = 3.0;
 
-/// `veil` over `glass` at the veil's alpha or the least alpha above it at which `inks` read over
-/// the sheet laid on [`READ_OVER`].
+/// `veil` over `glass` at the least alpha, from the veil's own up, at which `inks` read over the
+/// sheet laid on [`READ_OVER`].
 fn veiled(glass: Px, (veil, least): Ink, inks: &NotifyInks) -> Px {
     let at = |a: f64| {
         over(
@@ -209,7 +203,6 @@ fn veiled(glass: Px, (veil, least): Ink, inks: &NotifyInks) -> Px {
     at(hi)
 }
 
-/// The sheet's glass `p` laid on [`READ_OVER`].
 fn seen(p: Px) -> Color {
     let v = pack(over(p, premul(READ_OVER, 255)));
     Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
@@ -246,8 +239,8 @@ struct Lit {
     foot: Px,
 }
 
-/// A body's lit glass and coverage; `cov(inset, dy)` is its coverage shrunk by `inset`
-/// and moved down `dy` device px. The top and foot crescents are where a 1 design px shift uncovers.
+/// A body's lit glass and coverage; `cov(inset, dy)` is its coverage shrunk by `inset` and moved
+/// down `dy` device px.
 fn lit(cov: impl Fn(f64, f64) -> f64, k: f64, l: &Lit) -> (Px, f64) {
     let c = cov(0.0, 0.0);
     if c <= 0.0 {
@@ -263,13 +256,12 @@ fn lit(cov: impl Fn(f64, f64) -> f64, k: f64, l: &Lit) -> (Px, f64) {
     (p, c)
 }
 
-/// The share (0..1) of the rounded rect `(x0, y0, w, h, r)` blurred by `sigma` along row `py`,
-/// design px, worked out once per row: exact across it, integrated down 16 rows.
+/// A rounded rect blurred by `sigma`, for one row, in design px: exact across, integrated down.
 struct Blur {
     sigma: f64,
     norm: f64,
     step: f64,
-    /// Each row's span `(a, b)` across and its weight down; none when the rect is out of reach.
+    /// Each row's span across and its weight down.
     samples: [(f64, f64, f64); Blur::N],
     n: usize,
 }
@@ -301,7 +293,7 @@ impl Blur {
         blur
     }
 
-    /// The share at `px` on the row.
+    /// The rect's share (0..1) at `px` on the row.
     fn at(&self, px: f64) -> f64 {
         let mut last: Option<(f64, f64, f64)> = None;
         self.samples[..self.n]
@@ -322,7 +314,7 @@ impl Blur {
     }
 }
 
-/// How `how` casts `body` = (x, y, w, h, r) along the row `uy`, design px.
+/// `how`'s shadow of `body` along the row `uy`, design px.
 fn cast_row(how: &Cast, uy: f64, (x, y, w, h, r): (f64, f64, f64, f64, f64)) -> Blur {
     let s = how.spread;
     let shape = (
@@ -335,7 +327,7 @@ fn cast_row(how: &Cast, uy: f64, (x, y, w, h, r): (f64, f64, f64, f64, f64)) -> 
     Blur::row(uy, shape, how.sigma)
 }
 
-/// `p` over `c` of its pixel with `shade` on the share it leaves uncovered.
+/// `p` covers `c` of its pixel, `shade` the rest.
 fn cast_under(p: Px, c: f64, shade: Px) -> Px {
     let u = scale(shade, 1.0 - c);
     (p.0 + u.0, std::array::from_fn(|i| p.1[i] + u.1[i]))
@@ -356,7 +348,7 @@ struct Halo {
     ring: Px,
 }
 
-/// `c` moved `k` of the way to white, or for a negative `k` to black.
+/// `k` of the way to white, or for a negative `k` to black.
 fn toned(c: Color, k: f64) -> Color {
     let to = if k < 0.0 { 0.0 } else { 255.0 };
     let t = |v: u8| (f64::from(v) + (to - f64::from(v)) * k.abs()).round() as u8;
@@ -414,8 +406,8 @@ impl Halo {
         Stops(&self.wash).at(t)
     }
 
-    /// `sheet` at the device pixel (`x`, `y`), middle (`ux`, `uy`), lit by the glow and ring. The
-    /// well is one glass above and over the sheet: its top wash, no glow.
+    /// `sheet` at device pixel (`x`, `y`), middle (`ux`, `uy`), lit by the glow and ring. The well
+    /// is one glass above and over the sheet, without the glow.
     fn light(&self, sheet: Px, x: f64, y: f64, (ux, uy): (f64, f64), k: f64) -> Px {
         let (wx, wy, w, h, r) = self.well;
         let out = rounded_distance(ux - wx, uy - wy, w, h, r).max(0.0);
@@ -432,7 +424,7 @@ fn sheet(l: &NotifyLook, spec: &SheetSpec, d: i32) -> Canvas {
     glass_body(l, spec, margin(spec.shape), r, d)
 }
 
-/// The bead's shadow room on every side, so the bead centres in its canvas.
+/// The shadow's room, the same on every side so the bead centres in its canvas.
 const BEAD_MARGIN: Insets = Insets {
     left: 20,
     top: 20,
@@ -440,7 +432,6 @@ const BEAD_MARGIN: Insets = Insets {
     bottom: 20,
 };
 
-/// A round drop `size` across in the sheet's glass: its rim, crescents, pool and shadow.
 fn bead(l: &NotifyLook, size: i32, d: i32) -> Canvas {
     let spec = SheetSpec {
         shape: SheetShape::Droplet,
@@ -452,7 +443,7 @@ fn bead(l: &NotifyLook, size: i32, d: i32) -> Canvas {
     glass_body(l, &spec, BEAD_MARGIN, f64::from(size) / 2.0, d)
 }
 
-/// `spec`'s glass with corners of radius `r` design px, grown by `m`.
+/// Corners of radius `r` design px; grown by `m`.
 fn glass_body(l: &NotifyLook, spec: &SheetSpec, m: Insets, r: f64, d: i32) -> Canvas {
     let d = d.max(1);
     let k = f64::from(d);
@@ -510,12 +501,12 @@ fn glass_body(l: &NotifyLook, spec: &SheetSpec, m: Insets, r: f64, d: i32) -> Ca
     })
 }
 
-/// The well's shadow room on every side, design px.
+/// The shadow's room on every side, design px.
 const WELL_PAD: i32 = 4;
 
 struct WellGlass {
     fill: Ink,
-    /// The badge's disc, frosted enough to part its icon from the picture.
+    /// Frosted enough to part the badge's icon from the picture.
     badge: Ink,
     rim: Ink,
     top: Ink,
@@ -594,7 +585,7 @@ fn well(l: &NotifyLook, kind: Well, size: i32, d: i32) -> Canvas {
     })
 }
 
-/// A pill's face: its fill from top to foot, rim and lit top edge.
+/// `fill` runs from top to foot.
 struct Face {
     fill: (Ink, Ink),
     rim: Ink,
@@ -635,7 +626,6 @@ fn state_index(state: State) -> usize {
     }
 }
 
-/// A `w` x `h` lozenge (radius `h / 2`) in `face`'s glass.
 fn lozenge(f: &Face, (w, h): (i32, i32), d: i32) -> Canvas {
     let d = d.max(1);
     let k = f64::from(d);
@@ -693,12 +683,12 @@ fn chip(l: &NotifyLook, size: (i32, i32), state: State, d: i32) -> Canvas {
     lozenge(&faces[usize::from(state_index(state) == 1)], size, d)
 }
 
-/// The close button's side and its cross's reach from the middle, design px.
+/// Design px.
 const CLOSE: i32 = 20;
 const CROSS_ARM: f64 = 3.5;
 const CROSS_WIDTH: f64 = 1.5;
 
-/// Normal, Hot, Pressed and Disabled: the disc's face and the cross's ink.
+/// Normal, Hot, Pressed and Disabled.
 const LIGHT_CLOSE: [(Face, Ink); 4] = [
     (
         face((WHITE, 150), (WHITE, 120), (BLACK, 18), (WHITE, 230)),
@@ -842,8 +832,6 @@ mod tests {
 
     const SLATE: Color = Color::rgb(83, 83, 83);
 
-    /// Every swatch at its own intensity and at 0 and 100, black, white and greys, in every
-    /// material and mode.
     fn every_glass() -> Vec<Settings> {
         use super::super::Material;
         let colours = super::super::tint::SWATCHES
@@ -1104,7 +1092,7 @@ mod tests {
         }
     }
 
-    /// A Halo on a grey glass, so the sheet shows only the icon's wash.
+    /// Grey glass, so the sheet shows only the icon's wash.
     fn halo_sheet_in(m: Mode, tint: Option<Color>, d: i32) -> Canvas {
         let l = super::look(&glass(Color::rgb(0x80, 0x80, 0x80), 42, m));
         (l.sheet)(&l, &halo_spec(tint), d)
@@ -1114,7 +1102,6 @@ mod tests {
         halo_sheet_in(Mode::Light, tint, 1)
     }
 
-    /// The sheet's top-left in a Halo canvas at scale 1.
     fn halo_origin() -> (i32, i32) {
         let m = margin(SheetShape::Halo);
         (m.left, m.top - HALO_WELL.y)

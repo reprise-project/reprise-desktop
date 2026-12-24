@@ -52,8 +52,7 @@ impl Form {
         }
     }
 
-    /// The part `hit` lights, if it lights one: a live control's part the
-    /// look draws apart under the pointer.
+    /// The part a live control lights under the pointer.
     fn light(&self, hit: Option<Hit>) -> Option<(usize, Light)> {
         let h = hit?;
         let l = match (&self.items.get(h.item)?.control, h.part) {
@@ -100,8 +99,8 @@ impl Form {
         Some((h.item, l))
     }
 
-    /// What the pointer lights that the last draw's look shows: every lit
-    /// part under a style, only a held push button under Classic.
+    /// What the last draw's look shows lit: every lit part under a style, only a held push button
+    /// under Classic.
     fn light_shown(&self) -> Lit<(usize, Light)> {
         let ((i, part), how) = self.pointer.lit()?;
         let control = &self.items.get(i)?.control;
@@ -112,8 +111,7 @@ impl Form {
         Some(((i, part), how))
     }
 
-    /// The pointer left the form: the part it rested on goes cold. A held
-    /// part stays held until the release.
+    /// A held part stays held until the release.
     pub fn leave(&mut self) -> Event {
         let before = self.light_shown();
         let hid = self.rest_tip(None);
@@ -126,9 +124,8 @@ impl Form {
         }
     }
 
-    /// The trees and list boxes follow the pointer over the one `over` hits, if any: under a look
-    /// that boxes its items, the row it is on turns hot and a tree tracks where it is
-    /// ([`treeview::TreeView::track`]); the others go cold. True when that changed what draws.
+    /// Moves the hot row of trees and list boxes, under a look that boxes its items. True when that
+    /// changed what draws.
     fn follow_lists(&mut self, over: Option<(Hit, i32, i32)>) -> bool {
         let on = over
             .filter(|_| self.drag.is_none() && self.rendered.controls.get().item_box)
@@ -170,9 +167,7 @@ impl Form {
         changed
     }
 
-    /// Let go of the pointer outright, held part and drag included: the
-    /// page is going out of view (another tab opened) and will not see
-    /// the release.
+    /// For a page going out of view, which will not see the release.
     pub fn cancel_pointer(&mut self) {
         self.pointer.clear();
         self.point = None;
@@ -185,9 +180,8 @@ impl Form {
         }
     }
 
-    /// Trackbar `i`'s thumb moved without the pointer (a key, the host):
-    /// with the pointer resting on the trackbar, its thumb turns hot when
-    /// it moved under it and cold when it moved away.
+    /// Trackbar `i`'s thumb moved without the pointer: it turns hot or cold as it moved under the
+    /// resting pointer or away.
     pub(super) fn rehit_thumb(&mut self, i: usize) {
         let Some((x, y)) = self.point else {
             return;
@@ -207,8 +201,7 @@ impl Form {
         self.pointer.motion(on.then_some((i, Light::Thumb)));
     }
 
-    /// `Redraw` when what the look shows of the pointer differs from
-    /// `before`.
+    /// `Redraw` when what shows lit differs from `before`.
     fn redraw_if(&self, before: Lit<(usize, Light)>) -> Event {
         if self.light_shown() == before {
             Event::None
@@ -225,8 +218,7 @@ impl Form {
             .or_else(|| self.control_hit(x, y, text, px))
     }
 
-    /// While a sweep runs in a line field, a point above or below it over its width: the
-    /// index at that x, so the selection follows the pointer's x.
+    /// While a selection sweep runs in a line field, a point above or below it counts at its x.
     fn sweep_hit(&self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Option<Hit> {
         let Some(Drag::Edit(i)) = self.drag else {
             return None;
@@ -239,9 +231,8 @@ impl Form {
             .filter(|h| h.item == i && matches!(h.part, Part::Edit(_)))
     }
 
-    /// The open combo's list or colour popup at (`x`, `y`): it lies over the form and over
-    /// whatever a host draws around it, so a host asks it before its own parts. The combo's own
-    /// field takes a press only inside its view.
+    /// A host asks this before its own parts: the open list or popup lies over whatever it draws
+    /// around the form.
     pub fn popup_hit(&self, x: i32, y: i32) -> Option<Hit> {
         if let Some(i) = self.open_combo() {
             let it = &self.items[i];
@@ -446,20 +437,16 @@ impl Form {
                         continue;
                     }
                     if !*enabled {
-                        // A greyed field is just face. `click` rejects it
-                        // anyway, so there is nothing to measure here.
+                        // `click` rejects a greyed field, so there is nothing to measure.
                         Part::Body
                     } else {
-                        // The pen starts FIELD_PAD inside the sunken frame
-                        // and at the field's scroll offset, so the index is
-                        // counted from there, not from the value's start.
+                        // The pen starts FIELD_PAD inside the frame at the field's scroll offset.
                         let shown = as_shown(edit);
                         let inner_x = self.at(it).x + crate::classic::widgets::FIELD_PAD;
                         let from = visible_from(&shown, first);
                         let dx = (x - inner_x).max(0);
                         let at = crate::textedit::field_index_at(text, shown.text(), from, dx, px);
-                        // Through the bullets and back, so `click` places
-                        // the caret in the value, not in what hides it.
+                        // Through the bullets and back, so `click` places the caret in the value.
                         Part::Edit(if edit.is_masked() {
                             unmasked_index(edit, at)
                         } else {
@@ -489,8 +476,8 @@ impl Form {
         None
     }
 
-    /// A right press, ahead of the host's edit menu: an enabled single-line field or spinner under
-    /// it takes the focus, its caret moving to the press unless the press is inside its selection.
+    /// Ahead of the host's edit menu: a live field or spinner under the press takes the focus, its
+    /// caret moving there unless the press is inside its selection.
     pub fn right_press(&mut self, hit: Option<Hit>) -> Event {
         let Some(Hit { item, part, .. }) = hit else {
             return Event::None;
@@ -519,9 +506,8 @@ impl Form {
         Event::Redraw
     }
 
-    /// A middle press on `hit`: an enabled, writable field or memo under it takes the focus and
-    /// the caret there, and the primary selection's text the host asks for lands there
-    /// ([`Form::paste`]). False anywhere else; the press stays the host's.
+    /// A writable field or memo under the press takes the focus and the caret, and the host pastes
+    /// the primary selection there ([`Form::paste`]). False anywhere else.
     pub fn middle_press(&mut self, hit: Option<Hit>) -> bool {
         let Some(Hit { item, part, .. }) = hit.filter(|&h| !self.off_popup(Some(h))) else {
             return false;
@@ -545,7 +531,7 @@ impl Form {
         }
         self.drag = None;
         self.clicks.reset();
-        // Focus first: a number field getting the focus opens its edit with all of it selected.
+        // Focus first: a number field getting the focus selects all of its text.
         self.set_focus(Some(item));
         match (&mut self.items[item].control, part) {
             (Control::Edit { edit, .. }, Part::Edit(at)) => edit.press_middle(at),
@@ -561,8 +547,7 @@ impl Form {
         true
     }
 
-    /// The pointer over `over`: the I-beam on a live edit, memo or editable combo field, and
-    /// through a sweep started in an edit; the hand on a live link.
+    /// The I-beam holds through a sweep started in an edit.
     pub fn shape(&self, over: Option<Hit>) -> Shape {
         if let Some(Drag::Edit(_)) = self.drag {
             return Shape::Text;
@@ -583,8 +568,8 @@ impl Form {
         }
     }
 
-    /// Whether a combo's list or a colour popup is open and `hit` is off that control. A press
-    /// there only closes it, and the pointer there lights nothing.
+    /// A combo's list or a colour popup is open and `hit` is off that control: a press only closes
+    /// it, and the pointer lights nothing.
     fn off_popup(&self, hit: Option<Hit>) -> bool {
         self.open_combo()
             .is_some_and(|open| hit.is_none_or(|h| h.item != open))
@@ -614,13 +599,12 @@ impl Form {
         }
     }
 
-    /// A left press on `hit`. With a combo's list or a colour popup open, a press off that
-    /// control only closes it: the control under the press is left alone.
+    /// With a combo's list or a colour popup open, a press off that control only closes it.
     pub fn click(&mut self, hit: Option<Hit>) -> Event {
         self.holding_tip(|f| f.click_now(hit, false))
     }
 
-    /// [`Form::click`] with Shift held: a press in a field extends its selection to there.
+    /// [`Form::click`] with Shift held: a field's selection extends to the press.
     pub fn shift_click(&mut self, hit: Option<Hit>) -> Event {
         self.holding_tip(|f| f.click_now(hit, true))
     }
@@ -671,9 +655,7 @@ impl Form {
                 Part::Body,
             ) => {
                 if *enabled {
-                    // These act on the release (`release`), not the
-                    // press; until then the pointer holds them, and they
-                    // draw pressed.
+                    // These act on the release and draw pressed until then.
                     Event::Redraw
                 } else {
                     Event::None
@@ -808,8 +790,7 @@ impl Form {
                         self.grab_bar(i, thumb);
                         Event::Redraw
                     }
-                    // A form's tree never gets a horizontal bar (see
-                    // `treeview::layout_without_text`).
+                    // A form's tree has no horizontal bar (`treeview::layout_without_text`).
                     treeview::Hit::HBar(_) | treeview::Hit::Nothing => Event::Redraw,
                 }
             }
@@ -898,7 +879,7 @@ impl Form {
         }
     }
 
-    /// The pointer moved to (`x`, `y`); `over` is what it is over now.
+    /// `over` is what the pointer is over at (`x`, `y`).
     pub fn motion(&mut self, x: i32, y: i32, over: Option<Hit>) -> Event {
         let hid = self.rest_tip(self.label_at(x, y));
         match self.move_pointer(x, y, over) {
@@ -965,9 +946,8 @@ impl Form {
                 let Some(edit) = line_edit_mut(control) else {
                     return lit;
                 };
-                // The host hit-tested the pointer already ([`Form::hit`] follows a sweep's x
-                // above and below the field), so the index under it arrives in `over`; past
-                // either edge the sweep runs to that end of the value.
+                // [`Form::hit`] follows a sweep's x above and below the field, so its index arrives
+                // in `over`; past either edge the sweep runs to that end of the value.
                 let to = match over {
                     Some(h) if h.item == i => match h.part {
                         Part::Edit(at) => at,
@@ -1030,10 +1010,8 @@ impl Form {
         lit
     }
 
-    /// The second press of a double click. On a list box row the row is
-    /// taken and the dialog's default button acts; in an edit field the word
-    /// under the pointer is selected, in a number field the whole number.
-    /// Anywhere else it is a plain press.
+    /// On a list box row the default button acts; in an edit field the word under the pointer is
+    /// selected, in a number field the whole number. Anywhere else it is a plain press.
     pub fn double_click(&mut self, hit: Option<Hit>) -> Event {
         if let Some(Hit {
             item,
@@ -1164,8 +1142,7 @@ impl Form {
         Event::Redraw
     }
 
-    /// A reader moved the focus to the control at (`x`, `y`), as Tab would: a button is not
-    /// pressed, a check box not flipped, a radio not picked.
+    /// A reader's Focus at (`x`, `y`): nothing is pressed, flipped or picked.
     pub fn focus_at(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> Event {
         let Some(i) = self.hit(x, y, text, px).map(|h| h.item) else {
             return Event::None;
@@ -1178,8 +1155,7 @@ impl Form {
         Event::Redraw
     }
 
-    /// A reader asked to see row `row` of the list box, tree, open drop list or icon list (its
-    /// cell `row`) at (`x`, `y`): it scrolls in, nothing is picked.
+    /// A reader asked to see row `row` of the list at (`x`, `y`): it scrolls in, nothing is picked.
     pub fn reveal(&mut self, x: i32, y: i32, row: usize, text: &TextRenderer, px: u32) -> Event {
         let Some(i) = self.hit(x, y, text, px).map(|h| h.item) else {
             return Event::None;
@@ -1209,8 +1185,8 @@ impl Form {
         }
     }
 
-    /// The pointer let go. A held push button, check box or radio acts only when released over
-    /// it; everything else acted on the press.
+    /// A held push button, check box or radio acts only when released over it; everything else
+    /// acted on the press.
     pub fn release(&mut self) -> Event {
         if let Some(Drag::Arrange(i)) = self.drag.take()
             && let Some(it) = self.items.get_mut(i)
@@ -1240,7 +1216,7 @@ impl Form {
         }
     }
 
-    /// A push button, check box or radio released over: a greyed one does nothing.
+    /// A greyed control does nothing.
     fn act(&mut self, i: usize) -> Event {
         let id = self.items[i].id;
         if self.default_button() == Some(i) && self.retype_submit() {
@@ -1260,8 +1236,7 @@ impl Form {
                 Event::Changed(id)
             }
             Control::Radio { enabled: true, .. } => {
-                // Same convention as the keys: re-picking the radio that
-                // is already checked mutates nothing, so it is a Redraw.
+                // Picking the checked radio again changes nothing, as with the keys.
                 let ch = self.pick_radio(i);
                 self.changed(i, ch)
             }
@@ -1270,7 +1245,6 @@ impl Form {
     }
 }
 
-/// A single-line field's edit: an edit's, or an editable combo's.
 fn line_edit_mut(control: &mut Control) -> Option<&mut crate::textedit::TextEdit> {
     match control {
         Control::Edit { edit, .. } => Some(edit),

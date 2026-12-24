@@ -1,7 +1,5 @@
-//! Welcome's wizard pages: the interface, light or dark with the text size, the account picture,
-//! the desktop background, then the keys worth knowing. The host writes each pick
-//! ([`Outcome::Picked`], [`Outcome::Picture`]) and hands back the sample's theme, the account's
-//! picture and the background list and monitor.
+//! Welcome's wizard pages. The host writes each pick ([`Outcome::Picked`], [`Outcome::Picture`])
+//! and hands back the sample's theme, the account's picture and the background list and monitor.
 
 use crate::access::{ROOT, Tree};
 use crate::art::userpic::{self, Picture};
@@ -25,7 +23,7 @@ pub const CLIENT: (i32, i32) = wizard::CLIENT;
 pub const TEXT_SIZES: [u32; 5] = [100, 125, 150, 175, 200];
 
 const SAMPLE: &str = "sample";
-/// The Appearance page's sample at its smallest, centred under the header band.
+/// The Appearance page's sample at its smallest.
 const SAMPLE_RECT: Rect = Rect::new(73, 66, 350, 188);
 const ROW_Y: i32 = 268;
 const INTERFACES: [(&str, Interface); 3] = [
@@ -51,16 +49,13 @@ const TEXT_LABEL_W: i32 = 62;
 const KEYS: &str = "keys";
 const IMPORT_TEXT: &str = "import_text";
 const LINK_W: i32 = 170;
-/// The picture page's picker, centred under the header band.
 const PICKER_Y: i32 = 74;
 const MONITOR: &str = "monitor";
-/// The background page's list of wallpapers.
 pub const WALLPAPER: &str = "wallpaper";
 const BROWSE: &str = userpicture::BROWSE;
 const MONITOR_SIZE: (i32, i32) = (191, 168);
-/// The background page's monitor and the list beside it, under the header band.
 const BACKGROUND_Y: i32 = 70;
-/// Left of the monitor and right of the list, which takes the rest of the client's width.
+/// Left of the monitor and right of the list.
 const BACKGROUND_MARGIN: i32 = 24;
 const LIST_GAP: i32 = 12;
 
@@ -91,24 +86,24 @@ impl Page {
     }
 }
 
-/// What the pages show picked: the config's values when Welcome opened, then the user's.
+/// The config's values when Welcome opened, then the user's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picks {
     pub interface: Interface,
     pub dark: bool,
-    /// One of [`TEXT_SIZES`], or the config's size off them, which the Look page lists too.
+    /// One of [`TEXT_SIZES`], or the config's size off them.
     pub text_size: u32,
-    /// The wallpaper picked on the background page, as the config spells it; `None` until one
-    /// is picked, leaving the file's or the interface's own.
+    /// As the config spells it; `None` until one is picked, leaving the file's or the interface's
+    /// own.
     pub wallpaper: Option<String>,
 }
 
-/// The account's picture the picture page shows.
+/// The account's picture.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Face {
     Silhouette,
     Stock(Picture),
-    /// A square picture, drawn at the page's size from this one.
+    /// Square.
     Image(Canvas),
 }
 
@@ -122,8 +117,7 @@ impl Face {
     }
 }
 
-/// The background page's list as the host fills it: its rows, each row's icon and the
-/// wallpaper each row picks.
+/// As the host fills it: an icon and a wallpaper per row.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wallpapers {
     pub list: ListBox,
@@ -131,7 +125,7 @@ pub struct Wallpapers {
     pub values: Vec<String>,
 }
 
-/// A program a page offers as a button; `id` comes back in [`Outcome::Open`].
+/// A page's button; `id` comes back in [`Outcome::Open`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Link {
     pub id: &'static str,
@@ -145,15 +139,15 @@ pub enum Outcome {
     /// [`Welcome::picks`] moved: write them and [`Welcome::set_sample`] the new look.
     Picked,
     Open(&'static str),
-    /// A stock picture was picked on the picture page: save it as the account's.
+    /// Save it as the account's.
     Picture(Picture),
-    /// Browse... on the picture page or the background page ([`Welcome::page`]).
+    /// On the picture or the background page ([`Welcome::page`]).
     Browse,
     /// Finish or Skip.
     Close,
 }
 
-/// The keys the last page names, as the user's binds have them; `None` drops the paragraph.
+/// As the user's binds have them; `None` drops the paragraph.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadyKeys {
     pub launcher: Option<String>,
@@ -180,21 +174,19 @@ pub struct Welcome {
     pub keys: ReadyKeys,
     sample: Theme,
     links: Vec<Link>,
-    /// The import page's button and the desktop whose settings it brings.
+    /// The import button, and the desktop it imports from.
     import: Option<(Link, String)>,
-    /// The Look page's text size rows: [`TEXT_SIZES`] and the picked size off them.
+    /// [`TEXT_SIZES`] and the picked size off them.
     sizes: Vec<u32>,
     face: Face,
-    /// The stock picture picked in the grid: the one picked, else the account's own when it is one;
-    /// none for a browsed file.
+    /// The one picked, else the account's own when it is a stock one; none for a browsed file.
     stock: Option<Picture>,
     wallpapers: Wallpapers,
     screen: Screen,
 }
 
 impl Welcome {
-    /// The first page with `picks`, `sample` the look they give; `links` are the last page's
-    /// buttons, top to bottom.
+    /// `sample` is the look `picks` give; `links` are the last page's buttons, top to bottom.
     pub fn new(
         picks: Picks,
         sample: Theme,
@@ -220,8 +212,8 @@ impl Welcome {
         w
     }
 
-    /// The account has settings of `desktop` that `link` imports: a page before the others offers it,
-    /// and the last page does not. It shows at once with `open`, else Back leads to it.
+    /// `link` imports the account's settings of `desktop`: a page before the others offers it, at
+    /// once with `open`, else behind Back, and the last page does not.
     pub fn offer_import(
         &mut self,
         link: Link,
@@ -244,7 +236,6 @@ impl Welcome {
         }
     }
 
-    /// The page `step` pages on.
     fn turned(&self, step: isize) -> Page {
         match self.page.at(step) {
             Page::Import => self.first(),
@@ -252,13 +243,12 @@ impl Welcome {
         }
     }
 
-    /// The text size the session draws for the picked one, held to the steps' range.
+    /// Held to the steps' range, as the session draws it.
     fn shown_size(&self) -> u32 {
         let (lo, hi) = (TEXT_SIZES[0], TEXT_SIZES[TEXT_SIZES.len() - 1]);
         self.picks.text_size.clamp(lo, hi)
     }
 
-    /// Show page `page`, its controls laid out for `forms`' text size.
     pub fn go(&mut self, page: Page, text: &TextRenderer, forms: &Theme) {
         self.page = page;
         self.sizes = TEXT_SIZES.to_vec();
@@ -482,7 +472,7 @@ impl Welcome {
         text_and_links(IMPORT_TEXT, &paragraphs, [link], text, forms)
     }
 
-    /// The look the samples show, after the host wrote the picks.
+    /// For after the host wrote the picks.
     pub fn set_sample(&mut self, theme: Theme) {
         self.sample = theme;
         if let Some(Control::Sample { theme: t, .. }) =
@@ -492,8 +482,7 @@ impl Welcome {
         }
     }
 
-    /// The account's picture as the system has it, shown until one is picked; a stock picture is
-    /// picked in the grid.
+    /// Shown until one is picked; a stock picture is picked in the grid.
     pub fn set_face(&mut self, face: Face, forms: &Theme) {
         if let Face::Stock(p) = face {
             self.stock = Some(p);
@@ -505,7 +494,7 @@ impl Welcome {
         self.show_face(forms);
     }
 
-    /// Browse... came back with `face`, a square picture: it shows and the stock pick is let go.
+    /// `face` is square; the stock pick is let go.
     pub fn browsed(&mut self, face: Canvas, forms: &Theme) {
         self.stock = None;
         if self.page == Page::Picture {
@@ -522,10 +511,9 @@ impl Welcome {
         }
     }
 
-    /// The background list as the host filled it, its picked row scrolled into view; the page
-    /// shows it at once. Rows and pick as they were leave the shown list as it is: its scroll and
-    /// the row under the pointer. Rows only added after the shown ones, with the pick as it was,
-    /// keep its scroll. The letters typed go on over any rows.
+    /// The page shows it at once. Unchanged rows and pick leave the shown list alone; rows only
+    /// added after the shown ones, with the pick as it was, keep its scroll. The letters typed go
+    /// on over any rows.
     pub fn set_wallpapers(&mut self, mut w: Wallpapers) {
         let same = |a: &ListBox, b: &ListBox| a.items == b.items && a.selected == b.selected;
         let shown = match self.wizard.form.item(WALLPAPER).map(|i| &i.control) {
@@ -551,8 +539,7 @@ impl Welcome {
         }
     }
 
-    /// The wallpapers of the background list's rows in view, laid out with `cm`; none off the
-    /// background page.
+    /// Those of the background list's rows in view, laid out with `cm`; none off that page.
     pub fn wallpapers_in_view(&self, cm: &crate::metrics::ControlMetrics) -> &[String] {
         let form = &self.wizard.form;
         let (Page::Background, Some(rect), Some(Control::ListBox { list, .. })) = (
@@ -568,7 +555,6 @@ impl Welcome {
         &values[top..(top + shown).min(values.len())]
     }
 
-    /// The wallpaper the background list's picked row picks.
     pub fn picked_wallpaper(&self) -> Option<&str> {
         let l = &self.wallpapers;
         l.list
@@ -586,8 +572,7 @@ impl Welcome {
         self.screen = screen;
     }
 
-    /// Replaces the last page's buttons, laying that page out again while it shows; the focus
-    /// stays on a control that is still there.
+    /// On the last page, laid out again while it shows; the focus stays on a control still there.
     pub fn set_links(&mut self, links: Vec<Link>, text: &TextRenderer, forms: &Theme) {
         if links == self.links {
             return;
@@ -598,8 +583,7 @@ impl Welcome {
         }
     }
 
-    /// Builds the shown page again from the picks; the focus stays on a control that is still
-    /// there.
+    /// The focus stays on a control still there.
     pub fn lay_out_again(&mut self, text: &TextRenderer, forms: &Theme) {
         let form = &self.wizard.form;
         let focused = form.focus().map(|i| form.items[i].id);
@@ -687,7 +671,6 @@ impl Welcome {
         }
     }
 
-    /// The page's `access` part; the focused node becomes the tree's focus.
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, px: u32) {
         if let Some(f) = self.wizard.access(tree, ROOT, text, px) {
             tree.set_focus(f);
@@ -695,7 +678,6 @@ impl Welcome {
     }
 }
 
-/// `paragraphs` as the lines `id`, and under them a button for each of `links`.
 fn text_and_links<'a>(
     id: &'static str,
     paragraphs: &[String],
@@ -743,7 +725,6 @@ mod tests {
         }
     }
 
-    /// A list as the host fills it, its second row picked.
     fn wallpapers() -> Wallpapers {
         let rows = ["(None)", "Tarn (blue)", "Flow (glass color)"];
         Wallpapers {
@@ -770,7 +751,7 @@ mod tests {
         ]
     }
 
-    /// Every page, the import page last, as offering it takes its button off the last page.
+    /// The import page goes last: offering it takes its button off the last page.
     fn show(w: &mut Welcome, page: Page, text: &TextRenderer, theme: &Theme) {
         match page {
             Page::Import => w.offer_import(links().remove(1), "GNOME".into(), true, text, theme),

@@ -1,6 +1,4 @@
-//! Tarn: a mountain lake at first light. A faceted massif, a low hill line
-//! and a spruce shore with a wooded spit, mirrored in the lake below with
-//! breeze lines, a glitter path under the sun and mist off the water.
+//! Tarn: a mountain lake at first light, its massif and spruce shore mirrored in the water.
 
 use super::land::{Img, SS, Sky, sil_cov, tops_for, trees};
 use super::noise::land::{Field, fbm, noise, ridged};

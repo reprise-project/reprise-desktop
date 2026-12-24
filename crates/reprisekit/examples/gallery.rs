@@ -1,16 +1,12 @@
-//! Draws every reprisekit control into PNGs in `target/`. Run with
-//! `cargo run -p reprisekit --example gallery`; output names are in `main`.
-//! `REPRISE_SCHEME=<name>` (a name from `schemes::names()`, or `all`) picks the
-//! colour scheme. `REPRISE_GALLERY_SCALE=<n>` writes only the parts pages, drawn
-//! by styles built for scale `n` (see `gallery_parts`), and the Blue tray arrow
-//! page. `REPRISE_GALLERY_LOOK=classic` leaves the Blue bands blank and skips
-//! the Blue, Glass and taskbar PNGs. `REPRISE_GALLERY_TEXT_SIZE=<percent>` writes
-//! only a message box, a property sheet, window controls, panes and the shell
-//! view's icon modes and each look's taskbar at that text size, About's system view, the caption tabs,
-//! the popups (media keys, notification and clipboard history, emoji) and the Start menus.
-//! `REPRISE_GALLERY_THREADS=<n>` draws the pages on `n` threads (default one per CPU).
-//! `REPRISE_GALLERY_LCD=rgb|bgr` writes only a page of smoothed text drawn in greys and per
-//! subpixel in that order.
+//! Draws every reprisekit control into PNGs in `target/`: `cargo run -p reprisekit --example
+//! gallery`.
+//!
+//! - `REPRISE_SCHEME=<name>`: the colour scheme, a name from `schemes::names()` or `all`.
+//! - `REPRISE_GALLERY_SCALE=<n>`: only the pages of `write_scale`, at scale `n`.
+//! - `REPRISE_GALLERY_TEXT_SIZE=<percent>`: only the pages of `write_text_size`, at that text size.
+//! - `REPRISE_GALLERY_LCD=rgb|bgr`: only a page of smoothed text, in greys and per subpixel.
+//! - `REPRISE_GALLERY_LOOK=classic`: no Blue bands and no Blue, Glass or taskbar pages.
+//! - `REPRISE_GALLERY_THREADS=<n>`: threads to draw on (default one per CPU).
 
 #[path = "gallery_checksums/mod.rs"]
 mod gallery_checksums;
@@ -172,7 +168,6 @@ use views::{
 };
 use windowing::{render_caption_tabs, render_overview, render_snap_layouts};
 
-/// `t` with its access keys underlined, as a window showing its keyboard cues draws.
 fn cued(t: Theme) -> Theme {
     Theme {
         access_keys: true,
@@ -180,7 +175,7 @@ fn cued(t: Theme) -> Theme {
     }
 }
 
-/// Onyx's command bar, address, panes and headings, light and dark, stacked at scale `n`.
+/// Light and dark, stacked at scale `n`.
 fn render_onyx_panes(n: i32) -> Canvas {
     let onyx = reprisekit::glass::Style::Onyx;
     let pages = [
@@ -241,8 +236,7 @@ fn main() {
     draw_shared(|| write_pages(with_blue, &names));
 }
 
-/// Smoothed text in greys and per subpixel in `setting`'s order, dark on white and white on the
-/// selection colour, one row each.
+/// In greys and per subpixel in `setting`'s order, dark on white and white on the selection colour.
 fn render_subpixel_text(setting: reprisekit::raster::Subpixel) -> Canvas {
     use reprisekit::raster::{Order, Subpixel, Target, Turn};
     use reprisekit::text::{Align, TextRenderer};
@@ -274,7 +268,6 @@ fn render_subpixel_text(setting: reprisekit::raster::Subpixel) -> Canvas {
     out
 }
 
-/// Smoothed text at each `[fonts] contrast` level, dark on white and light on dark, one row each.
 fn render_text_contrast() -> Canvas {
     use reprisekit::text::{Align, Contrast, TextRenderer};
     let text = TextRenderer::load(&reprisekit::theme::FontConfig {
@@ -309,7 +302,6 @@ fn render_text_contrast() -> Canvas {
     out
 }
 
-/// The pages `REPRISE_GALLERY_SCALE=<n>` writes, drawn at scale `n` (at least 1).
 fn write_scale(n: i32) {
     gallery_parts::write_all(n.max(1));
     write_preview(
@@ -700,7 +692,6 @@ fn write_scale(n: i32) {
     }
 }
 
-/// The pages `REPRISE_GALLERY_TEXT_SIZE=<pct>` writes.
 fn write_text_size(pct: u32) {
     {
         write_preview(
@@ -778,8 +769,7 @@ fn write_text_size(pct: u32) {
     }
 }
 
-/// The default pages: the main page in each of `names`' schemes (`None` for the look's own),
-/// then every other page, the Blue and Glass ones `with_blue`.
+/// The main page in each of `names`' schemes (`None` for the look's own), then every other page.
 fn write_pages(with_blue: bool, names: &[Option<&str>]) {
     for &name in names {
         let mut theme = cued(interfaces::classic());
@@ -1285,8 +1275,8 @@ thread_local! {
     static SHARED: std::cell::RefCell<Option<Taken>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Draws page `name` and writes it, or hands it to the sink a test set with [`collect_pages`].
-/// Under [`draw_shared`] only the first thread to reach `name` draws it.
+/// Draws page `name` and writes it, or hands it to [`collect_pages`]'s sink. Under [`draw_shared`]
+/// only the first thread to reach `name` draws it.
 fn write_preview(draw: impl FnOnce() -> Canvas, name: &str) {
     let mine = SHARED.with_borrow(|s| {
         s.as_ref()
@@ -1302,8 +1292,7 @@ fn write_preview(draw: impl FnOnce() -> Canvas, name: &str) {
     }
 }
 
-/// Runs `pages` on `REPRISE_GALLERY_THREADS` threads (default one per CPU), which share its
-/// pages out between them: each draws the pages no other thread took first.
+/// The threads share the pages out: each draws those no other thread took first.
 fn draw_shared(pages: impl Fn() + Sync) {
     let threads = match std::env::var("REPRISE_GALLERY_THREADS") {
         Ok(n) => n
@@ -1343,7 +1332,7 @@ fn slug(name: &str) -> String {
         .collect()
 }
 
-/// A `w` x `h` opaque backdrop of diagonal light and dark blue stripes, box blurred three times.
+/// Opaque diagonal light and dark blue stripes, box blurred three times.
 fn blurred_stripes(w: i32, h: i32) -> Canvas {
     let (sw, sh) = (stripes_fold(w), stripes_fold(h));
     let small = blur_stripes(sw, sh);

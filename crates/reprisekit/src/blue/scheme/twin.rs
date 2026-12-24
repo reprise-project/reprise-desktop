@@ -1,30 +1,16 @@
-//! Dark twins: a Blue scheme at night, built from its light scheme by three colour rules in
-//! OKLab and a lightness range per part, then a few parts set by hand. Every scheme shares the
-//! rules; its [`Tuning`] sets how far its chrome goes down and which hue tints its ground.
-//! - Chrome ([`Dusk`]): captions, frames, caption buttons, the taskbar, Start, task buttons, the
-//!   tray and the Start menu's bands keep their gradients and hue at a lower lightness
-//!   ([`NIGHT`], scaled down for a pale chrome) and chroma ([`NIGHT_CHROMA`]). An inactive
-//!   window's chrome sinks further ([`INACTIVE`]). A chrome that is dark already is kept. Light
-//!   glyphs, titles and labels are kept; dark ones, drawn on a pale chrome, turn light.
-//! - Client inks ([`ink`]): lightness through [`INK`], so white goes a deep ground and black
-//!   light, and every ink carries the scheme's hue ([`TINT`]), so the ground is navy in navy and
-//!   olive in olive. Menus and tips stand above the window ([`MENU`], [`INFO_BK`]), greyed text
-//!   stays inside [`GRAY_TEXT`]. A pale selection goes down under light text ([`selection`]);
-//!   desktop colours are kept.
-//! - Control faces ([`face`]): a light body (lightness from [`BODY_FROM`] up) lands on its
-//!   part's [`Range`] in order, so gloss keeps its direction, tinted like the inks; darker
-//!   outlines turn light through [`OUTLINE`] (an edit border's pale grey too, [`border`]) and
-//!   marks through [`INK`], unless lighter than their face ([`glyph`]). Saturated colours (the
-//!   hover rim, the focus and default rings, check marks, the progress fill) keep their
-//!   lightness. A disabled face goes flat near the dialog under a dim rim ([`greyed`]), and a
-//!   held arrow button turns a lit blue ([`held`]).
-//! - Task panes ([`deep`]): every colour takes the light pane's hue (a grey pane the scheme's
-//!   tint) at one low chroma, its lightness through [`DEEP`], under light titles and links; fold
-//!   discs stand lighter.
-//! - The system title colours, which the calendar band fills with, go down like chrome even
-//!   where a scheme's chrome is kept.
-//! - The Start menu's program column follows the window ink, its places column stands above it
-//!   ([`PLACES`]). The welcome screen's blues go deeper ([`relit`]).
+//! Dark twins: a Blue scheme at night, built from its light scheme by three colour rules in OKLab
+//! and a lightness [`Range`] per part, then a few parts set by hand. A [`Tuning`] sets how a scheme
+//! leaves the shared rules.
+//! - Chrome ([`Dusk`]) keeps its gradients and hue at a lower lightness and chroma; a chrome that
+//!   is dark already is kept. Dark glyphs and titles on a pale chrome turn light.
+//! - Client inks ([`ink`]) swap light for dark and carry the scheme's hue. A pale selection goes
+//!   down under light text; desktop colours are kept.
+//! - Control faces ([`face`]): a light body lands on its part's range in order, so gloss keeps its
+//!   direction; dark outlines and marks turn light. Saturated colours (hover rims, the default
+//!   ring, check marks, progress) keep their lightness.
+//! - Task panes ([`deep`]) take the light pane's hue at one low chroma.
+//! - The system title colours, which the calendar band fills with, go down like chrome even where
+//!   a scheme's chrome is kept.
 
 use std::sync::OnceLock;
 
@@ -32,14 +18,13 @@ use super::*;
 use crate::blue::trayarrow::ArrowInks;
 use crate::oklab::{color_of, curve, lab_of, smoothstep};
 
-/// `v`'s dark twin, built on first use.
 pub(super) fn twin(v: Variant) -> &'static Scheme {
     static TWINS: [OnceLock<Scheme>; Variant::ALL.len()] =
         [const { OnceLock::new() }; Variant::ALL.len()];
     TWINS[v as usize].get_or_init(|| darken(scheme(v), tuning(v)))
 }
 
-/// Where a scheme's twin leaves the shared rules, set by eye.
+/// Where a scheme's twin leaves the shared rules.
 #[derive(Clone, Copy)]
 struct Tuning {
     chrome: Chrome,
@@ -48,24 +33,20 @@ struct Tuning {
     tint: Option<(Color, f32)>,
 }
 
-/// How a scheme's chrome goes at night.
 #[derive(Clone, Copy)]
 enum Chrome {
-    /// Through [`NIGHT`], its lightness scaled by the share: a pale light chrome goes further down,
-    /// so it lands near navy's.
+    /// Through [`NIGHT`], lightness scaled by the share, so a pale chrome lands near navy's.
     Night(f32),
     /// Kept: the light chrome is a night chrome already.
     Kept,
 }
 
-/// Navy's and Slate's chrome land where the rules put them.
 const NAVY_TUNING: Tuning = Tuning {
     chrome: Chrome::Night(1.0),
     tint: None,
 };
 
-/// The sage caption, pale taskbar and Start menu go down to navy's depth; the ground keeps less
-/// green, so it reads as olive rather than army.
+/// At more green the ground reads as army rather than olive.
 const OLIVE_TUNING: Tuning = Tuning {
     chrome: Chrome::Night(OLIVE_CHROME),
     tint: Some((OLIVE_HUE, 0.8)),
@@ -73,8 +54,7 @@ const OLIVE_TUNING: Tuning = Tuning {
 const OLIVE_CHROME: f32 = 0.72;
 const OLIVE_HUE: Color = Color::rgb(0x68, 0x7B, 0x4F);
 
-/// Silver's caption is a near-grey lavender: its chrome goes down like olive's and the ground
-/// takes the lavender at a low share instead of going neutral.
+/// The lavender at a low share keeps the ground from going neutral.
 const SILVER_TUNING: Tuning = Tuning {
     chrome: Chrome::Night(SILVER_CHROME),
     tint: Some((SILVER_HUE, 0.55)),
@@ -82,41 +62,35 @@ const SILVER_TUNING: Tuning = Tuning {
 const SILVER_CHROME: f32 = 0.72;
 const SILVER_HUE: Color = Color::rgb(0x8C, 0x88, 0xB0);
 
-/// Sapphire's caption gloss and taskbar are paler than navy's and go a step further down.
 const SAPPHIRE_TUNING: Tuning = Tuning {
     chrome: Chrome::Night(0.8),
     tint: None,
 };
 
-/// Cobalt's caption is deep, its taskbar pale: one share brings the taskbar down, the caption
-/// follows a little.
+/// One share serves a deep caption and a pale taskbar.
 const COBALT_TUNING: Tuning = Tuning {
     chrome: Chrome::Night(0.85),
     tint: None,
 };
 
-/// Steel's grey-blue chrome is paler than navy's and goes a step further down.
 const STEEL_TUNING: Tuning = Tuning {
     chrome: Chrome::Night(0.82),
     tint: None,
 };
 
-/// Obsidian's chrome is slate on near-black already; its ground keeps the caption's blue.
 const OBSIDIAN_TUNING: Tuning = Tuning {
     chrome: Chrome::Kept,
     tint: None,
 };
 
-/// Ember's chrome is charcoal already; its neutral ground takes the Start pill's orange at a
-/// low share, a warm charcoal.
+/// The Start pill's orange at a low share makes the neutral ground a warm charcoal.
 const EMBER_TUNING: Tuning = Tuning {
     chrome: Chrome::Kept,
     tint: Some((EMBER_HUE, 0.5)),
 };
 const EMBER_HUE: Color = Color::rgb(0xE3, 0x76, 0x33);
 
-/// Carbon's chrome is black already; its ground takes the amber caption at half the share, so
-/// it stays a warm charcoal rather than brown.
+/// At a larger share the ground turns brown.
 const CARBON_TUNING: Tuning = Tuning {
     chrome: Chrome::Kept,
     tint: Some((CARBON_HUE, 0.5)),
@@ -137,19 +111,17 @@ fn tuning(v: Variant) -> Tuning {
     }
 }
 
-/// Light to dark lightness for chrome, linear between knots: the active caption (0.48) lands
-/// near 0.35, its gloss band (0.64) near 0.47, and a white rim at 0.70.
+/// Light to dark lightness for chrome, linear between knots.
 const NIGHT: [(f32, f32); 4] = [(0.00, 0.00), (0.45, 0.33), (0.65, 0.47), (1.00, 0.70)];
 
-/// How much of a chrome colour's OKLab chroma its night colour keeps.
+/// The share of OKLab chroma a chrome colour keeps.
 const NIGHT_CHROMA: f32 = 0.6;
 
-/// An inactive window's chrome after [`NIGHT`]: (share of lightness, share of chroma) kept, so
-/// it sinks towards the windows' ground and greys.
+/// Shares of lightness and chroma an inactive window's chrome keeps after [`NIGHT`].
 const INACTIVE: (f32, f32) = (0.72, 0.5);
 
-/// Light to dark lightness for client inks, linear between knots: text (0) goes light, the
-/// dialog face (0.93) and window (1) a deep ground, grey text (0.73) a mid grey.
+/// Light to dark lightness for client inks, linear between knots: text sits at 0, grey text at
+/// 0.73, the dialog face at 0.93, the window at 1.
 const INK: [(f32, f32); 7] = [
     (0.00, 0.92),
     (0.30, 0.82),
@@ -160,36 +132,35 @@ const INK: [(f32, f32); 7] = [
     (1.00, 0.20),
 ];
 
-/// How much of a light ink's OKLab chroma its dark ink keeps.
+/// The share of OKLab chroma a client ink keeps.
 const INK_CHROMA: f32 = 0.3;
 
-/// OKLab chroma in the scheme's hue added to a dark ink or face colour, by its lightness: the
-/// ground is tinted most, light text barely.
+/// OKLab chroma in the scheme's hue added to a dark ink or face, by its lightness.
 const TINT: [(f32, f32); 4] = [(0.15, 0.034), (0.30, 0.032), (0.60, 0.012), (0.95, 0.006)];
 
 /// The scheme's caption chroma from which [`TINT`] is whole; a greyer scheme is tinted less.
 const HUE_FULL: f32 = 0.06;
 
-/// Greyed text's lightness range in the twin: dimmer than text, clear of the ground.
+/// A lightness range: dimmer than text, clear of the ground.
 const GRAY_TEXT: (f32, f32) = (0.56, 0.66);
 
-/// The lightness of a menu, above the window and dialog it drops over.
+/// Lighter than the window and dialog it drops over.
 const MENU: f32 = 0.29;
 
-/// A tooltip's lightness: above the windows it pops over.
+/// Lighter than the windows it pops over.
 const INFO_BK: f32 = 0.31;
 
 /// The Start menu's places column: above the program column.
 const PLACES: f32 = 0.30;
 
-/// A program's work area round its document: below the window ground.
+/// A program's work area round its document, darker than the window ground.
 const WORKSPACE: f32 = 0.16;
 
 /// Lightness from which a face colour is part of the body; below it, an outline or glyph.
 const BODY_FROM: f32 = 0.78;
 
 /// Outline lightness, linear between knots up to 0.70, then on to the body's range at
-/// [`BODY_FROM`]: dark rims turn light, so a control's outline reads on the dark ground.
+/// [`BODY_FROM`].
 const OUTLINE: [(f32, f32); 4] = [(0.00, 0.93), (0.35, 0.66), (0.55, 0.60), (0.70, 0.54)];
 
 /// How much OKLab chroma a mapped face colour keeps.
@@ -199,7 +170,7 @@ const FACE_CHROMA: f32 = 0.8;
 const KEEP_CHROMA: (f32, f32) = (0.085, 0.115);
 const KEEP_ABOVE: (f32, f32) = (0.42, 0.52);
 
-/// The lightness a part's body runs over in the twin, from its darkest to its lightest colour.
+/// The lightness a part's body runs over, darkest to lightest.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Range(pub f32, pub f32);
 
@@ -209,38 +180,36 @@ const RAISED: Range = Range(0.31, 0.48);
 const WELL: Range = Range(0.20, 0.30);
 /// Scrollbar and trackbar tracks, darker than their thumbs.
 const TRACK: Range = Range(0.18, 0.23);
-/// Tabs and their pages (an open tab is its page's colour), status bars, rebars, the explorer
-/// bar's header and the list header's filler, near the dialog face.
+/// Tabs and their pages (an open tab is its page's colour), status bars, rebars, the explorer bar's
+/// header and the list header's filler.
 const PANE: Range = Range(0.25, 0.31);
 /// A group box's line, lighter than the dialog it divides.
 const LINE: Range = Range(0.42, 0.46);
-/// The file dialog's places bar, sunk below the dialog like a list.
+/// The file dialog's places bar.
 const SUNK: Range = Range(0.19, 0.23);
 
-/// A held arrow button: its light face from [`HELD_FROM`] up runs over this range, none kept,
-/// so the pressed lavender turns a lit blue a step above the raised face.
+/// A held arrow button's body, from [`HELD_FROM`] up; no colour is kept, so the pressed lavender
+/// turns blue.
 const HELD: Range = Range(0.34, 0.50);
 const HELD_FROM: f32 = 0.6;
 
-/// A disabled face: its body flat near the dialog, its rim and marks dim, at a share of chroma.
+/// A disabled face's body, rim, mark and share of chroma.
 const GREYED: Range = Range(0.27, 0.29);
 const GREYED_RIM: f32 = 0.38;
 const GREYED_MARK: f32 = 0.52;
 const GREYED_CHROMA: f32 = 0.3;
 
-/// Task pane lightness, light to dark, linear between knots: the pane sits under the dialog,
-/// its groups' bodies and title bands stand above it.
+/// Task pane lightness, light to dark, linear between knots.
 const DEEP: [(f32, f32); 4] = [(0.55, 0.23), (0.70, 0.26), (0.86, 0.30), (1.00, 0.34)];
-/// The OKLab chroma of every deep colour, in the hue of the light pane, scaled by the tint's
-/// share for a grey pane.
+/// The OKLab chroma of every task pane colour, less for a grey pane.
 const DEEP_CHROMA: f32 = 0.045;
-/// A fold button's disc: its rim and its face, lighter than the title band.
+/// A fold button's disc.
 const DISC_RIM: f32 = 0.58;
 const DISC_FACE: f32 = 0.42;
 /// Task pane titles and links, and the fold chevrons, at rest and lit: (lightness, chroma).
 const TASK_INK: (f32, f32) = (0.86, 0.06);
 const TASK_INK_HOT: (f32, f32) = (0.98, 0.015);
-/// The welcome screen's bands, field, glow and lit tile band: (lightness, share of chroma kept).
+/// (lightness, share of chroma kept).
 const WELCOME_BAND: (f32, f32) = (0.22, 0.6);
 const WELCOME_FIELD: (f32, f32) = (0.31, 0.6);
 const WELCOME_GLOW: (f32, f32) = (0.37, 0.6);
@@ -268,15 +237,12 @@ impl Tint {
         }
     }
 
-    /// The (a, b) added to a colour at lightness `l`, scaled by `k`.
     fn at(self, l: f32, k: f32) -> [f32; 2] {
         let c = curve(&TINT, l) * k;
         [self.0[0] * c, self.0[1] * c]
     }
 }
 
-/// `c` at night: lightness through [`NIGHT`] times `share`, chroma scaled by [`NIGHT_CHROMA`],
-/// and for an inactive window's chrome by [`INACTIVE`] as well.
 fn night(c: Color, inactive: bool, share: f32) -> Color {
     let [l, a, b] = lab_of(c);
     let (lk, ck) = if inactive { INACTIVE } else { (1.0, 1.0) };
@@ -284,7 +250,6 @@ fn night(c: Color, inactive: bool, share: f32) -> Color {
     color_of([curve(&NIGHT, l) * share * lk, a * k, b * k])
 }
 
-/// A scheme's chrome at night: its [`Chrome`] rule, and its tint for a glyph that turns light.
 #[derive(Clone, Copy)]
 struct Dusk {
     chrome: Chrome,
@@ -310,8 +275,7 @@ impl Dusk {
         }
     }
 
-    /// A chrome face at night. A glyph darker than its light face turns light, as the face goes
-    /// dark under it; others are kept.
+    /// A glyph darker than its light face turns light, as the face goes dark under it.
     fn face(self, f: &Face, inactive: bool) -> Face {
         if let Chrome::Kept = self.chrome {
             return *f;
@@ -333,8 +297,7 @@ impl Dusk {
         }
     }
 
-    /// A text ink over chrome: a dark one turns near white at [`CHROME_INK`], as the chrome
-    /// goes dark under it.
+    /// A dark ink turns near white, as the chrome goes dark under it.
     fn ink(self, c: Color) -> Color {
         match self.chrome {
             Chrome::Night(_) if lab_of(c)[0] < LIGHT_INK => {
@@ -344,7 +307,7 @@ impl Dusk {
         }
     }
 
-    /// A text shadow over chrome: a light one, under dark text that turns light, turns dark.
+    /// A light shadow, under dark text that turns light, turns dark.
     fn shadow(self, c: Color) -> Color {
         match self.chrome {
             Chrome::Night(_) if lab_of(c)[0] > LIGHT_INK => ink(c, self.tint),
@@ -360,7 +323,7 @@ impl Dusk {
         }
     }
 
-    /// The tray's arrow at night; its glyph is kept.
+    /// The glyph is kept.
     fn arrow(self, r: &ArrowRecipe) -> ArrowRecipe {
         let n = |c| self.color(c, false);
         let inks = |i: &ArrowInks| ArrowInks {
@@ -379,18 +342,16 @@ impl Dusk {
     }
 }
 
-/// `c` as greyed text, its lightness held inside [`GRAY_TEXT`].
 fn greyed_text(c: Color) -> Color {
     let [l, a, b] = lab_of(c);
     let k = l.clamp(GRAY_TEXT.0, GRAY_TEXT.1);
     if k == l { c } else { color_of([k, a, b]) }
 }
 
-/// A selection lighter than [`PALE_SELECTION`] goes down to [`SELECTION`], under light text.
 const PALE_SELECTION: f32 = 0.6;
 const SELECTION: f32 = 0.48;
 
-/// A selection in the twin: a pale one goes down to [`SELECTION`], keeping its hue.
+/// A pale selection goes down to [`SELECTION`], under light text.
 fn selection(c: Color) -> Color {
     if lab_of(c)[0] > PALE_SELECTION {
         relit(c, (SELECTION, 1.0))
@@ -399,13 +360,11 @@ fn selection(c: Color) -> Color {
     }
 }
 
-/// The lightness a dark chrome ink turns to.
 const CHROME_INK: f32 = 0.96;
 
 /// The lightness from which an ink reads as light text.
 const LIGHT_INK: f32 = 0.5;
 
-/// `c` as an ink on a dark face: a dark ink turns light, a light one is kept.
 fn lit(c: Color, t: Tint) -> Color {
     if lab_of(c)[0] < LIGHT_INK {
         ink(c, t)
@@ -414,7 +373,6 @@ fn lit(c: Color, t: Tint) -> Color {
     }
 }
 
-/// A part's chrome faces at night.
 trait Night {
     fn night(&self, d: Dusk) -> Self;
 }
@@ -440,7 +398,6 @@ night! {
     TaskButtonFaces { normal, hot, checked, checked_hot, pressed }
 }
 
-/// `c` as a dark client ink, tinted by `t`.
 fn ink(c: Color, t: Tint) -> Color {
     let [l, a, b] = lab_of(c);
     let l = curve(&INK, l);
@@ -448,7 +405,6 @@ fn ink(c: Color, t: Tint) -> Color {
     color_of([l, a * INK_CHROMA + ta, b * INK_CHROMA + tb])
 }
 
-/// `c` at lightness `l`, keeping share `k` of its chroma.
 fn relit(c: Color, (l, k): (f32, f32)) -> Color {
     let [_, a, b] = lab_of(c);
     color_of([l, a * k, b * k])
@@ -461,13 +417,11 @@ fn hue(c: Color) -> [f32; 2] {
     [a / n, b / n]
 }
 
-/// A colour of hue `h` at lightness `l` and chroma `c`.
 fn tinted_at(h: [f32; 2], (l, c): (f32, f32)) -> Color {
     color_of([l, h[0] * c, h[1] * c])
 }
 
-/// A task pane colour in the twin: lightness through [`DEEP`], in hue `h` (an OKLab (a, b) of
-/// length 1, or less for a grey pane).
+/// `h` is shorter than 1 for a grey pane.
 fn deep(c: Color, h: [f32; 2]) -> Color {
     tinted_at(h, (curve(&DEEP, lab_of(c)[0]), DEEP_CHROMA))
 }
@@ -484,7 +438,6 @@ fn deep_face(f: &Face, h: [f32; 2]) -> Face {
     }
 }
 
-/// A fold button in the twin: a disc lighter than its band, its chevron `mark`.
 fn disc(f: &Face, h: [f32; 2], mark: (f32, f32)) -> Face {
     Face {
         rim: tinted_at(h, (DISC_RIM, DEEP_CHROMA)),
@@ -510,18 +463,15 @@ fn toward(c: Color, t: Tint, dark: impl Fn(f32) -> f32) -> Color {
     color_of([l, a * k + ta, b * k + tb])
 }
 
-/// A part's colours in the twin: its scheme's tint and its body's range.
 #[derive(Clone, Copy)]
 struct Part(Tint, Range);
 
-/// A face colour of a part.
 fn face_color(c: Color, Part(t, r): Part) -> Color {
     let [o0, o1, o2, o3] = OUTLINE;
     let knots = [o0, o1, o2, o3, (BODY_FROM, r.0), (1.0, r.1)];
     toward(c, t, |l| curve(&knots, l))
 }
 
-/// A glyph, tick or dot drawn over a face.
 fn mark_color(c: Color, t: Tint) -> Color {
     toward(c, t, |l| curve(&INK, l))
 }
@@ -542,13 +492,12 @@ fn map_face(f: &Face, c: impl Fn(Color) -> Color, mark: impl Fn(Color) -> Color)
     }
 }
 
-/// The lightness of `f`'s body, halfway down.
+/// The lightness halfway down `f`.
 fn body(f: &Face) -> f32 {
     lab_of(f.down[f.down.len() / 2].1)[0]
 }
 
-/// `f`'s glyph `c` in the twin: one lighter than its light face stays light, others
-/// [`mark_color`].
+/// A glyph lighter than its light face stays light.
 fn glyph(f: &Face, c: Color, t: Tint) -> Color {
     if lab_of(c)[0] > body(f) {
         c
@@ -557,13 +506,12 @@ fn glyph(f: &Face, c: Color, t: Tint) -> Color {
     }
 }
 
-/// `f` in the twin as part `p`.
 fn face(f: &Face, p: Part) -> Face {
     map_face(f, |c| face_color(c, p), |c| glyph(f, c, p.0))
 }
 
-/// An edit or list border in the twin: every colour below [`BODY_FROM`] is an outline, a pale
-/// one too, so the border reads on the dark ground.
+/// Every colour below [`BODY_FROM`] is an outline here, a pale one too, so the border reads on the
+/// dark ground.
 fn border(f: &GreyedFaces, t: Tint) -> GreyedFaces {
     let line = |c: Color| {
         if lab_of(c)[0] < BODY_FROM {
@@ -578,16 +526,14 @@ fn border(f: &GreyedFaces, t: Tint) -> GreyedFaces {
     }
 }
 
-/// `c` greyed at lightness `l`: [`GREYED_CHROMA`] of its chroma, tinted by `t`.
 fn grey(c: Color, l: f32, t: Tint) -> Color {
     let [_, a, b] = lab_of(c);
     let [ta, tb] = t.at(l, 1.0);
     color_of([l, a * GREYED_CHROMA + ta, b * GREYED_CHROMA + tb])
 }
 
-/// A disabled face: its body (the light face's colours from [`BODY_FROM`] up, other than its
-/// rim) flat over [`GREYED`], its rim and outlines at [`GREYED_RIM`], its mark at
-/// [`GREYED_MARK`], all at [`GREYED_CHROMA`] and tinted.
+/// The body goes flat over [`GREYED`]; the rim and outlines go to [`GREYED_RIM`], the mark to
+/// [`GREYED_MARK`].
 fn greyed(f: &Face, t: Tint) -> Face {
     let at = |c: Color, l: f32| grey(c, l, t);
     let body = |c: Color| {
@@ -604,7 +550,6 @@ fn greyed(f: &Face, t: Tint) -> Face {
     map_face(f, body, |c| at(c, GREYED_MARK))
 }
 
-/// A held arrow's face: every colour on [`HELD`] by its lightness, at [`FACE_CHROMA`], tinted.
 fn held(f: &Face, t: Tint) -> Face {
     let body = |c: Color| {
         let [l, a, b] = lab_of(c);
@@ -616,7 +561,6 @@ fn held(f: &Face, t: Tint) -> Face {
     map_face(f, body, |c| glyph(f, c, t))
 }
 
-/// An arrow button in the twin: raised, [`held`] when pressed, its disabled glyph set.
 fn arrow(f: &LitGreyedFaces, t: Tint) -> LitGreyedFaces {
     let d = greyed_glyph(f.darken(Part(t, RAISED)), t);
     LitGreyedFaces {
@@ -625,8 +569,7 @@ fn arrow(f: &LitGreyedFaces, t: Tint) -> LitGreyedFaces {
     }
 }
 
-/// `f` with its disabled glyph set: the painter shades a disabled arrow from the face, which
-/// would vanish on the dark one.
+/// The painter shades a disabled arrow from the face, which would vanish on the dark one.
 fn greyed_glyph(f: LitGreyedFaces, t: Tint) -> LitGreyedFaces {
     let glyph = grey(f.disabled.inner, GREYED_MARK, t);
     LitGreyedFaces {
@@ -638,7 +581,7 @@ fn greyed_glyph(f: LitGreyedFaces, t: Tint) -> LitGreyedFaces {
     }
 }
 
-/// A tab's face in the twin: its `across` is a tint the body is multiplied by, so it is kept.
+/// `across` is a tint the body is multiplied by, so it is kept.
 fn tab(f: &Face, p: Part) -> Face {
     Face {
         across: f.across,
@@ -646,8 +589,7 @@ fn tab(f: &Face, p: Part) -> Face {
     }
 }
 
-/// A part's faces in the twin: lit states as part `p`, disabled ones [`greyed`] unless they
-/// repeat the normal face.
+/// Lit states as part `p`, disabled ones [`greyed`] unless they repeat the normal face.
 trait Darken {
     fn darken(&self, p: Part) -> Self;
 }
@@ -697,7 +639,6 @@ impl<T: Darken> Darken for Option<T> {
     }
 }
 
-/// `s`'s dark twin: chrome at night, client inks and control faces dark and tinted, as `k` tunes.
 fn darken(s: &Scheme, k: Tuning) -> Scheme {
     let sys = &s.system;
     let i = &s.inks;
@@ -906,12 +847,10 @@ mod tests {
         }
     }
 
-    /// Every variant's light scheme and twin.
     fn all() -> impl Iterator<Item = (Variant, &'static Scheme, &'static Scheme)> {
         Variant::ALL.into_iter().map(|v| (v, scheme(v), twin(v)))
     }
 
-    /// The OKLab chroma of `c`.
     fn chroma(c: Color) -> f32 {
         let [_, a, b] = lab_of(c);
         a.hypot(b)
@@ -1138,7 +1077,7 @@ mod tests {
         );
     }
 
-    /// Each colour of `dark` against the one at the same stop of `light`.
+    /// Colours at the same stop.
     fn pairs<'a>(light: &'a Face, dark: &'a Face) -> impl Iterator<Item = (Color, Color)> + 'a {
         let g = |a: Grad, b: Grad| a.iter().zip(b).map(|(x, y)| (x.1, y.1));
         g(light.down, dark.down).chain(g(light.across, dark.across))
@@ -1247,7 +1186,7 @@ mod tests {
         }
     }
 
-    /// The OKLab hue angle of `c`, in radians.
+    /// The OKLab hue angle in radians.
     fn angle(c: Color) -> f32 {
         let [_, a, b] = lab_of(c);
         b.atan2(a)

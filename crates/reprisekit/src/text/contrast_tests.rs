@@ -7,7 +7,6 @@ const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const W: u32 = 170;
 const H: u32 = 20;
 
-/// One pixel of `ground` under coverage 128 of `ink` at `level`.
 fn half_covered(level: Contrast, ink: Color, ground: u32) -> u32 {
     let mut c = Canvas::new(1, 1);
     c.pixels[0] = ground;
@@ -56,7 +55,6 @@ fn the_curve_keeps_clear_and_full_coverage() {
     assert_eq!(curve(Contrast::Off, BLACK), None);
 }
 
-/// A canvas filled with `ground`, "Reprise text contrast" drawn on it in `ink` at `level`.
 fn line(level: Contrast, ground: Color, ink: Color) -> Canvas {
     let t = noto(true).with_contrast(level);
     let mut c = Canvas::new(W, H);

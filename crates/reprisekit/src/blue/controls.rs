@@ -1,5 +1,4 @@
-//! One file per control, each building its own atlas of parts from Blue's
-//! palette data next to the pixels that draw it.
+//! One file per control, each painting its own atlas of parts from Blue's palette.
 
 mod button;
 pub(super) mod calendar;
@@ -35,7 +34,6 @@ use crate::theme::Color;
 /// A control module's parts and the painter that draws them together at a scale.
 pub(super) type Group = (&'static [Part], fn(Tone, i32) -> Vec<(Part, PartImage)>);
 
-/// The check box and radio button `side` design px square at `d`, for boxes grown with the text.
 pub(super) fn choices(v: Tone, side: i32, d: i32) -> Vec<(Part, PartImage)> {
     vec![
         (Part::CheckBox, checkbox::sided(v, side, d)),
@@ -112,12 +110,10 @@ pub(super) const GROUPS: [Group; 19] = [
     (&[Part::PlacesBar, Part::PlacesTile], placesbar::parts),
 ];
 
-/// The ? box `side` design px square at `scale`.
 pub(super) fn help_sized(v: Tone, scale: i32, side: i32) -> Vec<(Part, PartImage)> {
     help::parts_sized(v, scale, side)
 }
 
-/// The Explorer bar's Close box `w` x `h` design px at `scale`.
 pub(super) fn bar_close_sized(v: Tone, scale: i32, w: i32, h: i32) -> PartImage {
     explorerbar::close_sized(v, scale, w, h)
 }
@@ -163,11 +159,8 @@ pub(super) fn address_metrics() -> AddressMetrics {
     }
 }
 
-/// Blue's menu bars. A window's own bar is 19 px of titles from its left
-/// edge over a row of `window`: 19 px frames from the bar's top, the text
-/// 6 px in. A bar in a rebar band (Explorer's) keeps Classic's first
-/// frame 2 px in and a pixel down, its frames 19 px tall with the text
-/// 8 px in and a pixel below their middle.
+/// A window's own bar is 19 px of titles from its left edge over a row of `window`. A bar in a
+/// rebar band (Explorer's) keeps Classic's first frame, 2 px in and a pixel down.
 pub(super) fn menubar_metrics() -> MenuBarMetrics {
     MenuBarMetrics {
         plain: MenuTitles {

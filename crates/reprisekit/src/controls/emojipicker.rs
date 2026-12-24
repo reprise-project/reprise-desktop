@@ -1,14 +1,10 @@
-//! The emoji picker: a flyout panel ([`crate::flyout`]) with a filter field on top, grey "Search"
-//! while empty, a row of tabs, a sunken grid of emoji under them and the highlighted one's name at
-//! the bottom. With the field empty the grid starts with the recently used ones, then the whole
-//! catalog in Unicode order; typing keeps the emoji whose name or shortcode has a word starting with
-//! each word typed, whole words first. Arrows and Page Up/Down move the highlight, Enter picks,
-//! Escape closes. Pure: the host types the pick.
+//! The emoji picker: a filter field, a row of tabs, a grid of emoji and the highlighted one's name.
+//! With the field empty the grid starts with the recently used ones, then the whole catalog in
+//! Unicode order. The host types the pick.
 //!
-//! The tabs are the recent picks and the catalog's groups, each with one emoji as its face. A tab
-//! scrolls the grid to its group's first row and highlights its first emoji, clearing a typed
-//! filter; the tab of the group at the grid's top row is lit. Tab moves the keyboard between the
-//! field and the tab row, where Left and Right move between tabs and Down or Enter goes back.
+//! A tab scrolls the grid to its group's first row and clears a typed filter; the tab of the group
+//! at the grid's top row is lit. Tab moves the keyboard between the field and the tab row, where
+//! Left and Right move between tabs and Down or Enter goes back.
 
 use std::time::Instant;
 
@@ -39,8 +35,7 @@ pub const CELL: i32 = 30;
 pub const GLYPH: i32 = 22;
 const PAD: i32 = 4;
 const NAME_H: i32 = 16;
-/// The tab row: a tab a column wide per category, its face drawn [`TAB_GLYPH`] px square. The
-/// tabs keep their size at any text size, as the cells do.
+/// A tab is a column wide. The tabs keep their size at any text size, as the cells do.
 pub const TAB_H: i32 = 26;
 const TAB_GLYPH: i32 = 18;
 pub fn no_match() -> String {
@@ -59,13 +54,13 @@ pub struct EmojiPicker {
     pub top: usize,
     bar: RowBar,
     tabs: Vec<Tab>,
-    /// The tab holding the keyboard focus, while the tab row has it.
+    /// Set while the tab row has the keyboard.
     pub on_tab: Option<usize>,
     /// The tab last jumped to and the top row it left, lit until the grid scrolls.
     jumped: Option<(usize, usize)>,
 }
 
-/// What a tab jumps to: the recent picks or one of the catalog's groups.
+/// What a tab jumps to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
     Recent,
@@ -73,7 +68,7 @@ pub enum Category {
 }
 
 impl Category {
-    /// The emoji a tab shows for it.
+    /// The emoji on its tab.
     pub fn face(self) -> &'static str {
         use emojis::Group as G;
         match self {
@@ -137,7 +132,7 @@ pub enum Event {
 }
 
 impl EmojiPicker {
-    /// The picker over `recent` (newest first) and `catalog`, the first cell highlighted.
+    /// `recent` goes newest first.
     pub fn new(recent: Vec<Entry>, catalog: Vec<Entry>) -> EmojiPicker {
         let n = recent.len();
         let mut entries = recent;
@@ -227,9 +222,8 @@ impl EmojiPicker {
         self.jumped = Some((i, self.top));
     }
 
-    /// A key while the tab row has the focus: Left and Right move between tabs and Home and End to
-    /// the first and last, each jumping; Down, Enter and Space go back to the field, anything else
-    /// goes back and is taken there.
+    /// Left, Right, Home and End jump between tabs; Down, Enter and Space go back to the field, and
+    /// any other key goes back and is taken there.
     fn tab_key(&mut self, at: usize, k: Key) -> Option<Event> {
         if matches!(k, Key::Down | Key::Enter) || k == Key::Char(EditKey::Insert(" ".into())) {
             self.on_tab = None;
@@ -314,7 +308,7 @@ impl EmojiPicker {
         }
     }
 
-    /// Move the highlight by `delta` cells, stopping at either end, and scroll it into view.
+    /// Stops at either end.
     fn step(&mut self, delta: i64) -> Event {
         if let Some(to) = crate::selection::step_index(self.selected, delta, self.shown.len()) {
             self.select(to);
@@ -327,8 +321,7 @@ impl EmojiPicker {
         scroll_into_view(&mut self.top, i / COLS, ROWS);
     }
 
-    /// A reader asked to see cell `i`: its row scrolls in and the highlight stays. True when it
-    /// moved.
+    /// For a reader: cell `i`'s row scrolls in and the highlight stays. True when it moved.
     pub fn reveal(&mut self, i: usize) -> bool {
         let top = self.top;
         if i < self.shown.len() {
@@ -354,8 +347,8 @@ impl EmojiPicker {
         }
     }
 
-    /// A left press on `hit`: a cell picks it, the scroll arrows and track scroll, and the thumb
-    /// or an arrow stays held for [`EmojiPicker::drag`] and [`EmojiPicker::tick`].
+    /// A cell picks its emoji; the thumb or an arrow stays held for [`EmojiPicker::drag`] and
+    /// [`EmojiPicker::tick`].
     pub fn click(&mut self, hit: Hit) -> Event {
         match hit {
             Hit::Cell(i) if i < self.shown.len() => {
@@ -385,9 +378,8 @@ impl EmojiPicker {
         scrollbar_parts(lay.scrollbar, 1, top, ROWS, rows, false, lay.thumb_min)
     }
 
-    /// The pointer at (`x`, `y`) with the bar held: the grid follows a held thumb wherever the
-    /// pointer goes, and a held arrow repeats only while the pointer is on it. True when the grid
-    /// moved.
+    /// A held thumb follows the pointer anywhere; a held arrow repeats only under it. True when the
+    /// grid moved.
     pub fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let lay = layout(cm);
         let p = self.bar_parts(&lay);
@@ -410,12 +402,12 @@ impl EmojiPicker {
         self.bar.holding()
     }
 
-    /// The pointer let go. True when the bar was held.
+    /// True when the bar was held.
     pub fn release(&mut self) -> bool {
         self.bar.release()
     }
 
-    /// A host tick at `now`: a held arrow steps once it repeats. True when the grid moved.
+    /// A held arrow steps once it repeats. True when the grid moved.
     pub fn tick(&mut self, now: Instant) -> bool {
         let (top, rows) = (self.top, self.bar.tick(now));
         self.scroll(rows);
@@ -423,8 +415,8 @@ impl EmojiPicker {
     }
 }
 
-/// How well `e` matches the (lower-case) query `words`, or None when a word matches nothing. Per
-/// word, the best of: a whole word of the name (4), the start of one (3), a whole shortcode or a word of one (2), the start of one (1).
+/// `words` are lower case; None when one matches nothing. A word scores best on a whole word of the
+/// name, then the start of one, a whole shortcode or a word of one, then the start of one.
 fn score(words: &[String], e: &Entry) -> Option<u32> {
     let name: Vec<String> = e
         .name
@@ -466,14 +458,13 @@ fn score(words: &[String], e: &Entry) -> Option<u32> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub field: Rect,
-    /// The tab row, as wide as the cells.
+    /// As wide as the cells.
     pub tabs: Rect,
     pub grid: Rect,
     pub cells: Rect,
     pub scrollbar: Rect,
     pub name: Rect,
     pub height: i32,
-    /// The look's shortest scrollbar thumb.
     pub thumb_min: i32,
 }
 
@@ -482,7 +473,6 @@ fn extra(cm: &ControlMetrics) -> i32 {
     cm.flyout_border - flyout::EDGE
 }
 
-/// The panel's width: the grid's columns beside the look's scrollbar, inside the grid's frame and the padding.
 pub fn width(cm: &ControlMetrics) -> i32 {
     2 * (PAD + extra(cm)) + 4 + COLS as i32 * CELL + cm.scroll
 }
@@ -528,7 +518,7 @@ fn cell_rect(m: &EmojiPicker, lay: &Layout, i: usize) -> Option<Rect> {
     Some(cell_place(m, lay, i))
 }
 
-/// Cell `i`'s place, above or below the grid when its row is scrolled out.
+/// Above or below the grid when its row is scrolled out.
 fn cell_place(m: &EmojiPicker, lay: &Layout, i: usize) -> Rect {
     let row = (i / COLS) as i32 - m.top as i32;
     Rect::new(
@@ -577,9 +567,9 @@ pub fn hit(m: &EmojiPicker, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     }
 }
 
-/// Draw the panel at `theme.scale` as a flyout ([`crate::flyout`]); the canvas reaches the look's
-/// shadow past the panel. `caret` is the blink's shown half, `preedit` what an input method composes in
-/// the filter. Without `font` each emoji is drawn as text.
+/// The canvas reaches the look's shadow past the panel. `caret` is the blink's shown half,
+/// `preedit` what an input method composes in the filter. Without `font` each emoji is drawn as
+/// text.
 pub fn draw(
     theme: &Theme,
     text: &TextRenderer,
@@ -691,8 +681,7 @@ pub fn draw(
     flyout::shadowed(theme, c)
 }
 
-/// The tab row: the lit tab latched down as a toolbar button, each face centred, the focused tab
-/// ringed.
+/// The lit tab is latched down as a toolbar button, the focused one ringed.
 fn draw_tabs(
     c: &mut Canvas,
     p: &crate::look::Paint,
@@ -740,11 +729,9 @@ fn title(name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The panel's `access` part, in panel coordinates: the filter field, the tab row named by
-/// category, and a list of the named cells in view, the rows just past each edge and the
-/// highlighted cell. A cell scrolled out lies outside the list ([`EmojiPicker::reveal`]) and
-/// carries its place in the catalog. Returns the focused node: the focused tab, else the
-/// highlighted cell, else the field.
+/// In panel coordinates. The list holds the cells in view, the rows just past each edge and the
+/// highlighted cell; one scrolled out lies outside the list ([`EmojiPicker::reveal`]). Returns the
+/// focused tab, else the highlighted cell, else the field.
 pub fn access(
     m: &EmojiPicker,
     text: &TextRenderer,

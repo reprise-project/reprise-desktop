@@ -1,32 +1,30 @@
-//! The glass colour. A colour and an intensity set how the glass lays over
-//! the blurred backdrop B, per channel:
+//! The glass colour. A colour C and an intensity set how the glass lays over the blurred backdrop
+//! B, per channel:
 //!
 //! ```text
 //! out = blur·B + colour·C + afterglow·C·luma(B)/255
 //! ```
 //!
-//! the three balances summing to 1 and moving with the intensity ([`balance`]); the material and the
-//! colour move them ([`material_glass`]). A render pass blends with one alpha and cannot multiply by
-//! what it blends over, so each surface draws the single alpha and premultiplied colour closest to that
-//! over black and white:
+//! the three balances summing to 1 ([`balance`], [`material_glass`]). A render pass blends with one
+//! alpha and cannot multiply by what it blends over, so each surface draws the alpha and
+//! premultiplied colour closest to that over black and white:
 //!
 //! ```text
 //! a   = 1 - blur - afterglow·mean(C)/255
 //! P_c = colour·C_c + afterglow·(C_c - mean(C))/2      (0 ..= 255a)
 //! ```
 //!
-//! each scaled and offset by the surface's [`Fit`]. The compositor's glass lifts the blurred backdrop
-//! under the art by the rest of the afterglow ([`lift`]), so the art lands on the formula. The art is drawn in Sky at the default intensity;
-//! [`Recolour`] moves every pixel by how far the formula moves the surface's plain glass, so Sky at the
-//! default intensity is the art itself and sheens, lines and glyphs keep what they add over the glass.
+//! each scaled and offset by the surface's [`Fit`]. The compositor lifts the backdrop under the art
+//! by the rest of the afterglow ([`lift`]). The art is drawn in Sky at the default intensity, and
+//! [`Recolour`] moves every pixel by how far the formula moves the surface's plain glass.
 
 use super::art;
 use super::{Material, Mode, Settings, Swatch, bar};
 use crate::backdrop::{Dim, Lift};
 use crate::theme::Color;
 
-/// How a glass colour splits between the colour itself, the colour lit by the backdrop's brightness
-/// (afterglow) and the backdrop, in percent; the three sum to 100.
+/// Percent of the colour itself, the colour lit by the backdrop's brightness (afterglow) and the
+/// backdrop; the three sum to 100.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Balance {
     pub colour: u8,
@@ -34,8 +32,8 @@ pub struct Balance {
     pub blur: u8,
 }
 
-/// A surface's correction of the formula: `alpha` and `colour` are (scale, offset) of its alpha (0..1)
-/// and premultiplied colour (levels); `opaque` is how far the opaque glass's colour follows the glass colour.
+/// (scale, offset) of the formula's alpha (0..1) and premultiplied colour (levels); `opaque` is how
+/// far opaque glass follows the glass colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fit {
     pub alpha: (f64, f64),
@@ -60,7 +58,7 @@ const fn swatch(name: &'static str, color: Color, intensity: u8, balance: Balanc
     }
 }
 
-/// The balances the swatches come at, from faint to strong: the colour share rises with the intensity.
+/// The balances the swatches come at, from faint to strong.
 const FAINT: Balance = mix(5, 34, 61);
 const LIGHT: Balance = mix(5, 35, 60);
 const SOFT: Balance = mix(5, 45, 50);
@@ -90,7 +88,7 @@ pub const SWATCHES: [Swatch; 16] = [
     swatch("frost", Color::rgb(252, 251, 252), 30, LIGHT),
 ];
 
-/// The balance at intensity 0, 25, 50, 75 and 100: nearly all backdrop at 0, mostly colour at 100, afterglow strongest between.
+/// The balance at each intensity.
 pub const INTENSITY_ROWS: [(u8, Balance); 5] = [
     (0, mix(5, 5, 90)),
     (25, mix(5, 30, 65)),
@@ -105,7 +103,7 @@ pub const ACTIVE: Fit = Fit {
     opaque: 0.40,
 };
 
-/// Every other window's frame and caption buttons: under half the focused alpha and colour, so it reads paler.
+/// Under half the focused alpha and colour, so an unfocused window reads paler.
 pub const INACTIVE: Fit = Fit {
     alpha: (0.40, 0.01),
     colour: (0.39, 12.0),
@@ -126,7 +124,8 @@ pub enum Surface {
 }
 
 impl Surface {
-    /// This surface's fit under `material`. An unfocused Smoked window keeps [`SMOKE_INACTIVE`] of its focused strength, so it stays dark under its white title.
+    /// An unfocused Smoked window keeps [`SMOKE_INACTIVE`] of its focused strength, so it stays
+    /// dark under its white title.
     fn fit(self, material: Material) -> Fit {
         match (self, material) {
             (Surface::Active, _) => ACTIVE,
@@ -143,7 +142,7 @@ impl Surface {
         }
     }
 
-    /// The art's plain glass pixel for this surface (Sky, default intensity): through [`Recolour::new`] it lands on [`plain`].
+    /// The art's plain glass (Sky, default intensity); [`Recolour::new`] takes it to [`plain`].
     pub fn plain_px(self) -> u32 {
         match self {
             Surface::Active => art::PLAIN[0],
@@ -152,7 +151,7 @@ impl Surface {
         }
     }
 
-    /// The colour the art's glass lies over with transparency off, in `mode`.
+    /// The colour the art's glass lies over with transparency off.
     pub fn opaque_under(self, mode: Mode) -> [u8; 3] {
         let dark = mode == Mode::Dark;
         match self {
@@ -170,8 +169,8 @@ impl Surface {
     }
 }
 
-/// The balance at `intensity` as fractions (colour, afterglow, blur), linear between the nearest known
-/// intensities: Sky's five rows and each named colour's own intensity.
+/// (colour, afterglow, blur) as fractions, linear between [`INTENSITY_ROWS`] and the swatches' own
+/// intensities.
 pub fn balance(intensity: u8) -> [f64; 3] {
     let knots = INTENSITY_ROWS
         .iter()
@@ -201,22 +200,21 @@ pub fn balance(intensity: u8) -> [f64; 3] {
 
 pub const SMOKE: Color = Color::rgb(0x0F, 0x0F, 0x11);
 
-/// How much of the glass colour tints Smoked's grey at intensity 100; at `i` it is `i/100` of this.
+/// How much of the glass colour tints Smoked's grey at intensity 100.
 pub const SMOKE_TINT: f64 = 0.25;
 
 pub const SMOKE_BLUR: f64 = 0.7;
 
 pub const SMOKE_INACTIVE: f64 = 0.8;
 
-/// Molten's colour and afterglow shares against Frosted's at the same intensity; the backdrop takes the rest.
+/// Molten's colour and afterglow shares against Frosted's.
 pub const MOLTEN_GLASS: f64 = 0.7;
 
-/// What `s`'s material lays over the backdrop: the colour it tints with and its balance (colour,
-/// afterglow, blur) as fractions.
+/// The colour `s`'s material tints with, and its (colour, afterglow, blur) as fractions.
 ///
-/// Frosted is `s`'s colour at [`balance`]. Smoked lets [`SMOKE_BLUR`] of Frosted's backdrop through, no
-/// afterglow; the rest is [`SMOKE`] tinted toward the colour by up to [`SMOKE_TINT`], more as intensity
-/// rises. Molten keeps [`MOLTEN_GLASS`] of Frosted's colour and afterglow, so more backdrop shows.
+/// Smoked lets [`SMOKE_BLUR`] of Frosted's backdrop through without afterglow; the rest is
+/// [`SMOKE`], tinted toward the colour by up to [`SMOKE_TINT`]. Molten keeps [`MOLTEN_GLASS`] of
+/// Frosted's colour and afterglow, so more backdrop shows.
 pub fn material_glass(s: &Settings) -> ([f64; 3], [f64; 3]) {
     let c = [s.color.r, s.color.g, s.color.b].map(f64::from);
     let [cb, ab, bb] = balance(s.intensity);
@@ -238,7 +236,7 @@ pub fn material_glass(s: &Settings) -> ([f64; 3], [f64; 3]) {
     }
 }
 
-/// The formula's plain glass on `surface` for `s`: alpha and premultiplied colour in levels (0..255).
+/// The formula's plain glass: alpha and premultiplied colour in levels.
 fn formula(surface: Surface, s: &Settings) -> (f64, [f64; 3]) {
     let f = surface.fit(s.material);
     let (c, [cb, ab, bb]) = material_glass(s);
@@ -259,7 +257,7 @@ fn sky() -> Settings {
     }
 }
 
-/// How far `s` moves `surface`'s plain glass from the art's: alpha and premultiplied colour, in levels.
+/// How far `s` moves `surface`'s plain glass from the art's, in levels.
 fn shift(s: &Settings, surface: Surface) -> (f64, [f64; 3]) {
     let d = sky();
     let (a, p) = formula(surface, s);
@@ -272,8 +270,8 @@ pub(crate) fn split(px: u32) -> (f64, [f64; 3]) {
     (ch(24), [ch(16), ch(8), ch(0)])
 }
 
-/// `surface`'s translucent plain glass for `s` (alpha, premultiplied colour, levels), moved so that Sky
-/// at the default intensity is the art's own plain glass.
+/// (alpha, premultiplied colour) in levels, moved so that Sky at the default intensity is the art's
+/// own plain glass.
 pub fn plain(s: &Settings, surface: Surface) -> (f64, [f64; 3]) {
     let (a0, p0) = split(surface.plain_px());
     let (da, dp) = shift(s, surface);
@@ -281,13 +279,11 @@ pub fn plain(s: &Settings, surface: Surface) -> (f64, [f64; 3]) {
     (a, std::array::from_fn(|i| (p0[i] + dp[i]).clamp(0.0, a)))
 }
 
-/// How `s`'s glass lifts the blurred backdrop under `surface`'s art. Over a backdrop B the art's plain
-/// glass, `P + (1 - a)·B`, misses `afterglow·(C·luma(B) - mean(C)·B - (C - mean(C))/2)` of the
-/// formula: nothing over mid grey, more colour over light backdrops and less over dark, a grey
-/// glass's afterglow greying a coloured backdrop. The lift adds that, at the surface's colour scale, through what the plain glass lets pass.
-/// Each channel then passes by `transmission`, an unfocused frame brightens a light backdrop by
-/// `inactive_lift` (never under Smoked, whose unfocused glass stays dark under its white title), and
-/// pale glass under white labels dims the result by [`LABEL_DIM`].
+/// How `s`'s glass lifts the blurred backdrop B under `surface`'s art, whose plain glass `P + (1 -
+/// a)·B` misses `afterglow·(C·luma(B) - mean(C)·B - (C - mean(C))/2)` of the formula. The lift adds
+/// that at the surface's colour scale, through what the plain glass lets pass. Each channel then
+/// passes by `transmission`, an unfocused frame brightens a light backdrop by `inactive_lift`
+/// (never under Smoked), and pale glass under white labels dims by [`LABEL_DIM`].
 pub fn lift(s: &Settings, surface: Surface) -> Lift {
     if !s.transparency {
         return Lift::NONE;
@@ -329,16 +325,15 @@ pub fn lift(s: &Settings, surface: Surface) -> Lift {
     }
 }
 
-/// How glass under white labels dims a light backdrop, so a white wallpaper shows through as a
-/// mid-tone the labels and their dark halo read over.
+/// So a white wallpaper shows through as a mid-tone that white labels and their dark halo read
+/// over.
 pub const LABEL_DIM: Dim = Dim {
     knee: 0.35,
     keep: 0.2,
 };
 
-/// Whether `surface` lays white labels over glass that lets a bright backdrop through: the taskbar
-/// unless its tint takes black ones ([`super::bar_ink`]), and a frame in dark mode
-/// ([`super::caption_ink`]), but never Smoked, whose glass is dark.
+/// Whether `surface` lays white labels over glass that lets a bright backdrop through. Smoked's
+/// glass is dark.
 fn pale_under_white(s: &Settings, surface: Surface) -> bool {
     s.material != Material::Smoked
         && match surface {
@@ -347,13 +342,11 @@ fn pale_under_white(s: &Settings, surface: Surface) -> bool {
         }
 }
 
-/// Recolours art drawn in Sky at the default intensity to a glass colour and intensity on one surface,
-/// and makes it opaque with transparency off. Every art module draws its glass through [`Recolour::px`].
+/// Recolours art drawn in Sky at the default intensity to `s`'s glass on one surface, and makes it
+/// opaque with transparency off.
 ///
-/// A pixel of the art is whatever it adds (sheen, line, glyph) over the surface's plain glass, so the
-/// glass's move shows through as far as the pixel lets the glass through: a pixel of alpha `a` over
-/// plain glass of alpha `a0` moves by `(255 - a) / (255 - a0)` of it. Plain glass moves fully, an
-/// opaque glyph not at all, a clear pixel (outside a rounded corner) stays clear.
+/// The glass's move shows as far as a pixel lets the glass through: alpha `a` over plain glass of
+/// alpha `a0` moves by `(255 - a) / (255 - a0)` of it. A clear pixel stays clear.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Recolour {
     a0: f64,
@@ -370,12 +363,9 @@ impl Recolour {
         under: None,
     };
 
-    /// The recolour of `surface`'s art for `s`.
-    ///
     /// With transparency off the plain glass lands on the art's opaque colour moved by
-    /// `opaque·((255 - Sky) - r·(255 - C))` per channel, `r` the glass's colour share (1 - blur) over
-    /// Sky's at the default intensity, so opaque glass pales toward light grey as the intensity falls.
-    /// The rest of the art lies over the colour that puts the plain glass there.
+    /// `opaque·((255 - Sky) - r·(255 - C))` per channel, `r` the glass's colour share over Sky's at
+    /// the default intensity, so opaque glass pales as the intensity falls.
     pub fn new(s: &Settings, surface: Surface) -> Recolour {
         let (a0, _) = split(surface.plain_px());
         let (da, dp) = shift(s, surface);
@@ -383,7 +373,6 @@ impl Recolour {
         Recolour { a0, da, dp, under }
     }
 
-    /// `px` of the art, recoloured, and made opaque over the glass colour when the glass is.
     pub fn px(&self, px: u32) -> u32 {
         let (a, p) = split(px);
         if a == 0.0 {
@@ -400,7 +389,7 @@ impl Recolour {
         self.finish(px)
     }
 
-    /// `px`, glass already in this recolour's colour (built from [`plain`]), made opaque over the glass colour when the glass is.
+    /// For glass already in this recolour's colour (built from [`plain`]): only made opaque.
     pub fn finish(&self, px: u32) -> u32 {
         match self.under {
             Some(u) => opaque(px, u),
@@ -409,9 +398,8 @@ impl Recolour {
     }
 }
 
-/// The colour `surface`'s glass for `s` lies over with transparency off ([`Recolour::new`]): the
-/// art drawn with transparency on, laid over it, is the art drawn with it off. A picture of a
-/// window, with no backdrop behind its glass, puts it there.
+/// The colour the glass lies over with transparency off ([`Recolour::new`]). A picture of a window,
+/// with no backdrop behind its glass, puts it there.
 pub fn backing(s: &Settings, surface: Surface) -> [u8; 3] {
     let art_under = surface.opaque_under(s.mode);
     let (a0, p0) = split(surface.plain_px());
@@ -429,7 +417,7 @@ pub fn backing(s: &Settings, surface: Surface) -> [u8; 3] {
     })
 }
 
-/// `px` over the colour `under`; a clear pixel (outside a rounded corner) stays clear.
+/// A clear pixel (outside a rounded corner) stays clear.
 pub fn opaque(px: u32, under: [u8; 3]) -> u32 {
     let a = px >> 24;
     if a == 0 {
@@ -448,8 +436,7 @@ mod tests {
 
     const SURFACES: [Surface; 3] = [Surface::Active, Surface::Inactive, Surface::Taskbar];
 
-    /// The defaults with every channel passed whole and no inactive lift, so a lift holds the
-    /// afterglow alone.
+    /// Every channel passed whole and no inactive lift, so a lift holds the afterglow alone.
     fn clear() -> Settings {
         Settings {
             transmission: [100; 3],
@@ -469,7 +456,6 @@ mod tests {
 
     #[test]
     fn every_swatch_recolours_the_plain_glass_to_its_formula() {
-        // Each swatch's plain glass on each surface, translucent and opaque, as an FNV-1a hash.
         let mut hash = 0xcbf2_9ce4_8422_2325_u64;
         for w in SWATCHES {
             let rgb = [w.color.r, w.color.g, w.color.b];
@@ -482,7 +468,7 @@ mod tests {
                     if transparency {
                         let (a, p) = split(px);
                         assert!(p.iter().all(|&c| c <= a), "{what}: premultiplied");
-                        // The glass leans toward its colour: a swatch with one clearly strongest channel gives the glass the same.
+                        // A swatch with one clearly strongest channel gives the glass the same.
                         let c = rgb.map(i32::from);
                         let top = (0..3).max_by_key(|&i| c[i]).unwrap();
                         if (0..3).all(|i| i == top || c[top] - c[i] >= 40) {
@@ -656,7 +642,7 @@ mod tests {
         );
     }
 
-    /// `s`'s plain glass on `surface`: its alpha, and what it shows over a black and a white backdrop, in levels.
+    /// The alpha, and what the glass shows over a black and a white backdrop, in levels.
     fn over_black_and_white(s: &Settings, surface: Surface) -> (u8, [u8; 3], [u8; 3]) {
         let (a, p) = plain(s, surface);
         let over = |g: f64| p.map(|v| (v + (255.0 - a) * g / 255.0).round() as u8);
@@ -753,8 +739,8 @@ mod tests {
         assert_eq!((l.transmit, l.boost), ([0.8, 0.9, 1.0], 0.0));
     }
 
-    /// `s`'s plain glass on `surface` over the backdrop `b` (0..1), in levels: as the art blends over the
-    /// lifted backdrop (undimmed), and as it blends over `b` itself.
+    /// The glass over `b` (0..1), in levels: as the art blends over the lifted backdrop (undimmed),
+    /// and over `b` itself.
     fn lifted_and_linear(s: &Settings, surface: Surface, b: [f32; 3]) -> ([f64; 3], [f64; 3]) {
         let (a, p) = plain(s, surface);
         let over = |b: [f32; 3]| std::array::from_fn(|i| p[i] + (255.0 - a) * f64::from(b[i]));

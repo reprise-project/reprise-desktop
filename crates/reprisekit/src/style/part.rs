@@ -7,12 +7,11 @@ pub enum Part {
     FrameLeft,
     FrameRight,
     FrameBottom,
-    /// A window drawn as a bare sheet of the frame's glass over its whole
-    /// rect (Normal focused, Inactive otherwise), while a peek hides it. A
-    /// look without it keeps the frame.
+    /// A window as a bare sheet of the frame's glass while a peek hides it: Normal focused,
+    /// Inactive otherwise. A look without it keeps the frame.
     WindowSheet,
-    /// A window drawn as its outline round a faint wash of glass colour, nothing blurred behind
-    /// it, while a desktop peek hides it; framed as [`Part::WindowSheet`].
+    /// A window as its outline round a faint wash of glass, nothing blurred behind it, while a
+    /// desktop peek hides it; framed as [`Part::WindowSheet`].
     WindowOutline,
     /// The frame's glass where it runs down under a restored window's top
     /// ([`crate::frame::FrameGeometry::glass_top`]), Normal focused, Inactive
@@ -78,49 +77,45 @@ pub enum Part {
     CrumbButton,
     TabItem,
     TabPane,
-    /// A document tab over the frame's glass: Normal, Hot and Checked (open).
+    /// Over the frame's glass: Normal, Hot and Checked (open).
     GlassTab,
-    /// A document strip's ground off the frame's glass, the strip's lip in its foot rows.
+    /// Off the frame's glass; the strip's lip is in its foot rows.
     DocStrip,
-    /// A document tab off the frame's glass: Normal, Hot and Checked (open).
+    /// Off the frame's glass: Normal, Hot and Checked (open).
     DocTab,
-    /// A command bar's band behind its commands.
     CommandBar,
-    /// A command bar command's box: Normal (none), Hot and Pressed.
+    /// Normal (none), Hot and Pressed.
     CommandButton,
-    /// A command bar's round help mark.
     CommandHelp,
     /// A ribbon's band behind its quick access row and its tab row.
     RibbonBar,
-    /// A ribbon's panel under its tabs, the face behind the current tab's groups and a drawer's.
+    /// The face behind the current tab's groups and a drawer's.
     RibbonPanel,
-    /// A ribbon tab: Hot, and Checked for the current tab, open at its foot into the panel.
-    /// Nothing at rest.
+    /// Hot, and Checked for the current tab, open at its foot into the panel; nothing at rest.
     RibbonTab,
-    /// A ribbon group's separator down its right edge: Normal, and Hot under the pointer.
+    /// The separator down a group's right edge: Normal, and Hot under the pointer.
     RibbonGroup,
-    /// A ribbon command's box: Hot, Pressed, Checked (latched) and CheckedHot. Nothing at rest.
+    /// Hot, Pressed, Checked (latched) and CheckedHot; nothing at rest.
     RibbonButton,
-    /// A ribbon's application button: Normal, Hot and Pressed (its menu open).
+    /// Normal, Hot and Pressed (its menu open).
     RibbonApp,
-    /// A key tip's badge: Normal, and Disabled over a greyed command.
+    /// Normal, and Disabled over a greyed command.
     RibbonKeyTip,
-    /// The nav row's pill behind Back and Forward, over the frame's glass.
+    /// Behind Back and Forward, over the frame's glass.
     NavPill,
     /// Back's and Forward's round buttons: Normal, Hot, Pressed and Disabled.
     NavBack,
     NavForward,
-    /// The recent places drop after the pill: Normal, Hot, Pressed and Disabled.
+    /// Normal, Hot, Pressed and Disabled.
     NavRecent,
-    /// The nav row's search field over the frame's glass: Normal, Hot and Focused.
+    /// Over the frame's glass: Normal, Hot and Focused.
     SearchField,
-    /// The magnifier at the search field's right end.
+    /// The search field's magnifier.
     SearchGlass,
-    /// The search field's clear button: Normal, Hot and Pressed.
+    /// Normal, Hot and Pressed.
     SearchClear,
     /// A calculator's face: a band down its top, its last row repeated below.
     CalcFace,
-    /// A calculator's display.
     CalcDisplay,
     /// Calculator keys by what they do: Normal, Hot, Pressed and Disabled.
     CalcDigit,
@@ -128,11 +123,10 @@ pub enum Part {
     CalcMemory,
     /// A picture viewer's control strip across its foot.
     PictureStrip,
-    /// The pill the strip's buttons sit in.
     PicturePill,
     /// One half of the strip's joined Previous and Next: Normal, Hot, Pressed and Disabled.
     PictureStep,
-    /// The strip's large round Slide Show button: Normal, Hot, Pressed and Disabled.
+    /// Normal, Hot, Pressed and Disabled.
     SlideShow,
     /// The strip's glyphs: a Normal and a Disabled frame each, frame `n` of a state glyph `n`.
     PictureGlyph,
@@ -142,8 +136,7 @@ pub enum Part {
     ProgressChunk,
     /// The light band a running progress bar sweeps across its fill.
     ProgressGlint,
-    /// A share bar's fill (a drive's used space, a folder's part of its parent), drawn in the
-    /// progress bar's trough.
+    /// A drive's used space or a folder's part of its parent, drawn in the progress bar's trough.
     ShareChunk,
     TrackbarTrack,
     TrackbarThumb,
@@ -154,11 +147,11 @@ pub enum Part {
     HelpButton,
     SizeBox,
     CalendarBand,
-    /// A month calendar's frame, drawn round the whole box over its fill.
+    /// Drawn round the whole box over its fill.
     CalendarFrame,
     ShowDesktop,
     PreviewFrame,
-    /// A floating panel of white text that reads over any backdrop: the popup's glass, denser.
+    /// A panel whose white text reads over any backdrop: the popup's glass, denser.
     InkPanel,
     PreviewThumb,
     PreviewClose,
@@ -190,7 +183,7 @@ pub enum Part {
     TaskExpand,
     /// [`Part::TaskCollapse`] without the band behind it, for a band grown with the text.
     TaskCollapseMark,
-    /// [`Part::TaskExpand`] without the band behind it, for a band grown with the text.
+    /// [`Part::TaskExpand`] likewise.
     TaskExpandMark,
     ExplorerBarHeader,
     ExplorerBarClose,
@@ -222,20 +215,18 @@ pub enum Part {
     StartTriangleLeft,
     StartRowArrow,
     MenuItem,
-    /// A popup menu's face and frame, a nine-grid over the whole menu; a look without it draws its
+    /// A nine-grid over the whole menu; a look without it draws its
     /// [`MenuLook`](crate::style::MenuLook)'s frame and ring.
     MenuFrame,
     MenuCheck,
     MenuCheckMark,
     MenuRadioMark,
-    /// A window's menu bar strip, its full [`BAR_H`] rows.
-    ///
-    /// [`BAR_H`]: crate::controls::menubar::BAR_H
+    /// The strip's full [`BAR_H`](crate::controls::menubar::BAR_H) rows.
     MenuBar,
     MenuBarItem,
     FlyoutShadow,
     CalendarToday,
-    /// The lit box behind a month calendar day's number under the pointer.
+    /// The lit box behind the day under the pointer.
     CalendarDay,
     CalendarPrev,
     CalendarNext,
@@ -270,8 +261,7 @@ pub enum Check {
     Mixed,
 }
 
-/// The states within each [`Check`]'s run of a check atlas, in atlas
-/// order.
+/// The states in each [`Check`]'s run of a check atlas, in order.
 pub const CHECK_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,9 +270,8 @@ pub enum Layout {
     Horizontal,
 }
 
-/// One part's art: an atlas of equal frames, one per state in `states`
-/// order, drawn as a nine-grid. A check box's or radio button's frames
-/// also carry the [`Check`] each shows.
+/// An atlas of equal frames, one per state in `states` order, drawn as a nine-grid. A check box's
+/// or radio button's frames also carry the [`Check`] each shows.
 #[derive(Clone, Debug)]
 pub struct PartImage {
     pub atlas: Canvas,
@@ -291,8 +280,8 @@ pub struct PartImage {
     pub layout: Layout,
     pub sizing: Insets,
     pub sizing_at_height: Option<(i32, Insets)>,
-    /// Two frame rows (design px) that a target taller than the frame
-    /// repeats, each alone, in place of [`PartImage::sizing`]'s one band.
+    /// Two frame rows (design px) that a target taller than the frame repeats, in place of
+    /// [`PartImage::sizing`]'s one band.
     pub two_bands: Option<(i32, i32)>,
     pub content: Insets,
     pub fill: Fill,
@@ -430,8 +419,8 @@ impl PartImage {
         self.blit_bands(c, frame, r, s, true);
     }
 
-    /// [`PartImage::blit`]; with `bands` false a [`PartImage::two_bands`] part stretches its
-    /// [`PartImage::sizing`] band alone.
+    /// With `bands` false a [`PartImage::two_bands`] part stretches its [`PartImage::sizing`] band
+    /// alone.
     pub(crate) fn blit_bands(&self, c: &mut Canvas, frame: Rect, r: Rect, s: i32, bands: bool) {
         let k = c.scale();
         if self.scale > 1 && k > 1 {
@@ -511,8 +500,8 @@ impl PartImage {
         }
     }
 
-    /// The two nine-grids of a [`PartImage::two_bands`] part drawn from
-    /// `from` into the taller `to` (both as [`PartImage::nines`] has them).
+    /// The two nine-grids of a [`PartImage::two_bands`] part, `from` into the taller `to`, as
+    /// [`PartImage::nines`] has them.
     fn banded(
         from: Rect,
         to: Rect,
@@ -563,8 +552,8 @@ impl PartImage {
     }
 }
 
-/// `s` for a draw on `c`, at least 1. A scaled canvas already multiplies
-/// every rect, so a draw on one at `s > 1` would come out `s` times too big.
+/// A scaled canvas already multiplies every rect, so a draw on one at `s > 1` would come out `s`
+/// times too big.
 fn scale_for(c: &Canvas, s: i32) -> i32 {
     debug_assert!(
         c.scale() == 1 || s <= 1,

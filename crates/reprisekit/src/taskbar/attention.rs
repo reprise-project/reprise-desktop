@@ -3,24 +3,22 @@
 
 use std::time::Duration;
 
-/// How long a flash stays lit, and how long it stays dark after.
+/// Each half of a flash, lit then dark.
 pub const FLASH_HALF: Duration = Duration::from_millis(500);
 
-/// What a task button shows of its windows' wish for attention.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Attention {
     #[default]
     None,
-    /// Flashing, in its lit half.
     FlashOn,
-    /// Flashing, in its dark half: drawn as it would be without attention.
+    /// Drawn as it would be without attention.
     FlashOff,
     /// Done flashing; lit until the window is focused.
     Steady,
 }
 
 impl Attention {
-    /// The phase `elapsed` after the window began to ask, for a button that flashes for `flash_for`.
+    /// `elapsed` counts from when the window began to ask.
     pub fn after(elapsed: Duration, flash_for: Duration) -> Attention {
         if elapsed >= flash_for {
             return Attention::Steady;
@@ -32,8 +30,7 @@ impl Attention {
         }
     }
 
-    /// How long after the window began to ask the phase next changes, seen at `elapsed`; None once
-    /// steady.
+    /// When the phase next changes, counted from when the window began to ask; None once steady.
     pub fn next_change(elapsed: Duration, flash_for: Duration) -> Option<Duration> {
         if elapsed >= flash_for {
             return None;
@@ -43,12 +40,10 @@ impl Attention {
         Some(Duration::from_millis(next as u64).min(flash_for))
     }
 
-    /// Whether a window wants attention, lit or not.
     pub fn wants(self) -> bool {
         self != Attention::None
     }
 
-    /// Whether the button is drawn in its attention colours now.
     pub fn lit(self) -> bool {
         matches!(self, Attention::FlashOn | Attention::Steady)
     }

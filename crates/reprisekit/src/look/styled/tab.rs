@@ -1,6 +1,5 @@
-//! The tab strip through [`Part::TabItem`]: a tab's frame (the open one `Checked`, a greyed one
-//! `Disabled` where the part has it, else never `Hot`) with its label in the part's content rect.
-//! The open tab is 2 px taller and wider each side than a closed one and draws one row further down.
+//! The tab strip through [`Part::TabItem`]. The open tab is 2 px taller and wider each side than a
+//! closed one and draws one row further down.
 
 use crate::classic::widgets::{RingInk, draw_focus_ring_screen, ring_origin};
 use crate::look::Paint;
@@ -11,8 +10,6 @@ use crate::text::{Align, TextRenderer};
 
 const GROWN: i32 = 2;
 
-/// [`crate::look::widgets::draw_tab`] through `st`; `false` when `st` has
-/// no tab part.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_tab(
     st: &Style,
@@ -61,8 +58,7 @@ pub fn draw_tab(
     true
 }
 
-/// The rect a tab of `part` laid out at `r` holds its label in: an open tab's is a closed one's,
-/// 2 px higher.
+/// An open tab's label sits where the closed one's does, 2 px higher.
 pub fn label_rect(st: &Style, part: Part, r: Rect, open: bool, s: i32) -> Rect {
     let g = GROWN * s;
     let closed = if open {
@@ -73,10 +69,8 @@ pub fn label_rect(st: &Style, part: Part, r: Rect, open: bool, s: i32) -> Rect {
     st.content_rect(part, closed, s)
 }
 
-/// [`crate::look::widgets::draw_tab_focus`] through `st`: Classic's ring
-/// geometry, each dot the pixel under it XORed with `button_face`, as the
-/// push button's ring, or under High Contrast solid in the label's ink;
-/// `false` when `st` has no tab part.
+/// The ring XORs the pixels under it with `button_face`, as the push button's; under High Contrast
+/// it is solid in the label's ink.
 pub fn draw_tab_focus(st: &Style, c: &mut Canvas, p: &Paint, ring: Rect) -> bool {
     if st.part(Part::TabItem).is_none() {
         return false;
@@ -172,8 +166,6 @@ mod tests {
         assert!(a == b, "a Classic look paints the Classic painter");
     }
 
-    /// A closed tab under the pointer draws its Hot frame, a closed one
-    /// at rest its Normal frame.
     #[test]
     fn a_blue_closed_tab_draws_its_hot_frame_under_the_pointer() {
         let r = Rect::new(2, 2, 52, 18);
@@ -209,9 +201,6 @@ mod tests {
         assert!(strip(true) == tab_frame(r, State::Normal));
     }
 
-    /// The open tab: its lit top over a flat body in the page's own
-    /// colour, stretched to its 20 rows, drawn one row further down over
-    /// the page's top border so the tab runs into the page.
     #[test]
     fn a_blue_open_tab_runs_into_the_page_under_it_hot_or_not() {
         let r = Rect::new(4, 2, 56, 20);
@@ -294,9 +283,6 @@ mod tests {
         assert!(hot == c, "the open tab under the pointer draws as at rest");
     }
 
-    /// The open tab's label stays where its closed tab put it: centred in
-    /// the closed tab's width a pixel in from the left, raised 2 px with the
-    /// tab's top.
     #[test]
     fn a_blue_open_tab_label_sits_where_the_closed_one_did_raised_2_px() {
         let theme = theme_for(Interface::Blue);
@@ -342,9 +328,6 @@ mod tests {
         );
     }
 
-    /// An open tab and the page at s = 2 are drawn at twice the size from
-    /// the scale-2 style: the same layout, every edge where the s = 1
-    /// one's lands doubled.
     #[test]
     fn a_blue_tab_and_page_at_paint_scale_2_keep_their_layout() {
         let theme = theme_for(Interface::Blue);

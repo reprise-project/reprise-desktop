@@ -1,18 +1,9 @@
-//! Drawn shapes for the looks that paint their parts from geometry at the
-//! output scale: coverage of rounded rects, ellipses, polygons and stroked
-//! lines, gradients, softening, premultiplied compositing, stroked glyphs and badge numerals.
-//!
-//! Two units meet here. Device pixels are what a part's canvas holds: a
-//! part `w` x `h` design pixels painted at `d` device pixels per design
-//! pixel is `w * d` x `h * d` of them. Every coverage function takes the
-//! device pixel's top-left corner and the shape's geometry in device
-//! pixels, so a caller multiplies its design geometry by `d` once. Shades
-//! (gradients, glows) are worked out in design pixels at each device
-//! pixel's middle ([`centre`]), so a part painted at 2 is its design drawn
-//! again at twice the size, never its scale-1 pixels doubled.
-//!
-//! Colours are [`Px`]: alpha and premultiplied channels, unrounded, packed
-//! to a canvas pixel only at the end ([`pack`]).
+//! Drawn shapes for the looks that paint their parts from geometry at the output scale.
+//! Two units meet here. Coverage functions take device px, so a caller multiplies its design
+//! geometry by `d` (device px per design px) once. Shades (gradients, glows) are worked out in
+//! design px at each device px's middle ([`centre`]), so a part painted at 2 is its design drawn
+//! again, never its scale-1 px doubled. Colours are [`Px`], unrounded and premultiplied, packed
+//! only at the end ([`pack`]).
 
 mod blur;
 mod cover;
@@ -65,13 +56,12 @@ pub fn erf(x: f64) -> f64 {
     y.copysign(x)
 }
 
-/// The standard normal's cumulative share below `z`.
+/// The standard normal's cumulative distribution.
 pub fn phi(z: f64) -> f64 {
     0.5 * (1.0 + erf(z / std::f64::consts::SQRT_2))
 }
 
-/// `a` with `k` (0..1) of `b` in its place, alpha and every channel
-/// alike.
+/// `k` runs 0..1 from `a` to `b`, alpha included.
 pub fn mix(a: Px, b: Px, k: f64) -> Px {
     let m = |a: f64, b: f64| a + (b - a) * k;
     (m(a.0, b.0), std::array::from_fn(|i| m(a.1[i], b.1[i])))
@@ -81,11 +71,8 @@ pub fn scale(p: Px, k: f64) -> Px {
     (p.0 * k, p.1.map(|v| v * k))
 }
 
-/// A pixel split between colours: each `(colour, share)` laid on the
-/// share (0..1) of the pixel it covers, the shares not overlapping (a
-/// ring and the fill inside it, say) and adding up to at most 1. This,
-/// not [`over`], is how two shapes meeting along an edge share its pixels:
-/// laying one over the other would count the edge twice.
+/// `(colour, share)` pairs that split a px without overlapping, adding up to at most 1. Use this,
+/// not [`over`], for shapes meeting along an edge: laying one over the other counts the edge twice.
 pub fn shares(parts: &[(Px, f64)]) -> Px {
     let mut px = CLEAR;
     for &(q, share) in parts {
@@ -103,16 +90,13 @@ pub fn pack((a, p): Px) -> u32 {
     (a as u32) << 24 | ch(0) << 16 | ch(1) << 8 | ch(2)
 }
 
-/// Where the middle of device pixel `v` of a part painted at `d` device
-/// pixels per design pixel lies, in design pixels counted from the first
-/// design pixel's middle: `v` itself at `d` = 1, and at `d` = 2 pixels 0
-/// and 1 lie at -0.25 and 0.25.
+/// The middle of device px `v` in design px, counted from the first design px's middle: at `d` = 2,
+/// px 0 and 1 lie at -0.25 and 0.25.
 pub fn centre(v: i32, d: i32) -> f64 {
     (f64::from(v) + 0.5) / f64::from(d) - 0.5
 }
 
-/// How far (`x`, `y`) lies outside a `w` x `h` rect at the origin with corners rounded over `r`,
-/// negative inside, in the units it is given.
+/// From a `w` x `h` rect at the origin, corners rounded over `r`; negative inside.
 pub fn rounded_distance(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
     let qx = (x - w / 2.0).abs() - (w / 2.0 - r);
@@ -125,10 +109,8 @@ pub fn smooth(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A `w` x `h` design-pixel image painted at `d`: a `w * d` x `h * d`
-/// canvas (at canvas scale 1) whose pixel at device (`x`, `y`) is
-/// `f(x, y)` packed ([`pack`]). `f` gets the pixel's top-left corner in
-/// device pixels, as the coverage functions take it.
+/// A `w * d` x `h * d` canvas at scale 1. `f` gets each px's top-left corner in device px, as the
+/// coverage functions take it.
 pub fn draw(w: i32, h: i32, d: i32, f: impl Fn(f64, f64) -> Px) -> Canvas {
     let (cw, ch) = (w.max(0) * d.max(1), h.max(0) * d.max(1));
     let mut c = Canvas::new(cw as u32, ch as u32);
@@ -179,8 +161,7 @@ mod tests {
 
     #[test]
     fn a_rim_and_a_fill_sharing_an_edge_pixel_leave_no_dark_fringe() {
-        // A white fill inside a white rim, the curve's pixels split
-        // between them: every pixel the rect covers whole is white.
+        // White fill in a white rim: every px the rect covers whole is white.
         let (w, h, d) = (21.0, 13.0, 2);
         let k = f64::from(d);
         let white = premul(WHITE, 255);
@@ -219,7 +200,7 @@ mod tests {
         for d in [1, 2] {
             let c = face(d);
             assert_eq!((c.width, c.height), (75 * d as u32, 23 * d as u32));
-            // The curve only grazes the corner pixel.
+            // The curve only grazes the corner px.
             assert!(c.get(0, 0) >> 24 < 8, "the corner is all but clear at {d}");
             assert_eq!(c.get(37 * d, 0), 0xFF1C_5180, "the rim at {d}");
             assert_eq!(c.get(37 * d, d), 0xFFFF_FFFF, "the face's top row at {d}");
@@ -257,8 +238,7 @@ mod tests {
 
     #[test]
     fn scale_then_pack_rounds_each_channel_alone() {
-        // Scaling a packed pixel and packing it again rounds every channel
-        // on its own, which never lifts a channel past the alpha.
+        // Packing again rounds each channel on its own, which never lifts one past the alpha.
         for px in [0xFF_80_40_20u32, 0x7F_7F_10_00, 0x01_01_01_01] {
             for k in [0.0, 0.3, 0.5, 0.77, 1.0] {
                 let ch = |sh: u32| ((f64::from((px >> sh) & 0xFF) * k).round() as u32) << sh;

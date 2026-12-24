@@ -1,5 +1,3 @@
-//! The main page, every control on one canvas, drawn section by section.
-
 use super::page_files::{page_blue, page_files};
 use super::page_shell::{page_desk, page_shell};
 use reprisekit::art::glyph::Glyph;
@@ -32,7 +30,7 @@ use reprisekit::textedit::{Caret, TextEdit};
 use reprisekit::theme::{Color, FontConfig, Theme};
 use reprisekit::{schemes, trackbar};
 
-/// Every control on one canvas in `theme`'s colours; `with_blue` adds the Blue bands.
+/// Every control on one canvas; `with_blue` adds the Blue bands.
 pub fn render(theme: &Theme, with_blue: bool) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mono = TextRenderer::load(&FontConfig {
@@ -57,14 +55,12 @@ pub fn render(theme: &Theme, with_blue: bool) -> Canvas {
     page_blue(c, theme, &text, with_blue)
 }
 
-/// A 16 px icon stand-in: a `color` box.
 pub fn swatch16(color: Color) -> Canvas {
     let mut ic = Canvas::new(16, 16);
     ic.fill_rect(Rect::new(2, 3, 12, 10), color);
     ic
 }
 
-/// Captions, edits, buttons, menus, tabs and the dialog boxes of the page.
 fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
@@ -689,7 +685,6 @@ fn page_dialogs(mut c: Canvas, theme: &Theme, text: &TextRenderer, mono: &TextRe
     c
 }
 
-/// Toolbars, rebar, list view, file dialogs, address bar, task pane, tree and property sheets.
 fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
@@ -1061,8 +1056,7 @@ fn page_explorer(mut c: Canvas, theme: &Theme, text: &TextRenderer) -> Canvas {
             boost: false,
             output: None,
         };
-        // The playback view with volumes past 100 %: Firefox at 120 %, each program with its
-        // output combo, mpv on the headphones.
+        // The playback view with volumes past 100 %, each program with its output combo.
         let routed = |picked| {
             Some(mixer::Route {
                 outputs: vec!["Speakers".into(), "Headphones".into()],

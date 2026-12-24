@@ -1,5 +1,5 @@
-//! The list a property sheet picks its page from in list mode: headings, pages and links in a
-//! sunken box, numbered down the list. The open page is the sheet's [`TabStrip`]'s.
+//! A property sheet's page list: headings, pages and links. The open page is the sheet's
+//! [`TabStrip`]'s.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BarHit, ScrollParts, bar_hit, scrollbar_parts};
@@ -19,10 +19,8 @@ use std::time::Instant;
 
 /// The narrowest list; a sheet widens it for wider text ([`fit_width`]).
 pub const WIDTH: i32 = 140;
-/// The narrowest list's left edge to the page's: the list, then the sheet's 6 px
-/// margin.
+/// To the page's left edge, past the sheet's 6 px margin.
 pub const ADVANCE: i32 = WIDTH + 6;
-/// The sunken frame, inside which the rows and the scrollbar lie.
 const FRAME: i32 = 2;
 pub const ROW_H: i32 = 17;
 const HEADING_X: i32 = 4;
@@ -31,12 +29,10 @@ pub const PAGE_X: i32 = 14;
 const HEADING_GAP: i32 = 4;
 const HIGHLIGHT_PAD: i32 = 2;
 
-/// A row under a heading, as a host lists it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item<'a> {
     Page(&'a str),
-    /// `label` is the row's text and `name` what a screen reader reads; the list adds "..."
-    /// to both.
+    /// `name` is what a screen reader reads; the list adds "..." to both.
     Link {
         label: &'a str,
         name: &'a str,
@@ -50,7 +46,6 @@ pub enum Row {
     Link(usize),
 }
 
-/// A row the pointer or the keys land on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     Page(usize),
@@ -64,7 +59,7 @@ pub struct Link {
     pub enabled: bool,
 }
 
-/// Which rows a list shows: one flag per page and per link, in their numbering.
+/// One flag per page and per link, in their numbering.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
     pub pages: Vec<bool>,
@@ -78,8 +73,7 @@ pub struct PageList {
     filter: Option<Filter>,
     /// The link row the keyboard rests on, held while Tab walks the buttons and the search field.
     pub cursor: Option<usize>,
-    /// How far the rows are scrolled up, in px; read through the layout,
-    /// which holds it to the rows' range.
+    /// Px scrolled up; read it through the layout, which holds it to the rows' range.
     pub top: i32,
     pub drag: ThumbDrag,
     pub bars: Pointer<ScrollHit>,
@@ -89,8 +83,7 @@ pub struct PageList {
 }
 
 impl PageList {
-    /// `groups` are the headings in order, each with its rows; pages and
-    /// links are each numbered from 0 down the whole list.
+    /// Pages and links are each numbered from 0 down the whole list.
     pub fn new(groups: &[(&str, &[Item<'_>])]) -> PageList {
         let mut rows = Vec::new();
         let mut links = Vec::new();
@@ -127,19 +120,17 @@ impl PageList {
         }
     }
 
-    /// The pointer is over `pick` (None: off every row). True when the lit row changed.
+    /// True when the lit row changed.
     pub fn hover(&mut self, pick: Option<Pick>) -> bool {
         std::mem::replace(&mut self.hot, pick) != pick
     }
 
-    /// Scroll by `dy` px, held to the rows' range. True when the rows
-    /// moved.
+    /// True when the rows moved.
     pub fn scroll(&mut self, dy: i32, lay: &Layout) -> bool {
         self.scroll_to(lay.top + dy, lay)
     }
 
-    /// Scroll so `top` px of the rows are above the inside, held to the
-    /// rows' range. True when the rows moved.
+    /// Held to the rows' range; true when the rows moved.
     pub fn scroll_to(&mut self, top: i32, lay: &Layout) -> bool {
         let to = held(top, lay.inner.height, lay.total);
         let moved = to != lay.top;
@@ -147,8 +138,7 @@ impl PageList {
         moved
     }
 
-    /// Scroll `pick`'s row fully into view, as little as it takes; a
-    /// heading's first row brings its heading fully into view with it. True when the rows moved.
+    /// A heading's first row brings its heading into view too. True when the rows moved.
     pub fn reveal(&mut self, pick: Pick, lay: &Layout) -> bool {
         let Some(i) = self.rows.iter().position(|r| pick_of(r) == Some(pick)) else {
             return false;
@@ -172,9 +162,7 @@ impl PageList {
         self.scroll_to(top, lay)
     }
 
-    /// A press on part `hit` of the scrollbar: an arrow scrolls a row and
-    /// starts to repeat, the track the inside's height, the thumb is
-    /// grabbed. The part draws pressed. True when the rows moved.
+    /// An arrow steps a row and starts to repeat, the track pages. True when the rows moved.
     pub fn bar_press(&mut self, hit: BarHit, lay: &Layout) -> bool {
         self.bars.press(hit.part(), matches!(hit, BarHit::Thumb(_)));
         self.repeat.press(hit);
@@ -183,10 +171,8 @@ impl PageList {
         self.scroll(dy, lay)
     }
 
-    /// The pointer moved onto `hit` of the scrollbar (`None`: off it): the
-    /// part under it lights, a held one draws pressed only while the
-    /// pointer is on it (the thumb wherever it goes). True when what
-    /// draws changed.
+    /// A held part draws pressed only while the pointer is on it, the thumb wherever it goes. True
+    /// when what draws changed.
     pub fn bar_hover(&mut self, hit: Option<BarHit>) -> bool {
         self.bars.motion(hit.and_then(BarHit::part))
     }
@@ -195,8 +181,7 @@ impl PageList {
         self.bars.leave()
     }
 
-    /// The pointer let go: the thumb and the arrow are released, and the
-    /// part under the pointer turns lit. True when what draws changed.
+    /// True when what draws changed.
     pub fn bar_release(&mut self) -> bool {
         self.drag.release();
         self.repeat.release();
@@ -209,9 +194,7 @@ impl PageList {
         self.repeat.held()
     }
 
-    /// A host tick at `now` with an arrow held: the first sets when it
-    /// repeats; from then the arrow steps a row every [`REPEAT_EVERY`](crate::controls::scrollbar::REPEAT_EVERY)
-    /// while the pointer is on it. True when the rows moved.
+    /// A host tick while an arrow is held; true when the rows moved.
     pub fn bar_tick(&mut self, now: Instant, lay: &Layout) -> bool {
         if !self.repeat.due(now) {
             return false;
@@ -224,8 +207,7 @@ impl PageList {
         self.scroll(dy, lay)
     }
 
-    /// The pointer at (`x`, `y`) while the thumb is held: the rows follow
-    /// it. `None` unless the thumb is held, else whether they moved.
+    /// `None` unless the thumb is held, else whether the rows moved.
     pub fn bar_drag(&mut self, x: i32, y: i32, lay: &Layout) -> Option<bool> {
         let parts = bar_parts(lay)?;
         let (visible, total) = (lay.inner.height as usize, lay.total as usize);
@@ -272,12 +254,10 @@ impl PageList {
         }
     }
 
-    /// The `n`th shown page or link down the list, as a reader counts the items.
     pub fn item(&self, n: usize) -> Option<Pick> {
         self.picks().nth(n)
     }
 
-    /// Every page row, and a link row while it is enabled.
     pub(crate) fn live(&self, pick: Pick) -> bool {
         match pick {
             Pick::Page(_) => true,
@@ -285,15 +265,13 @@ impl PageList {
         }
     }
 
-    /// The shown pages and links, down the list.
     fn picks(&self) -> impl Iterator<Item = Pick> + '_ {
         (0..self.rows.len())
             .filter(|&i| self.shown(i))
             .filter_map(|i| pick_of(&self.rows[i]))
     }
 
-    /// Show only the rows `filter` flags (all for `None`), scrolled to the top, dropping a cursor
-    /// whose link hides. Panics unless there is one flag per page and per link.
+    /// Scrolls to the top. Panics unless there is one flag per page and per link.
     pub fn set_filter(&mut self, filter: Option<&Filter>) {
         if let Some(f) = filter {
             assert!(
@@ -310,8 +288,7 @@ impl PageList {
         }
     }
 
-    /// Whether row `row` shows: a page or link its flag keeps, a heading with a shown row
-    /// under it.
+    /// A heading shows while a row under it does.
     pub fn shown(&self, row: usize) -> bool {
         match self.rows.get(row) {
             None => false,
@@ -323,7 +300,6 @@ impl PageList {
         }
     }
 
-    /// Whether `pick`'s row shows under the filter.
     pub fn shows(&self, pick: Pick) -> bool {
         let Some(f) = &self.filter else {
             return true;
@@ -338,7 +314,7 @@ impl PageList {
         self.filter.as_ref()
     }
 
-    /// Whether a filter hides every row, so the list says nothing matched.
+    /// Whether the filter hides every row.
     pub fn shows_none(&self) -> bool {
         self.filter.is_some() && !self.picks().any(|p| self.shows(p))
     }
@@ -371,16 +347,13 @@ fn pick_of(row: &Row) -> Option<Pick> {
 pub struct Layout {
     pub frame: Rect,
     pub inner: Rect,
-    /// One rect per row, as wide as the inside, moved up by `top`: rows
-    /// scrolled out reach past the inside.
+    /// Moved up by `top`, so rows scrolled out reach past `inner`.
     pub rows: Vec<Rect>,
-    /// Along the inside's right edge, the look's scrollbar width, when
-    /// the rows overflow the inside.
+    /// Only when the rows overflow.
     pub scrollbar: Option<Rect>,
     pub total: i32,
     pub top: i32,
     pub thumb_min: i32,
-    /// A row's height: the look's list row ([`ControlMetrics::list_row`]).
     pub row_h: i32,
 }
 
@@ -442,8 +415,6 @@ pub fn hit_bar(lay: &Layout, x: i32, y: i32) -> Option<BarHit> {
     Some(bar_hit(&bar_parts(lay)?, x, y, false))
 }
 
-/// The shown page or link whose row is under (`x`, `y`): `None` on a heading,
-/// in a gap, off the rows or on a row scrolled out of the inside.
 pub fn hit(list: &PageList, lay: &Layout, x: i32, y: i32) -> Option<Pick> {
     if !lay.inner.contains(x, y) {
         return None;
@@ -452,8 +423,7 @@ pub fn hit(list: &PageList, lay: &Layout, x: i32, y: i32) -> Option<Pick> {
     pick_of(list.rows.get(i)?)
 }
 
-/// Draw the list, `strip` naming the pages and the open one, and its
-/// scrollbar when the rows overflow. Rows are clipped to the inside.
+/// `strip` names the pages and the open one.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -509,7 +479,7 @@ pub fn draw(
             draw_item_row(c, text, p, row, r, &inner, strip.focused, cues, px);
         }
         if list.shows_none() {
-            // A greyed row's ink, so the note reads as the list's own dimmed text in every look.
+            // A greyed row's ink in every look.
             let ink = inks.map_or(cs.gray_text, |k| {
                 page::link_ink(&k, true, false, false, cs.gray_text)
             });
@@ -528,8 +498,7 @@ pub fn draw(
     });
 }
 
-/// The note an empty filtered list shows in place of its rows, a line per row from the top,
-/// wrapped to the inside's width; rects at 1x.
+/// The note in place of an empty filtered list's rows; rects at 1x.
 fn no_match_lines(text: &TextRenderer, lay: &Layout, s: i32, px: u32) -> Vec<(Rect, Cut<'static>)> {
     let inner = lay.inner;
     let w = inner.width - 2 * HEADING_X;
@@ -542,8 +511,7 @@ fn no_match_lines(text: &TextRenderer, lay: &Layout, s: i32, px: u32) -> Vec<(Re
         .collect()
 }
 
-/// The narrowest list, in px at 1x, whose rows hold their text beside the scrollbar for `text`
-/// at `px`, drawn at scale 1 or 2. The selected row's highlight may clip at the scrollbar.
+/// The narrowest list in px at 1x whose rows hold their text beside the scrollbar.
 pub fn fit_width(
     list: &PageList,
     strip: &TabStrip,
@@ -565,7 +533,7 @@ pub fn fit_width(
     rows.max().unwrap_or(0) + 2 * FRAME + cm.scroll
 }
 
-/// A page or link row's text and whether it is live; `None` for a heading.
+/// The text and whether the row is live; `None` for a heading.
 fn row_text(list: &PageList, strip: &TabStrip, row: &Row) -> Option<(String, bool)> {
     match row {
         Row::Heading(_) => None,
@@ -577,7 +545,6 @@ fn row_text(list: &PageList, strip: &TabStrip, row: &Row) -> Option<(String, boo
     }
 }
 
-/// A page or link row as drawn: its text, whether it is live, open and under the pointer.
 struct Shown<'a> {
     label: &'a str,
     enabled: bool,
@@ -585,9 +552,7 @@ struct Shown<'a> {
     hot: bool,
 }
 
-/// A page or link row. Under a look with page inks the rows are task links: the open page stands
-/// in the look's item box, darker while the list has the keyboard (on a deep pane it wears a
-/// bullet, ringed while the list has the keyboard), and the others underline under the pointer.
+/// Under a look with page inks the rows are task links, else plain list rows.
 #[expect(clippy::too_many_arguments)]
 fn draw_item_row(
     c: &mut Canvas,
@@ -643,8 +608,6 @@ fn draw_item_row(
         text.draw(c, tr, label, false, ink, Align::Left, px);
         return;
     }
-    // A look that boxes its items boxes the selected row 1 px in, darker while the list has the
-    // focus; the text stays as it is.
     let mark = Mark {
         selected: true,
         lead: focused,
@@ -665,14 +628,13 @@ fn draw_item_row(
     }
 }
 
-/// The list's items, by page and by link number; `None` for a hidden row.
+/// By page and by link number; `None` for a hidden row.
 pub struct Nodes {
     pub pages: Vec<Option<NodeId>>,
     pub links: Vec<Option<NodeId>>,
 }
 
-/// The list's `access` part: shown headings as headings, pages and links as list items, the
-/// current one selected. An item keeps its whole row, so a reader can scroll one in from outside.
+/// An item keeps its whole row, so a reader can scroll one in from outside.
 pub fn access(
     list: &PageList,
     strip: &TabStrip,
@@ -735,8 +697,7 @@ pub fn access(
             }
         }
     }
-    // A polite live region under a steady id: a reader speaks the note when the list empties,
-    // not again on each keystroke that keeps it empty.
+    // A steady id: a reader speaks the note once, not again on each keystroke.
     if list.shows_none() {
         let mut n = access::static_text(lay.inner, &tr!("pagelist-no-match"), true);
         n.set_live(accesskit::Live::Polite);
@@ -808,10 +769,6 @@ mod tests {
         assert_eq!(hit(&list, &lay, 150, 50), None, "right of the list");
     }
 
-    /// In each look: the look's list frame round a window-coloured inside,
-    /// the heading in the look's group label ink, a closed page's name in
-    /// button text, and the open page's name on the scheme's highlight
-    /// from 2 px before its text to 2 px past it, 17 rows tall.
     #[test]
     fn the_open_page_draws_on_the_highlight_in_classic_and_blue() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -878,11 +835,6 @@ mod tests {
         }
     }
 
-    /// The dotted ring runs round the highlight only while the list has
-    /// the focus and the keyboard cues are out.
-    /// Under Glass the open page's row stands in the selected item box,
-    /// 1 px in from the list's sides, darker while the list has the
-    /// focus, its name staying black.
     #[test]
     fn a_glass_open_page_stands_in_the_item_box_on_the_pane() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -983,8 +935,6 @@ mod tests {
         }
     }
 
-    /// A list of the rows in order: headings, then pages as
-    /// list items named by their labels, the open one selected.
     #[test]
     fn the_list_is_a_list_of_pages_under_headings() {
         let list = PageList::new(GROUPS);
@@ -1060,8 +1010,7 @@ mod tests {
         assert!(!list.reveal(Pick::Page(1), &lay), "page 1 is in view too");
         assert!(list.reveal(Pick::Page(0), &lay));
         assert_eq!(list.top, 0);
-        // A page below another one comes to the inside's top alone: in
-        // 36 px of inside, page 1's row (34 px down the rows) 11 px up.
+        // A page below another one comes to the inside's top alone.
         let tiny = Rect::new(6, 8, 140, 40);
         list.top = 45;
         let lay = layout(&list, tiny, &cm);
@@ -1174,9 +1123,6 @@ mod tests {
         assert!(!list.repeating());
     }
 
-    /// In Blue the list hands its lit part to the look's scrollbar: the
-    /// held down arrow draws exactly as `look::widgets::draw_scrollbar`
-    /// draws it pressed, which differs from its rest.
     #[test]
     fn the_lit_part_draws_in_the_looks_scrollbar() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -1215,9 +1161,6 @@ mod tests {
         assert_eq!(pixels(&draw_list(&list)), pixels(&rest), "let go and left");
     }
 
-    /// The overflowing list in Classic: the look's scrollbar for 56 of
-    /// 89 px fills the strip right of the rows, the frame stays the
-    /// frame, and a row scrolled half out draws only its part inside.
     #[test]
     fn an_overflowing_list_draws_its_scrollbar_and_clips_its_rows() {
         let text = TextRenderer::load(&FontConfig::default());
@@ -1241,16 +1184,11 @@ mod tests {
                 }
             }
         }
-        // "Night Light" (page 0) is 9 px under the inside's top: its
-        // highlight starts there, and nothing of the heading's 8 px left
-        // above it spills onto the frame (checked above).
         assert_eq!(lay.rows[1].y, 19);
         assert_eq!(c.get(20, 19), cs.hilight.argb(), "the open page's row");
         assert_eq!(c.get(20, 18), cs.window.argb(), "above it, the heading");
     }
 
-    /// A heading scrolled out of the list has no bounds; a page keeps its whole row, and one cut
-    /// by the list's edge is revealed by its page number.
     #[test]
     fn a_page_scrolled_out_keeps_its_row_and_is_revealed_by_its_number() {
         let mut list = PageList::new(GROUPS);
@@ -1402,8 +1340,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    /// Rest: page 1 open, list unfocused, Printers greyed. Cursor: the list focused with its
-    /// cursor on Bluetooth, cues out.
     #[test]
     fn a_link_row_draws_its_label_and_dots_in_every_look() {
         let mut got = Vec::new();
@@ -1460,8 +1396,6 @@ mod tests {
         crate::pins::check("controls/page_list_links", &got);
     }
 
-    /// Onyx's deep pane: the open page wears a bullet and no box, the labels and links read in
-    /// the pane's inks; then the list focused with cues, which rings the open page.
     #[test]
     fn a_deep_pane_bullets_the_open_page_in_its_own_inks() {
         let g = crate::glass::Settings {

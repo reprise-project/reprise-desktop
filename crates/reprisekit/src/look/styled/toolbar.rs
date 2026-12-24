@@ -1,4 +1,5 @@
-//! A toolbar through the style's toolbar button, drop and separator parts: each drawer returns `false` when the style lacks them, so [`crate::look::widgets::toolbar`] falls back to Classic. A button draws nothing at rest or greyed; a split button draws main and drop parts as two frames; a held label takes the style's held ink and a greyed one is etched a pixel down and right.
+//! A toolbar through the style's toolbar parts. A button draws nothing at rest or greyed; a split
+//! button draws its main and drop parts as two frames.
 
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
@@ -159,7 +160,6 @@ mod tests {
         assert!((0..30).all(|y| [0, 1, 3, 4, 5].iter().all(|&x| c.get(x, y) == MARK)));
     }
 
-    /// Disabled beats everything, held beats latched, latched beats the pointer.
     #[test]
     fn state_orders_greyed_held_latched_hot() {
         assert_eq!(state(false, true, true, true), State::Disabled);

@@ -1,5 +1,3 @@
-//! The task pane at rest and lit.
-
 use reprisekit::controls::taskpane::{self, Row, Section, TaskPane};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::TextRenderer;

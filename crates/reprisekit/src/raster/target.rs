@@ -1,16 +1,15 @@
-//! What a canvas's device pixels land on: the scale it draws at and, for smoothed text on an
-//! opaque ground, the order of the screen's subpixels across the canvas. Text draws per subpixel
-//! only on a real output at fractional scale 1 whose subpixels run horizontally after
-//! the output's turn; [`Target::screen`] and [`Target::client`] hold that rule.
+//! What a canvas's device px land on. Text draws per subpixel only on a real output at fractional
+//! scale 1 whose subpixels run horizontally after its turn; [`Target::screen`] and
+//! [`Target::client`] hold that rule.
 
-/// The order of a pixel's red, green and blue stripes, left to right across the canvas.
+/// Left to right across the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lcd {
     Rgb,
     Bgr,
 }
 
-/// A panel's physical subpixel layout, as wl_output names it. `Vrgb` stacks red over blue.
+/// A panel's subpixel layout, as wl_output names it. `Vrgb` stacks red over blue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Order {
     Unknown,
@@ -21,8 +20,8 @@ pub enum Order {
     Vbgr,
 }
 
-/// An output's transform, as wl_output names it: the content is turned counter-clockwise onto
-/// the panel, a flipped one mirrored left to right first.
+/// As wl_output names it: the content is turned counter-clockwise onto the panel, a flipped one
+/// mirrored first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Turn {
     Normal,
@@ -35,7 +34,7 @@ pub enum Turn {
     Flipped270,
 }
 
-/// The `[fonts] subpixel` setting: off, each output's reported order, or an order for all.
+/// The `[fonts] subpixel` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Subpixel {
     #[default]
@@ -45,7 +44,6 @@ pub enum Subpixel {
     Bgr,
 }
 
-/// The device scale a canvas draws at, and the subpixel order its text may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Target {
     scale: i32,
@@ -53,7 +51,7 @@ pub struct Target {
 }
 
 impl Target {
-    /// Drawing at `scale` (at least 1) with greyscale text.
+    /// At `scale` (at least 1) with greyscale text.
     pub fn plain(scale: i32) -> Target {
         Target {
             scale: scale.max(1),
@@ -61,8 +59,7 @@ impl Target {
         }
     }
 
-    /// An output the compositor draws for: `physical` is the connector's order, `turn` the
-    /// output's transform and `fractional` its scale.
+    /// An output the compositor draws for: `physical` is the connector's order.
     pub fn screen(
         setting: Subpixel,
         physical: Order,
@@ -74,15 +71,15 @@ impl Target {
         Target::drawn(setting, order, turn, fractional)
     }
 
-    /// A program's surface on an output whose wl_output carries `order`. The setting applies
-    /// here as well, since wl_output keeps the order it had when the monitor connected.
+    /// `order` is what wl_output carries. The setting applies here too, since wl_output keeps the
+    /// order it had when the monitor connected.
     pub fn client(setting: Subpixel, order: Order, turn: Turn, fractional: f64) -> Target {
         Target::drawn(setting, published(setting, order, false), turn, fractional)
     }
 
     fn drawn(setting: Subpixel, order: Order, turn: Turn, fractional: f64) -> Target {
         let scale = draw_scale(fractional);
-        // `draw_scale`'s tolerance: a hair over 1 draws at scale 1.
+        // [`draw_scale`]'s tolerance.
         let lcd = if setting != Subpixel::Off && (fractional - 1.0).abs() < 1e-3 {
             across(order, turn)
         } else {
@@ -99,14 +96,13 @@ impl Target {
         self.lcd
     }
 
-    /// A canvas's own target, read back from the order it was made with.
     pub(super) fn with_lcd(self, lcd: Option<Lcd>) -> Target {
         Target { lcd, ..self }
     }
 }
 
-/// The order an output publishes on wl_output: the `rgb` or `bgr` setting's on a real output,
-/// else the connector's. A virtual output, or a connector without subpixels, has none.
+/// The order an output publishes on wl_output: the setting's `rgb` or `bgr`, else the connector's;
+/// none on a virtual output or without subpixels.
 pub fn published(setting: Subpixel, drm: Order, is_virtual: bool) -> Order {
     match (setting, drm) {
         _ if is_virtual => Order::None,
@@ -117,8 +113,7 @@ pub fn published(setting: Subpixel, drm: Order, is_virtual: bool) -> Order {
     }
 }
 
-/// The whole scale a canvas draws at on an output at `fractional`: rounded up, a hair above a
-/// whole number counting as it, within 1..=4.
+/// `fractional` rounded up within 1..=4, a hair above a whole number counting as it.
 pub fn draw_scale(fractional: f64) -> i32 {
     if fractional.is_finite() {
         ((fractional - 1e-3).ceil() as i32).clamp(1, 4)
@@ -127,7 +122,7 @@ pub fn draw_scale(fractional: f64) -> i32 {
     }
 }
 
-/// A direction on the panel.
+/// On the panel.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Dir {
     Right,
@@ -148,7 +143,7 @@ impl Dir {
 }
 
 impl Turn {
-    /// The panel directions the canvas's +x and +y point along once this turn lays it on the panel.
+    /// Where the canvas's +x and +y point on the panel.
     fn axes(self) -> (Dir, Dir) {
         match self {
             Turn::Normal => (Dir::Right, Dir::Down),
@@ -165,7 +160,7 @@ impl Turn {
 
 impl Order {
     /// This panel order as read on a canvas `turn` lays on the panel: across it (`Rgb`, `Bgr`) or
-    /// down it (`Vrgb`, `Vbgr`). `Unknown` and `None` stay as they are.
+    /// down it (`Vrgb`, `Vbgr`).
     pub fn turned(self, turn: Turn) -> Order {
         let red_to_blue = match self {
             Order::Unknown | Order::None => return self,
@@ -187,8 +182,7 @@ impl Order {
     }
 }
 
-/// `order` read left to right across the canvas once `turn` lays the canvas on the panel; `None`
-/// when the stripes run down the canvas or the order is not known.
+/// `None` when the stripes run down the canvas or the order is not known.
 fn across(order: Order, turn: Turn) -> Option<Lcd> {
     match order.turned(turn) {
         Order::Rgb => Some(Lcd::Rgb),

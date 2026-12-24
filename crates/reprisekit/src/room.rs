@@ -1,9 +1,7 @@
-//! A window or flyout the work area holds shorter than its layout: one stretchy part (a list, a
-//! slider's track) gives up height, down to its least, before the rest scrolls or runs off the
-//! screen.
+//! For a window or flyout shorter than its layout: one stretchy part (a list, a slider's track)
+//! gives up height before the rest scrolls or runs off the screen.
 
-/// How much a part `part` tall gives up, down to `least`, for a layout `over` too tall for its
-/// room; none when the layout fits.
+/// How much a part `part` tall gives up, down to `least`, in a layout `over` px too tall.
 pub fn give(over: i32, part: i32, least: i32) -> i32 {
     over.clamp(0, (part - least).max(0))
 }

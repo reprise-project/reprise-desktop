@@ -1,6 +1,5 @@
 pub const ENV: &str = "REPRISE_INTERFACE";
-/// The environment variable a compositor hands its clients the look's mode in, `light` or
-/// `dark` (`glass::Mode::as_str`), whatever the interface.
+/// Where a compositor hands its clients the look's mode, `light` or `dark`, whatever the interface.
 pub const MODE_ENV: &str = "REPRISE_MODE";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

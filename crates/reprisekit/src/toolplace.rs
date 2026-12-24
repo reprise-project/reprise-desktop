@@ -1,26 +1,23 @@
 //! Where a tool window (xdg-toplevel-tag `tool-window`) opens: beside its owner's frame where it
-//! fits wholly in the work area, tried right, left, above and below, each lined up with the
-//! owner's top or left edge; else in the top right corner of the owner's client below its menu
-//! bar, so it never covers the caption buttons. The compositor places by these, and an owner
-//! reads from them where its tool window may cover it.
+//! fits in the work area, else in the top right corner of the owner's client below its menu bar, so
+//! it never covers the caption buttons. The compositor places by these, and an owner reads from
+//! them where its tool window may cover it.
 
 use crate::frame::{Chrome, FrameGeometry};
 use crate::metrics::ControlMetrics;
 use crate::raster::Rect;
 use crate::theme::Metrics;
 
-/// The rows at the top of an owner's client the corner skips: the taller of the plain and
-/// banded menu bars, as the owner's bar is its own drawing.
+/// The taller of the plain and banded menu bars, as the owner's bar is its own drawing.
 pub fn owner_bar(cm: &ControlMetrics) -> i32 {
     cm.menubar.plain.bar_h.max(cm.menubar.banded.bar_h)
 }
 
-/// The frame size of a tool window whose client is `client`.
 pub fn frame_size(m: &Metrics, client: (i32, i32)) -> (i32, i32) {
     FrameGeometry::layout(m, client.0, client.1, false, Chrome::DIALOG).total
 }
 
-/// The first spot beside `owner` (its frame) where a frame of `size` fits inside `area`.
+/// The first spot that fits inside `area`: right, left, above, then below.
 pub fn beside(owner: Rect, size: (i32, i32), area: Rect) -> Option<(i32, i32)> {
     let (w, h) = size;
     [
@@ -33,15 +30,14 @@ pub fn beside(owner: Rect, size: (i32, i32), area: Rect) -> Option<(i32, i32)> {
     .find(|&(x, y)| x >= area.x && y >= area.y && x + w <= area.right() && y + h <= area.bottom())
 }
 
-/// Whether every place of an owner frame of `owner` size wholly inside an `area` of that size
-/// leaves room beside it for a frame of `size`: false means the tool window may go to the
-/// corner.
+/// Whether every place of an `owner` frame wholly inside `area` leaves room beside it for `size`;
+/// false means the tool window may go to the corner.
 pub fn room_everywhere(owner: (i32, i32), size: (i32, i32), area: (i32, i32)) -> bool {
     (owner.0 + 2 * size.0 <= area.0 && size.1 <= owner.1)
         || (owner.1 + 2 * size.1 <= area.1 && size.0 <= owner.0)
 }
 
-/// The corner a frame of `size` takes in `inner`, the owner's client below its menu bar.
+/// `inner` is the owner's client below its menu bar.
 pub fn corner(inner: Rect, size: (i32, i32)) -> Rect {
     Rect::new(inner.right() - size.0, inner.y, size.0, size.1)
 }

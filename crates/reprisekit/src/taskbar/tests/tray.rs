@@ -515,7 +515,6 @@ fn the_tray_arrows_double_at_scale_two() {
     }
 }
 
-/// The mark grows with the arrow in whole px, doubled from 150% text, and stays centred.
 #[test]
 fn a_grown_tray_arrow_grows_its_mark_by_whole_px() {
     let ink = Color::rgb(0, 0, 0);
@@ -557,8 +556,6 @@ fn a_grown_tray_arrow_grows_its_mark_by_whole_px() {
     }
 }
 
-/// At every text size the arrow box is as much larger as the tray icons beside it, in a row and
-/// down a column, clear of the icons, inside the bar, and takes a press over all of it.
 #[test]
 fn the_tray_arrow_grows_as_the_tray_icons_do_in_every_look() {
     use crate::interface::Interface;
@@ -730,7 +727,6 @@ fn tools_and_arrow(hidden: usize, reveal: i32) -> TaskbarCounts {
     }
 }
 
-/// The tools band's rects end before `arrow` on the bar's long axis.
 fn clear_of_tools(l: &TaskbarLayout, arrow: Rect, side: bool) -> bool {
     (l.quick.iter().chain(&l.pager)).all(|r| {
         if side {
@@ -1153,8 +1149,7 @@ fn a_side_bars_tray_grid_drops_into_the_row_under_the_pointer() {
     );
 }
 
-/// A bottom bar of `i` at scale `sc` with four tray icons, the first dragged to the gap before
-/// the fourth; the bar and the tray's rect.
+/// The first of four tray icons dragged to the gap before the fourth; also returns the tray's rect.
 fn tray_drag_bar(i: crate::interface::Interface, sc: i32, drag: bool) -> (Canvas, Rect) {
     use crate::text::TextRenderer;
     let base = crate::interfaces::theme_for(i);

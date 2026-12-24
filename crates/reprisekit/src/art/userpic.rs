@@ -1,9 +1,6 @@
-//! The stock account pictures User Accounts offers: eight small square
-//! scenes built from flat shapes (a sunset, mountains, a sailboat, a
-//! flower, a ringed planet, a fish, a balloon and a tree). Each is a
-//! function of the unit square, averaged over 4x4 points per pixel, so
-//! it draws at any size with soft edges. They are opaque. [`silhouette`]
-//! stands in for an account without a picture.
+//! The stock account pictures User Accounts offers. Each is a function of the unit square, averaged
+//! over 4x4 points per pixel, so it draws at any size with soft edges. [`silhouette`] stands in for
+//! an account without a picture.
 
 use crate::raster::Canvas;
 use crate::theme::Color;
@@ -172,7 +169,6 @@ fn in_triangle(u: f32, v: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> b
     !(neg && pos)
 }
 
-/// The sun half set into a striped evening sea.
 fn sunset(u: f32, v: f32) -> Color {
     const HORIZON: f32 = 0.62;
     if v < HORIZON {
@@ -191,7 +187,6 @@ fn sunset(u: f32, v: f32) -> Color {
     SEA
 }
 
-/// Two peaks with snow caps over a meadow.
 fn mountains(u: f32, v: f32) -> Color {
     if v > 0.8 {
         return GRASS;
@@ -199,7 +194,6 @@ fn mountains(u: f32, v: f32) -> Color {
     let far = ((0.62, 0.28), (0.98, 0.8), (0.26, 0.8));
     let near = ((0.36, 0.18), (0.78, 0.8), (-0.06, 0.8));
     if in_triangle(u, v, near.0, near.1, near.2) {
-        // The cap: the top of the peak, cut by a zigzag line.
         let zig = 0.36 + 0.03 * ((u * 40.0).sin());
         return if v < zig { SNOW } else { ROCK };
     }
@@ -212,7 +206,6 @@ fn mountains(u: f32, v: f32) -> Color {
     SKY
 }
 
-/// A sailboat with a white mainsail and a red jib on a blue sea.
 fn sailboat(u: f32, v: f32) -> Color {
     if in_triangle(u, v, (0.48, 0.14), (0.48, 0.66), (0.18, 0.66)) {
         return SAIL;
@@ -238,7 +231,6 @@ fn sailboat(u: f32, v: f32) -> Color {
     SKY
 }
 
-/// A five-petal flower on a stem.
 fn flower(u: f32, v: f32) -> Color {
     let (cx, cy) = (0.5, 0.4);
     if in_circle(u, v, cx, cy, 0.1) {
@@ -262,7 +254,6 @@ fn flower(u: f32, v: f32) -> Color {
     MEADOW
 }
 
-/// A banded planet in a tilted ring, among stars.
 fn planet(u: f32, v: f32) -> Color {
     let (cx, cy) = (0.5, 0.5);
     // The ring's frame: tilted by rotating the point the other way.
@@ -294,7 +285,6 @@ fn planet(u: f32, v: f32) -> Color {
     SPACE
 }
 
-/// An orange fish and its bubbles in deepening water.
 fn fish(u: f32, v: f32) -> Color {
     if in_circle(u, v, 0.34, 0.44, 0.03) {
         return EYE;
@@ -312,7 +302,6 @@ fn fish(u: f32, v: f32) -> Color {
     mix(WATER, WATER_DEEP, v)
 }
 
-/// A striped hot-air balloon with its basket, a cloud behind it.
 fn balloon(u: f32, v: f32) -> Color {
     let (cx, cy, r) = (0.5, 0.36, 0.24);
     if in_circle(u, v, cx, cy, r) || in_triangle(u, v, (0.29, 0.46), (0.71, 0.46), (0.5, 0.7)) {
@@ -340,7 +329,6 @@ fn balloon(u: f32, v: f32) -> Color {
     SKY
 }
 
-/// A round tree on a hill.
 fn tree(u: f32, v: f32) -> Color {
     let lit = in_circle(u, v, 0.43, 0.3, 0.12);
     if in_circle(u, v, 0.5, 0.38, 0.24) {
@@ -358,12 +346,12 @@ fn tree(u: f32, v: f32) -> Color {
 const TILE_TOP: Color = Color::rgb(0x84, 0x9c, 0xbc);
 const TILE_LOW: Color = Color::rgb(0x4c, 0x66, 0x8c);
 const FIGURE: Color = Color::rgb(0xf4, 0xf8, 0xfc);
-/// The head's centre and radius, and the shoulders' centre and radii, in the unit square.
+/// Centre then radii, in the unit square.
 const HEAD: (f64, f64, f64) = (0.5, 0.37, 0.18);
 const SHOULDERS: (f64, f64, f64, f64) = (0.5, 1.0, 0.36, 0.38);
 
-/// The picture of an account without one of its own, `px` square: a pale figure on a slate
-/// tile, opaque like the stock pictures so it reads on a white list and a selected row alike.
+/// The picture of an account without one of its own; opaque, so it reads on a white list and a
+/// selected row alike.
 pub fn silhouette(px: u32) -> Canvas {
     use crate::shape::{self, Stops, ellipse, over, premul};
     let n = f64::from(px);
@@ -417,8 +405,6 @@ mod tests {
         }
     }
 
-    /// One pixel inside each picture's main shape and one in its
-    /// background, at 48 px, wear the shape's flat colour.
     #[test]
     fn the_shapes_sit_where_the_pictures_put_them() {
         let cases = [
@@ -452,8 +438,6 @@ mod tests {
         assert!(seen_mixed, "the sun's edge mixes into the sky");
     }
 
-    /// The silhouette at the list's 32 px and the preview's 96 px is opaque, its corners the
-    /// slate tile well off white, its head the pale figure, and its head's rim blends the two.
     #[test]
     fn the_silhouette_is_a_pale_figure_on_a_slate_tile() {
         let mut got = Vec::new();

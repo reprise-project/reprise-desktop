@@ -1,12 +1,5 @@
 //! Glass's calculator parts, drawn from shapes at the style's scale: the window face, the display
-//! and the keys in their three tints.
-//!
-//! The face fades from a pale blue at the top to a deeper one [`FACE_RAMP`] rows down and stays
-//! there. The display is a rounded frame with a white inner line round a fill that lightens from
-//! its top to its bottom and towards its sides. A key is a rounded frame with a pale inner line
-//! round two halves: digits are near white, operators and functions shade a white upper half
-//! into a tinted lower one, memory keys are tinted throughout. Hot and held keys all take the
-//! push button's blue.
+//! and the keys in their three tints. Hot and held keys all take the push button's blue.
 
 use super::sheet::{Inks, Shade};
 use crate::raster::{Canvas, Insets};
@@ -20,7 +13,7 @@ const fn rgb(v: u32) -> Color {
 
 const FACE_TOP: Color = rgb(0xEDF4FC);
 const FACE: Color = rgb(0xD9E4F1);
-/// Rows the face takes to fade from [`FACE_TOP`] to [`FACE`].
+/// Rows from [`FACE_TOP`] to [`FACE`].
 const FACE_RAMP: i32 = 78;
 
 const DISPLAY_SIDE: i32 = 24;
@@ -29,7 +22,7 @@ const DISPLAY_H: i32 = 52;
 const DISPLAY_RADIUS: f64 = 2.0;
 const DISPLAY_BORDER: Color = rgb(0x8E9CAD);
 const WHITE: Color = rgb(0xFFFFFF);
-/// The display's fill down its rows.
+/// By row.
 const DISPLAY_FILL: [(f64, Color); 6] = [
     (2.0, rgb(0xE5EEFB)),
     (10.0, rgb(0xE5EFFA)),
@@ -38,7 +31,7 @@ const DISPLAY_FILL: [(f64, Color); 6] = [
     (40.0, rgb(0xFDFEFF)),
     (47.0, WHITE),
 ];
-/// How much white the display's sides gain at their inner line, fading out over [`DISPLAY_SIDE`].
+/// White the display's sides gain at their inner line, fading out over [`DISPLAY_SIDE`].
 const DISPLAY_SHEEN: f64 = 0.6;
 
 const KEY_SIDE: i32 = 3;
@@ -80,7 +73,7 @@ const MEMORY: Inks = Inks {
     lower: (rgb(0xD5E0ED), rgb(0xD7E2EF)),
 };
 
-/// A key's label: navy on the light keys; dark Glass keeps its light button text.
+/// On the light keys; dark Glass keeps its light button text.
 const KEY_INK: Color = rgb(0x1E395B);
 
 pub fn key_ink(mode: super::Mode) -> Color {
@@ -189,7 +182,7 @@ fn key(i: &Inks, d: i32) -> Canvas {
     canvas(KEY_W, KEY_H, d, &px)
 }
 
-/// The `w` x `h` design px image at `d` whose device pixels are `px`, row by row.
+/// `px` is `w` x `h` design px at `d`, row by row.
 fn canvas(w: i32, h: i32, d: i32, px: &[Px]) -> Canvas {
     let row = w * d;
     draw(w, h, d, |x, y| px[(y as i32 * row + x as i32) as usize])

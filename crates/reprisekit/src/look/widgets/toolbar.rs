@@ -1,7 +1,4 @@
-//! The forwarders a toolbar paints through: the style's
-//! [`Part::ToolbarButton`], [`Part::ToolbarDrop`] and
-//! [`Part::ToolbarSeparator`] when it has them, Classic's drawing
-//! otherwise ([`crate::classic::toolbar`]). Every rect is already scaled.
+//! The toolbar. Rects are already scaled.
 
 use crate::classic;
 use crate::look::Paint;
@@ -11,9 +8,6 @@ use crate::style::{Part, State};
 use crate::text::TextRenderer;
 use crate::theme::Color;
 
-/// The frame a toolbar button draws: Disabled over everything, then
-/// Pressed while held, then CheckedHot or Checked while latched down (the
-/// pointer on it or not), then Hot, then Normal.
 pub fn state(enabled: bool, hot: bool, pressed: bool, latched: bool) -> State {
     match (enabled, pressed, latched, hot) {
         (false, ..) => State::Disabled,
@@ -25,8 +19,7 @@ pub fn state(enabled: bool, hot: bool, pressed: bool, latched: bool) -> State {
     }
 }
 
-/// The strip's background over `r`: `button_face` in Classic; nothing
-/// under a style with toolbar parts, whose rebar draws what sits behind.
+/// Nothing under a style with toolbar parts, whose rebar draws what sits behind.
 pub fn draw_background(c: &mut Canvas, p: &Paint, r: Rect) {
     if let Some(st) = p.look.style()
         && st.part(Part::ToolbarButton).is_some()
@@ -36,9 +29,8 @@ pub fn draw_background(c: &mut Canvas, p: &Paint, r: Rect) {
     c.fill_rect(r, p.cs.button_face);
 }
 
-/// A button's frame over `r` in `state`. `split` is where a split
-/// button's drop part starts: the style draws its main part and its drop
-/// part as two frames; Classic draws one bevel over the whole button.
+/// `split` is where a split button's drop part starts; a style draws the two parts as two frames,
+/// Classic one bevel over both.
 pub fn draw_button(c: &mut Canvas, p: &Paint, r: Rect, split: Option<i32>, state: State) {
     if let Some(st) = p.look.style()
         && styled::draw_button(st, c, p, r, split, state)
@@ -48,7 +40,7 @@ pub fn draw_button(c: &mut Canvas, p: &Paint, r: Rect, split: Option<i32>, state
     classic::toolbar::draw_button(c, p, r, state)
 }
 
-/// A separator in its slot `r`; `big` for Explorer's 30 px strip.
+/// `big` is for Explorer's 30 px strip.
 pub fn draw_separator(c: &mut Canvas, p: &Paint, big: bool, r: Rect) {
     if let Some(st) = p.look.style()
         && styled::draw_separator(st, c, p, r)
@@ -69,9 +61,7 @@ pub fn draw_glass_separator(c: &mut Canvas, p: &Paint, big: bool, r: Rect) {
     }
 }
 
-/// How far a button's icon, label and arrow move right and down in
-/// `state`: one pixel held in every look, and latched down too under a
-/// style with toolbar parts.
+/// How far a button's icon, label and arrow move right and down.
 pub fn content_shift(p: &Paint, state: State) -> i32 {
     let latched = matches!(state, State::Checked | State::CheckedHot);
     let styled = p
@@ -102,8 +92,6 @@ pub fn draw_label(
     classic::toolbar::draw_label(c, text, p, r, label, state, px)
 }
 
-/// The ink a drop arrow takes in `state`: the style's own held or greyed
-/// arrow ink where it has one, else `button_text`, or `gray_text` greyed.
 pub fn arrow_ink(p: &Paint, state: State) -> Color {
     let own = matches!(state, State::Pressed | State::Disabled)
         .then(|| p.look.style()?.text_color(Part::ToolbarDrop, state))

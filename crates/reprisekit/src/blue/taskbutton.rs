@@ -1,5 +1,5 @@
-//! Reprise Blue's taskbar button, drawn from its scheme's `TaskButtonFaces` at the output's scale.
-//! Top/bottom rings take the `down` profile, side rings the `across` profile; the fill shifts by `across`.
+//! Reprise Blue's taskbar button. Top and bottom rings take the `down` profile, side rings the
+//! `across` profile; the fill shifts by `across`.
 
 use crate::blue::scheme::{Face, TASK_ATTENTION, stops};
 use crate::blue::{Tone, Variant};
@@ -9,13 +9,10 @@ use crate::style::{Layout, PartImage, State};
 
 const RADIUS: f64 = 2.0;
 
-/// How far the body sits in from the frame's left, top, right and bottom
-/// edges in the glossy schemes (slate, sapphire, obsidian, ember, cobalt,
-/// carbon): one pixel of the bar shows round the sides and top, none under
-/// it. Navy, olive green and silver fill the frame.
+/// In the glossy schemes one pixel of the bar shows round the button's left, top and right.
 const GLOSS_INSET: [i32; 4] = [1, 1, 1, 0];
 
-/// The frames in atlas order; a held button draws its checked face.
+/// In atlas order; a held button draws its checked face.
 const STATES: [State; 6] = [
     State::Normal,
     State::Hot,
@@ -25,8 +22,7 @@ const STATES: [State; 6] = [
     State::Attention,
 ];
 
-/// Luminance of a premultiplied opaque colour, plus a floor that keeps a
-/// near-black middle column from blowing the ratio up.
+/// The floor keeps a near-black middle column from blowing the ratio up.
 fn lum(p: Px) -> f64 {
     0.30 * p.1[0] + 0.59 * p.1[1] + 0.11 * p.1[2] + 4.0
 }
@@ -61,8 +57,7 @@ fn frame(face: &Face, w: i32, h: i32, left: i32, [l, t, r, b]: [i32; 4], d: i32)
                 x - f64::from(l),
                 f64::from(w - 1 - r) - x,
             ];
-            // The nearest edge; the top and bottom win a tie, so a corner
-            // pixel of the ring takes the row's colour.
+            // The top and bottom win a tie, so a corner of the ring takes the row's colour.
             let side = (0..4).fold(0, |m, s| if edges[s] < edges[m] { s } else { m });
             return match side {
                 0 => row(f64::from(t) + i),
@@ -85,8 +80,7 @@ fn frame(face: &Face, w: i32, h: i32, left: i32, [l, t, r, b]: [i32; 4], d: i32)
     out
 }
 
-/// It never stretches vertically on the bar, so the sizing
-/// insets carry no top or bottom margin.
+/// It never stretches vertically, so the sizing insets carry no top or bottom margin.
 pub fn task_button(v: Tone, d: i32) -> PartImage {
     let s = v.scheme();
     let m = s.metrics;
@@ -117,9 +111,7 @@ pub fn task_button(v: Tone, d: i32) -> PartImage {
 /// Width of the edge a task button for two or more windows shows of the one behind it, design px.
 pub const STACK_W: i32 = 3;
 
-/// The edge stacked behind a task button for two or more windows: the right [`STACK_W`] px of the
-/// button behind showing past the one in front, at rest and checked (a held or flashing button's
-/// edge draws checked).
+/// The right [`STACK_W`] px of the button behind; a held or flashing button's edge draws checked.
 pub fn stacks(v: Tone, d: i32) -> PartImage {
     let s = v.scheme();
     let m = s.metrics;
@@ -149,7 +141,7 @@ mod tests {
             .collect()
     }
 
-    /// The atlas cut to its frames for `states`, which lead it in atlas order.
+    /// `states` lead the atlas in its order.
     fn leading(img: &PartImage, states: &[State]) -> PartImage {
         let f = img.frame(State::Normal);
         let h = f.height * states.len() as i32;

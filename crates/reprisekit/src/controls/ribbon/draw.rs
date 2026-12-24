@@ -1,6 +1,5 @@
-//! Drawing: the style's ribbon parts where it has them ([`Part::RibbonBar`] and the rest), else
-//! Classic's face, toolbar buttons and etched lines. Rects are logical and scale by `p.s`; labels
-//! draw at `px`.
+//! The style's ribbon parts where it has them, else Classic's face, toolbar buttons and etched
+//! lines. Rects are logical and scale by `p.s`; labels draw at `px`.
 
 use super::layout::{ICON, LABEL_H, LARGE_ICON, LARGE_MAIN_H};
 use super::{
@@ -15,7 +14,6 @@ use crate::style::{Part, State};
 use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits, Theme};
 
-/// A key tip's badge: its padding round the letters, its height, and its least width.
 const TIP_PAD: i32 = 4;
 const TIP_H: i32 = 15;
 const TIP_MIN: i32 = 15;
@@ -50,7 +48,6 @@ fn ink(p: &Paint, part: Part, enabled: bool) -> Color {
     })
 }
 
-/// A command's box in `state`: nothing at rest.
 fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     if state == State::Normal || styled(c, p, r, Part::RibbonButton, state) {
         return;
@@ -58,8 +55,7 @@ fn draw_box(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     tb::draw_button(c, p, r, None, state);
 }
 
-/// How `t` draws: held, latched down (with the pointer on it or not), lit by the pointer or the
-/// keyboard, or at rest. `twin` is the other part of a split command, which lights with it.
+/// `twin` is the other part of a split command, which lights with it.
 fn state_of(rb: &Ribbon, t: Target, latched: bool, twin: Option<Target>) -> State {
     let on = |h: Option<Target>| h.is_some_and(|h| h == t || Some(h) == twin);
     if rb.pressed == Some(t) {
@@ -80,9 +76,7 @@ fn draw_arrow(c: &mut Canvas, p: &Paint, r: Rect, ink: Color) {
     draw_small_arrow(c, p.s, r, ink);
 }
 
-/// `icon` centred in rect `r` (in `c`'s units), `side` design px square; greyed when `enabled` is
-/// false. A picture or mask is at `c`'s device scale; a picture goes through
-/// [`crate::icon::on_canvas`].
+/// `r` is in `c`'s units, `side` in design px; a picture or mask is at `c`'s device scale.
 fn draw_icon(
     c: &mut Canvas,
     p: &Paint,
@@ -128,8 +122,7 @@ fn draw_icon(
     }
 }
 
-/// Paints `rb` over `l`: the rows, the tabs, the current tab's groups and the key tips. The
-/// drawer and an open menu are [`Ribbon::draw_popups`]'s.
+/// The drawer and an open menu are [`Ribbon::draw_popups`]'s.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, rb: &Ribbon, l: &Layout, px: u32) {
     let s = p.s;
     let rows = Rect::new(
@@ -238,7 +231,6 @@ fn draw_app(c: &mut Canvas, text: &TextRenderer, p: &Paint, rb: &Ribbon, r: Rect
     text.draw(c, d, &rb.app_label, true, ink, Align::Center, px);
 }
 
-/// The group's separator and label, or its folded button, then its commands.
 fn draw_group(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -430,8 +422,7 @@ fn badge_at(rb: &Ribbon, t: Target, r: Rect, u: TextUnits) -> (i32, i32) {
     }
 }
 
-/// The badges of the level showing whose tips start with what was typed, moved `by` logical px
-/// as a drawer is.
+/// The badges whose tips start with what was typed, moved `by` logical px with a drawer.
 fn draw_badges(
     c: &mut Canvas,
     text: &TextRenderer,

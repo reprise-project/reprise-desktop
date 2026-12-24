@@ -12,7 +12,7 @@ use super::{
 };
 
 impl VolumePopup {
-    /// The popup's `access` part: the Output and Input combos, a group per shown column (label, slider, level meter while metered, Mute, a program's Output combo), with a player a "Now Playing" group, and the settings link. Returns the focused node.
+    /// Returns the focused node.
     pub fn access(
         &self,
         lay: &Layout,
@@ -136,8 +136,7 @@ impl VolumePopup {
     }
 }
 
-/// A volume slider read in percent as its level shows it: 0 to 100, or 150 boosted, in steps of
-/// one position.
+/// 0 to 100 percent, or 150 boosted, in steps of one position.
 fn percent(n: &mut accesskit::Node, col: &super::Column) {
     let step = 100.0 / (super::STEPS - 1) as f64;
     n.set_numeric_value(col.volume.pos as f64 * step);

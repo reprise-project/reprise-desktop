@@ -14,7 +14,6 @@ pub use crate::frame::{
     caption_buttons, frame_canvas_size,
 };
 
-/// A hung window's client area fades halfway to white.
 pub const HUNG_VEIL: crate::frame::Veil = crate::frame::Veil::HALF_WHITE;
 
 fn caption_glyph(kind: CaptionButton, restore: bool) -> MenuGlyph {
@@ -26,9 +25,8 @@ fn caption_glyph(kind: CaptionButton, restore: bool) -> MenuGlyph {
     }
 }
 
-/// Rasterize the frame at `geom.origin`. The client rectangle is left
-/// transparent so the client surface shows through when stacked above in
-/// the scene; a `translated` geometry paints one strip of the frame.
+/// The client rectangle is left transparent, so the client surface shows through; a `translated`
+/// geometry paints one strip of the frame.
 pub fn draw_frame(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -46,8 +44,7 @@ pub fn draw_frame(
     if geom.frame > 0 {
         canvas.edge_t(all, EdgeStyle::WindowRaised, cs, s);
     }
-    // A border strip is done here; the caption, its text and buttons would
-    // only be rasterised to clip away.
+    // A border strip is done here: the caption, its text and buttons would only be clipped away.
     if geom.caption.intersect(&canvas.bounds()).is_empty() {
         punch_client_hole(canvas, geom);
         return;
@@ -104,8 +101,7 @@ pub fn draw_frame(
     punch_client_hole(canvas, geom);
 }
 
-/// The title's room in a caption with an icon `grow` px past its 100% edge: from past the icon
-/// to just short of the first caption button.
+/// `grow` is how many px the caption icon is past its 100% size.
 pub(crate) fn title_rect(geom: &FrameGeometry, s: i32, grow: i32) -> Rect {
     let title_x = geom.caption.x + (4 + ICON_AREA) * s + grow;
     Rect::new(
@@ -133,7 +129,7 @@ fn draw_buttons(
     }
 }
 
-/// A caption without an icon, as the compositor's own dialogs draw it (`draw_caption`).
+/// A caption without an icon, for the compositor's own dialogs.
 fn draw_dialog_caption(
     canvas: &mut Canvas,
     theme: &Theme,
@@ -169,8 +165,7 @@ fn draw_dialog_caption(
     }
 }
 
-/// Transparent hole for the client. `clear_rect` cuts it to the canvas,
-/// which can be smaller than the frame geometry.
+/// The canvas can be smaller than the frame; `clear_rect` cuts to it.
 fn punch_client_hole(canvas: &mut Canvas, geom: &FrameGeometry) {
     canvas.clear_rect(geom.client);
 }
@@ -572,8 +567,7 @@ mod tests {
 
     #[test]
     fn draw_frame_does_not_panic_on_undersized_canvas() {
-        // Canvas smaller than geom.total must not panic when punching the
-        // transparent client hole.
+        // A canvas smaller than `geom.total` must not panic.
         let theme = Theme::default();
         let text = TextRenderer::load(&FontConfig::default());
         let g = FrameGeometry::layout(&theme.metrics, 200, 100, false, Chrome::WINDOW);
@@ -639,7 +633,6 @@ mod tests {
         assert_eq!(c.get(b.x + 20, b.y + 18), cs.button_face.argb());
     }
 
-    /// Every column stays between the two colours, so a channel equal at both ends never wraps.
     #[test]
     fn high_contrast_captions_run_from_the_caption_colour_to_the_gradient() {
         crate::pins::fonts();

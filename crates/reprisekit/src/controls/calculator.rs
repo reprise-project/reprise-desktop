@@ -1,6 +1,6 @@
-//! Calculator: the model behind its keys, the button pad and display ([`view`]).
-//! Standard evaluates each operator as it is pressed (`2 + 3 × 4 =` is 20); Scientific keeps
-//! the expression and evaluates it with precedence through [`crate::calc`] (14).
+//! Calculator's model; [`view`] draws it. Standard evaluates each operator as it is pressed
+//! (`2 + 3 × 4 =` is 20); Scientific keeps the expression and evaluates it with precedence through
+//! [`crate::calc`] (14).
 
 use crate::calc::{self, ungrouped, with_decimal};
 use crate::i18n::Separators;
@@ -12,12 +12,12 @@ pub use view::*;
 #[cfg(test)]
 mod tests;
 
-/// Typed digits beyond this are dropped: past 15 an f64 no longer holds them all.
+/// Past 15 digits an f64 no longer holds them all.
 pub const MAX_DIGITS: usize = 15;
 
-/// The longest text [`Calc::paste`] takes, in bytes.
+/// In bytes, for [`Calc::paste`].
 pub const MAX_PASTE: usize = 256;
-/// The history keeps this many lines, dropping the oldest.
+/// Lines kept; the oldest go first.
 pub const HISTORY: usize = 100;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,8 +44,8 @@ impl Angle {
         }
     }
 
-    /// `v` in quarter turns when it is a whole number of them: the trig of a right angle is
-    /// exact rather than off by float noise (tan 90° is undefined, not 1.6e16).
+    /// `v` in quarter turns when it is a whole number of them, so the trig of a right angle is
+    /// exact (tan 90° is undefined, not 1.6e16).
     fn quarter_turns(self, v: f64) -> Option<i64> {
         let quarter = match self {
             Angle::Degrees => 90.0,
@@ -57,7 +57,7 @@ impl Angle {
     }
 }
 
-/// A function of the shown value, applied at once in both modes.
+/// Applied to the shown value at once, in both modes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Func {
     Sqrt,
@@ -73,7 +73,6 @@ pub enum Func {
     Log,
 }
 
-/// One press of a key or a button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     Digit(u8),
@@ -99,7 +98,6 @@ pub enum Input {
 }
 
 impl Input {
-    /// Whether the input works only in Scientific.
     pub fn scientific(self) -> bool {
         matches!(
             self,
@@ -121,8 +119,8 @@ impl Input {
     }
 }
 
-/// The input a key stands for: `sym` and its text `ch`, with Ctrl held or not. Ctrl+L, R, M, P
-/// and Q are MC, MR, MS, M+ and M-; Ctrl+C and Ctrl+V are the host's to copy and paste.
+/// `ch` is the text of `sym`. Ctrl+L, R, M, P and Q are MC, MR, MS, M+ and M-; Ctrl+C and Ctrl+V
+/// are the host's to copy and paste.
 pub fn input_for(sym: u32, ch: Option<char>, ctrl: bool) -> Option<Input> {
     if ctrl {
         return match ch.map(|c| c.to_ascii_lowercase()).or_else(|| letter(sym)) {
@@ -145,7 +143,7 @@ pub fn input_for(sym: u32, ch: Option<char>, ctrl: bool) -> Option<Input> {
     input_for_char(ch?)
 }
 
-/// The input the character `c` stands for, as typed or pasted.
+/// As typed or pasted.
 fn input_for_char(c: char) -> Option<Input> {
     Some(match c {
         c @ '0'..='9' => Input::Digit(c as u8 - b'0'),
@@ -181,7 +179,6 @@ fn letter(sym: u32) -> Option<char> {
         .map(|c| c.to_ascii_lowercase())
 }
 
-/// Why the display shows a message instead of a number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     DivideByZero,
@@ -203,8 +200,7 @@ impl Line {
     }
 }
 
-/// What the display holds: digits being typed, or a value worked out or recalled, which the
-/// next digit replaces.
+/// What the display holds; the next digit replaces a value.
 #[derive(Clone, Debug, PartialEq)]
 enum Entry {
     Typing(String),
@@ -213,7 +209,7 @@ enum Entry {
     Operand(f64),
 }
 
-/// Scientific's expression so far.
+/// Scientific's expression.
 #[derive(Clone, Debug, PartialEq)]
 enum Term {
     Num(f64),
@@ -238,7 +234,7 @@ pub struct Calc {
     /// Standard: the last `=`'s operator and right operand, which another `=` repeats.
     repeat: Option<(char, f64)>,
     expr: Vec<Term>,
-    /// The entry as a function around its operand (`√(9)`), while it is a function's result.
+    /// A function's result as the function around its operand (`√(9)`).
     applied: Option<String>,
     /// The last `=`'s expression, shown above its answer until the next input.
     asked: Option<String>,
@@ -247,7 +243,7 @@ pub struct Calc {
     pub error: Option<Error>,
 }
 
-/// The symbol the expression line and the buttons show for `op`.
+/// As the expression line and the buttons show it.
 pub fn op_symbol(op: char) -> char {
     match op {
         '-' => '−',
@@ -265,7 +261,6 @@ impl Calc {
         }
     }
 
-    /// The value the display stands for.
     pub fn value(&self) -> f64 {
         match &self.entry {
             None => 0.0,
@@ -277,8 +272,7 @@ impl Calc {
         }
     }
 
-    /// The number the display shows, its point as `.` ([`with_decimal`] writes the locale's);
-    /// an error's message is the view's.
+    /// The point is `.` ([`with_decimal`] writes the locale's); an error's message is the view's.
     pub fn display(&self) -> String {
         match &self.entry {
             Some(Entry::Typing(s)) if s.is_empty() => "0".into(),
@@ -288,13 +282,12 @@ impl Calc {
         }
     }
 
-    /// Whether the display shows a value worked out or recalled, or an error, rather than digits
-    /// being typed.
+    /// A value worked out or recalled, or an error, rather than digits being typed.
     pub fn shows_result(&self) -> bool {
         self.error.is_some() || matches!(self.entry, Some(Entry::Value(_)))
     }
 
-    /// The text Copy puts on the clipboard: the number shown, or nothing over an error.
+    /// None over an error.
     pub fn copy_text(&self) -> Option<String> {
         self.copy_text_in(crate::i18n::separators())
     }
@@ -305,8 +298,7 @@ impl Calc {
             .then(|| with_decimal(&self.display(), seps))
     }
 
-    /// The line above the number: the operation in progress, or the last `=`'s question, its
-    /// points as `.`.
+    /// The operation in progress, or the last `=`'s question, its points as `.`.
     pub fn expression(&self) -> String {
         if let Some(asked) = &self.asked {
             return format!("{asked} =");
@@ -328,7 +320,7 @@ impl Calc {
         }
     }
 
-    /// Switches the mode; an operation in progress is dropped, the shown value kept.
+    /// Drops an operation in progress, keeps the shown value.
     pub fn set_mode(&mut self, mode: Mode) {
         if mode == self.mode {
             return;
@@ -346,7 +338,6 @@ impl Calc {
         }
     }
 
-    /// Shows history line `i`'s answer, as if typed.
     pub fn reuse(&mut self, i: usize) {
         if let Some(r) = self.history.get(i).map(|l| l.result) {
             self.error = None;
@@ -354,11 +345,10 @@ impl Calc {
         }
     }
 
-    /// Shows the number `text` is, or works out the expression it is: in Standard key by key
-    /// as if typed, in Scientific whole, a trailing `=` dropped. Separators are read with the
-    /// locale's ([`ungrouped`]). False, with nothing changed, when `text` is neither, holds a
-    /// number with two points or one longer than [`MAX_DIGITS`], or is longer than
-    /// [`MAX_PASTE`].
+    /// Takes a number, or an expression: in Standard key by key as if typed, in Scientific whole, a
+    /// trailing `=` dropped. Separators are read with the locale's ([`ungrouped`]). False, with
+    /// nothing changed, for anything else, a number with two points, a longer number than
+    /// [`MAX_DIGITS`] in a Standard expression, or a text over [`MAX_PASTE`].
     pub fn paste(&mut self, text: &str) -> bool {
         self.paste_read(text, crate::i18n::separators())
     }
@@ -389,8 +379,8 @@ impl Calc {
         }
     }
 
-    /// Feeds `text` a key at a time when every character is a Standard key and no number is
-    /// longer than [`MAX_DIGITS`]; digits start a new number.
+    /// Only when every character is a Standard key and no number is longer than [`MAX_DIGITS`];
+    /// digits start a new number.
     fn paste_keys(&mut self, text: &str) -> bool {
         let too_long =
             (text.split(|c: char| !c.is_ascii_digit())).any(|run| run.len() > MAX_DIGITS);
@@ -414,7 +404,7 @@ impl Calc {
         self.history.clear();
     }
 
-    /// Feeds one input; false when it changed nothing.
+    /// False when it changed nothing.
     pub fn input(&mut self, input: Input) -> bool {
         if input.scientific() && self.mode == Mode::Standard {
             return false;
@@ -531,7 +521,7 @@ impl Calc {
         self.error = Some(e);
     }
 
-    /// The text being typed, a fresh one when the display holds a value.
+    /// A fresh text when the display holds a value.
     fn typing(&mut self) -> &mut String {
         if !matches!(self.entry, Some(Entry::Typing(_))) {
             self.entry = Some(Entry::Typing(String::new()));
@@ -574,7 +564,7 @@ impl Calc {
         self.settle();
     }
 
-    /// Typed digits become the value they stand for, which the next digit replaces.
+    /// Typed digits become a value, which the next digit replaces.
     fn settle(&mut self) {
         if let Some(Entry::Typing(_)) = self.entry {
             self.entry = Some(Entry::Operand(self.value()));
@@ -608,7 +598,7 @@ impl Calc {
 
     fn trig(&self, f: Func, v: f64) -> Result<f64, Error> {
         if let Some(q) = self.angle.quarter_turns(v) {
-            // sin, cos and tan at 0°, 90°, 180°, 270°.
+            // At 0°, 90°, 180°, 270°.
             let (sin, cos) =
                 [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)][q.rem_euclid(4) as usize];
             return match f {
@@ -688,13 +678,12 @@ impl Calc {
         }
     }
 
-    /// Whether a number was typed after a closed group, which it multiplies.
+    /// A number typed after a closed group multiplies it.
     fn number_after_group(&self) -> bool {
         self.entered && matches!(self.expr.last(), Some(Term::Close))
     }
 
-    /// Ends the expression with the shown value; a closed group is the operand unless a number
-    /// was typed after it, which it then multiplies.
+    /// A closed group is the operand, unless a number was typed after it.
     fn push_operand(&mut self) {
         if matches!(self.expr.last(), Some(Term::Close)) {
             if !self.entered {
@@ -726,7 +715,7 @@ impl Calc {
         count(Term::Open) - count(Term::Close)
     }
 
-    /// Works out the innermost open group and shows its value as the operand it becomes.
+    /// Works out the innermost open group and shows its value.
     fn close(&mut self) {
         let Some(open) = self.innermost_open() else {
             return;
@@ -742,8 +731,8 @@ impl Calc {
         }
     }
 
-    /// A function applied to a group just closed replaces the group with its result; returns
-    /// the group's inside as the expression line wrote it.
+    /// For a function applied to a group just closed; returns the group's inside as the expression
+    /// line wrote it.
     fn drop_closed_group(&mut self) -> Option<String> {
         if self.entered || !matches!(self.expr.last(), Some(Term::Close)) {
             return None;
@@ -837,8 +826,7 @@ fn factorial(n: f64) -> Result<f64, Error> {
     }
 }
 
-/// `f` around `operand` as the expression line writes it, a trig function's operand marked with
-/// `angle`; a percent is written as its value.
+/// A trig function's operand is marked with `angle`; a percent is written as its value.
 fn written(f: Func, operand: &str, angle: Angle) -> Option<String> {
     let plain = operand.chars().all(|c| c.is_ascii_digit() || c == '.');
     let postfix = |sym: char| match plain {
@@ -872,7 +860,7 @@ fn written(f: Func, operand: &str, angle: Angle) -> Option<String> {
     })
 }
 
-/// Whether `s` is one function written around its operand, as `sin(30°)` or `√(9)`.
+/// One function around its operand, as `sin(30°)` or `√(9)`.
 fn is_call(s: &str) -> bool {
     let Some(open) = s.find('(') else {
         return false;
@@ -889,8 +877,8 @@ fn is_call(s: &str) -> bool {
     s[..open].chars().all(|c| c.is_alphabetic() || c == '√') && closes == Some(s.len() - 1)
 }
 
-/// The terms as the shared evaluator reads them; a value prints in full, never in exponent
-/// form, so it reads back as the same f64.
+/// For the shared evaluator; a value prints in full, never in exponent form, so it reads back as
+/// the same f64.
 fn source(expr: &[Term]) -> String {
     let mut s = String::new();
     for t in expr {

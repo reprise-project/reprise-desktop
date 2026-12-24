@@ -37,8 +37,8 @@ use super::layout::{
 };
 use super::{Control, Form, Item, Light};
 
-/// The scheme a greyed field's value is inked in: `None` for a live field or when the style keeps
-/// `button_text`. Classic inks `gray_text`.
+/// The scheme for a greyed field's value: `None` for a live field or a style that keeps
+/// `button_text`.
 pub(crate) fn greyed_field_scheme(p: &Paint, enabled: bool) -> Option<ColorScheme> {
     if enabled {
         return None;
@@ -57,7 +57,7 @@ pub(crate) fn greyed_field_scheme(p: &Paint, enabled: bool) -> Option<ColorSchem
 }
 
 impl Form {
-    /// A copy drawn with its (0, 0) at `origin` on the surface, the pointer rest moved along.
+    /// A copy whose (0, 0) is at `origin`, the pointer rest moved along.
     pub(crate) fn placed_at(&self, origin: (i32, i32)) -> Form {
         let mut f = self.clone();
         let (dx, dy) = (origin.0 - self.origin.0, origin.1 - self.origin.1);
@@ -66,8 +66,7 @@ impl Form {
         f
     }
 
-    /// Take what `drawn`, a [`Form::placed_at`] copy of this form, laid out when it drew: the
-    /// labels it cut, its text px and how far it moved and widened items for their text.
+    /// Takes over what `drawn`, a [`Form::placed_at`] copy, noted when it drew.
     pub(crate) fn note_draw(&self, drawn: &Form) {
         let r = &drawn.rendered;
         self.rendered
@@ -79,10 +78,8 @@ impl Form {
     }
 }
 
-/// A check box's or radio's one-line label at `lr`'s origin (device px,
-/// as tall as the item's row, its ink drawn in [`TextRenderer::ink_box`]),
-/// greyed as the style's `part` greys it when not `enabled`; the rect its
-/// focus dots go round.
+/// A check box's or radio's one-line label at `lr`'s origin, greyed as the style's `part` greys it.
+/// Returns the rect its focus dots go round.
 #[expect(clippy::too_many_arguments)]
 fn draw_choice_label(
     c: &mut Canvas,
@@ -117,19 +114,18 @@ fn draw_choice_label(
     Rect::new(r.x - s, r.y, r.width + 2 * s, r.height)
 }
 
-/// Draw the form onto `c`, already filled with face (and the page `p.back` names on a
-/// sheet). Popups draw last. `cues` shows the dotted focus rectangles, hidden until the
-/// keyboard is used. The focused field draws its caret and selection only while `p.active`.
+/// `c` already holds the background. Popups draw last. `cues` shows the focus rectangles, hidden
+/// until the keyboard is used.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, cues: bool, px: u32) {
     draw_only(c, text, p, form, cues, px, &|_| true);
 }
 
-/// How far above and below its rect an item draws, at 100% text: a group box's title and the rings
-/// and shadows around a control.
+/// How far past its rect an item draws at 100% text: a group box's title, a control's rings and
+/// shadows.
 const DRAWS_PAST: i32 = 12;
 
-/// Whether `c`'s clip leaves out item `i` of `form`. The focused item and the default button are
-/// never left out: they tell the host where the caret is and where the pulse rests.
+/// Whether the clip leaves out item `i`. The focused item and the default button are never left
+/// out: they tell the host where the caret is and where the pulse rests.
 pub(super) fn left_out(
     c: &Canvas,
     text: &TextRenderer,
@@ -169,8 +165,7 @@ pub(super) fn left_out(
     !c.reaches_rows(r.scaled(s), u.len(DRAWS_PAST) * s)
 }
 
-/// [`draw`] with only the items `keep` passes, and their popups. Items the clip leaves out are
-/// skipped.
+/// [`draw`] with only the items `keep` passes. Items the clip leaves out are skipped.
 pub fn draw_only(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -293,10 +288,8 @@ pub fn draw_only(
                 title: label,
                 enabled,
             } => {
-                // A group box's label is laid out at its ink, 10 px in:
-                // the UI font's pen sits there, the second dialog font's
-                // a column left. The line's break opens 2 px before the
-                // pen.
+                // The label is laid out at its ink, 10 px in; the line's break opens 2 px before
+                // the pen.
                 let lw = text.measure(&crate::text::split_mnemonic(label).0, false, px);
                 let lx = r.x + (grow.len(10) - text.lead()) * s;
                 let lr = Rect::new(lx, r.y - grow.len(5) * s, lw, grow.len(LINE_H) * s);
@@ -391,8 +384,6 @@ pub fn draw_only(
                 } else {
                     edit
                 };
-                // Kept in step here because only this place holds what computes it; `inner` is the text
-                // area in device px.
                 // A drag resting on the field scrolls it (`drag_tick`), so the caret no longer pins
                 // the view. A field without the form's focus shows its start.
                 let drop = form.field_drop.filter(|d| d.item == i);
@@ -512,7 +503,7 @@ pub fn draw_only(
                 task,
             } => {
                 let r = match it.shield {
-                    // The text stays on the line an unshielded link's takes.
+                    // The text stays on an unshielded link's line.
                     true => Rect {
                         height: grow.rect(it.rect).height * s,
                         ..shield_before(c, r, *enabled, s)
@@ -528,7 +519,7 @@ pub fn draw_only(
                     let hot = *enabled && form.pointer.of((i, Light::Body)) != Interaction::Idle;
                     let ink = page::link_ink(&inks, *task, *enabled, hot, cs.gray_text);
                     page::draw_link(c, text, s, r, &shown, ink, hot, px);
-                    // A task on a pane with inks of its own rings in its ink: the text ink sinks into it.
+                    // On a pane with inks of its own, the text ink would sink into it.
                     if *task && inks.pane_text.is_some() {
                         ring_ink = ink;
                     }
@@ -706,8 +697,8 @@ pub fn draw_only(
     }
 }
 
-/// `label`, or when its ink outruns `width` its text cut to end in an ellipsis (keeping its
-/// access key when the cut leaves it), noted for [`Form::label_tip`].
+/// `label`, or its text cut to end in an ellipsis when its ink outruns `width`, noted for
+/// [`Form::label_tip`].
 pub(super) fn ellipsized<'a>(
     form: &Form,
     i: usize,
@@ -731,8 +722,7 @@ pub(super) fn ellipsized<'a>(
     keyed(&cut.text, key).into()
 }
 
-/// `cut`, a label's text cut to end in "...", marked again with the access key at char `key`
-/// when the cut leaves it.
+/// Marks the access key at char `key` again in `cut`, when the cut leaves it.
 pub(super) fn keyed(cut: &str, key: Option<usize>) -> String {
     let kept = cut.chars().count().saturating_sub(3);
     let mut out = String::with_capacity(cut.len() + 2);
@@ -748,8 +738,8 @@ pub(super) fn keyed(cut: &str, key: Option<usize>) -> String {
     out
 }
 
-/// `sharp`'s device pixels read as a `w` x `h` logical picture, which the blit then stretches to
-/// the canvas's scale; resampled when its size is no whole multiple of that.
+/// `sharp`'s device pixels as a `w` x `h` logical picture; resampled when its size is no whole
+/// multiple of that.
 fn sized_like(sharp: &Canvas, w: u32, h: u32) -> Canvas {
     let (dw, dh) = sharp.device_size();
     let k = dw.checked_div(w).unwrap_or(0).max(1);
@@ -759,10 +749,8 @@ fn sized_like(sharp: &Canvas, w: u32, h: u32) -> Canvas {
     }
 }
 
-/// The tip a form drawn into `c` reported ([`Canvas::report_tip`]), kept inside `c` with its
-/// shadow and wrapped to its width; the rect it covers, its shadow included. `theme` is the one the form draws in.
-/// The program runtime and the compositor's dialogs call it after the window's draw, so it lands
-/// over everything.
+/// Draws the tip reported to `c` ([`Canvas::report_tip`]), kept inside `c`, and returns the rect it
+/// covers, shadow included. Hosts call it after the window's draw, so it lands over everything.
 pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Rect> {
     let crate::raster::ReportedTip {
         text: full,
@@ -784,8 +772,7 @@ pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Re
     Some(Rect::new(at.0, at.1, tip.width as i32, tip.height as i32))
 }
 
-/// The form's open popups, which [`draw`] puts over the other controls. A host drawing its
-/// own control over the form draws them again after it.
+/// A host drawing its own control over the form draws the open popups again after it.
 pub fn draw_popups(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
     draw_open_popups(c, text.dialog(form.font), p, form, px, &|_| true);
 }
@@ -829,8 +816,7 @@ fn draw_open_popups(
     form.draw_completion(c, text, p, px);
 }
 
-/// Draws the administrator shield at the left of `r`, centred on its height, grey unless
-/// `enabled`; the rect the link's text takes after it.
+/// Draws the administrator shield at the left of `r`; returns the rect left for the text.
 fn shield_before(c: &mut Canvas, r: Rect, enabled: bool, s: i32) -> Rect {
     use crate::art::shield;
     let y = r.y + (r.height - shield::H * s) / 2;

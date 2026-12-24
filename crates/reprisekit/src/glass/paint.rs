@@ -1,8 +1,5 @@
-//! Reprise Glass's paint: premultiplied pixels over the blurred backdrop (opaque with
-//! transparency off). The frame is in [`super::frame`], caption buttons in [`super::buttons`],
-//! the Start orb in [`super::orb`], the bar, tray shade, Show desktop strip and lit slots in
-//! [`super::bar`], task buttons in [`super::taskbutton`]. Here: the caption title's white glow
-//! (computed once per title and kept) and the colour a task button glows in.
+//! Reprise Glass's glows: the halos under caption titles and labels, and the colour a task button
+//! glows in. Pixels are premultiplied over the blurred backdrop.
 
 use crate::glass::{Settings, bar, orb, taskbutton};
 use crate::mutex::lock;
@@ -12,30 +9,25 @@ use crate::theme::Color;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-/// The Start orb, 54x40: a 36 px disc of clear glass tinted in the glass hue, filling rows 2 to
-/// 37. The glow round it comes from its icon ([`super::orb::bloom`]).
 pub fn start_button(s: &Settings, scale: i32) -> PartImage {
     orb::orb(s, orb::Bar::Full, scale)
 }
 
-/// The 40 px bar's orb above the bar, 54x6, clear in every state; only the icon's glow reaches
-/// there.
+/// Clear in every state; only the icon's glow reaches there.
 pub fn start_above(s: &Settings, scale: i32) -> PartImage {
     orb::above(s, orb::Bar::Full, scale)
 }
 
-/// The whole disc, 54x36, for a bar of rows that holds it inside.
 pub fn start_disc(s: &Settings, scale: i32) -> PartImage {
     orb::disc(s, scale)
 }
 
-/// The small bar's orb above the bar, 54x13: the disc's top 5 rows (centred at (27, 13) of the
-/// 30 px bar). It lies over whatever is above the bar, not glass.
+/// The part of the disc over the small bar. It lies over whatever is there, not glass.
 pub fn small_orb_above(s: &Settings, scale: i32) -> PartImage {
     orb::above(s, orb::Bar::Small, scale)
 }
 
-/// Task buttons that glow in their icon's colour; labelled buttons' pairs go through tint maps.
+/// Task buttons glow in their icon's colour.
 pub fn task_glow(_s: &Settings) -> Option<TaskGlow> {
     Some(TaskGlow {
         colour: dominant_colour,
@@ -43,7 +35,7 @@ pub fn task_glow(_s: &Settings) -> Option<TaskGlow> {
     })
 }
 
-/// The small bar's task buttons, glowing as [`task_glow`]'s do, without labelled pairs.
+/// [`task_glow`] without labelled pairs.
 pub(crate) fn small_task_glow(_s: &Settings) -> Option<TaskGlow> {
     Some(TaskGlow {
         colour: dominant_colour,
@@ -51,9 +43,8 @@ pub(crate) fn small_task_glow(_s: &Settings) -> Option<TaskGlow> {
     })
 }
 
-/// The colour a task button glows in: the saturation-weighted mean of `icon`'s saturated (HSV
-/// at least 0.25), mostly opaque (alpha at least 200) pixels. None when there are none, so a
-/// grey icon lights a spot without a hue.
+/// The saturation-weighted mean of `icon`'s saturated, mostly opaque pixels. None for a grey icon,
+/// which lights a spot without a hue.
 pub fn dominant_colour(icon: &Canvas) -> Option<Color> {
     let (mut sum, mut weight) = ([0.0f32; 3], 0.0f32);
     for &px in &icon.pixels {
@@ -77,7 +68,7 @@ pub fn dominant_colour(icon: &Canvas) -> Option<Color> {
     (weight > 0.0).then(|| Color::rgb(ch(0), ch(1), ch(2)))
 }
 
-/// The small 30 px bar's parts (`[taskbar] small_icons`), each painted at `scale`.
+/// For `[taskbar] small_icons`.
 pub fn small_bar(s: &Settings, scale: i32) -> [(Part, PartImage); 12] {
     let h = super::SMALL_TASKBAR_HEIGHT;
     let button = (super::SMALL_ICON_BUTTON.0, h);
@@ -103,11 +94,9 @@ pub fn small_bar(s: &Settings, scale: i32) -> [(Part, PartImage); 12] {
     ]
 }
 
-/// The white glow under a caption title: alpha is `peak * min(1, gain * blur(dilate(text)))` in
-/// [`GLOW`]'s shape. The coverage is spread 4 px every way so the glow runs across gaps between
-/// words, then blurred by three box blurs approximating a Gaussian of the state's sigma. Only
-/// the band's glass rows: from row 2 of a restored band, row 0 of a maximized one, to 2 rows
-/// above the client.
+/// The white glow under a caption title: `peak * min(1, gain * blur(dilate(text)))` in [`GLOW`]'s
+/// shape. The dilation carries it across gaps between words. `rows` keeps it to the band's glass
+/// rows, restored and maximized.
 pub const TITLE_GLOW: TitleGlow = TitleGlow {
     reach: glow_reach,
     color: Color::rgb(0xFF, 0xFF, 0xFF),
@@ -115,8 +104,7 @@ pub const TITLE_GLOW: TitleGlow = TitleGlow {
     alpha: title_glow,
 };
 
-/// The soft black edge under a dark Glass title: [`TITLE_GLOW`]'s rows in [`EDGE`]'s shape,
-/// blurred about 3 px with no spread, so the white title reads over pale glass.
+/// A black edge under a dark Glass title, so white text reads over pale glass.
 pub const TITLE_GLOW_DARK: TitleGlow = TitleGlow {
     reach: edge_reach,
     color: Color::rgb(0, 0, 0),
@@ -124,9 +112,8 @@ pub const TITLE_GLOW_DARK: TitleGlow = TitleGlow {
     ..TITLE_GLOW
 };
 
-/// Under white labels a client draws over its frame's glass in dark mode (menu titles, toolbar
-/// buttons): [`TITLE_GLOW_DARK`]'s edge over a faint dark cloud ([`HALO`]), so
-/// they read over the pale glass and its sheen.
+/// Under white labels a client draws over its frame's glass: [`TITLE_GLOW_DARK`]'s edge over a
+/// faint cloud ([`HALO`]), so they read over the pale glass and its sheen.
 pub const LABEL_HALO_DARK: TitleGlow = TitleGlow {
     reach: halo_reach,
     color: Color::rgb(0, 0, 0),
@@ -149,16 +136,14 @@ const GLOW: GlowShape = GlowShape {
     states: [(0.479, 5.0), (0.329, 4.5)],
 };
 
-/// [`TITLE_GLOW_DARK`]'s shape. Another window's glass is paler, so its edge runs darker (0.85
-/// against 0.75).
+/// Another window's glass is paler, so its edge runs darker.
 const EDGE: GlowShape = GlowShape {
     spread: 0,
     gain: 3.0,
     states: [(0.75, 1.4), (0.85, 1.4)],
 };
 
-/// The faint dark cloud of [`LABEL_HALO_DARK`]: blurred about 2 px, so it fades out within a
-/// menu bar's rows.
+/// Fades out within a menu bar's rows.
 const HALO: GlowShape = GlowShape {
     spread: 0,
     gain: 1.5,
@@ -166,8 +151,7 @@ const HALO: GlowShape = GlowShape {
 };
 
 impl GlowShape {
-    /// How far past the text the halo reaches at `scale`: the spread plus the three boxes'
-    /// radii, the wider state's.
+    /// How far past the text the halo reaches: the spread and the wider state's box radii.
     fn reach(&self, scale: i32) -> i32 {
         let s = scale.max(1);
         self.states
@@ -181,23 +165,22 @@ impl GlowShape {
     }
 }
 
-/// How far [`TITLE_GLOW`] reaches past the text; 4 + 13 = 17 px at scale 1.
+/// How far [`TITLE_GLOW`] reaches past the text.
 pub fn glow_reach(scale: i32) -> i32 {
     GLOW.reach(scale)
 }
 
-/// How far [`TITLE_GLOW_DARK`] reaches: 3 px at scale 1.
+/// How far [`TITLE_GLOW_DARK`] reaches past the text.
 pub fn edge_reach(scale: i32) -> i32 {
     EDGE.reach(scale)
 }
 
-/// How far [`LABEL_HALO_DARK`] reaches at `scale`: its cloud's reach.
+/// How far [`LABEL_HALO_DARK`] reaches past the text.
 pub fn halo_reach(scale: i32) -> i32 {
     HALO.reach(scale)
 }
 
-/// Radii of three box blurs whose sum has variance `sigma`^2 as near as odd widths allow: the
-/// narrower odd width for the first passes, the wider for the rest.
+/// Radii of three box blurs whose sum has variance `sigma`^2 as near as odd widths allow.
 fn box_radii(sigma: f32) -> [usize; 3] {
     let n = 3.0;
     let ideal = (12.0 * sigma * sigma / n + 1.0).sqrt();
@@ -219,25 +202,24 @@ static GLOWS: Mutex<GlowCache> = Mutex::new(GlowCache::new());
 static EDGES: Mutex<GlowCache> = Mutex::new(GlowCache::new());
 static HALOS: Mutex<GlowCache> = Mutex::new(GlowCache::new());
 
-/// Drops the kept glows; what still draws with one keeps it.
+/// What still draws with a glow keeps it.
 pub(super) fn forget() {
     for cache in [&GLOWS, &EDGES, &HALOS] {
         *lock(cache) = GlowCache::new();
     }
 }
 
-/// [`TITLE_GLOW`]'s alpha for `m`, kept per coverage, state, row span and scale so a redraw for
-/// a hover, press or move reuses it.
+/// Kept, so a redraw for a hover, press or move reuses it.
 pub fn title_glow(m: &GlowMask) -> Arc<[u8]> {
     lock(&GLOWS).get(m, |m| glow_alpha(&GLOW, m))
 }
 
-/// [`TITLE_GLOW_DARK`]'s alpha for `m`, kept like [`title_glow`]'s.
+/// Kept like [`title_glow`]'s.
 pub fn title_edge(m: &GlowMask) -> Arc<[u8]> {
     lock(&EDGES).get(m, |m| glow_alpha(&EDGE, m))
 }
 
-/// [`LABEL_HALO_DARK`]'s alpha for `m`, kept like [`title_glow`]'s.
+/// Kept like [`title_glow`]'s.
 pub fn label_halo(m: &GlowMask) -> Arc<[u8]> {
     lock(&HALOS).get(m, |m| {
         let edge = glow_alpha(&EDGE, m);
@@ -249,13 +231,10 @@ pub fn label_halo(m: &GlowMask) -> Arc<[u8]> {
     })
 }
 
-/// How many glows [`title_glow`], [`title_edge`] and [`label_halo`] each keep, oldest dropped first. An entry
-/// holds two bytes per mask pixel: about 9 KB for a short title, 300 KB across a maximized 3840
-/// px window at scale 2, so at most about 5 MB for 16.
+/// Per cache, least recently used dropped first. An entry holds two bytes per mask pixel, about 300
+/// KB for a maximized 3840 px window at scale 2.
 const GLOW_CACHE_CAP: usize = 16;
 
-/// Everything a glow depends on: the coverage (title, face, size, clipping), its rows, the
-/// window's state and the scale.
 struct GlowKey {
     coverage: Box<[u8]>,
     width: usize,
@@ -306,8 +285,7 @@ impl GlowCache {
     }
 }
 
-/// A halo's alpha in `shape` for `m`, 0..255 per pixel. Each pass costs a constant per pixel at
-/// any scale; the spread skips all-0 rows and the passes down all-0 columns.
+/// 0..255 per pixel, at a constant cost per pixel at any scale.
 fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
     let (w, h) = (m.width, m.height);
     let s = m.scale.max(1);
@@ -319,13 +297,11 @@ fn glow_alpha(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
         .map(|&c| c as f32 / 255.0)
         .collect();
     let mut tmp = Lines::default();
-    // Spread across then down, then blur down then across: the blur's passes are linear, so the
-    // down passes may run first.
+    // The blur's passes are linear, so the down passes may run first.
     for y in 0..h {
         tmp.on_row(&mut img, w, y, spread, |line, t| t.dilate(line, spread));
     }
-    // Down the columns a whole row at a time, so every step runs along a row. A column the
-    // spread left all 0 stays 0 down there, so only the inked columns go.
+    // A whole row at a time, so every step runs along a row. Columns the spread left at 0 stay 0.
     let mut any = vec![false; w];
     for row in img.chunks_exact(w.max(1)) {
         for (a, &v) in any.iter_mut().zip(row) {
@@ -368,8 +344,8 @@ struct Lines {
 }
 
 impl Lines {
-    /// Run `f` on the span of row `y` of the `w`-wide image `img` within `r` of its nonzero
-    /// values, none when it is all 0: a dilation by up to `r` keeps the rest at 0.
+    /// Runs `f` on the span of row `y` within `r` of its nonzero values; a dilation by up to `r`
+    /// keeps the rest at 0.
     fn on_row(
         &mut self,
         img: &mut [f32],
@@ -389,10 +365,9 @@ impl Lines {
         );
     }
 
-    /// Raise each value of `line` to the largest within `r` of it, 0 past the ends, in constant
-    /// steps per value: padded by `r`, the line is cut into blocks 2r+1 long, so a window spans
-    /// at most two and its maximum combines one block's running maximum from the start with the
-    /// next's from the end.
+    /// Raises each value to the largest within `r` of it, 0 past the ends, in constant steps per
+    /// value: the line is cut into blocks 2r+1 long, so a window's maximum combines one block's
+    /// running maximum with the next's.
     fn dilate(&mut self, line: &mut [f32], r: usize) {
         if r == 0 {
             return;
@@ -478,8 +453,8 @@ impl Lines {
         }
     }
 
-    /// Average each value over the 2r+1 down its column around it, 0 past the ends, with one
-    /// running sum per column.
+    /// Averages each value over the 2r+1 down its column, 0 past the ends, with one running sum per
+    /// column.
     fn box_down(&mut self, img: &mut [f32], w: usize, r: usize) {
         if w == 0 {
             return;
@@ -513,8 +488,7 @@ impl Lines {
         }
     }
 
-    /// Average each value of `rows` over the 2r+1 along its row around it, 0 past the ends, with
-    /// one running sum per row. [`LANES`] rows run side by side, so no sum waits on another.
+    /// [`Lines::box_down`] along rows. [`LANES`] rows run side by side, so no sum waits on another.
     fn box_across(&mut self, img: &mut [f32], w: usize, rows: std::ops::Range<usize>, r: usize) {
         if w == 0 {
             return;
@@ -536,7 +510,6 @@ impl Lines {
     }
 }
 
-/// [`Lines::box_across`] on the `N` rows of `src`, `w` wide, into `out`.
 fn box_rows<const N: usize>(src: &[f32], out: &mut [f32], w: usize, r: usize) {
     let k = (2 * r + 1) as f32;
     let mut sum = [0.0f32; N];
@@ -560,13 +533,12 @@ fn box_rows<const N: usize>(src: &[f32], out: &mut [f32], w: usize, r: usize) {
     }
 }
 
-/// `v` in 0..=255 rounded half away from zero as `f32::round` does, without its libm call.
+/// As `f32::round` for 0..=255, without its libm call.
 fn round_byte(v: f32) -> u8 {
     let whole = v as u8;
     whole + u8::from(v - f32::from(whole) >= 0.5)
 }
 
-/// Rows [`Lines::box_across`] sums side by side.
 const LANES: usize = 8;
 
 #[cfg(test)]
@@ -581,13 +553,11 @@ mod tests {
         img.atlas.get(f.x + x, f.y + y)
     }
 
-    /// Channel `shift` of premultiplied `px` over grey 128, all three.
     fn rgb_over_grey(px: u32) -> [i32; 3] {
         [16, 8, 0].map(|shift| over_grey(px, shift))
     }
 
-    /// A 150x30 coverage mask with a "word" of 1 px stems every 3 px on
-    /// rows 10..19 over each of `spans` (x from, x to).
+    /// 1 px stems every 3 px on rows 10 to 18 over each of `spans` (x from, x to).
     fn words(spans: &[(usize, usize)]) -> Vec<u8> {
         let (w, h) = (150, 30);
         let mut m = vec![0u8; w * h];
@@ -632,7 +602,6 @@ mod tests {
     #[test]
     fn the_dark_title_edge_keeps_within_3_px_of_the_strokes() {
         assert_eq!(edge_reach(1), 3);
-        // Strokes at x 30, 33 .. 117 down rows 10 to 18.
         let text = words(&[(30, 120)]);
         let (lit, dim) = (
             glow_alpha(&EDGE, &mask(&text, true)),
@@ -657,7 +626,7 @@ mod tests {
 
     #[test]
     fn the_title_glow_runs_on_across_a_word_gap() {
-        // Two words 6 px apart: the spread closes the gap before the blur.
+        // The spread closes the gap before the blur.
         let text = words(&[(30, 70), (76, 120)]);
         let g = glow_alpha(&GLOW, &mask(&text, true));
         for x in 70..76 {
@@ -720,7 +689,7 @@ mod tests {
         }
     }
 
-    /// The (2r+1)-square dilation, each output the maximum of its window.
+    /// Each output is the maximum of its (2r+1)-square window.
     fn dilate_naive(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
         let mut out = vec![0.0; w * h];
         for y in 0..h {
@@ -735,7 +704,7 @@ mod tests {
         out
     }
 
-    /// Two words 80 px apart, so the passes down skip the blank columns between them.
+    /// 80 px apart, so the passes down skip the blank columns between them.
     #[test]
     fn the_glow_of_two_words_far_apart_keeps_its_pixels() {
         let (w, h) = (150, 30);
@@ -821,8 +790,7 @@ mod tests {
         }
     }
 
-    /// [`glow_alpha`] with a true Gaussian of the state's sigma (4 sigma
-    /// wide) in place of the three boxes.
+    /// [`glow_alpha`] with a true Gaussian in place of the three boxes.
     fn glow_gaussian(shape: &GlowShape, m: &GlowMask) -> Vec<u8> {
         let (w, h) = (m.width, m.height);
         let (peak, sigma) = shape.states[usize::from(!m.active)];
@@ -992,8 +960,7 @@ mod tests {
         assert_eq!(parts[5].1.sizing, Insets::new(bar::TRAY_RAMP, 2, 0, 0));
     }
 
-    /// A 16x16 icon: its left half `left` at `alpha`, its right half
-    /// opaque `right`.
+    /// 16x16; `alpha` is the left half's.
     fn two_halves(left: Color, alpha: u8, right: Color) -> Canvas {
         let mut c = Canvas::new(16, 16);
         let pre = |v: u8| (u32::from(v) * u32::from(alpha) + 127) / 255;
@@ -1032,8 +999,7 @@ mod tests {
             Some(red),
             "a mostly opaque red counts at its own colour"
         );
-        // Red at saturation 1 and pale red (0xFF, 0x80, 0x80) at about
-        // 0.5: the mean leans two to one toward the red.
+        // Saturation 1 against about 0.5: the mean leans two to one toward the red.
         let pale = Color::rgb(0xFF, 0x80, 0x80);
         assert_eq!(
             dominant_colour(&two_halves(red, 255, pale)),
@@ -1086,13 +1052,12 @@ mod tests {
         assert!(!at(499, 302) && at(499, 301), "bottom-right");
     }
 
-    /// Composite channel `shift` of premultiplied `px` over grey 128.
     fn over_grey(px: u32, shift: u32) -> i32 {
         let a = (px >> 24) as i32;
         ((px >> shift) & 0xFF) as i32 + ((255 - a) * 128 + 127) / 255
     }
 
-    /// Ruby at the intensity it comes at.
+    /// At the intensity it comes at.
     fn ruby(transparency: bool) -> Settings {
         let w = crate::glass::SWATCHES[7];
         assert_eq!(w.name, "ruby");
@@ -1151,7 +1116,6 @@ mod tests {
     #[test]
     fn the_orb_on_either_bar_takes_the_glass_colour() {
         let (d, s) = (Settings::default(), ruby(true));
-        // The orb follows the glass colour's hue.
         assert_ne!(
             start_button(&d, 1).atlas.pixels,
             start_button(&s, 1).atlas.pixels

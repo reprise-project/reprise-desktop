@@ -43,15 +43,14 @@ fn column_titles() -> [String; 3] {
     ]
 }
 
-/// One row: a change Reprise can make, or with `greyed` a setting it found but can't take, `now`
-/// then saying why.
+/// A `greyed` row is a setting Reprise can't take, `now` saying why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub what: String,
     pub now: String,
     pub new: String,
     pub greyed: bool,
-    /// A greyed row that is a keyboard shortcut, which the Shortcuts page sets.
+    /// A greyed row the Shortcuts page can set.
     pub shortcut: bool,
 }
 
@@ -78,7 +77,7 @@ impl Rows for Vec<Line> {
     }
 }
 
-/// A desktop whose settings were found: its changes, then its shortcuts, then the other greyed rows.
+/// The lines go changes, shortcuts, other greyed rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub name: String,
@@ -112,7 +111,6 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// The sheet over `sources`, the first one shown, laid out at `forms`' text size.
     pub fn new(sources: Vec<Source>, text: &TextRenderer, forms: &Theme) -> Sheet {
         let mut s = Sheet {
             sources,
@@ -139,7 +137,7 @@ impl Sheet {
         self.sources.get(self.source)
     }
 
-    /// The indices into the shown source's lines of the changes checked.
+    /// Indices into the shown source's lines.
     pub fn checked(&self) -> Vec<usize> {
         let checks = self.list.checks.as_deref().unwrap_or_default();
         (self.list.rows.iter().enumerate())
@@ -148,7 +146,6 @@ impl Sheet {
             .collect()
     }
 
-    /// The list shows the picked source, every change checked.
     fn fill(&mut self, cm: &ControlMetrics) {
         let lines = self.shown().map(|s| s.lines.clone()).unwrap_or_default();
         let changes = lines.iter().take_while(|l| !l.greyed).count();
@@ -294,7 +291,6 @@ impl Sheet {
         self.form.drawn_with(&forms.paint());
     }
 
-    /// Lay the sheet out again when `forms`' text size is not the one it was built for.
     pub fn follow(&mut self, text: &TextRenderer, forms: &Theme) {
         if self.form.units() != forms.text {
             self.lay_out(text, forms);
@@ -389,8 +385,7 @@ impl Sheet {
         Some(self.took(took, text, forms))
     }
 
-    /// The pointer's shape at (`x`, `y`): the column arrow over a list divider and through its
-    /// drag, none while the source box's list is open over it.
+    /// The column arrow over a list divider and through its drag.
     pub fn list_shape(&self, x: i32, y: i32, forms: &Theme) -> Shape {
         if self.form.popup_open() {
             return Shape::Default;
@@ -400,16 +395,13 @@ impl Sheet {
         self.list.shape(&lay, x, y)
     }
 
-    /// The pointer moved to (`x`, `y`): a cut cell under it tips its whole text. Whether to draw
-    /// again.
+    /// Tips a cut cell's whole text. True to draw again.
     pub fn list_rest(&mut self, x: i32, y: i32, text: &TextRenderer, forms: &Theme) -> bool {
         let cm = forms.controls();
         let lay = listview::layout(&self.list, self.list_rect(&cm), &cm);
         self.list.rest_at(&lay, x, y, text, forms.fonts.size_px)
     }
 
-    /// A key, if the list takes it: Tab moves between the list and the form, and in the list the
-    /// arrows move the selection, Space flips its check and Esc ends a divider drag.
     pub fn list_key(
         &mut self,
         key: &form::Key,
@@ -445,7 +437,7 @@ impl Sheet {
         }
     }
 
-    /// The screen reader nodes: the form's and the list's. Returns the focused node.
+    /// Returns the focused node.
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, forms: &Theme) -> Option<NodeId> {
         let focus = self.form.access(tree, ROOT, text, forms.fonts.size_px);
         let cm = forms.controls();
@@ -472,13 +464,11 @@ impl Sheet {
         moved
     }
 
-    /// The window's size at `u`.
     pub fn size(u: TextUnits) -> (i32, i32) {
         u.size(CLIENT)
     }
 }
 
-/// Paint `s` on `c`, whose top-left is the client's, laid out at `p.text`.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, s: &Sheet, px: u32) {
     c.fill_rect(c.bounds(), p.cs.button_face);
     form::draw(c, text, p, &s.form, true, px);

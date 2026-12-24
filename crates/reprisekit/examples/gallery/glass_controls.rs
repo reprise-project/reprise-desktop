@@ -19,7 +19,6 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 use reprisekit::trackbar;
 use std::time::Duration;
 
-/// Glass's scrollbars on its face, 950x170: upright and lying bars in each state, then two bars meeting at their corner.
 pub fn render_glass_scrollbars(theme: &Theme) -> Canvas {
     // Classic helpers with no look::widgets twin.
     use reprisekit::classic::widgets::ScrollHit;
@@ -61,7 +60,6 @@ pub fn render_glass_scrollbars(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's picture wells on the face, 950x210: full and thin wells, the colour spectrum, the appearance sample.
 pub fn render_glass_wells(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = Canvas::new(950, 210);
@@ -114,7 +112,6 @@ pub fn render_glass_wells(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's list headers, list frames and status bars on the face, 950x250.
 pub fn render_glass_lists(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
@@ -175,7 +172,7 @@ pub fn render_glass_lists(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's selection box, 950x110: a marquee over black, white and grey patches, and over stripes as a snap outline.
+/// A marquee over patches, and over stripes as a snap outline.
 pub fn render_glass_marquees(theme: &Theme) -> Canvas {
     let mut c = Canvas::new(950, 110);
     c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
@@ -206,7 +203,6 @@ pub fn render_glass_marquees(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's toolbars and rebar, 950x150: three Explorer strips, the file dialog's small strip and a three-band rebar.
 pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
     use toolbar::{Item, ToolBar};
     let text = TextRenderer::load(&FontConfig::default());
@@ -333,8 +329,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's progress bars, share bars, trackbars and a dialog's ? box, 950x430, in each state, with a
-/// running bar's glint and a default button's pulse at a clock.
+/// Each in every state, with a running bar's glint and a default button's pulse at a clock.
 pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
@@ -465,7 +460,7 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's menus on white: the menu bars and context menu of `gallery_p3::menu`, a desktop menu with its View submenu open, the Start panel's Shut down options with Restart lit, and a task button's jump list with its Recent and Tasks headings, two same-named files showing their folders.
+/// Menu bars, a context menu, a desktop submenu, the Shut down options and a jump list.
 pub fn render_glass_menus(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = Canvas::new(950, 520);
@@ -567,8 +562,6 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's balloons, 950x340, over white, grey and the stripes: a long one at rest, one with
-/// action buttons under a Top bar, a balloon tip, a reply row and a short one.
 pub fn render_glass_balloons(theme: &Theme) -> Canvas {
     use reprisekit::controls::tooltip::{self, NotifyHit};
     use reprisekit::taskbar::Edge;
@@ -672,7 +665,7 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's fields on its face, 950x150: edits, drop-down lists, editable combos and spinners in each state, then every frame of the field, list and spin-button parts.
+/// Every state, then every frame of the field, list and spin-button parts.
 pub fn render_glass_fields(theme: &Theme) -> Canvas {
     use reprisekit::controls::updown;
     use reprisekit::look::widgets::draw_edit_field;
@@ -810,8 +803,7 @@ pub fn render_glass_fields(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's open combo lists, 950x110: a drop-down list on white, a scrolling one on the face, and
-/// one whose rows carry colour swatches.
+/// On white, scrolling on the face, and with colour swatches.
 pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let p = theme.paint();
@@ -908,7 +900,7 @@ pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
     c
 }
 
-/// Glass's dialog controls on its face, 950x120: check box, radio, static label and push button at rest and greyed, then every frame of the check box and radio parts.
+/// At rest and greyed, then every frame of the check box and radio parts.
 pub fn render_glass_choices(theme: &Theme) -> Canvas {
     use reprisekit::style::{Check, Part, State};
     let text = TextRenderer::load(&FontConfig::default());

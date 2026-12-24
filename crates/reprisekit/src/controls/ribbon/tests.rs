@@ -703,7 +703,6 @@ fn looks() -> Vec<(&'static str, Theme)> {
     ]
 }
 
-/// `rb` at `w` drawn in `base` scaled `s`, its drawer and menu over it.
 fn render(base: &Theme, rb: &Ribbon, w: i32, s: i32) -> Canvas {
     let b = Bench::new(base.clone());
     let l = b.lay(rb, w);
@@ -834,8 +833,6 @@ fn a_lit_command_the_latched_tool_and_the_open_tab_draw_apart_from_rest() {
     }
 }
 
-/// A one-grey theme picture on a dark ribbon (dark Glass, High Contrast Black) takes the label's
-/// ink: large, small and greyed, at scale 1 and 2.
 #[test]
 fn a_dark_symbolic_picture_takes_the_label_ink_on_a_dark_ribbon() {
     use crate::icon::testing::{dark_glyph, drawn_contrast};

@@ -5,21 +5,20 @@ use crate::classic::widgets::LINE_H;
 use crate::raster::Rect;
 use crate::text::TextRenderer;
 
-/// Where a drop on a file dialog landed ([`FileDlg::land_drop`]).
+/// See [`FileDlg::land_drop`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameLanding {
-    /// The navigation pane, which pins the folders dropped.
+    /// Pins the folders dropped.
     Pane,
-    /// The file list, which goes to the folder of what is dropped.
+    /// Goes to the folder of what is dropped.
     List,
-    /// File name, at this byte of its text.
+    /// At this byte of File name.
     Name(usize),
 }
 
 impl FileDlg {
-    /// A drag at (`x`, `y`) in `r`: over File name the field shows a drop caret there and takes
-    /// the drag (`true`), and the navigation pane takes it to pin what it drops
-    /// ([`FileDlg::drops_on_pane`]); anywhere else the drop caret goes.
+    /// A drag at (`x`, `y`): `true` over File name, which shows a drop caret, and over the
+    /// navigation pane ([`FileDlg::drops_on_pane`]).
     pub fn drag_over(&mut self, text: &TextRenderer, px: u32, r: Rect, x: i32, y: i32) -> bool {
         let hit = self.hit(text, px, r, x, y);
         self.chrome.list_drop = false;
@@ -40,7 +39,7 @@ impl FileDlg {
         true
     }
 
-    /// [`FileDlg::drag_over`] for a drag of files, which the file list takes as well.
+    /// [`FileDlg::drag_over`] for files, which the file list takes as well.
     pub fn drag_files_over(
         &mut self,
         text: &TextRenderer,
@@ -57,18 +56,18 @@ impl FileDlg {
         self.chrome.list_drop
     }
 
-    /// The drag left or ended: `true` when a drop caret was showing.
+    /// `true` when a drop caret was showing.
     pub fn drag_leave(&mut self) -> bool {
         (self.chrome.pane_drop, self.chrome.list_drop) = (false, false);
         self.name_drop.take().is_some()
     }
 
-    /// The drag rests on the navigation pane: the folders it drops are pinned, by the host.
+    /// The drag rests on the navigation pane: the host pins the folders it drops.
     pub fn drops_on_pane(&self) -> bool {
         self.chrome.pane_drop
     }
 
-    /// The byte of File name at `x` px in from its text's left, when it shows from byte `first`.
+    /// The byte at `x` px from the text's left while it shows from byte `first`.
     pub(super) fn name_index_at(
         &self,
         text: &TextRenderer,
@@ -85,8 +84,7 @@ impl FileDlg {
         self.name_index_at(text, px, self.name_first(), x - inner.x)
     }
 
-    /// The first byte shown one step on for a drag resting at File name's edge
-    /// ([`crate::textedit::drag_scroll`]), None when it stays.
+    /// The first byte shown one step on while a drag rests at File name's edge, None when it stays.
     pub fn drag_scroll(&self, text: &TextRenderer, px: u32, r: Rect) -> Option<usize> {
         let (x, first) = self.name_drop?;
         let inner = self.name_inner(text, px, r);
@@ -105,8 +103,7 @@ impl FileDlg {
         true
     }
 
-    /// Notes the field the paste key was pressed in, [`FileDlg::focused_edit`], as where the
-    /// clipboard text it asks for goes.
+    /// Notes the focused field as where the clipboard text the paste key asks for goes.
     pub fn ask_paste(&mut self) {
         self.paste_to = match self.focus {
             _ if self.shell.edit.is_some() => Some(NamePaste::Rename(self.renames)),
@@ -117,10 +114,8 @@ impl FileDlg {
         };
     }
 
-    /// The clipboard's text into the field its paste key was pressed in ([`FileDlg::ask_paste`]):
-    /// that rename box while it is still open (no `/`), File name, or the address or search
-    /// while it keeps the focus, its first line as [`TextEdit::paste`] takes it; Save's Files of
-    /// type follows a pasted File name. `true` when the field changed.
+    /// Puts the clipboard's text in the field [`FileDlg::ask_paste`] noted, if that field is still
+    /// open. `true` when it changed.
     pub fn paste(&mut self, text: &str) -> bool {
         match self.paste_to {
             Some(NamePaste::Rename(n)) if n == self.renames => {
@@ -146,8 +141,7 @@ impl FileDlg {
         }
     }
 
-    /// A drag was dropped in `r` and ends: what takes it when its data arrives, None when
-    /// nothing was taking it. The drop caret goes.
+    /// Ends the drag: what takes the drop when its data arrives, None when nothing does.
     pub fn land_drop(&mut self, text: &TextRenderer, px: u32, r: Rect) -> Option<NameLanding> {
         let landed = if self.chrome.pane_drop {
             Some(NameLanding::Pane)
@@ -169,8 +163,7 @@ impl FileDlg {
         landed
     }
 
-    /// `line` into File name at byte `at`, or its end, as [`TextEdit::drop_text`] puts it; Save's
-    /// Files of type follows, and the field takes the focus. `false` when nothing went in.
+    /// `line` into File name at byte `at`, or its end. `false` when nothing went in.
     pub fn drop_text_at(&mut self, at: usize, line: &crate::textedit::DropLine) -> bool {
         if !self.filename.drop_text(at, line) {
             return false;
@@ -181,8 +174,8 @@ impl FileDlg {
         true
     }
 
-    /// File name's text replaced by dropped files' `names`, selected: as the field takes a
-    /// selection of several (quoted) where the dialog picks several, else the first.
+    /// Dropped files' names replace File name's text: all of them, quoted, where the dialog picks
+    /// several, else the first.
     pub fn set_dropped_names(&mut self, names: &[String]) -> bool {
         let text = match names {
             [] => return false,

@@ -1,4 +1,5 @@
-//! Blue's scrollbar parts, drawn from the scheme's `scroll_*` faces at the output's scale. The bar is 17 px thick; every part draws as a nine-grid whose one stretchable seam is a plain column and row, so a bar laid out 16 px thick drops just that seam.
+//! Blue's scrollbar parts. Every part draws as a nine-grid whose one stretchable seam is a plain
+//! column and row, so a bar laid out 16 px thick drops just that seam.
 
 use std::f64::consts::SQRT_2;
 
@@ -14,7 +15,7 @@ const THUMB: i32 = 22;
 const GRIP: (i32, i32) = (7, 8);
 const RADIUS: f64 = 2.0;
 const RINGS: usize = 2;
-/// The chevron of an upright up arrow, a line through its middle in design px: a 45° bend at column 8's middle.
+/// An upright up arrow's, a line through its middle in design px: a 45° bend at column 8's middle.
 const CHEVRON: [(f64, f64); 3] = [(5.0, 10.0), (8.5, 6.5), (12.0, 10.0)];
 /// The chevron's width square to its run: 1.5 px level, so a row is 3 px across with a half-covered pixel at each side.
 const CHEVRON_WIDTH: f64 = 1.5 * SQRT_2;
@@ -69,7 +70,7 @@ impl Shading {
     }
 }
 
-/// `a` plus `b` less `base`, per channel, held to 0..=255: two shadings laid one over the other from where they cross.
+/// `a` plus `b` less `base`, per channel: two shadings laid one over the other.
 fn sum(a: Px, b: Px, base: Px) -> Px {
     (
         255.0,
@@ -77,7 +78,8 @@ fn sum(a: Px, b: Px, base: Px) -> Px {
     )
 }
 
-/// A button `len` design px long, shaded by `sh` and turned to `lie`: track edge in column 0, rounded button over columns 1..17, and `face`'s chevron up (`Some(false)`), down (`Some(true)`) or none.
+/// `len` design px long: the track edge in column 0, the rounded button over the rest, and `face`'s
+/// chevron up (`Some(false)`), down (`Some(true)`) or none.
 fn button(
     face: &Face,
     sh: &Shading,
@@ -146,7 +148,6 @@ fn button(
     turn(upright, lie)
 }
 
-/// A grip upright (7 across, 8 along): four ridges, a light line over columns 0..6 above a dark one over columns 1..7.
 fn grip(face: Option<&Face>, lie: Lie, d: i32) -> Canvas {
     let (w, h) = GRIP;
     let Some(face) = face else {
@@ -165,7 +166,7 @@ fn grip(face: Option<&Face>, lie: Lie, d: i32) -> Canvas {
     turn(upright, lie)
 }
 
-/// A track upright (17 across, 1 along): the face's fade across the bar, its edge columns held whole.
+/// The face's fade across the bar, its edge columns held whole.
 fn track(face: &Face, lie: Lie, d: i32) -> Canvas {
     let sh = Shading::of(face, lie);
     let upright = shape::draw(THICK, 1, d, |x, _| {

@@ -1,14 +1,11 @@
-//! A flyout's panel: the box a tray icon or the clock opens (the hidden icons, month calendar, volume
-//! popup, notification history, clipboard history, emoji panel). Classic and Blue draw it on a 2 px
-//! raised window edge. A look with a [`FlyoutLook`] draws it as a small window: the window's border all
-//! round, [`ControlMetrics::flyout_border`] wide, the contents on the window colour inside it, and
-//! [`Part::FlyoutShadow`] round the whole.
+//! A flyout's panel: the box a tray icon or the clock opens. Classic and Blue draw it on a 2 px
+//! raised window edge. A look with a [`FlyoutLook`] draws it as a small window: the window's border
+//! all round, the contents on the window colour inside it, and [`Part::FlyoutShadow`] round the
+//! whole.
 //!
-//! A host shows the canvas [`shadowed`] returns `margin` up and left of the panel's place, takes the
-//! pointer on the panel alone, and puts the blurred backdrop under the border. A flyout with no backdrop
-//! under it (a program's own) draws its border opaque ([`Backdrop::None`]).
-//!
-//! [`ControlMetrics::flyout_border`]: crate::metrics::ControlMetrics::flyout_border
+//! A host shows the canvas [`shadowed`] returns `margin` up and left of the panel's place, takes
+//! the pointer on the panel alone, and puts the blurred backdrop under the border. A flyout with no
+//! backdrop under it (a program's own) draws its border opaque ([`Backdrop::None`]).
 
 use crate::paint::Paint;
 use crate::raster::{Canvas, EdgeStyle, Insets, Rect};
@@ -24,7 +21,7 @@ pub enum Backdrop {
     None,
 }
 
-/// The style a flyout in `theme` is framed with and how; None under a look that keeps Classic's raised panel.
+/// None under a look that keeps Classic's raised panel.
 pub fn look(theme: &Theme) -> Option<(&Style, FlyoutLook)> {
     let st = theme.look.style()?;
     Some((st, st.flyout?))
@@ -34,13 +31,12 @@ pub fn border(theme: &Theme) -> i32 {
     theme.look.controls_at_100().flyout_border
 }
 
-/// How far a flyout's canvas reaches past the panel in `theme`'s look, at scale 1: its shadow, or nothing.
+/// How far the canvas reaches past the panel at scale 1, for the look's shadow.
 pub fn margin(theme: &Theme) -> Insets {
     look(theme).map_or(Insets::ZERO, |(_, f)| f.shadow)
 }
 
-/// A window's border all round `all` (in `c`'s px), `f` px wide, through `style`'s frame parts at
-/// scale `s`, laid over what `c` holds. The top border is the bottom one turned over.
+/// `f` of `c`'s px wide, laid over what `c` holds. The top border is the bottom one turned over.
 pub fn draw_border(c: &mut Canvas, style: &Style, all: Rect, f: i32, s: i32) {
     let (w, h) = (all.width, all.height);
     let mut b = c.scratch(w.max(1) as u32, h.max(1) as u32);
@@ -113,8 +109,8 @@ pub fn draw_panel(theme: &Theme, c: &mut Canvas, all: Rect, fill: Color, under: 
     }
 }
 
-/// A link's `label` from the left of `r` (device px), in the style's page link ink or `hot_light`,
-/// underlined one row under the baseline when `underline`. [`crate::look::widgets`] re-exports it.
+/// From the left of `r` (device px), in the style's page link ink or `hot_light`.
+/// [`crate::look::widgets`] re-exports it.
 pub fn draw_link(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -136,7 +132,7 @@ pub fn draw_link(
     }
 }
 
-/// Every pixel of `c` the border touches, laid over `under` and made opaque; pixels outside its corners stay clear.
+/// Only pixels the border touches: those outside its corners stay clear.
 fn opaque_over(c: &mut Canvas, under: Color) {
     let (r, g, b) = (u32::from(under.r), u32::from(under.g), u32::from(under.b));
     for px in c.pixels.iter_mut() {
@@ -149,7 +145,7 @@ fn opaque_over(c: &mut Canvas, under: Color) {
     }
 }
 
-/// The look's shadow round a flyout filling `panel` (device px) at scale `s`, laid over what `c` holds; nothing for a look without one.
+/// Round `panel` (device px), over what `c` holds; nothing for a look without a shadow.
 pub fn draw_shadow(theme: &Theme, c: &mut Canvas, panel: Rect) {
     let Some((st, fl)) = look(theme) else {
         return;
@@ -165,8 +161,8 @@ pub fn draw_shadow(theme: &Theme, c: &mut Canvas, panel: Rect) {
     st.draw(c, r, Part::FlyoutShadow, State::Normal, s);
 }
 
-/// `panel`, a flyout drawn at `theme`'s scale, with the look's shadow round it: a canvas [`margin`]
-/// bigger on each side, or `panel` itself under a look without one.
+/// With the look's shadow round it, [`margin`] bigger on each side, or `panel` itself under a look
+/// without one.
 pub fn shadowed(theme: &Theme, panel: Canvas) -> Canvas {
     let m = margin(theme);
     if m == Insets::ZERO {

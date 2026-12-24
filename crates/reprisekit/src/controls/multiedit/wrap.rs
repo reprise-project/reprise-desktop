@@ -10,8 +10,7 @@ thread_local! {
     static WRAPPED: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The bytes [`breaks`] walked on this thread since the last call, for tests that bound the work
-/// behind a redraw.
+/// The bytes [`breaks`] walked since the last call, for tests that bound a redraw's work.
 #[doc(hidden)]
 pub fn take_wrapped() -> usize {
     WRAPPED.with(|c| c.replace(0))
@@ -23,7 +22,7 @@ pub struct Row {
     pub line: usize,
     pub start: usize,
     pub end: usize,
-    /// The line's last row: a line break or the text's end follows it.
+    /// The line's last row.
     pub last: bool,
 }
 
@@ -131,14 +130,13 @@ pub fn breaks(text: &TextRenderer, m: &Metrics, line: &str, width: i32) -> Vec<u
     out
 }
 
-/// Each line's breaks at one width, with the row each line starts on.
+/// The breaks at one width.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Slot {
     /// Face, font px, weight, tab columns and width.
     key: Option<(FaceStamp, u32, bool, usize, i32)>,
     breaks: Vec<Option<Vec<usize>>>,
-    /// Per line, its first row's index, and one more entry holding the row count. `None` until
-    /// every line's breaks are known.
+    /// Each line's first row, then the row count. `None` until every line's breaks are known.
     first: Option<Vec<usize>>,
 }
 
@@ -166,7 +164,6 @@ impl Wraps {
         }
     }
 
-    /// Every line may have changed.
     pub(super) fn clear(&mut self) {
         self.slots = Default::default();
     }
@@ -213,7 +210,6 @@ impl MultiEdit {
         f(first, &slot.breaks)
     }
 
-    /// The rows the text takes wrapped at `wrap` px, or a row per line.
     pub(super) fn row_count(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>) -> usize {
         match wrap {
             None => self.lines.len(),
@@ -233,8 +229,7 @@ impl MultiEdit {
         }
     }
 
-    /// Row `i` of the text wrapped at `wrap` px (a line per row at `None`), or the last row past
-    /// the end. The rows are kept until an edit, so reading one is cheap.
+    /// Row `i`, or the last row past the end. The rows are kept until an edit, so this is cheap.
     pub fn row(&self, text: &TextRenderer, m: &Metrics, wrap: Option<i32>, i: usize) -> Row {
         let whole = |line: usize| Row {
             line,

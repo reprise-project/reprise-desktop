@@ -1,7 +1,4 @@
-//! The picture strip in Glass light and dark, at rest, with a button hot and held, Previous hot,
-//! Next held, the round Slide Show button hot and held, the keyboard on Delete, a zoomed picture,
-//! one picture in its folder, nothing shown, and narrow enough to keep only Previous, Slide Show
-//! and Next, written to `target/reprisekit-gallery-picture-strip@<scale>.png`.
+//! The picture strip in each state, and narrow enough to keep only Previous, Slide Show and Next.
 
 use crate::interfaces;
 use reprisekit::controls::picturebar::{self, Button, PictureBar};

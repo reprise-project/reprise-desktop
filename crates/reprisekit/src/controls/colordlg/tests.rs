@@ -500,8 +500,6 @@ fn color_dialog_pins_at_scale_1_and_2() {
     crate::pins::check("colordlg", &got);
 }
 
-/// The widened dialog's labels keep their ink at every text size under every interface, at
-/// scale 2 drawn by the paint and by the canvas.
 #[test]
 fn the_text_keeps_its_ink_at_every_text_size_and_scale() {
     crate::pins::fonts();

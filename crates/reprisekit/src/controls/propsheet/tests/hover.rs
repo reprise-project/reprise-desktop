@@ -1,7 +1,5 @@
 use super::*;
 
-/// The open tab is the selected one and names the page's panel, which
-/// holds the page's controls; switching tabs replaces the panel.
 #[test]
 fn the_open_tab_names_the_panel_it_holds() {
     use crate::access::{ROOT, Tree, accesskit::Role};
@@ -24,8 +22,6 @@ fn the_open_tab_names_the_panel_it_holds() {
     assert_ne!(panel, other);
 }
 
-/// Under Blue a closed tab lights under the pointer and draws its Hot
-/// frame; the open tab never lights, and a leave clears the lit tab.
 #[test]
 fn a_blue_sheet_lights_the_closed_tab_under_the_pointer() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -58,8 +54,6 @@ fn a_blue_sheet_lights_the_closed_tab_under_the_pointer() {
     assert_eq!(s.leave(), Event::None);
 }
 
-/// A motion over a page's control lights it, a leave clears it, and a
-/// switch to another tab leaves the old page and the tab unlit.
 #[test]
 fn a_blue_sheet_lights_its_page_and_a_tab_switch_leaves_it() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -91,8 +85,6 @@ fn a_blue_sheet_lights_its_page_and_a_tab_switch_leaves_it() {
     assert!(!s.pages[1].holding(), "the button is let go");
 }
 
-/// Classic has no hot tab: the strip tracks the pointer but asks for no
-/// redraw.
 #[test]
 fn a_classic_sheet_asks_no_redraw_for_a_tab_under_the_pointer() {
     let theme = Theme::default();

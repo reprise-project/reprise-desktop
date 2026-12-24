@@ -1,6 +1,4 @@
-//! Classic's security page: the login dialog's frame and logo band on the desktop colour, titled
-//! "Reprise Security", over three rows of push buttons with Shut Down... among them and Cancel
-//! alone at the end.
+//! Classic's security page, "Reprise Security", in the login dialog's frame.
 
 use super::{BAND_H, BAND_Y, Chrome, PAD, ROW_GAP, RULE, chrome, draw_chrome};
 use crate::classic::widgets::{self, BUTTON_GAP, BUTTON_H};
@@ -10,10 +8,9 @@ use crate::security::{Part, Security, SecurityLayout, text};
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
-/// The page's rows of buttons.
 const ROWS: i32 = 3;
 
-/// The buttons in their rows; None leaves a cell empty.
+/// None leaves a cell empty.
 fn grid(m: &Security) -> [[Option<Part>; 3]; ROWS as usize] {
     let [lock, second, log_off, password, tasks] = m.items().map(|i| Some(Part::Item(i)));
     [
@@ -23,8 +20,7 @@ fn grid(m: &Security) -> [[Option<Part>; 3]; ROWS as usize] {
     ]
 }
 
-/// Design px: the client's width, three buttons wide enough for Change a Password..., and from
-/// its top to the first row of buttons.
+/// Design px; `CLIENT_W` holds three buttons wide enough for Change a Password....
 const CLIENT_W: i32 = 430;
 const TOP: i32 = BAND_Y + BAND_H + RULE + PAD;
 

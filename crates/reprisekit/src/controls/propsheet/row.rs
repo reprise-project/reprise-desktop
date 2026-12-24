@@ -1,4 +1,4 @@
-//! The nav row's pointer and keys, its history walk and its crumbs (see the module doc).
+//! The nav row's pointer and keys, its history walk and its crumbs.
 
 use crate::controls::addressbar;
 use crate::controls::breadcrumb::{self, Crumb};
@@ -16,7 +16,6 @@ use super::{Event, PasteTo, PropSheet};
 /// Alt with this letter edits the address, unless the page holds it.
 pub(super) const ADDRESS_KEY: char = 'd';
 
-/// A menu the row asks the host to open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowMenu {
     /// The pages behind and ahead ([`PropSheet::recent`]).
@@ -27,7 +26,6 @@ pub enum RowMenu {
     Folded,
 }
 
-/// What an [`Event::Row`] asks of the host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowAsk {
     /// Back, Forward or the recent places drop opened another page; the focus stays.
@@ -38,7 +36,6 @@ pub enum RowAsk {
     Menu(RowMenu, Rect),
 }
 
-/// The pointer, for [`PropSheet::row_pointer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowPointer {
     /// With whether Shift extends a field's selection to it.
@@ -49,9 +46,8 @@ pub enum RowPointer {
 }
 
 impl PropSheet {
-    /// The crumbs the row shows, the text the address edits from, the place the search cue
-    /// names and the place's icon. The address leaves edit mode. The last crumb is the open page,
-    /// a [`leaf`](crate::controls::breadcrumb::Breadcrumb::leaf).
+    /// `text` is what the address edits from, `cue` the place the search cue names. The last crumb
+    /// is the open page, a [`leaf`](crate::controls::breadcrumb::Breadcrumb::leaf).
     pub fn set_trail(&mut self, crumbs: Vec<Crumb>, text: &str, cue: &str, icon: Option<Canvas>) {
         self.row.crumbs.set_place(crumbs, icon, text);
         self.row.crumbs.leaf = true;
@@ -74,18 +70,14 @@ impl PropSheet {
         Event::Row
     }
 
-    /// The menu the row asked for closed.
     pub fn menu_closed(&mut self) {
         self.row.menu_closed();
     }
 
-    /// The address edits: the keyboard leaves the page, the list and the search field for it.
     pub fn editing_address(&self) -> bool {
         self.row.crumbs.editing()
     }
 
-    /// The part of the nav row with the keyboard: the address while it edits, else the search
-    /// field while it has the keyboard.
     pub fn row_focus(&self) -> Option<navrow::Focus> {
         match () {
             _ if self.editing_address() => Some(navrow::Focus::Address),
@@ -94,8 +86,7 @@ impl PropSheet {
         }
     }
 
-    /// Walk `n` pages through the history, back while negative ([`super::History::step`]):
-    /// [`RowAsk::Turned`] when another page opened, the host leaving the focus where it was.
+    /// `n` pages, back while negative: [`RowAsk::Turned`] when another page opened.
     pub fn history_step(&mut self, n: isize) -> Event {
         if !self.has_row() {
             return Event::None;
@@ -109,8 +100,7 @@ impl PropSheet {
         self.ask(RowAsk::Turned)
     }
 
-    /// The recent places drop's rows: each page's name, whether it is the open one, and the
-    /// [`PropSheet::history_step`] that reaches it.
+    /// Each page's name, whether it is the open one, and the [`PropSheet::history_step`] to it.
     pub fn recent(&self) -> Vec<(String, bool, isize)> {
         (self.history.rows().into_iter())
             .filter_map(|(p, n)| Some((self.tabs.labels.get(p)?.clone(), n == 0, n)))
@@ -125,7 +115,6 @@ impl PropSheet {
             .collect()
     }
 
-    /// Back and Forward follow the history.
     pub(super) fn sync_history(&mut self) {
         self.row.buttons.can_back = self.history.can_back();
         self.row.buttons.can_forward = self.history.can_forward();
@@ -140,10 +129,8 @@ impl PropSheet {
         }
     }
 
-    /// Open page `i` a search found, the keyboard left where it is and no control on the page
-    /// focused. The page the search started on goes into the history once; each page a later
-    /// match opens takes the place of the one before, so Back returns to where the search began.
-    /// A match on the page already open changes nothing.
+    /// The page the search started on goes into the history once; each later match takes the place
+    /// of the one before, so Back returns to where the search began. The keyboard stays put.
     pub fn open_found(&mut self, i: usize) {
         if i == self.tabs.open {
             return;
@@ -166,8 +153,7 @@ impl PropSheet {
         self.open_mut().set_focus(None);
     }
 
-    /// The row that matches the query best, or `None`: Enter in the search field lands on it
-    /// while it shows, else on the first row shown.
+    /// Where Enter in the search field lands while it shows, else on the first row shown.
     pub fn set_best_found(&mut self, pick: Option<Pick>) {
         self.best_found = pick;
     }
@@ -177,8 +163,7 @@ impl PropSheet {
         self.found = None;
     }
 
-    /// The query matches no page: the page the search began on opens again, taking the history's
-    /// place of the pages it opened.
+    /// The query matches no page: the page the search began on opens again.
     pub fn leave_found(&mut self) {
         if let Some(from) = self.found {
             self.open_found(from);
@@ -200,9 +185,8 @@ impl PropSheet {
         self.editing_address().then_some(&self.row.crumbs.edit)
     }
 
-    /// A middle press at (`x`, `y`) on the search field, or on the address while it edits: the
-    /// field takes the keyboard and the caret moves there for the primary selection's text,
-    /// which [`PropSheet::paste`] puts in. False anywhere else.
+    /// On the search field, or on the address while it edits, the caret moves there for
+    /// [`PropSheet::paste`]. False anywhere else.
     pub fn row_middle_press(&mut self, x: i32, y: i32, text: &TextRenderer, px: u32) -> bool {
         let Some(lay) = self.row_layout() else {
             return false;
@@ -234,7 +218,6 @@ impl PropSheet {
         true
     }
 
-    /// The address takes the keyboard in edit mode, from the page, the list and the field.
     pub(super) fn edit_address(&mut self) {
         self.tabs.focused = false;
         self.search_focused = false;
@@ -243,8 +226,7 @@ impl PropSheet {
         self.row.crumbs.start_edit();
     }
 
-    /// The address takes the keyboard again on `typed`, selected
-    /// ([`breadcrumb::Breadcrumb::retype`]): the host answered it with a box.
+    /// The host answered `typed` with a box: the address edits it again, selected.
     pub fn retype(&mut self, typed: &str) {
         self.edit_address();
         self.row.crumbs.retype(typed);
@@ -259,8 +241,7 @@ impl PropSheet {
         self.ask(RowAsk::Go(target))
     }
 
-    /// The pointer on the row while it is on: a press on it and the release that ends a hold
-    /// there come back as the row's event; anything else `None`, with whether a part of the row
+    /// The event a press or the end of a hold on the row makes, and whether a part of the row
     /// relit. A press off the row ends the address's edit mode.
     pub fn row_pointer(
         &mut self,
@@ -357,9 +338,8 @@ impl PropSheet {
         navrow::shape(&self.row, &lay, self.address_field(), text, px, &cm, x, y)
     }
 
-    /// The row's keys anywhere in the window, while it is on, ahead of [`PropSheet::key`]: `None`
-    /// for a key it leaves to the sheet. F4 on a control that drops a list and Alt+D where the
-    /// page has an access key D stay the page's.
+    /// Asked ahead of [`PropSheet::key`]; `None` leaves the key to the sheet. F4 and Alt+D stay the
+    /// page's where it uses them.
     pub fn row_key(&mut self, sym: u32, ctrl: bool, alt: bool, shift: bool) -> Option<Event> {
         // A list dropped on the page takes its keys first.
         if !self.has_row() || shift || self.open().popup_open() {
@@ -395,7 +375,6 @@ impl PropSheet {
         })
     }
 
-    /// The open page's focused control drops a list on F4.
     fn page_drops(&self) -> bool {
         let page = self.open();
         let focused = page.focus().map(|i| &page.items[i].control);
@@ -405,15 +384,11 @@ impl PropSheet {
         )
     }
 
-    /// A control on the open page has `ch` for its access key, which it keeps.
     fn page_takes(&self, ch: char) -> bool {
         self.open().items.iter().any(|it| it.mnemonic() == Some(ch))
     }
 
-    /// A key while the address edits: Enter goes, Esc returns to the crumbs and hands the
-    /// keyboard to the page's first stop (the list without one), Tab and Shift+Tab leave for the
-    /// search field and the page's last stop. A resting link keeps the page cleared, so its kept
-    /// buttons stand in for the page's stops.
+    /// A resting link keeps the page cleared, so its kept buttons stand in for the page's stops.
     pub(super) fn address_key(&mut self, key: form::Key) -> Event {
         let escape = key == form::Key::Escape;
         let crumbs = &mut self.row.crumbs;

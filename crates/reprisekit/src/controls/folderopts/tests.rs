@@ -5,7 +5,6 @@ use crate::raster::Canvas;
 use crate::text::TextRenderer;
 use crate::theme::Theme;
 
-/// Focuses `id` on the open page and presses `key` there.
 fn press(s: &mut FolderSheet, id: &'static str, key: Key) -> Outcome {
     s.sheet.open_mut().focus_id(id);
     let ev = s.sheet.key(key, None);
@@ -32,8 +31,6 @@ fn every_page_fits_its_text_in_every_look_and_size() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// In every look at 100% and 200% text, Restore Defaults starts 1 to 20 px (grown) under the
-/// lowest control as laid out, its label included.
 #[test]
 fn restore_defaults_sits_under_the_last_group_and_the_sheet_fits_720_lines_at_200_percent() {
     use crate::access::{ROOT, Tree};
@@ -177,8 +174,6 @@ fn a_save_elsewhere_shows_unless_the_boxes_were_changed_here() {
     assert!(apply_on(&s));
 }
 
-/// Each tab as it opens with the defaults, and General and View with every box flipped, in each
-/// look at scale 1 and 2.
 #[test]
 fn the_sheet_draws_its_pins() {
     let flipped = Settings {

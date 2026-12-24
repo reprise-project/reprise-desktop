@@ -1,7 +1,5 @@
-//! Print Preview: the pages a program prints, one at a time on a grey ground, the whole page or
-//! at its printed size, under a row of buttons. The host draws each page with the renderer its
-//! print path uses, off its UI thread, and hands it over ([`Preview::show`]) at the size
-//! [`Preview::wanted`] asks for.
+//! Print Preview: a document's pages one at a time under a row of buttons. The host draws each page
+//! off its UI thread at the size [`Preview::wanted`] asks for and hands it to [`Preview::show`].
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
@@ -31,27 +29,22 @@ pub const CLIENT: (i32, i32) = (620, 500);
 const OUTPUT_SHARE: i32 = 85;
 const PAD: i32 = 6;
 const GAP: i32 = 4;
-/// The button row's height at 100% text.
 const BAR_H: i32 = BUTTON_H + 2 * PAD;
 const PAGE_W: i32 = 120;
 /// Room around the whole page, logical px.
 const INSET: i32 = 10;
-/// How far the sheet's shadow falls right and down, logical px.
 const SHADOW: i32 = 3;
 /// A page's dots per inch at 100% zoom and scale 1: a logical px is 1/96 inch.
 const SCREEN_DPI: i32 = 96;
 const SHEET: Color = Color::rgb(255, 255, 255);
 
-/// How large the page shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Zoom {
     /// The whole page in the window.
     Page,
-    /// At its printed size.
     Actual,
 }
 
-/// What a key or button asks of the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     /// The preview changed; redraw it and ask for [`Preview::wanted`].
@@ -62,24 +55,22 @@ pub enum Action {
 }
 
 pub struct Preview {
-    /// The page shown, from 0.
+    /// From 0.
     pub page: u32,
-    /// The document's pages; 0 while the host lays it out.
+    /// 0 while the host lays the document out.
     pub pages: u32,
     pub zoom: Zoom,
     /// The page as it lies, hundredths of a millimetre.
     pub paper: (i32, i32),
     pub form: Form,
     view: ImageView,
-    /// The drawing of a page the host handed over: which page, at which size.
     sheet: Option<(u32, Canvas)>,
     /// The last page and size [`Preview::wanted`] asked for.
     asked: Option<(u32, (u32, u32))>,
 }
 
 impl Preview {
-    /// A preview of pages `paper` (hundredths of a millimetre) as they lie, waiting for the
-    /// host to lay the document out.
+    /// Shows no page until [`Preview::laid`].
     pub fn new(paper: (i32, i32)) -> Preview {
         let mut pv = Preview {
             page: 0,
@@ -96,15 +87,13 @@ impl Preview {
         pv
     }
 
-    /// The document is laid out in `pages` pages.
     pub fn laid(&mut self, pages: u32) {
         self.pages = pages.max(1);
         self.page = self.page.min(self.pages - 1);
         self.sync();
     }
 
-    /// Show `canvas`, the drawing of page `page` the host made for [`Preview::wanted`]; a
-    /// drawing of a page no longer shown is dropped, and that page is asked for again.
+    /// A drawing of a page no longer shown is dropped, and that page is asked for again.
     pub fn show(&mut self, page: u32, canvas: Canvas) {
         if page != self.page {
             if self.asked.is_some_and(|(p, _)| p == page) {
@@ -116,9 +105,7 @@ impl Preview {
         self.sheet = Some((page, canvas));
     }
 
-    /// The page and its size in device px the host should draw next, once each time they
-    /// change or `show` drops that page's drawing: the page shown, as large as the zoom
-    /// makes it in `lay`.
+    /// The page and its size in device px the host should draw next, once each time they change.
     pub fn wanted(&mut self, lay: &Layout) -> Option<(u32, (u32, u32))> {
         if self.pages == 0 {
             return None;
@@ -156,7 +143,6 @@ impl Preview {
         true
     }
 
-    /// What the button `id` does.
     pub fn pressed(&mut self, id: &str) -> Action {
         let changed = match id {
             PRINT if self.pages > 0 => return Action::Print,
@@ -170,9 +156,7 @@ impl Preview {
         redraw(changed)
     }
 
-    /// The preview's own keys, before the buttons get them: Page Down and Page Up turn the
-    /// page, Home and End (with Ctrl or not) go to the top left of the first and last, End on
-    /// the last to its bottom, Escape closes, and the arrows pan a page larger than the window.
+    /// Asked before the buttons. End on the last page goes to its bottom.
     pub fn key(&mut self, sym: u32, ctrl: bool, lay: &Layout) -> Option<Action> {
         let pan = |pv: &mut Preview, dx: i32, dy: i32| redraw(pv.view.pan(dx, dy, &lay.view));
         let line = imageview::LINE;
@@ -201,7 +185,6 @@ impl Preview {
         })
     }
 
-    /// A press in the page's box: on a scrollbar, or a grab of the page to drag it.
     pub fn press(&mut self, x: i32, y: i32, lay: &Layout) -> bool {
         self.view.press(x, y, &lay.view)
     }
@@ -210,7 +193,6 @@ impl Preview {
         self.view.motion(x, y, &lay.view)
     }
 
-    /// A scrollbar's thumb or the page is being dragged.
     pub fn dragging(&self) -> bool {
         self.view.dragging()
     }
@@ -232,7 +214,6 @@ impl Preview {
         }
     }
 
-    /// What the page label says.
     pub fn label(&self) -> String {
         match self.pages {
             0 => String::new(),
@@ -240,8 +221,7 @@ impl Preview {
         }
     }
 
-    /// Grey the buttons that would do nothing, moving the focus off one greyed, and say which
-    /// page shows.
+    /// Greys the buttons that would do nothing, moving the focus off one greyed.
     fn sync(&mut self) {
         let laid = self.pages > 0;
         let on = [
@@ -278,7 +258,6 @@ fn redraw(changed: bool) -> Action {
     }
 }
 
-/// Print..., Next Page, Prev Page, Zoom In, Zoom Out and Close, then the page n of m.
 fn toolbar() -> Form {
     let labels = [
         tr!("printpreview-print"),
@@ -318,11 +297,10 @@ pub struct Layout {
     pub bar: Rect,
     /// The page's box under it, the page shown in it.
     pub view: imageview::Layout,
-    /// The page's size at the zoom, device px: what [`Preview::wanted`] asks the host for.
+    /// The page's size at the zoom, device px.
     pub sheet: (u32, u32),
 }
 
-/// The part of the window under logical `(x, y)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Buttons,
@@ -337,7 +315,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Part {
     }
 }
 
-/// Lay `pv` out in logical `r` at `s` device px per logical px, its buttons grown by `units`.
+/// `s` is device px per logical px.
 pub fn layout(pv: &Preview, r: Rect, s: i32, units: TextUnits, cm: &ControlMetrics) -> Layout {
     let s = s.max(1);
     let bar_h = units.len(BAR_H).min(r.height);
@@ -350,9 +328,7 @@ pub fn layout(pv: &Preview, r: Rect, s: i32, units: TextUnits, cm: &ControlMetri
     }
 }
 
-/// The window's size when it opens for pages `paper` (hundredths of a millimetre) on `output`
-/// (logical px): [`OUTPUT_SHARE`] of the output tall, wide enough for the whole page at that
-/// height and at least [`CLIENT`] grown by `units` wide, held to that share of the output.
+/// The window's opening size for `paper` (hundredths of a millimetre) on `output` (logical px).
 pub fn open_size(paper: (i32, i32), units: TextUnits, output: Option<(i32, i32)>) -> (i32, i32) {
     let least = units.size(CLIENT);
     let Some((ow, oh)) = output else {
@@ -368,8 +344,7 @@ pub fn open_size(paper: (i32, i32), units: TextUnits, output: Option<(i32, i32)>
     (w.min(most.0), h)
 }
 
-/// The page `paper` (hundredths of a millimetre) in device px at `zoom` in the box `room`:
-/// whole, as large as fits inside its inset and shadow, or at 96 dpi a logical px.
+/// In device px; `paper` is in hundredths of a millimetre, `room` in logical px.
 pub fn sheet_size(paper: (i32, i32), zoom: Zoom, room: Rect, s: i32) -> (u32, u32) {
     let (pw, ph) = (paper.0.max(1) as i64, paper.1.max(1) as i64);
     let (w, h) = match zoom {
@@ -392,8 +367,8 @@ pub fn sheet_size(paper: (i32, i32), zoom: Zoom, room: Rect, s: i32) -> (u32, u3
     (w.max(1) as u32, h.max(1) as u32)
 }
 
-/// Page `drawn`, which goes at `at` (hundredths of a millimetre) on a page `paper` as it lies,
-/// drawn onto white paper `size` device px: the drawing a host hands [`Preview::show`].
+/// What a host hands [`Preview::show`]: `drawn` placed at `at` on white `paper` (both in hundredths
+/// of a millimetre), `size` device px.
 pub fn sheet(drawn: &Canvas, at: Rect, paper: (i32, i32), size: (u32, u32)) -> Canvas {
     let mut c = Canvas::new(size.0.max(1), size.1.max(1));
     c.fill_rect(c.bounds(), SHEET);
@@ -411,8 +386,6 @@ pub fn sheet(drawn: &Canvas, at: Rect, paper: (i32, i32), size: (u32, u32)) -> C
     c
 }
 
-/// The buttons on the face, then the page's box on grey with the page and its shadow, or a
-/// note while the page is drawn.
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pv: &Preview, lay: &Layout, px: u32) {
     c.fill_rect(lay.bar, p.cs.button_face);
     form::draw(c, text, p, &pv.form, true, px);
@@ -464,7 +437,6 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pv: &Preview, lay: &
     });
 }
 
-/// The buttons, the page label and the page as an image named by the label.
 pub fn access(
     pv: &Preview,
     lay: &Layout,

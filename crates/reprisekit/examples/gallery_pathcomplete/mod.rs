@@ -1,7 +1,5 @@
-//! A path box completing `~/Do` in each interface, the second match lit, written to
-//! `target/reprisekit-gallery-path-complete@<scale>.png`, and Run's box completing it on its
-//! form, written to `target/reprisekit-gallery-run-box@<scale>.png`, and a search box's terms
-//! list after `kind:`, written to `target/reprisekit-gallery-search-terms@<scale>.png`.
+//! A path box completing `~/Do`, Run's box completing it on its form, and a search box's terms list
+//! after `kind:`.
 
 use crate::interfaces;
 use reprisekit::controls::combo::Combo;
@@ -50,7 +48,6 @@ pub fn render(scale: i32) -> Canvas {
     c
 }
 
-/// A search box holding `kind:` with its values listed, the second lit, in each interface.
 pub fn render_terms(scale: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -92,7 +89,6 @@ pub fn render_terms(scale: i32) -> Canvas {
     c
 }
 
-/// Run's box (client area) in each interface with `~/Do` typed and its folder listed.
 pub fn render_run(scale: i32) -> Canvas {
     let buttons = ["OK".to_string(), "Cancel".into(), "&Browse...".into()];
     let fields = Fields {

@@ -1,6 +1,5 @@
 //! An account picture picker: the stock pictures in a grid, the picked picture beside it and
-//! Browse... under that. User Accounts' Picture tab and Welcome's picture page lay it out; the
-//! host decodes a browsed file and saves the pick.
+//! Browse... under that. The host decodes a browsed file and saves the pick.
 
 use crate::art::userpic::{self, ALL, Picture};
 use crate::controls::form::{Control, Form, Item};
@@ -18,7 +17,6 @@ const STOCK_COLS: i32 = 4;
 /// Between the grid and the picked picture.
 const GAP: i32 = 24;
 
-/// The stock pictures at the grid's size grown by `u`.
 pub fn stock_icons(u: TextUnits) -> Vec<Option<Canvas>> {
     let px = u.px(STOCK_PX);
     ALL.iter().map(|p| Some(userpic::draw(*p, px))).collect()
@@ -30,13 +28,12 @@ fn grid_size() -> (i32, i32) {
     (STOCK_COLS * side + 4, rows * side + 4)
 }
 
-/// The width the picker takes at 100% text.
+/// At 100% text.
 pub fn width() -> i32 {
     grid_size().0 + GAP + PREVIEW_PX as i32 + 4
 }
 
-/// The grid at (`x`, `y`) with its stock pictures grown by `u`, `face` (at [`PREVIEW_PX`] grown
-/// by `u`) beside it and Browse... under that.
+/// `face` is at [`PREVIEW_PX`] grown by `u`.
 pub fn items(x: i32, y: i32, face: Canvas, u: TextUnits) -> Vec<Item> {
     let names = ALL.iter().map(|p| p.name()).collect();
     let (list_w, list_h) = grid_size();
@@ -75,7 +72,6 @@ pub fn items(x: i32, y: i32, face: Canvas, u: TextUnits) -> Vec<Item> {
     ]
 }
 
-/// The stock picture picked in `form`'s grid.
 pub fn picked(form: &Form) -> Option<Picture> {
     match form.item(STOCK).map(|i| &i.control) {
         Some(Control::IconList(l)) => l.selected.and_then(|i| ALL.get(i).copied()),
@@ -83,7 +79,7 @@ pub fn picked(form: &Form) -> Option<Picture> {
     }
 }
 
-/// Pick `p` in the grid, or none for a browsed file; a keyed grid's keys move to the pick.
+/// None for a browsed file. A keyed grid's keys move to the pick.
 pub fn select(form: &mut Form, p: Option<Picture>) {
     if let Some(Control::IconList(l)) = form.item_mut(STOCK).map(|i| &mut i.control) {
         l.selected = p.and_then(|p| ALL.iter().position(|q| *q == p));
@@ -93,7 +89,6 @@ pub fn select(form: &mut Form, p: Option<Picture>) {
     }
 }
 
-/// Draw the grid's stock pictures again grown by `u`.
 pub fn regrow(form: &mut Form, u: TextUnits) {
     if let Some(Control::IconList(l)) = form.item_mut(STOCK).map(|i| &mut i.control) {
         l.icons = stock_icons(u);

@@ -1,6 +1,5 @@
-//! The two-column Start panel as a model: the rows it lists in each mode, the
-//! keyboard's walk over them, the pointer's hot spot and its hover delays.
-//! [`Shape`] picks the Glass, Onyx or Blue menu.
+//! The two-column Start panel's model: its rows in each mode, the keyboard's walk over them, the
+//! pointer's hot spot and hover delays.
 
 pub mod access;
 pub mod bluelayout;
@@ -68,12 +67,11 @@ pub fn lock() -> String {
 pub fn shut_down_options() -> String {
     tr!("startpanel-shut-down-options")
 }
-/// The Blue footer's Log Off label. It takes no access key, so a typed word starting with its
-/// letter reaches the search.
+/// Takes no access key, so a typed word starting with its letter reaches the search.
 pub fn log_off() -> String {
     tr!("startpanel-log-off")
 }
-/// The Blue footer's Turn Off Computer label, keyless like [`log_off`].
+/// Keyless like [`log_off`].
 pub fn turn_off() -> String {
     tr!("startpanel-turn-off")
 }
@@ -94,13 +92,12 @@ pub fn see_more() -> String {
     tr!("startpanel-see-more")
 }
 pub const MAX_RESULTS: usize = 8;
-/// A program row's icon and a tree, jump or result row's, design px at 100% text: they grow with
-/// [`StartPanel::text`] as their rows do ([`StartPanel::icon_px`]).
+/// Design px at 100% text; [`StartPanel::icon_px`] grows them.
 pub const PROGRAM_ICON: i32 = 32;
 pub const SMALL_ICON: i32 = 16;
 
-/// A pinned or frequent program. `jump` marks a row with a jump list; `new_pin` a newly pinned
-/// one, drawn in its own box; `detail` the grey line under a Blue pinned row's name.
+/// `new_pin` marks a newly pinned one, drawn in its own box; `detail` is the grey line under a Blue
+/// pinned row's name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProgramRow {
     pub name: String,
@@ -110,9 +107,8 @@ pub struct ProgramRow {
     pub detail: Option<String>,
 }
 
-/// A row of the right column. `picture` is Glass's 48 px picture for the lit row, or Blue's 24 px
-/// icon; `rule_before` draws a rule above the row; `submenu` marks a row with a menu of its own;
-/// `context` a row a right-click or the Menu key opens a context menu on.
+/// `picture` is Glass's 48 px picture for the lit row, or Blue's 24 px icon; `context` marks a row
+/// a right-click or the Menu key opens a context menu on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlaceRow {
     pub label: String,
@@ -122,10 +118,8 @@ pub struct PlaceRow {
     pub context: bool,
 }
 
-/// A row of the program tree. The host lists every folder with its apps
-/// after it (`depth` 1); the model shows an app at depth 1 only while the
-/// folder above it is open. Apps at depth 0 stand at the top level. A
-/// folder's `icon` is the theme's 16 px folder.
+/// The host lists every folder with its apps after it (`depth` 1); the model hides those of a
+/// closed one. Apps at depth 0 stand at the top level.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TreeRow {
     Folder {
@@ -140,8 +134,7 @@ pub enum TreeRow {
     },
 }
 
-/// A search result or jump row. `detail` is drawn dimmed after the name (a file's folder, a
-/// search provider's description); empty for none.
+/// `detail` is drawn dimmed after the name (a file's folder, a search provider's description).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResultRow {
     pub name: String,
@@ -155,13 +148,10 @@ pub struct ResultGroup {
     pub rows: Vec<ResultRow>,
 }
 
-/// What the panel shows. `Jump(i)` shows the jump list of program row `i`
-/// (an index into [`StartPanel::programs`]); that row is drawn lit for as
-/// long as the mode lasts, whatever else is lit.
-/// Which Start menu the panel is. Blue has no search, jump lists or tree: it stays in
-/// [`Mode::Home`], All Programs and Recent Items open menus, a letter jumps to a row. Onyx is
-/// Glass's menu without jump lists, its places kept beside the results in Search mode, and a
-/// power button, a lock button and an arrow at the foot of its right column.
+/// Blue has no search, jump lists or tree: it stays in [`Mode::Home`], All Programs and Recent
+/// Items open menus, a letter jumps to a row. Onyx is Glass's menu without jump lists, its places
+/// kept beside the results in Search mode. [`Mode::Jump`] holds the index of the program row whose
+/// jump list shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shape {
     #[default]
@@ -189,20 +179,16 @@ pub enum Spot {
     Picture,
     Search,
     Clear,
-    /// "See more results" under the results in Search mode: the host searches Home for the query.
+    /// The host searches Home for the query.
     SeeMore,
     Shutdown,
     ShutdownArrow,
-    /// Onyx's lock button.
     Lock,
     LogOff,
 }
 
-/// A key the host routes to the panel. `Left`, `Right`, `Home` and `End`
-/// are the bare keys: in Search mode, with the keyboard in the field, they
-/// move the caret; elsewhere they walk the rows. Modified edit keys
-/// (Shift+Left, Ctrl+Backspace) come as `Char`. `Menu` is the context
-/// menu key.
+/// `Left`, `Right`, `Home` and `End` are the bare keys: they move the caret while the keyboard is
+/// in the search field, else walk the rows. Modified edit keys (Shift+Left) come as `Char`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Char(EditKey),
@@ -238,7 +224,6 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StartPanel {
     pub shape: Shape,
-    /// The name the Blue menu's band shows.
     pub user: String,
     pub pinned: Vec<ProgramRow>,
     pub frequent: Vec<ProgramRow>,
@@ -247,27 +232,22 @@ pub struct StartPanel {
     pub tree: Vec<TreeRow>,
     pub tree_top: usize,
     pub results: Vec<ResultGroup>,
-    /// The jump list's titled sections (Recent, then Tasks). [`Spot::Jump`] counts its rows
-    /// through them in order.
+    /// Recent, then Tasks; [`Spot::Jump`] counts the rows through them in order.
     pub jump: Vec<ResultGroup>,
     /// How many of the jump list's first rows are files, which have a menu.
     pub jump_files: usize,
-    /// The text size the panel is laid out and drawn at: its layout and the rows' icons grow by it,
-    /// glyphs and the user picture keep their size.
+    /// The layout, the rows' icons and the glyphs grow by it; the user picture keeps its size.
     pub text: TextUnits,
-    /// The most width and height the panel may stand at its text size, the user picture's
-    /// overhang left out; None: no limit. Set through [`StartPanel::fit`].
+    /// The most width and height at the text size, the picture's overhang left out;
+    /// [`StartPanel::fit`] sets it.
     pub room: Option<(i32, i32)>,
-    /// The Blue bottom band's Log Off and Turn Off Computer label widths at 100% text, design px:
-    /// the buttons are sized from them. The host measures them after [`StartPanel::fit`].
+    /// Blue's Log Off and Turn Off Computer label widths at 100% text, design px; the host measures
+    /// them after [`StartPanel::fit`].
     pub foot_labels: [i32; 2],
-    /// The Blue menu opened from the keyboard: each row underlines the first letter of its label,
-    /// the letter that jumps to it.
+    /// The Blue menu opened from the keyboard: each row underlines the letter that jumps to it.
     pub keys: bool,
-    /// The Glass power button's action and label.
     pub power: PowerButton,
-    /// Private so every write goes through `key` or `paste`, which keep
-    /// the mode in step with the query.
+    /// Private: its writers keep the mode in step with the query.
     edit: TextEdit,
     mode: Mode,
     before_search: Mode,
@@ -319,9 +299,8 @@ impl StartPanel {
         }
     }
 
-    /// Lays the panel out for `room` (width, height): `text` steps down, never under 100%, until
-    /// the Home panel is no wider than the room and its places column fits the height; program
-    /// rows come off until it is no taller.
+    /// `text` steps down, never under 100%, until the Home panel's width and its places column fit
+    /// `room`; program rows come off for the rest of the height.
     pub fn fit(&mut self, text: TextUnits, room: (i32, i32)) {
         self.text = match self.shape {
             Shape::Glass | Shape::Onyx => text
@@ -334,7 +313,7 @@ impl StartPanel {
         self.room = Some(room);
     }
 
-    /// The device px at scale `s` of a row icon `design` px at 100% text ([`TextUnits::icon`]).
+    /// Device px at scale `s` of an icon `design` px at 100% text.
     pub fn icon_px(&self, design: i32, s: i32) -> i32 {
         self.text.icon(design) * s
     }
@@ -351,14 +330,12 @@ impl StartPanel {
         &self.edit
     }
 
-    /// The search field's pick by Shift and the keys, once it settles ([`TextEdit::settle_pick`]).
     pub fn settle_pick(&mut self) -> Option<String> {
         self.edit.settle_pick()
     }
 
-    /// The keyboard's stop: `Search` (typing goes into the field) while it
-    /// walks the left pane, the results or a jump list; a place, `Shutdown`,
-    /// `Lock` or `ShutdownArrow` once it moved there.
+    /// `Search` also while the keyboard walks the left pane, the results or a jump list: typing
+    /// goes into the field there.
     pub fn focus(&self) -> Spot {
         self.focus
     }
@@ -371,10 +348,8 @@ impl StartPanel {
         self.hot.or_else(|| self.walked())
     }
 
-    /// The place whose picture the picture spot shows in place of the
-    /// user picture (Glass only): the last place lit. Lighting any other spot brings
-    /// the user picture back; lighting nothing (a rule, a gap, off the
-    /// panel) keeps the place's.
+    /// The place whose picture stands in for the user picture (Glass only): the last spot lit, kept
+    /// while nothing is lit.
     pub fn picture(&self) -> Option<usize> {
         self.pictured
     }
@@ -391,7 +366,6 @@ impl StartPanel {
         self.pinned.iter().chain(&self.frequent)
     }
 
-    /// Jump row `k`, counting through the sections in order.
     pub fn jump_row(&self, k: usize) -> Option<&ResultRow> {
         self.jump.iter().flat_map(|g| &g.rows).nth(k)
     }
@@ -463,8 +437,7 @@ impl StartPanel {
         self.edited(&before, moved)
     }
 
-    /// Text dropped on the search field: its first line, as a paste takes it, becomes the
-    /// query.
+    /// Its first line, as a paste takes it, becomes the query.
     pub fn drop_query(&mut self, s: &str) -> Event {
         let mut edit = TextEdit::new("", false);
         if !edit.paste(s, &[]) {
@@ -498,8 +471,6 @@ impl StartPanel {
         }
     }
 
-    /// Whether place `i` opens its menu after the hover delay: the Blue and Onyx menus' Recent
-    /// Items.
     pub fn opens_on_hover(&self, i: usize) -> bool {
         self.shape != Shape::Glass && self.places.get(i).is_some_and(|p| p.submenu)
     }
@@ -512,8 +483,7 @@ impl StartPanel {
         }
     }
 
-    /// A left press on program row `i`'s jump-list arrow ([`layout::hit_arrow`]): its jump list
-    /// opens, or stays open.
+    /// A left press on program row `i`'s jump-list arrow ([`layout::hit_arrow`]).
     pub fn press_arrow(&mut self, i: usize) -> Event {
         if !self.program(i).is_some_and(|r| r.jump) || self.mode == Mode::Jump(i) {
             return Event::None;
@@ -522,8 +492,8 @@ impl StartPanel {
         Event::Redraw
     }
 
-    /// A reader moved the keyboard to `at`, as the arrows or Tab would: a row lights, a place or
-    /// Shut down takes the keyboard, the field takes it back. Nothing opens or runs.
+    /// A screen reader moved the keyboard to `at`, as the arrows or Tab would; nothing opens or
+    /// runs.
     pub fn focus_on(&mut self, at: Spot) -> Event {
         match at {
             Spot::Picture | Spot::Clear => Event::None,
@@ -545,10 +515,7 @@ impl StartPanel {
         }
     }
 
-    /// The hover delay armed for `at` ran out. A row with a jump list
-    /// opens it (another row closes an open one), All Programs opens the
-    /// tree (Blue: its menu, as Recent Items does), the arrow opens the Shut
-    /// down options. A fire for a spot the pointer has left does nothing.
+    /// The hover delay armed for `at` ran out; a fire for a spot the pointer has left does nothing.
     pub fn hover_fired(&mut self, at: Spot) -> Event {
         if self.hot != Some(at) {
             return Event::None;
@@ -579,9 +546,7 @@ impl StartPanel {
         }
     }
 
-    /// Switch modes. The keyboard goes back to the field with nothing lit;
-    /// the pointer's row is dropped (the new view may not have it) until
-    /// the pointer next moves; entering Programs scrolls the tree to its top.
+    /// The pointer's row is dropped, as the new view may not have it, until the pointer next moves.
     pub fn set_mode(&mut self, m: Mode) {
         if m == Mode::Programs && self.mode != Mode::Programs {
             self.tree_top = 0;
@@ -622,8 +587,7 @@ impl StartPanel {
         Event::Redraw
     }
 
-    /// Relists the jump list as `rows`, the light going where `follow` maps it, else staying put;
-    /// an emptied list goes back to Home, lighting its program row if a jump row was lit.
+    /// The light goes where `follow` maps it, else stays put; an emptied list goes back to Home.
     pub fn relist_jump(&mut self, rows: Vec<ResultGroup>, follow: impl Fn(usize) -> Option<usize>) {
         self.jump = rows;
         if matches!(self.hot, Some(Spot::Jump(_))) {
@@ -649,8 +613,8 @@ impl StartPanel {
         }
     }
 
-    /// Relists the places as `rows`: the focus, light, hot spot and picture on a place go where
-    /// `follow` maps them; a focus it maps nowhere goes back to the search field.
+    /// The focus, light, hot spot and picture on a place go where `follow` maps them; a focus it
+    /// maps nowhere goes back to the search field.
     pub fn relist_places(&mut self, rows: Vec<PlaceRow>, follow: impl Fn(usize) -> Option<usize>) {
         self.places = rows;
         let n = self.places.len();
@@ -859,7 +823,6 @@ impl StartPanel {
             (Step::Last, _) | (Step::By(..=0), None) => last,
             (Step::By(d), Some(i)) => (i as i64 + d).clamp(0, last as i64) as usize,
         };
-        // Walking the programs closes a jump list the pointer opened.
         if matches!(self.mode, Mode::Jump(_)) && matches!(col[to], Spot::Program(_)) {
             self.set_mode(Mode::Home);
         }
@@ -1025,8 +988,6 @@ impl StartPanel {
     }
 }
 
-/// The Blue menu's keys: the arrows walk and cross the columns and bottom band, Tab steps between
-/// them, a letter jumps.
 impl StartPanel {
     fn blue_key(&mut self, k: Key) -> Event {
         match k {
@@ -1051,14 +1012,13 @@ impl StartPanel {
         }
     }
 
-    /// Every row a letter can reach, top to bottom, left column first.
     fn rows_in_order(&self) -> Vec<Spot> {
         let mut v = self.left_column();
         v.extend(self.right_column());
         v
     }
 
-    /// The letter that jumps to row `s`: its first letter. Log Off and Turn Off take none.
+    /// Log Off and Turn Off take none.
     fn jump_letter(&self, s: Spot) -> Option<char> {
         let first = |l: &str| l.chars().next();
         match s {
@@ -1069,7 +1029,6 @@ impl StartPanel {
         }
     }
 
-    /// The rows whose jump letter is `c`, in [`Self::rows_in_order`].
     fn letter_rows(&self, c: char) -> Vec<Spot> {
         let low: Vec<char> = c.to_lowercase().collect();
         self.rows_in_order()
@@ -1081,13 +1040,11 @@ impl StartPanel {
             .collect()
     }
 
-    /// Blue: whether typing `c` lights or runs a row.
     pub fn takes_letter(&self, c: char) -> bool {
         !self.letter_rows(c).is_empty()
     }
 
-    /// The rows whose jump letter is `c`: the one row runs; with more, the next one after the
-    /// lit row lights, wrapping round.
+    /// A lone match runs; of several, the next one after the lit row lights, wrapping round.
     fn letter(&mut self, c: char) -> Event {
         let hits = self.letter_rows(c);
         match hits.as_slice() {
@@ -1184,7 +1141,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A jump section `title` listing `names`.
     pub(crate) fn section(title: &str, names: &[&str]) -> ResultGroup {
         ResultGroup {
             title: title.into(),
@@ -1523,8 +1479,7 @@ pub(crate) mod tests {
         );
         assert_eq!(p.hover_fired(Spot::Program(0)), Event::Redraw);
         assert_eq!(p.mode(), Mode::Jump(0));
-        // On the way to the list the pointer crosses another row; the
-        // list stays open once it arrives.
+        // The pointer crosses another row on its way to the list.
         assert_eq!(
             p.pointer(Some(Spot::Program(1))),
             Event::ArmHover(Spot::Program(1))

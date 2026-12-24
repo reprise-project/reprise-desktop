@@ -1,5 +1,4 @@
-//! Reprise Glass's drawn panels (Start, Alt+Tab, task preview popup): [`draw`] paints a [`Panel`], [`part`] makes it a
-//! nine-grid part. Painted at `d` pixels per design pixel, geometry evaluated at each pixel centre ([`centre`]).
+//! Reprise Glass's drawn panels: [`draw`] paints a [`Panel`], [`part`] makes it a nine-grid part.
 
 use super::Settings;
 use super::art;
@@ -13,28 +12,23 @@ use crate::theme::Color;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Panel {
     pub corners: Corners,
-    /// How much of the window frame's outline and of its light line
-    /// shows: at 1 each is the frame's own, below it is laid at that share
-    /// over the plain glass.
+    /// The share of the window frame's outline and of its light line that shows over the plain
+    /// glass.
     pub lines: (f64, f64),
-    /// How many rows under the light line the caption's sheen fades out
-    /// over, from full on the first; 0 for none.
+    /// Rows under the light line over which the caption's sheen fades out; 0 for none.
     pub sheen_rows: i32,
     pub ends: Option<Ends>,
-    /// How much alpha (in levels) the glass gains over the plain glass on
-    /// its first row, falling evenly to none on its last.
+    /// Alpha (levels) the glass gains on its first row, falling evenly to none on its last.
     pub deepen: f64,
-    /// The share of what the glass lets through that a layer of black
-    /// glass under it covers; 0 for none.
+    /// The share of what the glass lets through that black glass under it covers.
     pub density: f64,
     pub shadow: Option<Shadow>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Corners {
-    /// Each of the top rows leaves `rows[y]` pixels clear at either side,
-    /// and with `bottom` each of the bottom rows the same counting up;
-    /// else the bottom corners are square.
+    /// Each top row leaves `rows[y]` px clear at either side, and with `bottom` each bottom row
+    /// too, counting up; else the bottom corners are square.
     Cut {
         rows: &'static [i32],
         bottom: bool,
@@ -42,11 +36,9 @@ pub enum Corners {
     Round(f64),
 }
 
-/// The caption's sheen at both ends of a panel: full at the ends, fading
-/// towards the middle along a slant. On row `y` it is at half strength
-/// `reach - slope·y` px in from either end, fading from full to none over
-/// `width` px. Down the panel it eases out between rows `fade.0` and
-/// `fade.1`; the rows below carry none.
+/// The caption's sheen at both ends of a panel. On row `y` it is at half strength `reach - slope·y`
+/// px in from either end, fading over `width` px; down the panel it eases out between rows `fade.0`
+/// and `fade.1`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ends {
     pub reach: f64,
@@ -55,15 +47,12 @@ pub struct Ends {
     pub fade: (f64, f64),
 }
 
-/// The alpha (in levels) a panel's glass reaches at most where the sheen or
-/// extra alpha lies over the plain glass, so it stays translucent however
-/// dense the setting; denser plain glass keeps its own alpha.
+/// The most alpha (levels) sheen and extra alpha bring the glass to, so it stays translucent
+/// however dense the setting; denser plain glass keeps its own.
 pub(crate) const DENSE_CEILING: f64 = 240.0;
 
-/// A soft black shadow: the rect it falls from grown by `grow` and moved by
-/// `offset`, blurred by a gaussian of `sigma` px, `alpha` (0..255) where
-/// whole. Corners are rounded over `radius` px (grown by `grow`), square at
-/// 0. Its canvas reaches `margin` past the rect.
+/// A soft black shadow of the rect grown by `grow` and moved by `offset`. `alpha` is 0..255 where
+/// it is whole, `sigma` and `radius` px, and the canvas reaches `margin` past the rect.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     pub margin: Insets,
@@ -74,11 +63,8 @@ pub struct Shadow {
     pub radius: f64,
 }
 
-/// A light rounded box laid over a panel's cell or the Start panel's white
-/// pane: a 1 px `outline`, a 1 px `line` inside it if it has one, and a
-/// fill, the line and fill each from `.0` to `.1` over the rows `fade`
-/// gives, corners rounded over `radius` px. Colours are plain RGB with
-/// alpha, the same in every glass colour.
+/// A rounded box with a 1 px `outline` and `line`; `line` and `fill` each run from `.0` to `.1`
+/// over the rows `fade` gives. Colours are plain RGB with alpha.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightBox {
     pub outline: (Color, u8),
@@ -109,9 +95,8 @@ impl Shadow {
 }
 
 impl Ends {
-    /// The sheen's strength (0..1) `d` design px in from its end on row
-    /// `y`; both may be fractional, for a pixel of a part painted at a finer
-    /// scale.
+    /// The sheen's strength (0..1) `d` design px in from its end on row `y`; both may be
+    /// fractional.
     pub(super) fn at_point(&self, d: f64, y: f64) -> f64 {
         let half = self.reach - self.slope * y;
         let (from, to) = self.fade;
@@ -130,11 +115,8 @@ fn on_cut(rows: &[i32], bottom: bool, x: i32, y: i32, w: i32, h: i32) -> bool {
     (0..h).contains(&y) && x >= cut && x < w - cut
 }
 
-/// How much of pixel (`x`, `y`) of a `w` x `h` panel shaped by `corners`
-/// lies on the panel, on the panel inside its outline, and on its glass
-/// inside the light line, each 0..1. Cut corners cover whole pixels: a
-/// pixel is on the outline where a pixel beside it is off the panel, and
-/// on the light line where one beside it is on the outline.
+/// How much of pixel (`x`, `y`) lies on the panel, inside its outline, and inside its light line,
+/// each 0..1. Cut corners cover whole pixels.
 pub(super) fn rings(corners: Corners, x: i32, y: i32, w: i32, h: i32) -> [f64; 3] {
     match corners {
         Corners::Cut { rows, bottom } => {
@@ -170,11 +152,9 @@ pub(super) fn rings(corners: Corners, x: i32, y: i32, w: i32, h: i32) -> [f64; 3
     }
 }
 
-/// [`rings`] at pixel (`x`, `y`) of a `w` x `h` (design) panel painted at `d`
-/// pixels per design pixel: at 1 the panel's own rings. Finer, the outline
-/// and light line are `d` px wide and every corner is round (a cut corner
-/// the curve its table steps, [`corner_radius`]; square at the bottom
-/// without `bottom`), each ring `d` px tighter than the one round it.
+/// [`rings`] of a `w` x `h` (design) panel painted at `d` pixels per design pixel. Past 1 the lines
+/// are `d` px wide and every corner is round, a cut one on the curve its table steps
+/// ([`corner_radius`]).
 pub(super) fn rings_at(corners: Corners, x: i32, y: i32, w: i32, h: i32, d: i32) -> [f64; 3] {
     if d == 1 {
         return rings(corners, x, y, w, h);
@@ -225,17 +205,14 @@ pub(crate) fn every_setting() -> Vec<Settings> {
         .collect()
 }
 
-/// How far `p`'s furthest channel lies outside 0..=its alpha, before
-/// [`pack`] clamps it: 0 for a pixel that keeps its colour.
+/// How far `p`'s furthest channel lies outside 0..=its alpha, before [`pack`] clamps it.
 #[cfg(test)]
 pub(crate) fn clip((a, p): (f64, [f64; 3])) -> f64 {
     p.iter().fold(0.0, |w: f64, &v| w.max(v - a).max(-v))
 }
 
-/// The share (0..1) of Sky's sheen colour a glass keeps:
-/// `adds`, the colour it adds over its plain glass, must be `sky_adds`,
-/// what Sky's adds where nothing caps it, scaled alike on every channel
-/// (both from pixels rounded to whole levels).
+/// The share (0..1) of Sky's sheen colour a glass keeps, checked to be alike on every channel.
+/// `adds` and `sky_adds` are the colours the sheen adds over the plain glass, from rounded pixels.
 #[cfg(test)]
 pub(crate) fn sheen_share(what: &str, sky_adds: [f64; 3], adds: [f64; 3]) -> f64 {
     let j = (0..3)
@@ -268,10 +245,8 @@ pub(crate) fn sheen_share(what: &str, sky_adds: [f64; 3], adds: [f64; 3]) -> f64
     k
 }
 
-/// A frame surface's glass for one setting: the plain glass and what the
-/// caption's sheen adds over it, worked out once, and the share of what it
-/// lets through a layer of black glass under it covers. A panel's glass
-/// is the focused window's.
+/// A frame surface's glass for one setting, and what the caption's sheen adds over it. `density` is
+/// [`Panel::density`].
 pub(super) struct Glass {
     pub(super) plain: (f64, [f64; 3]),
     sheen: (f64, [f64; 3]),
@@ -279,8 +254,6 @@ pub(super) struct Glass {
 }
 
 impl Glass {
-    /// `surface`'s glass for `s`: [`Surface::Active`] or
-    /// [`Surface::Inactive`], each with its own sheen ([`art::SHEEN`]).
     pub(super) fn new(s: &Settings, surface: Surface, density: f64) -> Glass {
         let k = usize::from(surface == Surface::Inactive);
         let (sa, sp) = tint::split(art::SHEEN[k]);
@@ -292,13 +265,9 @@ impl Glass {
         }
     }
 
-    /// The glass, translucent, with `sheen` (0..1, or more where stronger
-    /// than the caption's) of the caption's sheen and `deepen` levels more
-    /// alpha, capped at [`DENSE_CEILING`], under the black layer: alpha and
-    /// premultiplied colour, unrounded. The sheen's colour is added whole
-    /// where it fits inside the alpha, else scaled down alike on every
-    /// channel, so a sheen over light glass keeps its hue instead of
-    /// clipping toward white.
+    /// Alpha and premultiplied colour, unrounded, with `sheen` of the caption's sheen (over 1 where
+    /// stronger) and `deepen` levels more alpha. A sheen colour that does not fit inside the alpha
+    /// is scaled down alike on every channel, so it keeps its hue instead of clipping toward white.
     pub(super) fn at(&self, sheen: f64, deepen: f64) -> (f64, [f64; 3]) {
         let ((a, p), (sa, sp)) = (self.plain, self.sheen);
         let added = (sheen * sa + deepen).min((DENSE_CEILING - a).max(0.0));
@@ -344,12 +313,8 @@ impl Panel {
     }
 }
 
-/// `p` for `s`, the panel `w` x `h` design px painted at `d` pixels per
-/// design pixel, on a canvas reaching its shadow's margin past it: the
-/// shadow where the panel is not, then the outline, the light line and
-/// the glass ([`rings_at`]). With transparency off the panel is made
-/// opaque over the colour the window frame's is; the shadow stays as it
-/// is.
+/// `p` drawn `w` x `h` design px at `d`, on a canvas reaching its shadow's margin past it. With
+/// transparency off the panel is opaque; its shadow stays as it is.
 pub fn draw(p: &Panel, s: &Settings, w: i32, h: i32, d: i32) -> Canvas {
     let m = p.shadow.map_or(Insets::ZERO, |sh| sh.margin).scaled(d);
     let mut c = match p.shadow {
@@ -416,11 +381,8 @@ pub fn draw(p: &Panel, s: &Settings, w: i32, h: i32, d: i32) -> Canvas {
     c
 }
 
-/// `p` for `s` as a part painted at `d`: drawn `w` x `h` design px and
-/// nine-gridded with `fixed` px of the panel fixed at each side (its
-/// shadow's margin on top), so the panel's middle row and column must be
-/// the same across. A rect narrower than both ends together shares them,
-/// each keeping its own pixels ([`PartImage::split_ends`]).
+/// `fixed` px of the panel stay fixed at each side, so its middle row and column must be the same
+/// across. A rect narrower than both ends together shares them ([`PartImage::split_ends`]).
 pub fn part(p: &Panel, s: &Settings, w: i32, h: i32, fixed: Insets, d: i32) -> PartImage {
     let m = p.shadow.map_or(Insets::ZERO, |sh| sh.margin);
     PartImage::new(draw(p, s, w, h, d), &[State::Normal], Layout::Vertical)
@@ -434,9 +396,7 @@ pub fn part(p: &Panel, s: &Settings, w: i32, h: i32, fixed: Insets, d: i32) -> P
         .split_ends()
 }
 
-/// `sh` falling from a `w` x `h` rect, on a canvas reaching its margin
-/// past the rect: black, its alpha the share of the blurred, grown and
-/// moved rect over each pixel.
+/// `sh` of a `w` x `h` rect, on a canvas reaching its margin past the rect.
 pub fn shadow(sh: &Shadow, w: i32, h: i32) -> Canvas {
     if sh.radius > 0.0 {
         return rounded_shadow(sh, w, h);
@@ -466,10 +426,8 @@ pub fn shadow(sh: &Shadow, w: i32, h: i32) -> Canvas {
     c
 }
 
-/// [`shadow`] from a rect with rounded corners: a rounded rect's share of
-/// a span along a row is no product of the two axes' shares, so its
-/// coverage of each pixel ([`rounded`]) is blurred by a sampled gaussian,
-/// across and then down.
+/// A rounded rect's share of a span along a row is no product of the two axes' shares, so its
+/// coverage is blurred by a sampled gaussian, across and then down.
 fn rounded_shadow(sh: &Shadow, w: i32, h: i32) -> Canvas {
     let m = sh.margin;
     let (cw, ch) = (w + m.left + m.right, h + m.top + m.bottom);
@@ -563,12 +521,9 @@ pub fn light_box(b: &LightBox, w: i32, h: i32, d: i32) -> Canvas {
     c
 }
 
-/// Checks `two`, a drawing at scale 2, against `one`, the same at scale 1:
-/// every pixel lies within the channel range of the 2 x 2 pixels of `one`
-/// nearest its middle, a level either side for rounding. Where the 4 x 4
-/// pixels round those are one colour, it is exactly that colour. The outer
-/// half of the edge pixels is not checked. `skip(x, y)` leaves a pixel out
-/// (a round corner, checked on its own; a pixel [`beside`] a layer).
+/// Each pixel of `two`, drawn at scale 2, lies within the channel range of the 2 x 2 pixels of
+/// `one` nearest its middle, a level either side, and equals it where the 4 x 4 round those are one
+/// colour. The outer half of the edge pixels is not checked; `skip(x, y)` leaves a pixel out.
 #[cfg(test)]
 pub(crate) fn assert_twice_over(
     what: &str,
@@ -618,9 +573,8 @@ pub(crate) fn assert_twice_over(
     }
 }
 
-/// Whether (`x`, `y`) lies on the ring of pixels just outside `rect`
-/// (both at scale 2): what lies under a layer shows there, and the
-/// scale-1 pixels round it are partly the layer's, hiding it.
+/// Whether (`x`, `y`) lies on the ring of pixels just outside `rect` (scale 2), where the scale-1
+/// pixels are partly the layer's.
 #[cfg(test)]
 pub(crate) fn beside(rect: crate::raster::Rect, x: i32, y: i32) -> bool {
     let across = (rect.x - 1..=rect.right()).contains(&x);
@@ -629,9 +583,7 @@ pub(crate) fn beside(rect: crate::raster::Rect, x: i32, y: i32) -> bool {
         || (down && (x == rect.x - 1 || x == rect.right()))
 }
 
-/// Whether (`x`, `y`) lies in a corner's box of `rect` (both at scale 2)
-/// that a corner reaching `r` design px in shapes at scale 2 or at scale
-/// 1 beside it: `2 * ceil(r) + 1` px square.
+/// Whether (`x`, `y`) lies in the box of a corner of `rect` (scale 2) reaching `r` design px in.
 #[cfg(test)]
 pub(crate) fn in_corner(rect: crate::raster::Rect, r: f64, x: i32, y: i32) -> bool {
     let r = 2 * r.ceil() as i32 + 1;
@@ -640,10 +592,8 @@ pub(crate) fn in_corner(rect: crate::raster::Rect, r: f64, x: i32, y: i32) -> bo
     along(dx, rect.width) && along(dy, rect.height)
 }
 
-/// Checks `c`'s top-left corner, rounded over `r` px from pixel (`x0`, `y0`):
-/// clear where a pixel's middle lies `r + 0.71` or further from the
-/// curve's centre, alpha at least `whole` where `r - 0.71` or nearer, and
-/// partly covered along the curve in at least `levels` alphas.
+/// Checks `c`'s top-left corner, rounded over `r` px from (`x0`, `y0`): clear outside the curve,
+/// alpha at least `whole` inside it, and partly covered along it in at least `levels` alphas.
 #[cfg(test)]
 pub(crate) fn assert_round_corner(
     what: &str,
@@ -918,9 +868,8 @@ mod tests {
                         "{name} ({x}, {y}): Sky is not capped"
                     );
                     if a_s + added > DENSE_CEILING {
-                        // The added alpha stops at the ceiling; the colour
-                        // the sheen adds is Sky's, scaled down alike on
-                        // every channel where one would pass the alpha.
+                        // The sheen's colour is Sky's, scaled down alike on every channel where one
+                        // would pass the alpha.
                         let want = a_s.max(DENSE_CEILING).round();
                         assert!(
                             (a1 - want).abs() <= 1.0,
@@ -949,9 +898,7 @@ mod tests {
 
     #[test]
     fn no_setting_clips_a_panels_colour() {
-        // The Start panel's, Alt+Tab's and the preview's glass in every
-        // setting, before it is rounded: no channel outside 0 to the alpha
-        // for `pack` to clamp to white or flatten.
+        // Before rounding, so `pack` has nothing to clamp.
         let panels = [("Start", startpanel::PANEL, 411, 480)]
             .into_iter()
             .chain(popups());
@@ -1055,10 +1002,8 @@ mod tests {
 
     #[test]
     fn the_glass_carries_no_streaks() {
-        // The widest Alt+Tab panel: along every row of its glass it only
-        // fades from each end to the middle, with no line across it. The
-        // backdrop's streaks are the only ones, and `streaks = false`
-        // leaves the panel clear of them.
+        // On the widest panel each row only fades from its ends to the middle: the streaks are the
+        // backdrop's, so `streaks = false` leaves the panel clear of them.
         let s = Settings::default();
         let p = switcher::PANEL;
         let (w, h) = (1024, 231);

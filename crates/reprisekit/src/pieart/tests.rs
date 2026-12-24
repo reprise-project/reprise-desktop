@@ -4,7 +4,6 @@ use crate::pins::fnv;
 
 const SHARES: [f64; 4] = [0.0, 0.3, 0.75, 1.0];
 
-/// The pins of the pie at each share and both key squares in `pal`, at scale 1 and 2.
 pub(crate) fn pie_pins(pal: &Palette, tag: &str) -> Vec<(String, u64)> {
     let mut got = Vec::new();
     for d in [1, 2] {
@@ -99,7 +98,7 @@ fn the_rim_is_antialiased_at_scale_2() {
     );
 }
 
-/// Whether row `y` of `c`, between `xs`, has an opaque pixel of neither `a` nor `b`.
+/// Whether row `y` has an opaque px of neither `a` nor `b`.
 fn blends_between(c: &Canvas, y: i32, xs: std::ops::Range<i32>, a: Color, b: Color) -> bool {
     let rgb = |c: Color| c.argb() & 0xFF_FF_FF;
     xs.map(|x| c.get(x, y))

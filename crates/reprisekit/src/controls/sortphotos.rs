@@ -1,16 +1,12 @@
-//! Sort into Folders by Date's dialog: the date photos were taken or files were changed, a folder
-//! per year or per month, the folders the files go into with how many go to each, and how many
-//! stay. The host plans the folders for [`choice`] and hands them back through [`set_plan`]; until
-//! then the dates are being read ([`set_reading`]).
+//! Sort into Folders by Date's dialog. The host plans the folders for [`choice`] and hands them
+//! back through [`set_plan`]; until then the dates are being read ([`set_reading`]).
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
 use crate::controls::listbox::ListBox;
 use crate::raster::Rect;
 
-/// The date a photo was taken.
 pub const TAKEN: &str = "taken";
-/// The date any file was changed.
 pub const CHANGED: &str = "changed";
 pub const YEAR: &str = "year";
 pub const MONTH: &str = "month";
@@ -20,7 +16,6 @@ pub const FOLDERS: &str = "folders";
 const FOLDERS_LABEL: &str = "folderslabel";
 /// The lines under the list, filled from the top.
 pub const NOTES: [&str; 5] = ["note1", "note2", "note3", "note4", "note5"];
-/// The most names a folder's tip lists.
 const TIP_NAMES: usize = 10;
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
@@ -28,7 +23,6 @@ pub const CANCEL: &str = "cancel";
 pub const CLIENT: (i32, i32) = (340, 384);
 
 const MARGIN: i32 = 11;
-/// The second choice of a date, beside the first.
 const CHANGED_X: i32 = 171;
 const YEAR_Y: i32 = 39;
 const ALONG_Y: i32 = 86;
@@ -39,20 +33,17 @@ const NOTE_ROW: i32 = 17;
 const BUTTONS_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const BUTTON_GAP: i32 = 6;
 
-/// What a sort is by and takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
     /// By the date a file was changed, not the one a photo was taken.
     pub changed: bool,
-    /// A folder per month, not per year.
     pub by_month: bool,
-    /// The files that belong to another one go along with it.
     pub along: bool,
 }
 
-/// What a sort would do: each folder by name with its photos, the names a file has with the photos
-/// that stay for it, how many files go along with another, the photos without a date by name, and how
-/// many photos, files named after another and unfinished downloads stay.
+/// What a sort would do: each folder with its photos, the names a file has with the photos that
+/// stay for it, how many files go along with another, the photos without a date, and how many
+/// photos, files named after another and unfinished downloads stay.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
     pub folders: Vec<(String, usize)>,
@@ -134,14 +125,13 @@ pub fn set_whole(form: &mut Form) {
     form.set_text(FOLDERS_LABEL, &tr!("sortphotos-folders-whole", what = what));
 }
 
-/// No folders to show yet, as the dates are being read.
 pub fn set_reading(form: &mut Form) {
     set_plan(form, &Plan::default());
     form.set_text(NOTES[0], &tr!("sortphotos-reading"));
 }
 
-/// Lists `plan`'s folders, those that cannot be made and the photos without a date greyed, and says
-/// what stays. Sort is live only while a file moves.
+/// Folders that cannot be made and photos without a date are greyed. Sort is live only while a file
+/// moves.
 pub fn set_plan(form: &mut Form, plan: &Plan) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(FOLDERS).map(|i| &mut i.control) {
         let rows = || plan.folders.iter().chain(&plan.blocked);
@@ -234,7 +224,6 @@ mod tests {
         }
     }
 
-    /// The dialog by year or by month.
     fn sorts(by_month: bool, along: bool) -> Form {
         let by = Choice {
             changed: false,

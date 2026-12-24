@@ -1,4 +1,5 @@
-//! The Color button: the colour in a black box with a drop arrow, opening a palette popup of 20 swatches. Every function takes the button's logical rect; the draws scale it by `s`.
+//! The Color button and its palette popup. Every function takes the button's logical rect; the
+//! draws scale it by `s`.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets;
@@ -10,7 +11,7 @@ use crate::text::TextRenderer;
 use crate::theme::Color;
 use accesskit::{NodeId, Role};
 
-/// The popup: 20 swatches in 4 columns, an etched line, Other... and the current colour. Positions are from the button's top-left.
+/// Positions are from the button's top-left.
 const POPUP: (i32, i32, i32, i32) = (0, 21, 98, 151);
 const SWATCHES: usize = 20;
 const COLS: usize = 4;
@@ -30,14 +31,14 @@ pub struct ColorButton {
     pub palette: Vec<Color>,
     pub open: bool,
     pub enabled: bool,
-    /// The popup's corner where a host showing it on a popup of its own put it ([`popup_rect`]).
+    /// The popup's corner, where a host shows it on a popup of its own ([`popup_rect`]).
     pub at: Option<(i32, i32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopupHit {
     Swatch(usize),
-    /// Other..., which the host answers with the Color dialog.
+    /// The host answers it with the Color dialog.
     Other,
     Face,
 }
@@ -53,7 +54,7 @@ impl ColorButton {
         }
     }
 
-    /// A click on the button: the popup opens or closes. False when disabled.
+    /// False when disabled.
     pub fn toggle(&mut self) -> bool {
         if !self.enabled {
             return false;
@@ -63,8 +64,7 @@ impl ColorButton {
         true
     }
 
-    /// Other...'s access key, `ch` in either case: the popup closes and the host answers with
-    /// the Color dialog, as for a click on it.
+    /// `ch` in either case, for Other...'s access key: closes the popup as a click on it does.
     pub fn other_key(&mut self, ch: char) -> bool {
         let hit = self.open
             && ch
@@ -101,8 +101,7 @@ fn swatch_at(button: Rect, k: usize) -> (i32, i32) {
     )
 }
 
-/// The button's rect moved so that its popup lands at `b.at`: the popup's parts are laid out
-/// from it.
+/// `button` moved so that its popup lands at `b.at`: the popup's parts are laid out from it.
 fn popup_button(button: Rect, b: &ColorButton) -> Rect {
     match b.at {
         Some((x, y)) => Rect::new(x - POPUP.0, y - POPUP.1, button.width, button.height),
@@ -110,18 +109,18 @@ fn popup_button(button: Rect, b: &ColorButton) -> Rect {
     }
 }
 
-/// Where the popup of the button at `button` shows: under it, or where a host put it.
+/// Under the button, or where a host put it.
 pub fn popup_rect(button: Rect, b: &ColorButton) -> Rect {
     let o = popup_button(button, b);
     Rect::new(o.x + POPUP.0, o.y + POPUP.1, POPUP.2, POPUP.3)
 }
 
-/// The rect a hosted popup opens under: its bottom edge is where the popup's top sits.
+/// The rect a hosted popup opens under.
 pub fn popup_anchor(button: Rect) -> Rect {
     Rect::new(button.x + POPUP.0, button.y, POPUP.2, POPUP.1)
 }
 
-/// What (`x`, `y`) hits in the popup of the button at `button`, or `None` outside it. The caller checks the popup is open.
+/// `None` outside the popup. The caller checks that it is open.
 pub fn hit_popup(button: Rect, b: &ColorButton, x: i32, y: i32) -> Option<PopupHit> {
     if !popup_rect(button, b).contains(x, y) {
         return None;
@@ -139,10 +138,9 @@ pub fn hit_popup(button: Rect, b: &ColorButton, x: i32, y: i32) -> Option<PopupH
     Some(PopupHit::Face)
 }
 
-/// Where a face's content sits in a 75x21 button at 100% text: the colour box's left and top
-/// inset with the room right of it, the etched line's x from the right edge and its rows' inset
-/// at either end, the drop arrow's right edge from the button's. A grown button grows each by
-/// the text; the arrow keeps the small controls' size and sits centred down the button.
+/// A 75x21 button's content at 100% text: `swatch` is the colour box's left and top inset and the
+/// room right of it, `line` the etched line's x from the right edge and its rows' inset,
+/// `arrow_right` the arrow's right edge from the button's.
 struct Face {
     swatch: (i32, i32, i32),
     line: (i32, i32),
@@ -155,21 +153,18 @@ const CLASSIC_FACE: Face = Face {
     arrow_right: 3,
 };
 
-/// A styled look's face, its push button over the whole button: the box and line sit a pixel further in and the box is 11 px tall.
 const PUSH_FACE: Face = Face {
     swatch: (6, 5, 16),
     line: (13, 5),
     arrow_right: 5,
 };
 
-/// `color` in a 1 px `ink` frame filling `r` (device px): the button's colour and a combo row's
-/// swatch.
+/// `r` is in device px.
 pub fn draw_swatch(c: &mut Canvas, r: Rect, color: Color, ink: Color, s: i32) {
     c.ring_t(r, ink, ink, s);
     c.fill_rect(r.inset(s), color);
 }
 
-/// The colour in a black box, an etched line, the drop arrow: on a raised window edge in Classic, on the push button face in a styled look.
 pub fn draw(c: &mut Canvas, p: &Paint, button: Rect, b: &ColorButton) {
     let Paint { cs, s, .. } = *p;
     let (color, enabled) = (b.color, b.enabled);
@@ -212,8 +207,8 @@ pub fn draw(c: &mut Canvas, p: &Paint, button: Rect, b: &ColorButton) {
     widgets::draw_small_arrow(c, ax, ay, g, ink);
 }
 
-/// How far right and down of the open popup its shadow reaches, logical px: only a look with
-/// its own popup menus casts one ([`draw_popup`]).
+/// Logical px right and down of the open popup; only a look with its own popup menus casts a
+/// shadow.
 pub fn popup_shadow(theme: &crate::theme::Theme) -> i32 {
     match theme.look.style().and_then(|st| st.menu) {
         Some(_) => crate::controls::menu::level_shadow(theme),
@@ -221,7 +216,8 @@ pub fn popup_shadow(theme: &crate::theme::Theme) -> i32 {
     }
 }
 
-/// The open popup. Under a look with its own popup menus ([`crate::style::MenuLook`]) it is framed and shadowed as a menu with flat swatches; otherwise a raised panel of sunken swatches.
+/// A look with its own popup menus ([`crate::style::MenuLook`]) frames and shadows the popup as a
+/// menu, with flat swatches.
 pub fn draw_popup(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -298,7 +294,7 @@ pub fn draw_popup(
     c.fill_rect(cur.inset(3 * s), current);
 }
 
-/// A colour well valued by its colour as `#rrggbb`, expanded while the palette is open.
+/// A colour well valued `#rrggbb`, expanded while the palette is open.
 pub fn access(
     b: &ColorButton,
     button: Rect,
@@ -348,8 +344,6 @@ mod tests {
         assert!(!b.toggle() && !b.open);
     }
 
-    /// A button grown for 150% text in each interface at scale 1 and 2: the colour box fills it
-    /// with even margins above and below, and the arrow sits centred down it.
     #[test]
     fn a_grown_colour_button_centres_its_box_and_arrow() {
         use crate::interface::Interface;
@@ -450,7 +444,6 @@ mod tests {
         );
     }
 
-    /// `draw` takes the logical rect, as `hit_popup` does: at scale 2 the colour box's inside starts at twice the logical (6, 5).
     #[test]
     fn draw_scales_the_logical_rect() {
         let theme = crate::theme::Theme::default();

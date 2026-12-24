@@ -1,28 +1,15 @@
-//! The combo box's drop button through [`Part::ComboDrop`]: the part's
-//! frame drawn into the button's rect, its chevron part of the art. And
-//! the open list's frame and shadow, from the style's
-//! [`crate::style::DropList`].
-//!
-//! Blue's combo box lays the button out 15x17 (its `combo_drop` width),
-//! and a 22 px combo one pixel taller (15x18). The atlas fixes a plain
-//! seam column and a plain seam row for a nine-grid to stretch
-//! (`crate::blue::controls::combodrop`), so a larger rect repeats those,
-//! and every corner, edge and chevron pixel lands once.
-//!
-//! The Blue part's pixels are pinned where it is drawn; the tests here
-//! hold the forwarder to the atlas, at scale 1 and 2.
+//! The combo box's drop button through [`Part::ComboDrop`], its chevron part of the art, and the
+//! open list's frame and shadow from the style's [`crate::style::DropList`]. Larger rects repeat
+//! the atlas's plain seam column and row, so corners and chevron land once.
 
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::style::{DropShadow, Part, State, Style};
 use crate::theme::Color;
 
-/// [`crate::look::widgets::draw_combo_drop`] through `st`, inside `r`;
-/// `false` when `st` has no combo drop part. The white well around the
-/// button is the combo frame's ([`super::field::draw_combo_frame`]). A
-/// drop-down list (`editable` false) whose style has a
-/// [`Part::ComboList`] draws nothing here: that part carries its chevron. `grown`: the combo
-/// grew with the text ([`Style::draw_grown`]).
+/// The white well around the button is the combo frame's ([`super::field::draw_combo_frame`]). A
+/// list (`editable` false) with a [`Part::ComboList`] draws nothing here: that part carries its
+/// chevron. `grown`: the combo grew with the text ([`Style::draw_grown`]).
 pub fn draw_combo_drop(
     st: &Style,
     c: &mut Canvas,
@@ -42,10 +29,7 @@ pub fn draw_combo_drop(
     true
 }
 
-/// [`crate::look::widgets::draw_drop_list`] through `st`'s
-/// [`crate::style::DropList`]: the shadow first, past the list's right and bottom
-/// edges, then `window` across `r` inside the 1 px frame. `false` when
-/// `st` has none.
+/// The shadow falls past `r`'s right and bottom edges; `window` fills `r` inside the 1 px frame.
 pub fn draw_drop_list(st: &Style, c: &mut Canvas, p: &Paint, r: Rect) -> bool {
     let Some(d) = st.drop_list else {
         return false;
@@ -66,16 +50,13 @@ pub fn draw_drop_list(st: &Style, c: &mut Canvas, p: &Paint, r: Rect) -> bool {
     true
 }
 
-/// `shadow` cast by a list in `r` (scaled by `s`), black over what lies
-/// beneath, each device pixel the shade at its middle.
+/// `r` is already scaled by `s`; each device px takes the shade at its middle.
 pub(crate) fn draw_drop_shadow(c: &mut Canvas, shadow: &DropShadow, r: Rect, s: i32) {
     let k = c.scale();
     let unit = s * k;
     let (w, h) = (r.width / s, r.height / s);
     let n = DropShadow::N as i32;
     let dev = r.scaled(k);
-    // The right strip with the corner under it, then the bottom strip
-    // left of the corner.
     let strips = [
         (dev.right(), dev.y, n, h + n, w, 0),
         (dev.x, dev.bottom(), w, n, 0, h),
@@ -142,8 +123,6 @@ mod tests {
         }
     }
 
-    /// The atlas pixel at (`x`, `y`) of the Blue combo drop button's
-    /// `state` frame.
     fn px(state: State, x: i32, y: i32) -> u32 {
         let s = blue::style();
         let p = s.part(Part::ComboDrop).unwrap();
@@ -161,9 +140,6 @@ mod tests {
         assert_eq!(p.frame(State::Disabled), Rect::new(0, 51, 15, 17));
     }
 
-    /// Through the forwarder at the 15x17 a combo lays it out: the Hot
-    /// frame under the pointer, Pressed held; a greyed button stays
-    /// greyed either way.
     #[test]
     fn the_blue_drop_button_draws_the_frame_of_its_state() {
         let theme = theme_for(Interface::Blue);
@@ -194,7 +170,6 @@ mod tests {
         }
     }
 
-    /// How many pixels of `r` on `c` are `ink`.
     fn ink_count(c: &Canvas, r: Rect, ink: u32) -> usize {
         (r.y..r.y + r.height)
             .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
@@ -202,8 +177,7 @@ mod tests {
             .count()
     }
 
-    /// Every pixel of `r` on `c` is the `state` frame's pixel at
-    /// (`cols[x]`, `rows[y]`).
+    /// Every pixel of `r` is the frame's at (`cols[x]`, `rows[y]`).
     fn assert_drawn_from(c: &Canvas, r: Rect, state: State, cols: &[i32], rows: &[i32]) {
         assert_eq!(
             (cols.len(), rows.len()),
@@ -221,8 +195,7 @@ mod tests {
         }
     }
 
-    /// Art columns 0, 1, then 2 twice, then 3..=14: the one extra column
-    /// repeats the plain seam column 2.
+    /// The one extra column repeats the plain seam column 2.
     const COLS_16: [i32; 16] = [0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
     const STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
@@ -265,8 +238,7 @@ mod tests {
     fn a_15_by_18_button_repeats_only_its_plain_seam_row() {
         let s = blue::style();
         let r = Rect::new(2, 2, 15, 18);
-        // Art rows 0..=3, then 4 twice, then 5..=16: row 4 is plain face
-        // above the chevron, so the rings and the corners stay 1 px.
+        // Row 4, plain face above the chevron, is the one repeated.
         let cols: Vec<i32> = (0..15).collect();
         let rows: Vec<i32> = (0..5).chain(4..17).collect();
         for state in STATES {
@@ -288,7 +260,7 @@ mod tests {
         }
     }
 
-    /// The chevron's solid ink in `state`: the atlas pixel on its point.
+    /// The atlas pixel on the chevron's point.
     fn ink(state: State) -> u32 {
         px(state, 7, 10)
     }
@@ -308,8 +280,6 @@ mod tests {
         }
     }
 
-    /// At paint scale 2 the forwarder draws the style's scale-2 atlas: a
-    /// 15x17 button is that atlas's frame one to one.
     #[test]
     fn at_scale_2_the_button_is_the_scale_2_atlas() {
         let s = blue::style().at_scale(2);

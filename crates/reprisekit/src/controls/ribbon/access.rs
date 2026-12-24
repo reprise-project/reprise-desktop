@@ -1,12 +1,9 @@
-//! The access tree: the application button, the quick access toolbar, the tab list and the
-//! current tab's panel of groups, each command by its role; a drawer's groups and an open menu.
-
 use super::{Command, GroupLayout, Kind, Layout, Piece, Ribbon, Target};
 use crate::access::{self, Tree, accesskit};
 use accesskit::{HasPopup, NodeId, Role, Toggled};
 use std::collections::HashMap;
 
-/// The node a command's main part stands as, keyed by `t`, with its key tip as its access key.
+/// The node of a command's main part, with its key tip as its access key.
 fn command_node(cmd: &Command, r: crate::raster::Rect, open: bool) -> accesskit::Node {
     let mut n = match &cmd.kind {
         Kind::Toggle(on) => access::toggle(
@@ -41,7 +38,6 @@ fn command_node(cmd: &Command, r: crate::raster::Rect, open: bool) -> accesskit:
     n
 }
 
-/// `g`'s commands under `parent` as laid out in `gl`, their ids into `ids`.
 fn group_nodes(
     rb: &Ribbon,
     g: usize,
@@ -100,8 +96,7 @@ fn group_nodes(
     }
 }
 
-/// The ribbon under `parent`, and the node the keyboard is on: the open menu's row, else the
-/// focused button, else the ribbon.
+/// Returns the node the keyboard is on: the open menu's row, the focused button or the ribbon.
 pub fn access(rb: &Ribbon, l: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let mut ids: HashMap<Target, NodeId> = HashMap::new();
     let root = tree.push(

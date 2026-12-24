@@ -17,7 +17,6 @@ pub const MARQUEE_SLOP: i32 = 4;
 pub struct MarqueeDrag {
     /// The press, from the first cell's corner as laid out then (the body's for an empty view).
     from: (i32, i32),
-    /// The pointer, in the caller's coordinates.
     to: (i32, i32),
     pub base: BTreeSet<usize>,
     /// The keyboard's entry at the press, where it stays while the band touches nothing.
@@ -26,8 +25,7 @@ pub struct MarqueeDrag {
     shown: bool,
 }
 
-/// The point the press's corner is kept from: the first cell's top-left, which moves with the
-/// content.
+/// The first cell's top left, which moves with the content.
 fn origin(lay: &Layout) -> (i32, i32) {
     let r = lay.cells.first().copied().unwrap_or(lay.body);
     (r.x, r.y)
@@ -47,8 +45,7 @@ impl MarqueeDrag {
         }
     }
 
-    /// The pointer moved to `at`: the band follows it once past the slop. True when the view
-    /// draws differently.
+    /// True when the view draws differently.
     pub fn motion(
         &mut self,
         sv: &mut ShellView,
@@ -84,9 +81,8 @@ impl MarqueeDrag {
         before != (sv.selection.set.clone(), sv.marquee)
     }
 
-    /// The way the view scrolls toward a pointer past the rows' edge (Details' header is past
-    /// it): sideways in List, else up or down. None while the band is not up or the pointer is
-    /// inside.
+    /// The way the view scrolls toward a pointer past the rows' edge: sideways in List, else up or
+    /// down. None while the band is not up.
     pub fn edge(&self, sv: &ShellView, lay: &Layout) -> Option<i32> {
         if !self.shown {
             return None;
@@ -109,8 +105,7 @@ impl MarqueeDrag {
         self.focus = self.focus.and_then(to);
     }
 
-    /// One step of scroll toward the pointer past the edge, for a host's tick. True when the
-    /// view scrolled; the host lays it out again and hands the new layout to [`Self::follow`].
+    /// True when the view scrolled: the host lays it out again and calls [`Self::follow`].
     pub fn scroll_step(&self, sv: &mut ShellView, lay: &Layout) -> bool {
         match (self.edge(sv, lay), sv.mode) {
             (Some(dir), Mode::List) => hstep(sv, dir, lay),
@@ -135,8 +130,8 @@ impl MarqueeDrag {
         sv.marquee = None;
     }
 
-    /// Escape: the band goes and the selection is the one the press found, the keyboard on its
-    /// first entry, or where the press found it when that selection is empty.
+    /// Escape: the selection is the one the press found, the keyboard on its first entry or, when
+    /// it is empty, where the press found it.
     pub fn cancel(self, sv: &mut ShellView) {
         sv.marquee = None;
         sv.selection.set = self.base;

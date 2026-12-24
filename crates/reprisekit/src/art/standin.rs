@@ -1,6 +1,5 @@
-//! Reprise's own picture for a theme icon name, for a host whose lookup found none of its names in
-//! the icon theme or its fallbacks. Names with a drawing of their kind (arrows, folders, the bin,
-//! dialog signs, devices, edit commands, a generic file) get it; any other gets the program icon.
+//! Reprise's own picture for a theme icon name, for a host whose lookup found none in the icon
+//! theme or its fallbacks.
 
 use crate::art::cmdglyph::{self, CmdGlyph};
 use crate::art::goarrow::{self, Arrow};
@@ -46,8 +45,7 @@ fn art(name: &str) -> Option<Art> {
     })
 }
 
-/// The picture for the first of `names` that has one, else the program icon, `px` logical px
-/// square on a canvas at `scale`.
+/// The picture for the first of `names` that has one, else the program icon.
 pub fn draw(names: &[&str], px: i32, scale: i32) -> Canvas {
     let s = scale.max(1);
     let dpx = px.max(1) * s;
@@ -69,7 +67,6 @@ mod tests {
     use crate::pins::fnv;
     use crate::theme::Color;
 
-    /// Every kind of picture, at each size a host asks for it.
     const CASES: &[(&str, &[i32])] = &[
         ("go-previous", &[20, 24]),
         ("go-jump", &[20]),

@@ -88,7 +88,6 @@ fn states() -> Vec<(&'static str, Logon)> {
     ]
 }
 
-/// The administrator's form for `action`, with `name` typed and a password.
 fn admin(action: PowerAction, name: &str) -> Logon {
     let mut m = tile();
     m.admin(action);
@@ -106,7 +105,6 @@ fn going_down() -> Logon {
     m
 }
 
-/// The tiles with the first user connected remotely and the second logged on here.
 fn remote() -> Logon {
     let mut m = tile();
     m.users[0].note = Some(UserNote::Remote);
@@ -114,7 +112,6 @@ fn remote() -> Logon {
     m
 }
 
-/// The tile after a wrong password and the error screen's OK.
 fn tile_after_ok() -> Logon {
     let mut m = tile();
     m.key(LogonKey::Text("abc"));
@@ -361,8 +358,6 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
     ]
 }
 
-/// The focused arrow wears a dotted rectangle `FOCUS_PAD` px round it, and nothing else
-/// changes but the arrow's rim and the field it took the focus from.
 #[test]
 fn the_focused_arrow_wears_a_dotted_rectangle() {
     let rest = Logon::locked(Interface::Glass, users(1).remove(0), true, true);
@@ -395,7 +390,7 @@ fn the_focused_arrow_wears_a_dotted_rectangle() {
     }
 }
 
-/// `lines` hold the Caps Lock notice when it shows, then the text shown whole: no line is cut.
+/// `lines` hold the Caps Lock notice when it shows, then the text shown whole.
 fn assert_whole(m: &Logon, lines: &[crate::text::Cut], what: &str) {
     let got: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
     let want = crate::logon::tests::whole(m);
@@ -482,7 +477,6 @@ fn glass_lock_pins_at_scale_1_and_2() {
     crate::pins::check("glass/logon-locked", &got);
 }
 
-/// The lock's field with its cue, with the cue and the caret blinked off, and with a password.
 fn lock_fields() -> Vec<(&'static str, Logon)> {
     let user = users(1).remove(0);
     let empty = Logon::locked(Interface::Glass, user, true, true);
@@ -493,7 +487,7 @@ fn lock_fields() -> Vec<(&'static str, Logon)> {
     vec![("cue", empty), ("cue unfocused", away), ("typed", typed)]
 }
 
-/// Device px of the lock's password field at `s`, and its inner left edge.
+/// The password field in device px, and its inner left edge.
 fn lock_field(l: &LogonLayout, s: i32) -> (Rect, i32) {
     let f = l.rect(Part::Password).unwrap().scaled(s);
     (f, f.x + FIELD_PAD * s)
@@ -539,8 +533,7 @@ fn the_lock_field_inks_its_password_dark_in_both_modes() {
     }
 }
 
-/// The lock field's cue starts with a P on the pen's column; the caret stands in the columns
-/// before the P's ink, inverting the white there and leaving the P as it is.
+/// The cue's P starts on the pen's column; the caret stands in the columns before its ink.
 #[test]
 fn the_lock_fields_caret_stands_before_the_cue_it_starts_on() {
     let fields = lock_fields();
@@ -619,7 +612,6 @@ fn busy() -> Logon {
     m
 }
 
-/// The busy screen at `step` and its ring's device rect.
 fn spun(step: u32, s: i32) -> (Canvas, Rect) {
     let mut m = busy();
     m.spin = step;
@@ -779,8 +771,7 @@ fn the_chrome_is_the_same_on_every_screen_and_holds_no_block() {
     );
 }
 
-/// `part`'s picture frame at `pose` laid in turn: its glow, the whole glass box, then every picture
-/// pixel over them.
+/// The reference order: glow, whole glass box, then every picture pixel.
 fn draw_posed_layered(c: &mut Canvas, m: &Logon, part: Part, pose: &Pose, s: i32) {
     if !c.reaches(pose.reach(s)) {
         return;
@@ -902,8 +893,7 @@ fn glass_lock_now_playing_pins_at_scale_1_and_2() {
     crate::pins::check("glass/logon-locked-media", &got);
 }
 
-/// `m` as a host shows it under High Contrast `k`: the desktop colour, then the screen and its push
-/// buttons over it.
+/// `m` over the desktop colour, with the push buttons a host lays on it.
 fn drawn_contrast(
     m: &Logon,
     k: crate::glass::contrast::Contrast,
@@ -923,7 +913,6 @@ fn drawn_contrast(
     (c, l, theme)
 }
 
-/// Every login and lock state under High Contrast.
 fn contrast_states() -> Vec<(&'static str, Logon)> {
     let mut focused_tile = tile();
     focused_tile.click(Part::SwitchUser);
@@ -942,8 +931,7 @@ fn contrast_states() -> Vec<(&'static str, Logon)> {
         .collect()
 }
 
-/// Whether `argb` is a mix of three of `cs`'s colours, as where a rounded outline meets its fill
-/// and the ground.
+/// As where a rounded outline meets its fill and the ground.
 fn mixes_three(cs: &ColorScheme, argb: u32) -> bool {
     let mut inks: Vec<[f64; 3]> = (cs.pairs().into_iter())
         .map(|(_, c)| [c.r, c.g, c.b].map(f64::from))
@@ -1161,7 +1149,6 @@ fn the_badge_draws_the_focus_on_the_tiles() {
     assert_ne!(badge(&m), rest, "the focused badge lights");
 }
 
-/// A tile with Ease of Access offered: at rest, focused, hot, pressed, and beside the badge.
 fn ease_states() -> Vec<(&'static str, Logon)> {
     let mut rest = tile();
     rest.ease_of_access = true;

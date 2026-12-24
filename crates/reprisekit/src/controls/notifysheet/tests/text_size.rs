@@ -79,8 +79,6 @@ fn at_200_percent_text_the_sheets_widen_by_their_text_column_and_grow_their_line
     );
 }
 
-/// A long title, a body past the line cap and three long pills (or the reply row), at every
-/// shape and scale, at the largest text size.
 #[test]
 fn at_the_largest_text_size_a_crowded_sheet_holds_every_part_whole() {
     let t = text();
@@ -192,7 +190,7 @@ fn at_the_largest_text_size_a_crowded_sheet_holds_every_part_whole() {
     }
 }
 
-/// The crowded sheet at 200% text on each shape, expanded, at scale 1 and 2.
+/// The crowded sheet at 200% text.
 #[test]
 fn grown_text_pins() {
     crate::pins::fonts();
@@ -262,7 +260,7 @@ fn a_long_title_wraps_whole_on_a_lozenge_and_a_halo_and_moves_the_body_down() {
     }
 }
 
-/// A title of 255 characters, past what three lines hold on any sheet.
+/// Past what three lines hold on any sheet.
 fn capped_title() -> String {
     "Nightly backup of the shared project drive ".repeat(6)[..255].to_string()
 }
@@ -340,8 +338,7 @@ fn a_long_title_wraps_under_a_droplets_app_line_collapsed_and_expanded() {
     }
 }
 
-/// Droplets with an 82-character title, wrapped whole, and a 255-character one cut at three
-/// lines, collapsed and expanded under the pointer, at 100% and 200% text, scale 1 and 2.
+/// An 82-character title wraps whole, a 255-character one is cut at three lines.
 #[test]
 fn droplet_long_title_pins() {
     crate::pins::fonts();

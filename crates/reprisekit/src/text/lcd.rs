@@ -1,16 +1,14 @@
-//! Subpixel coverage for smoothed outline glyphs. The outline is rendered three times as wide
-//! through a face transform, which FreeType applies after hinting, so the plane is hinted exactly
-//! as its grey glyph. Each row then runs through a five-tap filter and folds into red, green and
-//! blue triples that start on a whole pixel of the pen. Layout never reads these planes: a
-//! glyph's place, advance and ink come from its grey glyph, and text that cannot draw per
-//! subpixel draws that glyph.
+//! Subpixel coverage for smoothed outline glyphs. The outline renders three times as wide through a
+//! face transform, which FreeType applies after hinting, so the plane is hinted as its grey glyph.
+//! Layout never reads these planes: a glyph's place, advance and ink come from its grey glyph,
+//! which also draws where the plane cannot.
 
 use super::{Face, SHEAR_RISE, coverage};
 use freetype::face::LoadFlag;
 use freetype::freetype_sys::{FT_GLYPH_FORMAT_OUTLINE, FT_Matrix, FT_Vector};
 
-/// The coverage map [`crate::raster::Canvas::blit_mask_lcd`] reads coverage through when text
-/// takes it as drawn.
+/// What [`crate::raster::Canvas::blit_mask_lcd`] reads coverage through when text takes it as
+/// drawn.
 pub(super) const LINEAR: [u8; 256] = {
     let mut t = [0; 256];
     let mut i = 0;
@@ -21,11 +19,11 @@ pub(super) const LINEAR: [u8; 256] = {
     t
 };
 
-/// Weights over five subpixels, summing to 256: each subpixel's ink spreads to its neighbours so
-/// a stem's colour fringes stay faint.
+/// Summing to 256: each subpixel's ink spreads to its neighbours, so a stem's colour fringes stay
+/// faint.
 const FIR: [u32; 5] = [0x08, 0x4D, 0x56, 0x4D, 0x08];
 
-/// The outline a smoothed grey glyph was rendered from: its face, glyph index and load px.
+/// What a smoothed grey glyph was rendered from.
 #[derive(Clone)]
 pub(super) struct Source {
     pub(super) face: Face,
@@ -33,8 +31,7 @@ pub(super) struct Source {
     pub(super) px: u32,
 }
 
-/// A glyph's subpixel coverage: `width * height` pixels of red, green and blue coverage, placed
-/// like [`super::Glyph`]'s bitmap.
+/// `width * height` pixels of red, green and blue coverage, placed like [`super::Glyph`]'s bitmap.
 pub(super) struct LcdGlyph {
     pub(super) plane: Vec<u8>,
     pub(super) width: usize,
@@ -43,7 +40,7 @@ pub(super) struct LcdGlyph {
     pub(super) top: i32,
 }
 
-/// The face's transform set three times as wide while it lives, back to none when dropped.
+/// Sets the face's transform three times as wide while it lives.
 struct Widened<'f>(&'f Face);
 
 impl<'f> Widened<'f> {
@@ -70,8 +67,7 @@ fn set_transform(face: &Face, x: i64) {
     face.set_transform(&mut m, &mut delta);
 }
 
-/// `src`'s glyph as subpixel coverage, sheared as [`super::Glyph::sheared`] when `sheared`;
-/// `None` when it loads as anything but an outline.
+/// `None` when the glyph loads as anything but an outline.
 pub(super) fn rasterize_lcd(src: &Source, sheared: bool) -> Option<LcdGlyph> {
     let face = &src.face;
     face.set_pixel_sizes(0, src.px).ok()?;
@@ -92,8 +88,7 @@ pub(super) fn rasterize_lcd(src: &Source, sheared: bool) -> Option<LcdGlyph> {
     Some(if sheared { glyph.sheared() } else { glyph })
 }
 
-/// `ink`, `w3` subpixels by `h` rows whose first subpixel sits `left3` subpixels from the pen,
-/// filtered and folded into pixels.
+/// `ink` is `w3` subpixels by `h` rows, the first one `left3` subpixels from the pen.
 fn fold(ink: &[u8], w3: usize, h: usize, left3: i32, top: i32) -> LcdGlyph {
     if w3 == 0 || h == 0 {
         return LcdGlyph {
@@ -145,9 +140,8 @@ impl LcdGlyph {
     }
 }
 
-/// Rows of `ink`, `stride` bytes each, moved right a pixel of `bpp` bytes for each
-/// [`SHEAR_RISE`] rows over the baseline (`top` rows above the first) and left under it: the
-/// new rows, their stride and the leftmost shift.
+/// Moves the rows of `ink`, `stride` bytes each, right a `bpp`-byte pixel per [`SHEAR_RISE`] rows
+/// over the baseline and left under it; returns the new rows, their stride and the leftmost shift.
 pub(super) fn shear(
     ink: &[u8],
     stride: usize,

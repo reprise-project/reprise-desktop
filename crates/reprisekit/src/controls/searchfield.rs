@@ -1,7 +1,5 @@
-//! A search box: a single-line edit with a grey "Search" cue, placed at the right end of a
-//! toolbar band, or as the nav row's field ([`draw_nav`]): a constant width, an italic cue naming
-//! the folder, and a magnifier at its right end that turns into a clear button while it holds
-//! text.
+//! A search box at the right end of a toolbar band, or as the nav row's field ([`draw_nav`]) with
+//! an italic cue naming the folder and a magnifier that is a clear button while it holds text.
 
 use crate::access::{Tree, accesskit};
 use crate::classic::widgets::access_edit;
@@ -22,16 +20,12 @@ pub fn cue() -> String {
 /// The field's size at 100% text; both grow with the text.
 pub const WIDTH: i32 = 180;
 pub const HEIGHT: i32 = 22;
-/// The gap from the field's right edge to the band's.
 pub const RIGHT_PAD: i32 = 4;
-/// The least room kept between the band's other items and the field.
 pub const GAP: i32 = 8;
 /// The nav row's field at 100% text: a constant width, the address taking what is left.
 pub const NAV_WIDTH: i32 = 109;
-/// From the nav field's left edge to its text and cue.
 pub const NAV_TEXT_X: i32 = 8;
-/// The clear button inside the nav field's right edge, the whole height inside its frame, and
-/// the magnifier there; both grow by the text's whole multiple ([`TextUnits::small`]).
+/// Both grow by the text's whole multiple ([`TextUnits::small`]).
 pub const CLEAR_W: i32 = 21;
 pub const MAGNIFIER: i32 = 12;
 
@@ -46,7 +40,6 @@ pub struct SearchField {
     pub edit: TextEdit,
     /// The nav row's cue, "Search <folder>" ([`SearchField::set_cue`]).
     folder_cue: Option<String>,
-    /// The nav field's part under the pointer.
     pub hot: Option<Hit>,
     /// The clear button is held down.
     pub clearing: bool,
@@ -71,7 +64,6 @@ impl SearchField {
         self.folder_cue = Some(tr!("searchfield-cue-in", name = folder_name));
     }
 
-    /// What the field reads as while empty: the folder's cue once set, else "Search".
     pub fn cue_label(&self) -> String {
         self.folder_cue.clone().unwrap_or_else(cue)
     }
@@ -140,8 +132,7 @@ fn inner(r: Rect, s: i32) -> Rect {
     r.inset(crate::classic::widgets::FIELD_PAD * s)
 }
 
-/// The field at the right end of `band`, vertically centred; `None` when the band's items,
-/// ending at `items_right`, leave it no room.
+/// At the right end of `band`; `None` when the items ending at `items_right` leave no room.
 pub fn layout(band: Rect, items_right: i32, cm: &ControlMetrics) -> Option<Rect> {
     let (w, h) = (cm.text.len(WIDTH), cm.text.len(HEIGHT).min(band.height));
     let x = band.right() - cm.text.len(RIGHT_PAD) - w;
@@ -167,7 +158,6 @@ pub fn clear_rect(field: Rect, u: TextUnits) -> Rect {
     Rect::new(field.right() - 1 - w, field.y + 1, w, field.height - 2)
 }
 
-/// The nav field's text: from its cue's place to its button.
 pub(crate) fn nav_text(field: Rect, u: TextUnits) -> Rect {
     let b = clear_rect(field, u);
     let x = u.len(NAV_TEXT_X);
@@ -205,8 +195,7 @@ impl SearchField {
         self.edit.place(i, extend);
     }
 
-    /// The byte a press at `x` in the nav field puts the caret at, as [`SearchField::nav_click`]
-    /// reads it.
+    /// The byte [`SearchField::nav_click`] puts the caret at.
     pub fn nav_caret_at(
         &self,
         field: Rect,
@@ -222,8 +211,6 @@ impl SearchField {
     }
 }
 
-/// The nav row's field: the look's frame (white while it holds the keyboard), the italic cue
-/// while empty and unfocused, then the text, and the magnifier or, with text, the clear button.
 #[expect(clippy::too_many_arguments)]
 pub fn draw_nav(
     c: &mut Canvas,

@@ -27,7 +27,6 @@ fn redraw_unless_none(a: combo::Act) -> Event {
 }
 
 impl FileDlg {
-    /// A key on Look in: a crumb it picks is listed, as the wheel's is.
     fn lookin_key(&mut self, key: form::Key) -> Event {
         match self.lookin.key(key) {
             combo::Act::Picked(i) => match self.lookin_target(i) {
@@ -38,8 +37,7 @@ impl FileDlg {
         }
     }
 
-    /// Alt+letter: a label's key focuses its field, the accept button's
-    /// accepts, and any other goes to the extra rows.
+    /// Alt+letter; a letter no label has goes to the extra rows.
     fn access_press(&mut self, ch: char) -> Event {
         let key = Some(ch.to_lowercase().next().unwrap_or(ch));
         let labels = self.labels();
@@ -68,9 +66,6 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// A key on the toolbar: Left and Right walk its live buttons, Home and End jump to the first
-    /// and last, Enter or Space clicks one, and Down drops the Views menu. Backspace goes up
-    /// before it gets here.
     fn toolbar_key(&mut self, key: form::Key, space: bool) -> Event {
         let Some(at) = self.toolbar_stop() else {
             return Event::None;
@@ -96,8 +91,8 @@ impl FileDlg {
         }
     }
 
-    /// A toolbar button clicked from the keyboard. New Folder hands the keyboard to the list,
-    /// where the rename box opens, so the Enter that commits the name does not make another.
+    /// New Folder hands the keyboard to the list, so the Enter that commits the name does not make
+    /// another folder.
     fn toolbar_key_click(&mut self, at: usize) -> Event {
         let ev = self.toolbar_click(at);
         if matches!(ev, Event::CreateFolder(_)) {
@@ -124,7 +119,7 @@ impl FileDlg {
             }
         }
         if self.focus == Focus::Places {
-            // Tabbing in puts the focus mark on the folder shown.
+            // The focus mark starts on the folder shown.
             self.places.cursor = None;
             if let Some(i) = self.places.keyed() {
                 let bar = self.places_rect(r, cm);
@@ -164,17 +159,13 @@ impl FileDlg {
         }
     }
 
-    /// Whether the dialog has a Files of type row: not in folder mode,
-    /// which lists folders only.
+    /// Folder mode has no Files of type row.
     pub(super) fn has_types(&self) -> bool {
         self.fields.mode != DlgMode::Folder
     }
 
-    /// The default action. A selected folder opens when the list has the
-    /// focus or its name is all the File name field holds, or, from the
-    /// accept button in folder mode, is picked. Otherwise the field's names are accepted, else the
-    /// focused file's, else (folder mode) the open folder as `.`. A search
-    /// result is accepted by its full path ([`super::found_path`]).
+    /// The default action: opens a selected folder, else accepts the field's names, else the
+    /// focused file, else in folder mode the open folder as `.`.
     pub(super) fn activate(&mut self, from_button: bool) -> Event {
         if self.focus == Focus::Places {
             return match self.places.keyed() {
@@ -185,11 +176,9 @@ impl FileDlg {
                 None => Event::None,
             };
         }
-        // A selected directory wins when the field holds only its name:
-        // `shell_click` writes the selection into the field, so accepting
-        // the text would "open" a folder as a file. A typed name still wins,
-        // except over Enter in Save's list: Save keeps the typed name in the
-        // field while a folder is selected.
+        // `shell_click` writes the selection into the field, so a folder whose name the field holds
+        // is opened, not accepted as a file. A typed name wins, except over Enter in Save's list,
+        // where the field keeps the typed name while a folder is selected.
         let folder_pick = self.fields.mode == DlgMode::Folder && from_button;
         let in_list =
             self.fields.mode == DlgMode::Save && self.focus == Focus::Shell && !from_button;
@@ -226,9 +215,8 @@ impl FileDlg {
         Event::None
     }
 
-    /// A File name whose last part holds `*` or `?` is a pattern, not a name
-    /// to accept, unless a listed entry has that name. Folder mode takes no
-    /// pattern.
+    /// Whether the last part of `name` holds `*` or `?` and no listed entry has that name. Folder
+    /// mode takes no pattern.
     pub(super) fn is_pattern(&self, name: &str) -> bool {
         let pattern = name.rsplit('/').next().unwrap_or(name);
         self.fields.mode != DlgMode::Folder
@@ -245,8 +233,7 @@ impl FileDlg {
         })
     }
 
-    /// A key while a sub-control has the focus. `ch` is the keystroke's
-    /// literal character for the shell view's type-ahead; `r` is the rect
+    /// `ch` is the keystroke's literal character, for the shell view's type-ahead; `r` is the rect
     /// `draw` was given.
     pub fn key(&mut self, r: Rect, key: form::Key, ch: Option<char>, mods: Mods) -> Event {
         let before = self.filetype.selected;
@@ -255,8 +242,7 @@ impl FileDlg {
         self.filter_event(before, ev)
     }
 
-    /// `ev`, or `FilterChanged` when the Files of type pick moved, which
-    /// also drops a typed pattern's filter.
+    /// `ev`, or `FilterChanged` when Files of type moved, which also drops a typed pattern.
     pub(super) fn filter_event(&mut self, before: usize, ev: Event) -> Event {
         let ev = self.left_address(ev);
         self.match_name_and_type(before);
@@ -306,7 +292,7 @@ impl FileDlg {
         if self.focus == Focus::FileName && self.complete.nav_key(&mut self.filename, &key) {
             return Event::Redraw;
         }
-        // A dropped list owns the keyboard: Enter must not reach `activate`, nor Escape `Cancel`.
+        // A dropped list owns the keyboard.
         if self.lookin.open.is_some() {
             return self.lookin_key(flat(key));
         }
@@ -335,15 +321,12 @@ impl FileDlg {
             self.advance_focus(back, r, cm);
             return Event::Redraw;
         }
-        // Space presses a focused push button as Enter does; hosts send
-        // it as typed text, which the File name field keeps.
+        // Hosts send Space as typed text, which File name keeps; a push button takes it as Enter.
         let space = match &key {
             form::Key::Space => true,
             form::Key::Edit(EditKey::Insert(s)) => s == " ",
             _ => false,
         };
-        // Backspace edits the File name field; anywhere else it goes up
-        // a folder.
         if !matches!(self.focus, Focus::FileName | Focus::Address | Focus::Search)
             && matches!(
                 key,
@@ -407,13 +390,8 @@ impl FileDlg {
         }
     }
 
-    /// The file-dialog key `sym` with its modifiers, read before [`FileDlg::key`]: F5 and Ctrl+R
-    /// refresh, Ctrl+H shows or hides hidden entries, Alt+Left and Alt+Right go back and forward, Alt+Up goes up and Ctrl+Shift+N
-    /// makes a folder wherever the focus is. In the list, F2 renames the selected entry, Delete
-    /// deletes the selection (Shift+Delete for good), Shift+F10 and the Menu key open the context menu, and Ctrl+A
-    /// selects every entry of a dialog that picks several. `None` leaves the key to `key`, so
-    /// File name keeps its editing keys (Ctrl+A selecting its text), and so do the rename box,
-    /// the menu and an open list.
+    /// The dialog's shortcuts, read before [`FileDlg::key`]. `None` leaves the key to it, so File
+    /// name, the rename box, the menus and open lists keep their editing keys.
     pub fn shortcut(
         &mut self,
         r: Rect,
@@ -464,8 +442,7 @@ impl FileDlg {
         }
     }
 
-    /// Opens the rename box on the one selected entry, its name but the extension selected; none
-    /// on a search result.
+    /// Selects the name without its extension; does nothing on a search result.
     pub(super) fn begin_rename(&mut self) -> Event {
         if self.found_shown() {
             return Event::None;
@@ -482,7 +459,6 @@ impl FileDlg {
         Event::Redraw
     }
 
-    /// Closes the rename box: a new name goes to the host, the same name or none changes nothing.
     pub(super) fn commit_rename(&mut self) -> Event {
         let Some((i, ed)) = self.shell.edit.take() else {
             return Event::None;
@@ -497,8 +473,7 @@ impl FileDlg {
         }
     }
 
-    /// The rename box takes every key: Enter and Tab close it on the name typed, Escape on the
-    /// old one, and the rest edit it.
+    /// The rename box takes every key.
     fn rename_key(&mut self, key: form::Key) -> Event {
         let ek = match key {
             form::Key::Enter | form::Key::NewLine | form::Key::Tab { .. } => {
@@ -532,8 +507,6 @@ impl FileDlg {
         if changed { Event::Redraw } else { Event::None }
     }
 
-    /// Delete on the selection (for good with `erase`): its names to the host, nothing with none
-    /// selected or on search results.
     pub(super) fn delete_selected(&self, erase: bool) -> Event {
         let names: Vec<String> = self.selected().iter().map(|e| e.name.clone()).collect();
         if names.is_empty() || self.found_shown() {

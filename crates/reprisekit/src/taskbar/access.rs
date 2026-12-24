@@ -3,18 +3,18 @@ use crate::access::accesskit::{HasPopup, NodeId, Orientation, Role};
 use crate::access::{self, Tree};
 use crate::raster::Rect;
 
-/// What the taskbar's `access` part says, parallel to the layout's rects.
+/// Parallel to the layout's rects.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TaskbarNames {
     pub start_open: bool,
     pub quick: Vec<String>,
     pub desktop: usize,
-    /// Each pager button's desktop name; "Desktop n" past the list.
+    /// "Desktop n" past the list.
     pub pager: Vec<String>,
     pub pager_attention: Vec<bool>,
     pub tasks: Vec<(String, bool)>,
     pub attention: Vec<bool>,
-    /// Per task button, its program's unread count, read after the title.
+    /// Per task button, read after the title.
     pub badges: Vec<Option<u32>>,
     pub tray: Vec<String>,
     /// The flyout or a tray arrow's run is open: the ^ cell reads expanded (a tray arrow is then named Hide).
@@ -34,7 +34,7 @@ pub fn attention() -> String {
     tr!("access-attention")
 }
 
-/// A task button's name with its unread badge: "Mail, 3 unread".
+/// "Mail, 3 unread".
 pub fn unread(title: &str, count: u32) -> String {
     tr!("taskbar-unread", title = title, count = count as i64)
 }
@@ -43,7 +43,7 @@ pub fn quick_more_name() -> String {
     tr!("access-quick-more-name")
 }
 
-/// The taskbar's `access` part, in taskbar coordinates; titles and tips are taken as they are (an `&` is text).
+/// In taskbar coordinates; titles and tips are taken as they are (an `&` is text).
 pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, parent: NodeId) {
     let button = |r: Rect, name: &str| {
         let mut n = access::node(Role::Button, r);
@@ -86,8 +86,7 @@ pub fn access(layout: &TaskbarLayout, names: &TaskbarNames, tree: &mut Tree, par
         .copied()
         .chain(layout.quick_more)
         .collect();
-    // The bands read in the order they are drawn: the pager, then Quick Launch, with the task
-    // row before both when it is the first band.
+    // The bands read in the order they are drawn.
     let tools = |tree: &mut Tree, mark: &mut dyn FnMut(TaskbarHit, NodeId)| {
         if !layout.pager.is_empty() {
             let id = bar(

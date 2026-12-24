@@ -1,9 +1,6 @@
-//! Silver: Blue's silver scheme as named colours and metrics.
-
 use super::*;
 use crate::theme::Color;
 
-/// Silver's scheme.
 pub const SILVER: Scheme = Scheme {
     name: "silver",
     system: System {

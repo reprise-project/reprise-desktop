@@ -1,35 +1,30 @@
-//! Room for measured text in a form laid out in fixed px: a label or a combo's value wider
-//! than its rect, or a label ending nearer the next control on its row than [`GAP`], takes the
-//! space to its right, and when that is not enough the column of controls right of it moves
-//! over. A push button whose label does not fit widens into the room beside it on its row, then
-//! into what the next push button has to spare. Widths only change where the text does not fit,
-//! and a label or button that cannot get all the room it needs leaves the layout as it was.
-//! The items a scrolled form keeps in place lay out apart from the ones it scrolls: neither is on
-//! the other's rows. A scrolled field or combo reaches only as far right as the scrolled items
-//! do, so a column of them keeps one right edge; other scrolled items reach no further right
-//! than the view shows.
+//! Makes room for measured text in a form laid out in fixed px: a label or value wider than its
+//! rect takes the space to its right, then moves the column of controls right of it over. A push
+//! button widens into the room beside it, then into what the next one has to spare. What cannot get
+//! all the room it needs leaves the layout as it was.
+//!
+//! The items a scrolled form keeps in place are fitted apart from the ones it scrolls. A scrolled
+//! field or combo reaches only as far right as the scrolled items do, so a column keeps one right
+//! edge.
 
 use crate::raster::Rect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// Left-aligned text `need` px wide.
+    /// Left-aligned text.
     Text { need: i32 },
-    /// Right-aligned text `need` px wide: it widens left, into the room after the control
-    /// before it on its row.
+    /// Right-aligned text, which widens left into the room after the control before it.
     TextRight { need: i32 },
-    /// A control that can give up width at its left edge (an edit, a combo, a list, a
-    /// trackbar, a spinner with its field), whose value wants `need` px of width (0 for no
-    /// value of its own).
+    /// A control that can give up width at its left edge (an edit, a combo, a list). `need` is its
+    /// value's width, 0 without one.
     Stretch { need: i32 },
-    /// A control of fixed width: it moves with its column.
+    /// Moves with its column.
     Fixed,
-    /// A push button whose label takes `need` px: it holds its place, and a column it is in
-    /// does not move.
+    /// A push button holds its place, and a column it is in does not move.
     Button { need: i32 },
-    /// A group box. The items inside it reach at most its right edge less the pad.
+    /// Items inside reach at most its right edge less the pad.
     Group,
-    /// Drawn on or under other items (a group title, a break in a line, a rule): in no row.
+    /// Drawn on or under other items (a group title, a rule): in no row.
     Apart,
 }
 
@@ -37,12 +32,11 @@ pub(crate) enum Kind {
 pub(crate) const GAP: i32 = 4;
 /// The px kept inside a group box's right edge, at 100% text.
 pub(crate) const PAD: i32 = 6;
-/// The px a push button keeps each side of its label's ink: a styled button's content margin.
+/// Kept each side of a push button's label: a styled button's content margin.
 pub(crate) const BUTTON_PAD: i32 = 4;
 
-/// Where text on item `i`'s row starting at `from` may run to in `rects`: the next control on
-/// the row starting right of `from`, or item `i`'s group box's right edge less `pad`. A control
-/// at `from` itself (a check box label's second line) is the text's own.
+/// Where text on item `i`'s row starting at `from` may run to. A control at `from` itself (a check
+/// box label's second line) is the text's own.
 pub(crate) fn limit(
     rects: &[Rect],
     kinds: &[Kind],
@@ -63,7 +57,7 @@ pub(crate) fn limit(
     })
 }
 
-/// The left edge of the nearest control right of item `i`'s left edge on its row.
+/// The nearest control right of item `i`'s left edge on its row.
 pub(crate) fn next_x(rects: &[Rect], kinds: &[Kind], scroll: Scroll<'_>, i: usize) -> Option<i32> {
     let f = Fit {
         out: rects.to_vec(),
@@ -75,8 +69,7 @@ pub(crate) fn next_x(rects: &[Rect], kinds: &[Kind], scroll: Scroll<'_>, i: usiz
     f.next(i).map(|j| rects[j].x)
 }
 
-/// What text on item `i`'s row starting at `from` runs into, as [`limit`] finds it, or `None`
-/// for text outside any group box with no control after it.
+/// [`limit`], or `None` for text outside any group box with no control after it.
 pub(crate) fn stop(
     rects: &[Rect],
     kinds: &[Kind],
@@ -99,8 +92,7 @@ pub(crate) fn stop(
         .or_else(|| f.group(i).map(|g| rects[g].right() - pad))
 }
 
-/// What a scrolled form tells the fit: per item whether it is kept in place (empty for a form
-/// that does not scroll), and the right edge of the view the other items show through.
+/// `kept` is per item whether it stays in place, empty for a form that does not scroll.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Scroll<'a> {
     pub kept: &'a [bool],
@@ -113,9 +105,7 @@ impl Kind {
     }
 }
 
-/// The rects `rects` take with every text and value given the width it needs where there is
-/// room: `gap` px is kept before the next control on a row, and `pad` px inside a group box's
-/// right edge.
+/// `gap` px stay before the next control on a row, and `pad` px inside a group box's right edge.
 pub(crate) fn fit(
     rects: &[Rect],
     kinds: &[Kind],
@@ -176,20 +166,19 @@ impl Fit<'_> {
         self.scroll.kept.get(i).copied().unwrap_or(false)
     }
 
-    /// Whether items `a` and `b` are both kept in place or both scroll.
+    /// Both kept in place, or both scrolled.
     fn side(&self, a: usize, b: usize) -> bool {
         self.kept(a) == self.kept(b)
     }
 
-    /// The px text item `i` may fill: its rect, and no closer than the gap to the next control.
+    /// Its rect, no closer than the gap to the next control.
     fn text_room(&self, i: usize) -> i32 {
         let w = self.out[i].width;
         self.next(i)
             .map_or(w, |j| w.min(self.out[j].x - self.gap - self.out[i].x))
     }
 
-    /// Gives text item `i` the `need` px it takes, or leaves the layout as it was when that
-    /// room cannot be made: a label cut a few px later reads no better.
+    /// All of `need` or nothing: a label cut a few px later reads no better.
     fn text(&mut self, i: usize, need: i32) {
         let before = self.out.clone();
         if let Some(j) = self.next(i) {
@@ -205,9 +194,8 @@ impl Fit<'_> {
         }
     }
 
-    /// Widens push button `i` to the `need` px its label takes: into the room right of it, then
-    /// left of it, then into what the push button after it on its row has beyond its own need,
-    /// which moves that button's left edge over. Leaves the layout as it was when that is short.
+    /// All of `need` or nothing: takes the room right of the button, then left of it, then what the
+    /// button after it has to spare.
     fn button(&mut self, i: usize, need: i32) {
         let before = self.out.clone();
         let mut short = need - self.out[i].width;
@@ -233,9 +221,8 @@ impl Fit<'_> {
         }
     }
 
-    /// Where item `i`'s left edge may run to: past the previous control on its row (a label's
-    /// text, not its rect) and the gap, or its group box's left edge plus the pad, or outside
-    /// any group the leftmost edge in the form.
+    /// Where item `i`'s left edge may run to: past the previous control's text (not its rect), or
+    /// its group box's edge, or the leftmost edge in the form.
     fn left_limit(&self, i: usize) -> i32 {
         let prev = (0..self.out.len())
             .filter(|&j| self.row(i, j) && self.out[j].x < self.out[i].x)
@@ -257,8 +244,7 @@ impl Fit<'_> {
         })
     }
 
-    /// Widens stretching item `i` towards the `need` px its value takes: into the gap before
-    /// the next control on its row, moving that control's column over when the gap is short.
+    /// Moves the next control's column over when the gap before it is short.
     fn stretch(&mut self, i: usize, need: i32) {
         if let Some(j) = self.next(i) {
             let short = need - (self.out[j].x - self.gap - self.out[i].x);
@@ -270,9 +256,9 @@ impl Fit<'_> {
         self.out[i].width = need.min(room).max(self.out[i].width);
     }
 
-    /// Moves the column item `j` starts `d` px right, unless that moves a push button, pushes
-    /// a control that keeps its width past its bound or narrows a stretching one below the
-    /// width its value needs. A label pushed past its bound ends there if its text still fits.
+    /// Does nothing when the move would shift a push button, push a fixed control past its bound or
+    /// narrow a stretching one below its value. A label pushed past its bound ends there if its
+    /// text still fits.
     fn shift_column(&mut self, j: usize, d: i32) {
         let before = self.out.clone();
         let bounds: Vec<i32> = (0..before.len()).map(|k| self.bound(k)).collect();
@@ -300,8 +286,7 @@ impl Fit<'_> {
         }
     }
 
-    /// Where item `i`'s right edge may run to: the next control on its row less the gap,
-    /// or its bound.
+    /// Where item `i`'s right edge may run to.
     fn limit(&self, i: usize) -> i32 {
         match self.next(i) {
             Some(j) => self.out[j].x - self.gap,
@@ -319,14 +304,13 @@ impl Fit<'_> {
             && q.y < p.bottom()
     }
 
-    /// The nearest control starting right of item `i`'s left edge on its row.
     fn next(&self, i: usize) -> Option<usize> {
         (0..self.out.len())
             .filter(|&j| self.row(i, j) && self.out[j].x > self.out[i].x)
             .min_by_key(|&j| self.out[j].x)
     }
 
-    /// The innermost group box holding item `i`.
+    /// The innermost one.
     fn group(&self, i: usize) -> Option<usize> {
         let r = self.out[i];
         (0..self.out.len())
@@ -338,9 +322,9 @@ impl Fit<'_> {
             .min_by_key(|&g| self.out[g].width as i64 * self.out[g].height as i64)
     }
 
-    /// How far right item `i` may reach: its group box's right edge less the pad, or outside
-    /// any group the rightmost edge in the form. A scrolled item stops at the rightmost scrolled
-    /// edge if it stretches, else at the view's right edge unless a scrolled item reaches past.
+    /// How far right item `i` may reach: its group box's edge, or the rightmost edge in the form. A
+    /// scrolled item stops at the rightmost scrolled edge, or, if it does not stretch, at the
+    /// view's right edge when that is further.
     fn bound(&self, i: usize) -> i32 {
         if let Some(g) = self.group(i) {
             return self.out[g].right() - self.pad;
@@ -361,7 +345,7 @@ impl Fit<'_> {
         }
     }
 
-    /// Moves every control left-aligned with item `j` in its group `d` px right.
+    /// Moves every control left-aligned with item `j` in its group.
     fn shift_column_by(&mut self, j: usize, d: i32) {
         let (x, group) = (self.out[j].x, self.group(j));
         let column: Vec<usize> = (0..self.out.len())
@@ -378,9 +362,8 @@ impl Fit<'_> {
         }
     }
 
-    /// Moves item `k`'s left edge `d` px right. A stretching control keeps its right edge
-    /// (a combo then widens again where its value needs it); any other moves whole, and what
-    /// follows it on its row moves only as far as it must to stay the gap clear of it.
+    /// A stretching control keeps its right edge; any other moves whole, and what follows it on its
+    /// row moves only as far as it must to stay the gap clear of it.
     fn shift(&mut self, k: usize, d: i32, moved: &mut [bool]) {
         if moved[k] {
             return;

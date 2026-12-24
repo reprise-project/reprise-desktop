@@ -140,8 +140,7 @@ fn a_two_line_clock_sets_the_time_over_the_date() {
     assert!((centre(&date) - mid).abs() <= 3, "the date is centred");
 }
 
-/// The rows the clock inks on a Glass bar `height` tall at `pct` text, the time over the date
-/// when the layout gives two lines, and the layout.
+/// The rows the clock inks, the time over the date when there are two lines.
 fn grown_clock_rows(pct: u32, height: i32) -> (Vec<i32>, TaskbarLayout) {
     let theme = theme_for(Interface::Glass).with_text_size(pct);
     let s = theme.look.style().unwrap();
@@ -748,7 +747,6 @@ fn a_glass_bar_at_scale_2_draws_its_parts_painted_at_2_where_scale_1_puts_them()
     }
 }
 
-/// A Blue bar 400 px wide at `pct` text and scale `d` with its layout and style, each at `d`.
 fn blue_bar_at(pct: u32, d: i32) -> (Canvas, TaskbarLayout, Style) {
     let base = theme_for(Interface::Blue).with_text_size(pct);
     let counts = TaskbarCounts::default();

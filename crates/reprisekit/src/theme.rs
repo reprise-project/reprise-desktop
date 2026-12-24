@@ -40,8 +40,7 @@ impl Color {
         Some(Color::rgb(parts[0], parts[1], parts[2]))
     }
 
-    /// Each channel's complement: what an XOR-drawn line leaves on this
-    /// colour, as a focus ring's dots over the highlight.
+    /// What an XOR-drawn line leaves on this colour, as a focus ring's dots over the highlight.
     pub const fn inverted(self) -> Color {
         Color::rgb(255 - self.r, 255 - self.g, 255 - self.b)
     }
@@ -85,22 +84,20 @@ impl Color {
         0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b)
     }
 
-    /// The WCAG 2 contrast ratio of the two colours, 1 to 21.
+    /// WCAG 2, 1 to 21.
     pub fn contrast(self, other: Color) -> f64 {
         contrast_of(self.luminance(), other.luminance())
     }
 }
 
-/// The WCAG 2 contrast ratio of two relative luminances, 1 to 21.
+/// WCAG 2, 1 to 21, of two relative luminances.
 pub(crate) fn contrast_of(a: f64, b: f64) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// A struct of same-typed fields addressable by config name. A field may
-/// carry a unit, `px` or `ms`; with units the macro also generates `scaled`,
-/// which multiplies `px` fields and leaves `ms` durations as they are.
-/// Fields after `extra` are of their own type, not addressable by name, and
-/// scale through the function named after `=>`.
+/// A struct of same-typed fields addressable by config name. A field may carry a unit: `scaled`
+/// multiplies `px` fields and leaves `ms` ones. Fields after `extra` are of their own type, have no
+/// name and scale through the function after `=>`.
 macro_rules! named_fields {
     (@scale px, $v:expr, $n:ident) => { $v * $n };
     (@scale ms, $v:expr, $n:ident) => { $v };
@@ -187,7 +184,7 @@ named_fields!(ColorScheme, Color, {
     menu_bar = Color::rgb(212, 208, 200),
 });
 
-/// Each scheme surface and the ink drawn on it, by [`ColorScheme::set`] name.
+/// Surfaces and the ink drawn on them, by [`ColorScheme::set`] name.
 const INKS: &[(&[&str], &str)] = &[
     (&["active_title", "gradient_active_title"], "title_text"),
     (
@@ -202,9 +199,8 @@ const INKS: &[(&[&str], &str)] = &[
     (&["info_bk"], "info_text"),
 ];
 
-/// The environment variable a compositor hands its clients the effective
-/// colour scheme in: `field=#rrggbb` pairs separated by `;`, in
-/// [`ColorScheme::pairs`] order.
+/// The effective colour scheme a compositor hands its clients: `field=#rrggbb` pairs separated by
+/// `;`, in [`ColorScheme::pairs`] order.
 pub const COLORS_ENV: &str = "REPRISE_COLORS";
 
 impl ColorScheme {
@@ -220,8 +216,8 @@ impl ColorScheme {
         self.window.luminance() < 0.5
     }
 
-    /// `c` for a 1 px line on the button face, or the dark shadow where `c` is the face's own
-    /// colour (the High Contrast schemes), so the line still shows.
+    /// `c`, or the dark shadow where `c` is the face's own colour (the High Contrast schemes), so a
+    /// 1 px line still shows.
     pub(crate) fn line_on_face(&self, c: Color) -> Color {
         if c == self.button_face {
             self.button_dk_shadow
@@ -230,16 +226,16 @@ impl ColorScheme {
         }
     }
 
-    /// The hilight for a 3D edge's lit sides, through [`ColorScheme::line_on_face`]: High Contrast
-    /// White's hilight is its face, so those sides take the dark shadow.
+    /// For a 3D edge's lit sides: High Contrast White's hilight is its face, so they take the dark
+    /// shadow.
     pub(crate) fn lit_edge(&self) -> Color {
         self.line_on_face(self.button_hilight)
     }
 
-    /// Lay `pins` (a [`ColorScheme::set`] name and a colour) over the scheme. An ink left
-    /// unpinned over a pinned surface takes `picked_over`'s, the scheme the pins were picked
-    /// over, so a dark scheme's ink never lands on a light scheme's surface. Err names the first
-    /// pin that is no colour of the scheme; the others are laid all the same.
+    /// Lays `pins` over the scheme, by [`ColorScheme::set`] name. An ink left unpinned over a
+    /// pinned surface takes `picked_over`'s, the scheme the pins were picked over, so a dark
+    /// scheme's ink never lands on a light surface. Err names the first unknown pin; the others are
+    /// laid all the same.
     pub fn pin(&mut self, picked_over: &ColorScheme, pins: &[(&str, Color)]) -> Result<(), String> {
         let mut unknown = None;
         for &(name, c) in pins {
@@ -260,9 +256,8 @@ impl ColorScheme {
         unknown.map_or(Ok(()), |name| Err(name.to_string()))
     }
 
-    /// A scheme from a [`COLORS_ENV`] value laid over Reprise Standard.
-    /// Unparsable pairs and unknown names are skipped; `None` only for an
-    /// empty value.
+    /// A [`COLORS_ENV`] value laid over Reprise Standard. Unparsable pairs and unknown names are
+    /// skipped; `None` only for an empty value.
     pub fn from_env(s: &str) -> Option<ColorScheme> {
         Self::from_env_over(ColorScheme::default(), s)
     }
@@ -308,8 +303,7 @@ named_fields!(Metrics, i32, {
     menu_fade_ms = 150 => ms,
 } extra {
     caption_group: Option<CaptionGroup> = None => CaptionGroup::scaled_opt,
-    /// How far the caption, taskbar and tray icons ([`Theme::icon_size`]) outgrow their 100%
-    /// edge at the text size; [`Theme::with_text_size`] sets it.
+    /// How far the caption, taskbar and tray icons ([`Theme::icon_size`]) outgrow their 100% edge.
     icon_grow: i32 = 0 => scale_px,
 });
 
@@ -317,10 +311,9 @@ fn scale_px(v: &i32, n: i32) -> i32 {
     v * n
 }
 
-/// Caption buttons drawn as one joined strip: minimize, maximize and
-/// close side by side, each neighbouring pair sharing the divider between
-/// them. The strip is placed from the frame's outer top-right corner, so it
-/// keeps its place whatever the border and caption sizes.
+/// Caption buttons drawn as one joined strip, each neighbouring pair sharing the divider between
+/// them. It is placed from the frame's outer top-right corner, whatever the border and caption
+/// sizes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CaptionGroup {
     pub widths: [i32; 3],
@@ -360,8 +353,7 @@ impl CaptionGroup {
         g.map(|g| g.scaled(n))
     }
 
-    /// This strip `grow` px taller, each cell widened in proportion (rounded) so the strip keeps
-    /// its shape; the divider and the strip's place stay.
+    /// `grow` px taller, each cell widened in proportion so the strip keeps its shape.
     pub fn grown(&self, grow: i32) -> CaptionGroup {
         let h = self.restored.height;
         let tall = |p: GroupPlace| GroupPlace {
@@ -376,11 +368,9 @@ impl CaptionGroup {
         }
     }
 
-    /// The strip and its three cells, in `CaptionButton::ALL` order, in a
-    /// frame `frame_w` px wide. The cells are where the pointer hits each
-    /// button: maximized, they reach up to the frame's top and close
-    /// reaches its right edge, so a pointer thrown into the screen's
-    /// corner lands on close. The strip is drawn where it is.
+    /// The strip and its cells, in `CaptionButton::ALL` order. The cells are where the pointer
+    /// hits: maximized, they reach up to the frame's top and close its right edge, so a pointer
+    /// thrown into the screen's corner lands on close.
     pub fn layout(&self, frame_w: i32, maximized: bool) -> (Rect, [Rect; 3]) {
         let p = if maximized {
             self.maximized
@@ -413,17 +403,14 @@ pub struct FontConfig {
     pub size_px: u32,
     pub antialias: bool,
     pub italic: bool,
-    /// Grid-fit stems across as well as down, so an antialiased bold
-    /// title's stems land on whole pixels instead of blurring over two.
-    /// Monochrome text is always fitted both ways.
+    /// Grid-fits stems across as well as down, so an antialiased bold title's stems land on whole
+    /// pixels. Monochrome text is always fitted both ways.
     pub full_hinting: bool,
-    /// The second dialog font, a family name or an absolute path to a
-    /// font file: the face the dialogs asking for
-    /// [`crate::text::DialogFont::ShellDlg`] are set in. `None`, or a
-    /// font that is not found, sets them in `family` like the rest.
+    /// A family name or an absolute font file path, for the dialogs asking for
+    /// [`crate::text::DialogFont::ShellDlg`]; `None`, or a font not found, sets them in `family`.
     pub shell_dlg: Option<String>,
-    /// Families drawn at `[n, d]` of the px asked for, `n / d`: a stand-in face wider than the
-    /// one the layouts are drawn for keeps their widths.
+    /// Families drawn at `n / d` of the px asked for: a stand-in face wider than the one the
+    /// layouts are drawn for keeps their widths.
     pub face_scale: Vec<(String, [u32; 2])>,
 }
 
@@ -442,8 +429,7 @@ impl Default for FontConfig {
 }
 
 impl FontConfig {
-    /// Smallest and largest `size_px` a config may set. Glyph bitmaps grow
-    /// with the square of the size, so a typo past the top would allocate
+    /// Glyph bitmaps grow with the square of the size, so a typo past the top would allocate
     /// gigabytes per glyph.
     pub const SIZE_PX_MIN: u32 = 6;
     pub const SIZE_PX_MAX: u32 = 72;
@@ -461,10 +447,8 @@ impl FontConfig {
     }
 }
 
-/// How much taller than at the default 11 px font a row that holds one
-/// line set at `px` must be: the line's growth, a fifth more than the
-/// font's, for the space above and below the glyphs. None for a smaller
-/// font.
+/// How much taller than at the default 11 px font a row that holds one line set at `px` must be: a
+/// fifth more than the font grows, for the space above and below the glyphs.
 pub fn line_growth(px: u32) -> i32 {
     (px as i32 - 11).max(0) * 6 / 5
 }
@@ -473,9 +457,8 @@ pub fn text_px(px: u32, pct: u32) -> u32 {
     ((px * pct + 50) / 100).min(FontConfig::SIZE_PX_MAX.max(px))
 }
 
-/// How a layout drawn for 100% text grows at the text size: the UI font's px at the text size
-/// over its px at 100%. Rects laid out in 100% units map through it; bevels and pictures keep
-/// their size, and the small controls grow by [`TextUnits::small`].
+/// How a layout drawn for 100% text grows: the UI font's px at the text size over its px at 100%.
+/// Bevels and pictures keep their size; the small controls grow by [`TextUnits::small`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextUnits {
     px: u32,
@@ -505,8 +488,7 @@ impl TextUnits {
     }
 
     /// The whole multiple of their 100% size the small controls draw at (scrollbars, trackbars,
-    /// drop and spin arrows, tree expanders, menu marks): the text's growth rounded down, so
-    /// twice at 200% and their own size below.
+    /// arrows, expanders, menu marks): the text's growth rounded down.
     pub fn small(self) -> i32 {
         (self.px / self.base).max(1) as i32
     }
@@ -522,8 +504,8 @@ impl TextUnits {
         self.len(design).max(design)
     }
 
-    /// [`TextUnits::icon`] for an icon in a row that grows by only `growth` px with the text (a
-    /// caption, the taskbar, a toolbar strip): it grows no further, so it keeps its 100% margins.
+    /// For an icon in a row that grows by only `growth` px with the text (a caption, the taskbar):
+    /// it grows no further, so it keeps its 100% margins.
     pub fn icon_within(self, design: i32, growth: i32) -> i32 {
         self.icon(design).min(design + growth.max(0))
     }
@@ -533,32 +515,31 @@ impl TextUnits {
         self.len(px as i32).max(0) as u32
     }
 
-    /// The inverse of [`TextUnits::px`] for a font size: what `px` was at 100%.
+    /// The inverse of [`TextUnits::px`] for a font size.
     pub fn base_px(self, px: u32) -> u32 {
         ((2 * px as u64 * self.base as u64 + self.px as u64) / (2 * self.px as u64)) as u32
     }
 
-    /// The shortest 100% length that grows to at least `v`: a measured text width as a 100%
-    /// layout reserves it.
+    /// The shortest 100% length that grows to at least `v`, for reserving a measured text width.
     pub fn design(self, v: i32) -> i32 {
         let (n, d) = (self.px as i64, self.base as i64);
         (v as i64 * d + n - 1).div_euclid(n) as i32
     }
 
-    /// The longest 100% length that grows to at most `v`: what a layout fills of `v` grown px.
+    /// The longest 100% length that grows to at most `v`.
     pub fn within(self, v: i32) -> i32 {
         let d = self.design(v);
         if self.len(d) > v { d - 1 } else { d }
     }
 
-    /// `r` with both its edges mapped, so rects that touch at 100% still touch.
+    /// Maps both edges, so rects that touch at 100% still touch.
     pub fn rect(self, r: Rect) -> Rect {
         let (x, y) = (self.len(r.x), self.len(r.y));
         Rect::new(x, y, self.len(r.right()) - x, self.len(r.bottom()) - y)
     }
 
-    /// The 100% rect that [`TextUnits::rect`] grows to fit inside `r`: where a form laid out at
-    /// 100% puts an item that should land on `r`, a rect of a layout already at the text size.
+    /// The 100% rect that [`TextUnits::rect`] grows to fit inside `r`, a rect already at the text
+    /// size.
     pub fn within_rect(self, r: Rect) -> Rect {
         let (x, y) = (self.design(r.x), self.design(r.y));
         Rect::new(
@@ -589,8 +570,8 @@ impl TextUnits {
         (self.len(w), self.len(h))
     }
 
-    /// The largest text size up to this one, never under 100%, at which `v` 100% px grow to at
-    /// most `room`.
+    /// The largest text size up to this one, never under 100%, at which `v` grows to at most
+    /// `room`.
     pub fn fitting(self, v: i32, room: i32) -> TextUnits {
         if self.len(v) <= room || self.px <= self.base {
             return self;
@@ -603,10 +584,8 @@ impl TextUnits {
     }
 }
 
-/// Colors, metrics and fonts plus the output scale the metrics are expressed
-/// in. `Theme::default()` and the config are always at scale 1; draw code
-/// receives `theme.scaled(output_scale)` and multiplies its own constants by
-/// `theme.scale`.
+/// `Theme::default()` and the config are always at scale 1; draw code receives
+/// `theme.scaled(output_scale)` and multiplies its own constants by `theme.scale`.
 #[derive(Clone, Debug)]
 pub struct Theme {
     pub colors: ColorScheme,
@@ -614,20 +593,16 @@ pub struct Theme {
     pub fonts: FontConfig,
     pub scale: i32,
     pub look: crate::paint::Look,
-    /// How forms laid out for 100% text grow at the text size; [`TextUnits::ONE`] unless
-    /// [`Theme::with_text_size`] set it.
+    /// [`TextUnits::ONE`] unless [`Theme::with_text_size`] set it.
     pub text: TextUnits,
-    /// Whether the window being drawn is the active one, handed on by
-    /// [`Theme::paint`]. True unless a host that draws several windows
-    /// sets it for one draw and puts it back after. Draw state, not
-    /// configuration: two themes that differ only here are equal.
+    /// Whether the window being drawn is the active one. Draw state, not configuration: a host that
+    /// draws several windows sets it for one draw, and two themes that differ only here are equal.
     pub active: bool,
-    /// Whether access keys draw their underline, handed on by [`Theme::paint`]: the
-    /// window's [`crate::cues::Cues::keys`]. False unless a host sets it for one draw and
-    /// puts it back after. Draw state, as `active` is.
+    /// Whether access keys draw their underline: the window's [`crate::cues::Cues::keys`]. Draw
+    /// state, as `active` is.
     pub access_keys: bool,
-    /// Whether the window being drawn is maximized, so labels over its client glass take a
-    /// maximized frame's ink ([`crate::look::ink_on_glass`]). Draw state, as `active` is.
+    /// Labels over a maximized window's client glass take a maximized frame's ink
+    /// ([`crate::look::ink_on_glass`]). Draw state, as `active` is.
     pub maximized: bool,
 }
 
@@ -659,7 +634,7 @@ impl Default for Theme {
 }
 
 impl Metrics {
-    /// A left press at (`x`, `y`), event `time` ms, for [`crate::pointer::DoubleClick`] pairing in this theme's double-click time.
+    /// A press at event `time` ms, for [`crate::pointer::DoubleClick`] pairing.
     pub fn click(&self, x: i32, y: i32, time: u32) -> crate::pointer::Click {
         crate::pointer::Click {
             x,
@@ -671,8 +646,8 @@ impl Metrics {
 }
 
 impl Theme {
-    /// This theme with its style's Start panel popup look as its menu; the theme itself when the
-    /// style has none. Call it on a scaled theme: a rescaled style is built afresh.
+    /// With the style's Start panel popup look, if any, as the menu. Call it on a scaled theme: a
+    /// rescaled style is built afresh.
     pub fn for_start_popup(&self) -> Theme {
         let Some((st, m)) = self.look.style().and_then(|st| Some((st, st.start_popup?))) else {
             return self.clone();
@@ -683,10 +658,7 @@ impl Theme {
         }
     }
 
-    /// Metrics and font size multiplied by `n`, `scale` set to `n`, and
-    /// the look's style at `n` ([`crate::paint::Look::at_scale`]). Always
-    /// derived from the scale-1 theme in `Config`, never from an already
-    /// scaled one.
+    /// Always derived from the scale-1 theme in `Config`, never from an already scaled one.
     pub fn scaled(&self, n: i32) -> Theme {
         let n = n.max(1);
         Theme {
@@ -702,16 +674,9 @@ impl Theme {
         }
     }
 
-    /// This scale-1 theme with its text at `pct` percent (the
-    /// `[accessibility] text_size`): the UI font, a styled look's caption
-    /// text, and the heights that hold one line of it (caption, menu rows,
-    /// Start menu rows, taskbar) grow, each by [`line_growth`].
-    /// Caption buttons grow as much as the caption; a joined [`CaptionGroup`]
-    /// keeps its shape ([`CaptionGroup::grown`]). A task button's widest grows with the text
-    /// ([`TextUnits::len`]), so its title has the room it has at 100%. Classic's Start button widens
-    /// with its label, a styled look's Start pill grows with the bar and its
-    /// label ([`crate::style::Style::with_text_size`]); an orb, frames, icons
-    /// and the output scale keep their size.
+    /// This scale-1 theme with its text at `pct` percent (`[accessibility] text_size`). The heights
+    /// that hold one line of text grow by [`Theme::line_growth`], and the caption, taskbar and tray
+    /// icons and the caption buttons with them; frames and the output scale keep their size.
     pub fn with_text_size(&self, pct: u32) -> Theme {
         if pct == 100 {
             return self.clone();
@@ -751,26 +716,25 @@ impl Theme {
         t
     }
 
-    /// The UI font px the look's one-line rows (menu rows and the like) are drawn for at 100%
-    /// text: a styled look's own, else the default font's.
+    /// What the look's one-line rows are drawn for at 100% text: a styled look's own, else the
+    /// default font's.
     pub fn row_text_px(&self) -> u32 {
         (self.look.style()).map_or(FontConfig::default().size_px, |s| s.text_px)
     }
 
-    /// The UI font's size in a layout drawn at scale `s`, whatever scale this theme is at.
+    /// For a layout drawn at scale `s`, whatever scale this theme is at.
     pub fn text_px_at(&self, s: i32) -> u32 {
         self.fonts.size_px / self.scale.max(1) as u32 * s.max(1) as u32
     }
 
-    /// How far a line of the UI font outgrows its 100% line, logical px: what
-    /// [`Theme::with_text_size`] grows the caption and the other one-line heights by.
+    /// How far a line of the UI font outgrows its 100% line, logical px.
     pub fn line_growth(&self) -> i32 {
         let px = self.text_px_at(1);
         line_growth(px) - line_growth(self.text.base_px(px))
     }
 
-    /// This theme with only the UI font and [`Theme::text`] at `pct` percent: what forms laid out
-    /// for 100% text draw with. Metrics and the look stay.
+    /// For forms laid out for 100% text: only the UI font and [`Theme::text`] grow, metrics and the
+    /// look stay.
     pub fn with_form_text(&self, pct: u32) -> Theme {
         let mut t = self.clone();
         let base = t.fonts.size_px;
@@ -801,8 +765,8 @@ impl Theme {
         self.look.controls_at_100().grown(self.text)
     }
 
-    /// The caption, taskbar and tray icons' edge, device px: 16 px at 100% text, grown with a
-    /// line of the text ([`TextUnits::icon_within`]).
+    /// The caption, taskbar and tray icons' edge, device px, grown with a line of the text
+    /// ([`TextUnits::icon_within`]).
     pub fn icon_size(&self) -> i32 {
         ICON_SIZE * self.scale + self.metrics.icon_grow
     }

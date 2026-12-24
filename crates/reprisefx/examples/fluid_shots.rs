@@ -102,7 +102,6 @@ fn ms(frame: u32) -> u32 {
     (frame as f32 * 1000.0 / HZ) as u32
 }
 
-/// Steps a fresh pool through the strokes and `seconds` of flow.
 fn stir(
     r: &mut GlesRenderer,
     fx: &FluidFx,

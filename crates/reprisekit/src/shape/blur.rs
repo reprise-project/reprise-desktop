@@ -1,8 +1,5 @@
-//! Softening a coverage field, as a shadow is cast from a shape's outline.
-
-/// `cov`, `w` x `h` device pixels row by row, blurred by a Gaussian of standard deviation `sigma`
-/// device px (out to three of them), pixels past the field counting as clear. A `sigma` that is
-/// not a positive finite number leaves the field as it is.
+/// `cov` is `w` x `h` device px row by row, `sigma` in device px; px past the field count as clear.
+/// A `sigma` that is not a positive finite number leaves the field as it is.
 pub fn blur(cov: &[f64], w: usize, h: usize, sigma: f64) -> Vec<f64> {
     assert_eq!(cov.len(), w * h, "a {w}x{h} field");
     if !(sigma > 0.0 && sigma.is_finite()) {
@@ -17,7 +14,7 @@ pub fn blur(cov: &[f64], w: usize, h: usize, sigma: f64) -> Vec<f64> {
         .collect();
     let total: f64 = weights.iter().sum();
     let weights: Vec<f64> = weights.iter().map(|k| k / total).collect();
-    // One pass along a line of `len` values `step` apart from `at`.
+    // One pass along `len` values `step` apart from `at`.
     let pass = |src: &[f64], dst: &mut [f64], at: usize, len: usize, step: usize| {
         for i in 0..len {
             let lo = i.saturating_sub(r);

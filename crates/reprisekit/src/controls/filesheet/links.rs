@@ -31,15 +31,11 @@ const SC_BUTTONS: (i32, i32) = (58, 306);
 const SC_BUTTON_W: i32 = 90;
 const SC_BUTTON_PITCH: i32 = 96;
 
-/// Greyed on every shortcut, each drawn with no state of its own:
-/// * Shortcut key: a key that starts the launcher would be a
-///   `[[keybinds]]` entry in the compositor's config naming the file by
-///   path, which a rename or a move of the file leaves pointing nowhere,
-///   so it reads "None".
-/// * Run: nothing in a desktop entry says how the window opens, and a
-///   program places its own first window; it reads "Normal window".
-/// * Advanced...: its one choice is running as another user, and a
-///   program started as another user cannot reach the session's display.
+/// Greyed on every shortcut:
+/// * Shortcut key: a `[[keybinds]]` entry would name the file by path, which a rename or a move
+///   leaves pointing nowhere.
+/// * Run: a desktop entry cannot say how the window opens.
+/// * Advanced...: a program started as another user cannot reach the session's display.
 pub fn shortcut_page(facts: &ShortcutFacts, icon: Option<Canvas>) -> Form {
     let label_w = SC_VALUE_X - LABEL_X;
     let value_w = SC_FIELD_W;
@@ -175,9 +171,7 @@ const WD_VISITS_Y: i32 = 160;
 const WD_VALUE_X: i32 = WD_FIELD_X;
 const WD_CHANGE_ICON: Rect = Rect::new(250, 194, SC_BUTTON_W, BUTTON_H);
 
-/// Shortcut key is greyed as it is on the Shortcut page ([`shortcut_page`]).
-/// Visits reads "Unknown": nothing keeps a count of the times a page was
-/// opened.
+/// Shortcut key is greyed as on [`shortcut_page`]. Visits reads "Unknown": nothing counts them.
 pub fn web_page(facts: &WebFacts, icon: Option<Canvas>) -> Form {
     let label_w = WD_FIELD_X - LABEL_X;
     let field = |k: usize| Rect::new(WD_FIELD_X, WD_FIELDS[k], WD_FIELD_W, SC_FIELD_H);

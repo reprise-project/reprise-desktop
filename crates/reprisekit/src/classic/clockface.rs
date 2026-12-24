@@ -1,5 +1,4 @@
-//! The analog clock of a look without its own: a round dial sunk into the face, twelve hour ticks
-//! and the hands in the scheme's window colours, the second hand in its highlight.
+//! The analog clock of a look without its own.
 
 use std::f64::consts::TAU;
 
@@ -8,7 +7,7 @@ use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, draw, ellipse, over, premul, scale, stroke};
 use crate::theme::{Color, ColorScheme};
 
-/// Design px: the sunken rim's two rings, and how far inside the dial the ticks start.
+/// Design px.
 const RIM: f64 = 1.0;
 const TICK_IN: f64 = 4.0;
 
@@ -16,15 +15,14 @@ const TICK_IN: f64 = 4.0;
 const HOUR_TICK: (f64, f64) = (5.0, 1.0);
 const QUARTER_TICK: (f64, f64) = (8.0, 2.0);
 
-/// A hand's reach past the middle (a share of the dial's radius) and width, design px.
+/// Reach as a share of the dial's radius, and width in design px.
 const HOUR_HAND: (f64, f64) = (0.5, 3.0);
 const MINUTE_HAND: (f64, f64) = (0.78, 2.0);
 const SECOND_HAND: (f64, f64) = (0.84, 1.0);
-/// The hub's radius, design px.
+/// Design px.
 const HUB: f64 = 3.0;
 
-/// The clock at `time` on a `side` design px square at scale `d`, the second hand only with
-/// `seconds`. Outside the dial the canvas is clear.
+/// `side` is in design px. Outside the dial the canvas is clear.
 pub fn paint(cs: &ColorScheme, time: (u32, u32, u32), seconds: bool, side: i32, d: i32) -> Canvas {
     let k = f64::from(d);
     let mid = f64::from(side) * k / 2.0;
@@ -82,8 +80,7 @@ pub fn paint(cs: &ColorScheme, time: (u32, u32, u32), seconds: bool, side: i32, 
     })
 }
 
-/// The hour tick nearest pixel (`x`, `y`), longer and wider each quarter, starting `from` device
-/// px out from the middle at `mid`.
+/// `from` is device px out from the middle at `mid`.
 fn tick(ink: Color, x: f64, y: f64, mid: f64, from: f64, k: f64) -> Px {
     let (cx, cy) = (x + 0.5 - mid, y + 0.5 - mid);
     let n = (cx.atan2(-cy) / TAU * 12.0).round().rem_euclid(12.0) as u32;
@@ -109,7 +106,7 @@ mod tests {
         ColorScheme::default()
     }
 
-    /// The pixel `r` design px out from the middle towards `turn`, at `d`.
+    /// `r` is in design px, `turn` in turns.
     fn out(c: &Canvas, turn: f64, r: f64, d: i32) -> u32 {
         let mid = f64::from(SIDE * d) / 2.0;
         let k = f64::from(d);

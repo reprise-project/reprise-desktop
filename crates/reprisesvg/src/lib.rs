@@ -1,6 +1,5 @@
-//! Reprise's SVG icon decoder: resvg within a work estimate and size limits. It reads no files
-//! and draws no text; embedded PNG, JPEG and SVG pictures come only from `data:` URLs, each
-//! decoded once.
+//! SVG icons through resvg, within a work estimate and size limits. Reads no files and draws no
+//! text; embedded pictures come only from `data:` URLs, each decoded once.
 
 use resvg::tiny_skia::{self, Rect, Transform};
 use resvg::usvg::{self, Group, ImageKind, Node, Paint, Size, roxmltree};
@@ -9,23 +8,20 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 #[cfg(test)]
 mod tests;
 
-/// Largest side of the square an SVG is drawn at, and of a PNG or JPEG it embeds.
+/// Side of the largest drawing, and of an embedded PNG or JPEG.
 pub const MAX_SIDE: u32 = 1024;
 
-/// An SVG drawn `side` x `side`, as row-major premultiplied ARGB.
+/// Row-major premultiplied ARGB.
 pub struct Image {
     pub side: u32,
-    /// The side it was drawn at, less than `side` when its cost asked for a smaller drawing
-    /// scaled up after.
+    /// Less than `side` when a drawing past the work budget was scaled up.
     pub drawn_side: u32,
     pub pixels: Vec<u32>,
 }
 
-/// The SVG `bytes` built and drawn at `px` square on the calling thread, or why it is refused.
-/// A `px` of 0 or past [`MAX_SIDE`] is refused; so is an embedded picture unless `images`. The
-/// SVG's own size only scales it to `px`: the work, the pixmaps and the time are bounded at the
-/// size it is drawn at. usvg and resvg recurse per level of nesting and link; an accepted SVG
-/// draws within a 512 KiB stack.
+/// Refused past [`MAX_SIDE`], and with an embedded picture unless `images`. The work, the pixmaps
+/// and the time are bounded at the drawn size. usvg and resvg recurse per level of nesting and
+/// link; an accepted SVG draws within a 512 KiB stack.
 pub fn draw(bytes: &[u8], px: u32, images: bool) -> Result<Image, String> {
     if px == 0 || px > MAX_SIDE {
         return Err(format!("refusing to draw an svg at {px} px"));
@@ -73,59 +69,54 @@ pub fn draw(bytes: &[u8], px: u32, images: bool) -> Result<Image, String> {
     })
 }
 
-/// Cost limits for an SVG icon: usvg and resvg have none, and a file a sandboxed app ships can
-/// ask for seconds of work in a few hundred bytes.
+/// usvg and resvg have no cost limits: a few hundred bytes can ask for seconds of work.
 pub const SVG_MAX_BYTES: usize = 1 << 20;
-/// Work usvg may do to build an SVG's tree and resvg to draw it at its output size, together, in
-/// about nanoseconds of one core's CPU time; the draw gets what the build left. The weights
-/// below are resvg 0.51's and filtra 0.1's.
+/// Work to build an SVG's tree and draw it, in about nanoseconds of one core; the draw gets what
+/// the build left. The weights below are resvg 0.51's and filtra 0.1's.
 pub(crate) const SVG_MAX_WORK: f64 = 78e6;
-/// Work to parse and convert one element, each `<use>` copy and each reference converted again
-/// counted once more, and one path vertex.
+/// One element parsed and converted (each `<use>` copy and each reference counted again), and one
+/// path vertex.
 const WORK_ELEMENT: f64 = 4_000.0;
 const WORK_VERTEX: f64 = 300.0;
-/// Work to draw one node, besides the pixels it covers.
+/// One node drawn, besides its pixels.
 const WORK_NODE: f64 = 6_000.0;
-/// Work per pixel: a solid fill, a gradient fill plus each of its stops, and a pattern or
-/// picture drawn bicubic.
+/// Per pixel: a solid fill, a gradient plus each stop, and a pattern or picture drawn bicubic.
 const WORK_FILL: f64 = 3.0;
 const WORK_GRADIENT: f64 = 18.0;
 const WORK_STOP: f64 = 1.0;
 const WORK_BICUBIC: f64 = 90.0;
-/// Work per offscreen pixmap, besides its pixels: an isolated group's layer, and the pixmaps a
-/// clip path and a mask over it each allocate and fill.
+/// Per offscreen pixmap, besides its pixels: a group's layer, and the pixmaps of a clip path and
+/// mask over it.
 const WORK_LAYER_PASS: f64 = 2_000.0;
 const WORK_CLIP_PASS: f64 = 8_000.0;
 const WORK_MASK_PASS: f64 = 16_000.0;
-/// Work per pixel of a layer (allocated, cleared, drawn back), and of a clip path or mask over
-/// it (two pixmaps or more allocated, filled and applied).
+/// Per pixel of a layer (cleared, drawn back), and of a clip path or mask over it (two pixmaps or
+/// more).
 const WORK_LAYER: f64 = 18.0;
 const WORK_CLIP: f64 = 21.0;
 const WORK_MASK: f64 = 34.0;
-/// Work per pixel of a filter's region: the filter's own (the part outside its region cleared,
-/// its result copied back), each image converted to or from linearRGB once, and the source's
-/// alpha read once. Each filter weight is at least three times the CPU time in ns that
-/// `svg_price_timings` in tests.rs reports for it. filtra works through a row 8 pixels at a
-/// time, so a filter pixel is one of a row rounded up to 8, and each primitive costs per row
-/// besides.
+/// Per pixel of a filter's region: its own, an image converted to or from linearRGB, and the
+/// source's alpha read. Each filter weight is at least three times what `svg_price_timings` in
+/// tests.rs reports. filtra works through a row 8 pixels at a time, so a filter pixel is one of a
+/// row rounded up to 8, and each primitive costs per row besides.
 const WORK_FILTER: f64 = 8.0;
 const WORK_CONVERT: f64 = 5.0;
 const WORK_ALPHA: f64 = 2.0;
 const FILTER_CHUNK: f64 = 8.0;
 const WORK_PRIMITIVE_ROW: f64 = 100.0;
-/// A Gaussian blur, per pass, then per row a pass reads or writes and per 8 pixels of that row:
-/// halving or doubling, and the Gaussian itself.
+/// A Gaussian blur: per pass, per row it reads or writes, and per 8 pixels of a row halved or
+/// doubled, and blurred.
 const WORK_BLUR_PASS: f64 = 2_000.0;
 const WORK_RESAMPLE_ROW: f64 = 80.0;
 const WORK_RESAMPLE_CHUNK: f64 = 16.0;
 const WORK_GAUSS_ROW: f64 = 200.0;
 const WORK_GAUSS_CHUNK: f64 = 40.0;
-/// Work per pixel of each other primitive, by kind.
+/// Per pixel of each other primitive.
 const WORK_OFFSET: f64 = 1.5;
 /// A flood, and a picture's pixmap, besides what the picture draws.
 const WORK_FILL_REGION: f64 = 1.0;
-/// Composite and blend: two inputs into one. A displacement map reads its source at random,
-/// past the caches over a large region.
+/// Composite and blend read two inputs. A displacement map reads its source at random, past the
+/// caches over a large region.
 const WORK_TWO_INPUTS: f64 = 12.0;
 const WORK_DISPLACEMENT: f64 = 19.0;
 /// Merge, per input: per pixel, and per segment of a row between two inputs' edges.
@@ -136,11 +127,10 @@ const WORK_COMPONENT_TRANSFER: f64 = 26.0;
 const WORK_TILE: f64 = 1.0;
 /// Morphology takes a sliding minimum or maximum, whatever its radius.
 const WORK_MORPHOLOGY: f64 = 12.0;
-/// Convolution, besides each pixel it reads per pixel.
+/// Convolution, and each pixel it reads per pixel.
 const WORK_CONVOLVE: f64 = 12.0;
 const WORK_CONVOLVE_TAP: f64 = 0.9;
-/// Turbulence's lattice set up once, then work per pixel and per octave, of which it draws 24
-/// at most.
+/// Turbulence's lattice set up once, then per pixel and octave, of which it draws 24 at most.
 const WORK_TURBULENCE_INIT: f64 = 50_000.0;
 const WORK_TURBULENCE: f64 = 5.0;
 const WORK_OCTAVE: f64 = 25.0;
@@ -150,18 +140,18 @@ const WORK_DISTANT_LIGHT: f64 = 10.0;
 const WORK_NEAR_LIGHT: f64 = 26.0;
 /// A luminance mask in linearRGB, converted pixel by pixel.
 const WORK_MASK_LINEAR_RGB: f64 = 27.0;
-/// Stops resvg adds between two stops of a linearRGB gradient, at most, and its work per pair of
-/// stops to add them, on every draw of a path the gradient paints.
+/// The most stops resvg adds between two of a linearRGB gradient, and the work per pair to add
+/// them, on every draw of a path it paints.
 const LINEAR_RGB_STOPS: usize = 255;
 const WORK_LINEAR_RGB_PAIR: f64 = 12_000.0;
-/// Work per pixel row a path edge spans, and per pair of edges the rasterizer sorts.
+/// Per pixel row a path edge spans, and per pair of edges the rasterizer sorts.
 const WORK_EDGE_ROW: f64 = 50.0;
 const WORK_EDGE_PAIR: f64 = 0.35;
-/// Bytes of every pixmap resvg allocates to draw an SVG, summed: a filter keeps each
-/// primitive's result alive, and the work budget alone allows about 150 MiB of cheap ones.
+/// Summed over the pixmaps of one drawing: a filter keeps each primitive's result alive, and the
+/// work budget alone allows about 150 MiB of cheap ones.
 pub const SVG_MAX_PIXMAP_BYTES: u64 = 64 << 20;
-/// Bytes per pixel: a pixmap, a clip path's (and its alpha mask), a mask's (and two alpha masks),
-/// and a morphology's two passes. A convolution keeps a float per channel of each kernel row.
+/// Per pixel: a pixmap, a clip path's (with its alpha mask), a mask's (with two) and a morphology's
+/// two passes. A convolution keeps a float per channel of each kernel row.
 const BYTES_PIXMAP: f64 = 4.0;
 const BYTES_CLIP: f64 = 5.0;
 const BYTES_MASK: f64 = 6.0;
@@ -171,29 +161,26 @@ const BYTES_CONVOLVE_ROW: f64 = 16.0;
 /// pixels of a row; a halved image is padded by 32 pixels each side of a row.
 const BYTES_BLUR_CHUNK: f64 = 13.0 * 64.0 + 32.0 + 32.0;
 const BLUR_PAD: f64 = 64.0;
-/// Element nesting usvg builds, `<use>` copies included, past which it refuses an SVG: it looks
-/// each element's inherited style up through its ancestors, so a deep tree costs past what
-/// its elements are priced at. Stock themes nest 11 deep at most.
+/// Element nesting, `<use>` copies included: usvg looks an inherited style up through every
+/// ancestor, so a deep tree costs past its elements' price. Stock themes nest 11 deep at most.
 const SVG_MAX_DEPTH: u32 = 64;
-/// Recursion usvg and resvg go through, in element levels, past which an SVG is refused: one per
-/// level of nesting and `LINK_LEVELS` per `url(#id)` or `href` link, inside a target included,
-/// bounded as `built_elements` says. Stock themes come to 18 levels at most.
+/// Recursion usvg and resvg go through, in element levels: one per level of nesting and
+/// `LINK_LEVELS` per link, bounded as `built_elements` says. Stock themes come to 18 at most.
 const SVG_MAX_LEVELS: u32 = 96;
 /// Stack one link takes, in levels of element nesting.
 const LINK_LEVELS: u32 = 4;
-/// Nesting and links the pricing walk follows before it refuses an SVG, a few times what an
-/// accepted one takes.
+/// Nesting and links the pricing walk follows, a few times what an accepted SVG takes.
 const WALK_MAX_DEPTH: usize = 4 * SVG_MAX_LEVELS as usize;
-/// Embedded PNG, JPEG and SVG pictures drawn, each use of one counted again.
+/// Each use of a picture counts.
 pub(crate) const SVG_MAX_IMAGES: usize = 4;
-/// Pixels of every embedded PNG and JPEG drawn, summed; each is decoded again per use.
+/// Summed over the embedded PNGs and JPEGs; each is decoded again per use.
 pub(crate) const SVG_MAX_PICTURE_PIXELS: usize = 256 * 256;
-/// Pictures usvg may ask for while parsing, each decoded once, before the rest draw blank; it
-/// asks for some it then drops.
+/// Pictures usvg may ask for while parsing before the rest draw blank; it asks for some it then
+/// drops.
 const SVG_MAX_PICTURE_USES: usize = 2 * SVG_MAX_IMAGES;
 
-/// Width and height of an embedded PNG or JPEG as the decoder resvg draws it with reads its
-/// header; `None` when that fails or for another kind.
+/// From the header, as the decoder resvg draws it with reads it; `None` when that fails or for
+/// another kind.
 fn raster_size(kind: &ImageKind) -> Option<(u32, u32)> {
     match kind {
         ImageKind::PNG(data) => {
@@ -212,8 +199,7 @@ fn raster_size(kind: &ImageKind) -> Option<(u32, u32)> {
     }
 }
 
-/// Why `tree` is refused at `px` square within `budget` work, or `None` within the limits; the
-/// walk stops once over. An embedded image is refused unless `images`.
+/// Why `tree` is refused at `px` square, or `None` within the limits; the walk stops once over.
 pub(crate) fn svg_over_budget(
     tree: &usvg::Tree,
     images: bool,
@@ -234,13 +220,11 @@ pub(crate) fn svg_over_budget(
     cost.over
 }
 
-/// Why [`svg_over_budget`] refuses `tree` when its work, or its pixmaps' bytes, do not shrink
-/// with the canvas.
+/// The refusals for what does not shrink with the canvas.
 const PAST_BUDGET: &str = "past the render budget";
 const PAST_PIXMAPS: &str = "pixmaps past the size limit";
 
-/// The side `tree` is drawn at for `px` within `budget` work: `px`, or for one past it at `px`
-/// the largest within it down to a quarter of `px`, scaled up after.
+/// `px`, or for a `tree` past `budget` there the largest side within it, down to a quarter of `px`.
 pub(crate) fn svg_side(
     tree: &usvg::Tree,
     images: bool,
@@ -258,29 +242,27 @@ pub(crate) fn svg_side(
     }
 }
 
-/// What drawing a tree asks of resvg, mirroring its walk: each node with the device transform it
-/// is drawn with, the size of the pixmap it is drawn into and the bound resvg puts on a layer
-/// under it.
+/// What drawing a tree asks of resvg, mirroring its walk: each node with its device transform, its
+/// pixmap's size and resvg's bound on a layer under it.
 #[derive(Default)]
 struct Cost {
     no_images: bool,
     budget: f64,
     work: f64,
-    /// Bytes of the pixmaps allocated so far.
     bytes: f64,
     images: usize,
     pixels: usize,
     over: Option<&'static str>,
 }
 
-/// A device-space rect's pixels within a `target`-sized pixmap.
+/// Pixels of a device-space rect within the pixmap.
 fn area(r: Option<Rect>, target: (f32, f32)) -> f64 {
     r.map_or(0.0, |r| {
         r.width().min(target.0) as f64 * r.height().min(target.1) as f64
     })
 }
 
-/// resvg's bound on a filtered layer drawn into a `target`-sized pixmap: five times it each way.
+/// resvg's bound on a filtered layer: five times the pixmap each way.
 fn layer_bound(target: (f32, f32)) -> (f32, f32) {
     (5.0 * target.0, 5.0 * target.1)
 }
@@ -293,8 +275,8 @@ fn unrotation(ts: Transform) -> Option<Transform> {
     Transform::from_row(ts.sx / sx, ts.ky / sx, ts.kx / sy, ts.sy / sy, 0.0, 0.0).invert()
 }
 
-/// The size of a `bound`-sized rect's box transformed by `t`, rounded out as resvg does, plus a
-/// margin for f32 error. Only `t`'s magnitudes count, so it grows steadily with a skew.
+/// The box of a `bound`-sized rect transformed by `t`, rounded out as resvg does, plus a margin for
+/// f32 error. Only `t`'s magnitudes count, so it grows steadily with a skew.
 fn stretched(bound: (f32, f32), t: Transform) -> (f32, f32) {
     if !t.has_skew() {
         return bound;
@@ -316,7 +298,7 @@ impl Cost {
         }
     }
 
-    /// Counts a `size` pixmap of `bytes` per pixel and answers its pixels.
+    /// Returns the pixels.
     fn pixmap(&mut self, size: (f32, f32), bytes: f64) -> f64 {
         let pixels = size.0 as f64 * size.1 as f64;
         self.alloc(pixels * bytes);
@@ -395,9 +377,9 @@ impl Cost {
         }
     }
 
-    /// A filter over a `layer`-sized region, as filtra plans it: each primitive writes an image of
-    /// the region, and a result read in the other colour space is converted once. Every image is
-    /// counted, though filtra reuses the buffer of one no longer read.
+    /// As filtra plans it: each primitive writes an image of the region, and a result read in the
+    /// other colour space is converted once. Images are all counted, though filtra reuses buffers
+    /// no longer read.
     fn filter(&mut self, f: &usvg::filter::Filter, ts: Transform, layer: (f32, f32)) {
         use resvg::usvg::filtra_types::{ColorInterpolation, Input, LightSource, Primitive};
         let nodes = f.nodes();
@@ -521,10 +503,9 @@ impl Cost {
         self.add(pixels * (conversions * WORK_CONVERT + alpha * WORK_ALPHA));
     }
 
-    /// filtra's Gaussian blur of device standard deviations `d` over a `region`: a pass per level
-    /// down, one at the coarsest and one per level back up, each over every row it reads and
-    /// writes. An axis halved fewer times than the other keeps its length on the levels past.
-    /// Two halved images are alive at once, each row padded.
+    /// filtra's Gaussian blur: a pass per level down, one at the coarsest and one per level back
+    /// up, each over every row. An axis halved fewer times keeps its length on the levels past. Two
+    /// halved images are alive at once, each row padded.
     fn blur(&mut self, d: (f32, f32), region: (f64, f64)) {
         let (hx, hy) = match (halvings(d.0), halvings(d.1)) {
             (None, None) => return self.add(chunked(region.0) * region.1 * WORK_OFFSET),
@@ -551,8 +532,8 @@ impl Cost {
         self.alloc(bytes);
     }
 
-    /// A clip path over a `layer`-sized pixmap: resvg fills its paths into a pixmap of the same
-    /// size, and a child group with a clip path of its own into one more.
+    /// resvg fills the paths into a pixmap of the layer's size, and a child group with a clip path
+    /// of its own into one more.
     fn clip(&mut self, c: &usvg::ClipPath, ts: Transform, layer: (f32, f32)) {
         let pixels = self.pixmap(layer, BYTES_CLIP);
         self.add(WORK_CLIP_PASS + pixels * WORK_CLIP);
@@ -615,7 +596,6 @@ impl Cost {
         }
     }
 
-    /// The rasterizer's work on `p`'s fill outline.
     fn edges(&mut self, p: &usvg::Path, ts: Transform, target: (f32, f32)) {
         let n = p.data().verbs().len() as f64;
         self.add(rows(p, ts, target.1) * WORK_EDGE_ROW + n * n * WORK_EDGE_PAIR);
@@ -691,8 +671,8 @@ impl Cost {
     }
 }
 
-/// Halvings filtra's blur takes along an axis of device standard deviation `d` (capped at 1e11),
-/// while its variance passes 4; `None` leaves the axis unblurred.
+/// Halvings filtra's blur takes along an axis of standard deviation `d` (capped at 1e11) while its
+/// variance passes 4; `None` leaves the axis unblurred.
 fn halvings(d: f32) -> Option<u32> {
     if d.is_nan() || d <= 0.0 {
         return None;
@@ -706,23 +686,20 @@ fn halvings(d: f32) -> Option<u32> {
     Some(n)
 }
 
-/// Pixels a row (or column) of `len` pixels keeps after `n` halvings, at most.
+/// Pixels left of a row after `n` halvings, at most.
 fn halved(len: f64, n: u32) -> f64 {
     (0..n).fold(len, |len, _| (len / 2.0).floor() + 2.0)
 }
 
-/// filtra's 8-pixel chunks in a row of `w` pixels.
 fn chunks(w: f64) -> f64 {
     (w / FILTER_CHUNK).ceil()
 }
 
-/// A row of `w` pixels rounded up to whole chunks.
 fn chunked(w: f64) -> f64 {
     chunks(w) * FILTER_CHUNK
 }
 
-/// The segments `p` draws, plus dashes counted along the control polygon (never shorter than
-/// the curve).
+/// Dashes are counted along the control polygon, never shorter than the curve.
 fn segments(p: &usvg::Path) -> f64 {
     let data = p.data();
     let mut n = data.verbs().len() as f64;
@@ -734,7 +711,7 @@ fn segments(p: &usvg::Path) -> f64 {
     n
 }
 
-/// Device pixel rows `p`'s edges span, each at most `height`, along its control polygon.
+/// Device pixel rows the edges span, each at most `height`, along the control polygon.
 fn rows(p: &usvg::Path, ts: Transform, height: f32) -> f64 {
     let dy = |[a, b]: &[resvg::tiny_skia::Point; 2]| {
         let dy = ts.ky * (b.x - a.x) + ts.sy * (b.y - a.y);
@@ -749,19 +726,18 @@ thread_local! {
     pub(crate) static SPENT: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
 }
 
-/// Mime of the stand-in `data:` href [`hoist_pictures`] writes, its data the picture's index.
+/// Of the stand-in `data:` href [`hoist_pictures`] writes, its data the picture's index.
 const PICTURE_MIME: &str = "image/x-reprise-picture";
 
-/// An embedded picture's `data:` href, decoded the first time usvg asks for it, and its
-/// [`blank`] once one stands in for it.
+/// Decoded the first time usvg asks for it.
 struct Picture {
     href: String,
     decoded: OnceLock<Decoded>,
     blank: OnceLock<Option<ImageKind>>,
 }
 
-/// A picture's size when known, what usvg draws with its PNG or JPEG pixels (None when left
-/// out), and the work building it took when it is an SVG.
+/// `size` when known, what usvg draws (`None` when left out) with its PNG or JPEG pixels, and the
+/// work of building an SVG one.
 #[derive(Default)]
 struct Decoded {
     size: Option<Size>,
@@ -769,15 +745,14 @@ struct Decoded {
     work: f64,
 }
 
-/// An SVG's text with each `data:` href replaced by a stand-in, and the pictures they held.
+/// An SVG's text with a stand-in for each `data:` href, and the pictures they held.
 struct Hoisted {
     text: String,
     pictures: Vec<Picture>,
 }
 
-/// Parses `text` as usvg does once its entities pass [`entities_over_budget`] (roxmltree
-/// expands every reference again, with no limit), with the work usvg will do to build it,
-/// refusing a document that work would take past `budget`.
+/// Parses `text` as usvg does, with the work usvg will do to build it. [`entities_over_budget`]
+/// goes first: roxmltree expands every reference, with no limit.
 pub(crate) fn parse_xml(
     text: &str,
     budget: f64,
@@ -807,26 +782,22 @@ pub(crate) fn parse_xml(
 }
 
 /// Elements usvg builds from `doc`, over-estimated, and a bound on the levels usvg and resvg
-/// recurse through. A `<use>` copies its target, a clip path, mask or filter is converted for
-/// each element naming it, and another `url(#id)` or `href` converts its target again for each
-/// element under the one naming it (each vertex, for a marker). A `<style>` reference counts
-/// against every element, and a path vertex as the part of an element its work is. usvg also
-/// searches each element an `<feImage>` names for reference loops, once, whether its filter is
-/// used or not. An id held by more than one element counts each of them.
+/// recurse through. A `<use>` copies its target; a clip path, mask or filter is converted for each
+/// element naming it, and any other link for each element under that one (each vertex, for a
+/// marker). A `<style>` reference counts against every element. usvg also searches each element an
+/// `<feImage>` names for loops once, its filter used or not. Every element holding an id counts.
 ///
-/// Levels: usvg cuts every reference loop, so a chain passes each definition once. Without
-/// resolving references, the bound adds the nesting outside the definitions, a link plus the
-/// nesting of each definition whose contents or ancestors may name a reference, the same for as
-/// many others as a style sheet can add references to, and the deepest of the rest for the
-/// chain's end. A marker's context paint can draw a pattern again, so an SVG holding markers,
-/// patterns and a `context-` paint is refused.
+/// Levels: usvg cuts reference loops, so a chain passes each definition once. The bound adds the
+/// nesting outside the definitions, a link plus the nesting of each definition that may name a
+/// reference, the same for as many others as a style sheet can add references to, and the deepest
+/// of the rest. A marker's context paint can draw a pattern again, so an SVG with markers, patterns
+/// and a `context-` paint is refused.
 fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
     use std::collections::HashMap;
     type Node<'a, 'i> = roxmltree::Node<'a, 'i>;
-    /// Elements under a node, what usvg builds from them, the vertices a marker can be drawn
-    /// at, and, `<use>` copies included, the node's levels of nesting (`main` skipping the
-    /// definitions), whether an element under it may name a reference (`names`) or a clip path
-    /// (`clips`), and whether one is an `<feImage>`.
+    /// Elements under a node, what usvg builds from them, the vertices a marker can be drawn at,
+    /// its levels of nesting (`main` skips the definitions), and whether an element under it may
+    /// name a reference (`names`) or a clip path (`clips`) or is an `<feImage>`.
     #[derive(Clone, Copy, Default)]
     struct Built {
         elements: f64,
@@ -842,11 +813,10 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
         ids: HashMap<&'a str, Vec<Node<'a, 'i>>>,
         /// None while a walk of the node is under way.
         seen: HashMap<roxmltree::NodeId, Option<Built>>,
-        /// The node whose walk is innermost.
         current: Option<roxmltree::NodeId>,
         /// Elements an `<feImage>` names.
         pictured: std::collections::HashSet<roxmltree::NodeId>,
-        /// Attributes that may name a target the document holds, and a clip path.
+        /// Attributes that may name a target the document holds.
         kinds: Vec<&'static str>,
         clip_kinds: Vec<&'static str>,
     }
@@ -861,8 +831,8 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
         "radialGradient",
         "symbol",
     ];
-    /// Which references a style sheet can add to a target that carries none: any (`Styled`), only
-    /// a clip path (`Clip`), or none, so the target can only end a chain (`Ends`).
+    /// What a style sheet can add to a target that carries no reference: any, only a clip path, or
+    /// none, so that it can only end a chain.
     #[derive(Clone, Copy, PartialEq)]
     enum Pool {
         Styled,
@@ -875,9 +845,9 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
     fn space(c: char) -> bool {
         matches!(c, ' ' | '\t' | '\n' | '\r')
     }
-    /// Whether attribute `name` set to `value` may name a target through one of `kinds`, itself
-    /// or a declaration of a `style`: usvg reads a reference only from a `url(`, or from an
-    /// ancestor's value through `inherit`.
+    /// Whether the attribute, or a declaration of a `style`, may name a target through one of
+    /// `kinds`: usvg reads a reference only from a `url(`, or from an ancestor's value through
+    /// `inherit`.
     fn may_name(name: &str, value: &str, kinds: &[&str]) -> bool {
         let named = match name {
             "style" => {
@@ -894,8 +864,7 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
         let (id, tail) = rest.split_once(' ').unwrap_or((rest, ""));
         (!id.is_empty() && tail.trim_start_matches(space).is_empty()).then_some(id)
     }
-    /// The ids `value` may name through `url(#id)`, as svgtypes reads a paint, a FuncIRI or a
-    /// filter list.
+    /// The ids in `url(#id)`, as svgtypes reads a paint, a FuncIRI or a filter list.
     fn urls(value: &str) -> impl Iterator<Item = &str> {
         value.split("url").skip(1).filter_map(|r| {
             let r = r.trim_start_matches(space).strip_prefix('(')?;
@@ -1120,9 +1089,9 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
         }
         let b = w.walk(n, 0);
         let mut link = b.levels.saturating_add(LINK_LEVELS);
-        // Whether the target's contents or ancestors carry a reference further, and else which
-        // ones a style sheet can add: inside a clip path only a `clip-path` counts, and a
-        // gradient's stops and a filter's primitives carry none.
+        // Whether the target carries a reference further, and else which ones a style sheet can
+        // add: inside a clip path only a `clip-path` counts; a gradient's stops and a filter's
+        // primitives carry none.
         let (continues, pool) = match tag {
             "clipPath" => (b.clips || up_clips, Pool::Clip),
             // An `<feImage>` converts the element it names, nested no deeper than the document.
@@ -1163,8 +1132,8 @@ fn built_elements(doc: &roxmltree::Document) -> (f64, u32) {
     (built, levels)
 }
 
-/// Why the entities `text` declares are refused: a value holding markup or a reference, or more
-/// than `SVG_MAX_BYTES` once every reference expands to the longest value.
+/// Refuses an entity holding markup or a reference, and more than `SVG_MAX_BYTES` once every
+/// reference expands to the longest value.
 fn entities_over_budget(text: &str) -> Option<&'static str> {
     let space = |c: char| c.is_ascii_whitespace();
     let mut longest = 0;
@@ -1196,7 +1165,7 @@ fn entities_over_budget(text: &str) -> Option<&'static str> {
     (references.saturating_mul(longest) > SVG_MAX_BYTES).then_some("entities past the size limit")
 }
 
-/// Every `href` attribute holding a `data:` URL, with its value's range in the text.
+/// Each with its value's range in the text.
 fn data_hrefs<'a>(
     doc: &'a roxmltree::Document,
 ) -> impl Iterator<Item = (std::ops::Range<usize>, &'a str)> {
@@ -1206,8 +1175,8 @@ fn data_hrefs<'a>(
         .map(|a| (a.range_value(), a.value()))
 }
 
-/// Replaces each `data:` href of `doc` with a stand-in naming its picture: usvg decodes an href
-/// again for every `<use>` copy of it, so a small file could ask for gigabytes.
+/// usvg decodes an href again for every `<use>` copy of it, so a small file could ask for
+/// gigabytes: a stand-in names each picture.
 fn hoist_pictures(doc: &roxmltree::Document) -> Result<Hoisted, &'static str> {
     let text = doc.input_text();
     let mut hrefs: Vec<_> = data_hrefs(doc).collect();
@@ -1238,16 +1207,14 @@ fn hoist_pictures(doc: &roxmltree::Document) -> Result<Hoisted, &'static str> {
     })
 }
 
-/// The picture `href` holds, an SVG one built and drawn within `budget` work.
 fn decode_picture(href: &str, budget: f64) -> Decoded {
     let mut d = Decoded::default();
     d.drawn = drawn_picture(href, budget, &mut d);
     d
 }
 
-/// The picture a `data:` href holds, as usvg reads it, and its PNG or JPEG pixels, setting `d`'s
-/// size and work once known; None for GIF, WebP, a side past 1024, or an SVG embedding pictures
-/// or over `budget`.
+/// The picture as usvg reads it with its PNG or JPEG pixels, setting `d`'s size and work once
+/// known. `None` for GIF, WebP, a side past 1024, or an SVG embedding pictures or over `budget`.
 fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind, usize)> {
     #[cfg(test)]
     SPENT.with(|s| s.set((s.get().0 + 1, s.get().1)));
@@ -1287,8 +1254,8 @@ fn drawn_picture(href: &str, budget: f64, d: &mut Decoded) -> Option<(ImageKind,
     (w <= MAX_SIDE && h <= MAX_SIDE).then_some((kind, w as usize * h as usize))
 }
 
-/// An SVG of `size` (1x1 when unknown) that draws nothing. It stands in for a picture left out:
-/// usvg would drop the element, leaving a filter or mask over it no box and logging a warning.
+/// An SVG that draws nothing, for a picture left out: usvg would drop the element, leaving a filter
+/// or mask over it no box and logging a warning.
 fn blank(size: Option<Size>) -> Option<ImageKind> {
     let (w, h) = size.map_or((1.0, 1.0), |s| (s.width(), s.height()));
     let text = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}"/>"#);
@@ -1301,9 +1268,8 @@ fn blank(size: Option<Size>) -> Option<ImageKind> {
     Some(ImageKind::SVG(tree))
 }
 
-/// usvg's tree of the SVG `text` and the work building it took. Its embedded pictures are
-/// decoded when usvg first asks for one, and one past the picture budgets draws [`blank`];
-/// unless `images`, any refuses the SVG.
+/// The tree and the work of building it. A picture past the budgets draws [`blank`]; unless
+/// `images`, any refuses the SVG.
 fn svg_tree(text: &str, images: bool) -> Result<(resvg::usvg::Tree, f64), String> {
     let (doc, work) = parse_xml(text, SVG_MAX_WORK)?;
     if data_hrefs(&doc).next().is_none() {
@@ -1322,8 +1288,8 @@ fn svg_tree(text: &str, images: bool) -> Result<(resvg::usvg::Tree, f64), String
     tree_with(&doc, work, &hoisted.pictures)
 }
 
-/// usvg's tree of `doc`, whose stand-in hrefs index `pictures`, and `work` plus the work
-/// building its SVG pictures took; each picture gets what the budget has left.
+/// `doc`'s stand-in hrefs index `pictures`. `work` counts on with each SVG picture built, which
+/// gets what the budget has left.
 fn tree_with(
     doc: &roxmltree::Document,
     work: f64,
@@ -1344,8 +1310,7 @@ fn tree_with(
         max_depth: SVG_MAX_DEPTH,
         ..Default::default()
     };
-    // No file references: the name comes from a peer, and usvg's default resolver would read
-    // any `<image href>` path.
+    // No file references: the icon comes from a peer, and usvg's default resolver reads any path.
     let resolvers = usvg::Resolvers {
         image_href: usvg::ImageHrefResolver {
             resolve_data: Box::new(|mime, data, _, _| {

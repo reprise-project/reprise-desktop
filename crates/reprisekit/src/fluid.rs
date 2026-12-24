@@ -24,9 +24,9 @@ pub struct Look {
     /// How far the wallpaper goes toward the backdrop at full level.
     pub dim: f32,
     pub bloom: f32,
-    /// Seconds for the velocity to halve.
+    /// Seconds.
     pub velocity_half_life: f32,
-    /// Seconds for the dye to halve.
+    /// Seconds.
     pub dye_half_life: f32,
     pub vorticity: f32,
     /// Splat radius as a fraction of the output's shorter side.
@@ -198,17 +198,15 @@ pub const FEEL: Feel = Feel {
 
 /// Idle seconds before the fluid starts to fade.
 pub const DRIFT_S: f32 = 60.0;
-/// Seconds the fade takes after the drift.
 pub const FADE_S: f32 = 60.0;
 
-/// Fluid and wallpaper dim strength after `since_input_s` idle seconds: 1.0 through the drift,
-/// then a smoothstep down to 0.0.
+/// 1.0 through the drift, then a smoothstep down to 0.0.
 pub fn level(since_input_s: f32) -> f32 {
     let x = ((since_input_s - DRIFT_S) / FADE_S).clamp(0.0, 1.0);
     1.0 - x * x * (3.0 - 2.0 * x)
 }
 
-/// True once the fade has finished and the pane can stop rendering.
+/// The pane can stop rendering.
 pub fn faded(since_input_s: f32) -> bool {
     level(since_input_s) == 0.0
 }
@@ -216,8 +214,7 @@ pub fn faded(since_input_s: f32) -> bool {
 /// Seconds the shown level takes to rise from 0.0 to 1.0.
 pub const RISE_S: f32 = 0.3;
 
-/// The level to show `dt_s` after showing `shown`, heading for `target`: it rises over
-/// [`RISE_S`] and falls at once.
+/// `dt_s` after showing `shown`: it rises over [`RISE_S`] and falls at once.
 pub fn shown_level(shown: f32, target: f32, dt_s: f32) -> f32 {
     if target > shown {
         (shown + dt_s / RISE_S).min(target)
@@ -227,10 +224,10 @@ pub fn shown_level(shown: f32, target: f32, dt_s: f32) -> f32 {
 }
 
 const STROKE_RADIUS: f32 = 1.0;
-/// The longest motion span, ms, one splat lays dye for: a finger still for longer lays none.
+/// A finger still for longer lays no dye.
 const LONGEST_SPAN_MS: u32 = 100;
 const BURST_RADIUS: f32 = 3.0;
-/// A pour's widest; more than a burst's, as a pour lays its dye thinner.
+/// More than a burst's, as a pour lays its dye thinner.
 const POUR_RADIUS: f32 = 4.0;
 const HOVER_RADIUS: f32 = 0.5;
 
@@ -265,7 +262,7 @@ struct Twist {
     turning: bool,
 }
 
-/// Turns pointer and finger events into forces; the caller supplies every timestamp.
+/// The caller supplies every timestamp.
 pub struct Hands {
     palettes: &'static [&'static [[f32; 3]]],
     palette: &'static [[f32; 3]],
@@ -279,7 +276,7 @@ pub struct Hands {
     hover_to: Option<((f32, f32), u32)>,
     last_tap: Option<((f32, f32), u32)>,
     twist: Option<Twist>,
-    /// The latest event's ms, where `cancel` restarts the twist.
+    /// Where `cancel` restarts the twist.
     latest_ms: u32,
 }
 
@@ -287,12 +284,11 @@ fn dist(a: (f32, f32), b: (f32, f32)) -> f32 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
-/// The dye `per_s` lays over `ms`, up to [`LONGEST_SPAN_MS`].
 fn laid(per_s: f32, ms: u32) -> f32 {
     per_s * ms.min(LONGEST_SPAN_MS) as f32 / 1000.0
 }
 
-/// Logical px/s over `ms`; still for no time.
+/// Logical px/s; still for no time.
 fn velocity(from: (f32, f32), to: (f32, f32), ms: u32) -> (f32, f32) {
     if ms == 0 {
         return (0.0, 0.0);
@@ -335,7 +331,7 @@ impl Hands {
         self.palette = self.palettes[flavour.min(self.palettes.len() - 1)];
     }
 
-    /// Queues a [`Force::Clear`] for the next frame; the next tap starts a new pair.
+    /// For the next frame; the next tap starts a new pair.
     pub fn clear(&mut self, ms: u32) {
         self.latest_ms = ms;
         self.last_tap = None;
@@ -442,7 +438,7 @@ impl Hands {
         }
     }
 
-    /// Queues held source `i`'s one splat for its motion since the last, if it moved on in time.
+    /// One splat for its motion since the last, if it moved on in time.
     fn stroke(&mut self, i: usize) {
         let h = &mut self.held[i];
         let ((from, from_ms), (to, to_ms)) = (h.seg_from, (h.last, h.last_ms));
@@ -456,7 +452,7 @@ impl Hands {
         self.splat(Some(s), from, to, vel, STROKE_RADIUS, tint, dye);
     }
 
-    /// The pointer moving with no button held.
+    /// With no button held.
     pub fn hover(&mut self, at: (f32, f32), ms: u32) {
         self.latest_ms = ms;
         let ms = self
@@ -469,7 +465,7 @@ impl Hands {
         self.hover_to = Some((at, ms));
     }
 
-    /// Queues the hover motion since the last splat as one splat.
+    /// Queues the hover motion since the last splat as one.
     fn flush_hover(&mut self) {
         let Some((to, to_ms)) = self.hover_to.take() else {
             return;
@@ -531,7 +527,7 @@ impl Hands {
         }
     }
 
-    /// Ends a source without firing a tap or flick; its undrained forces are dropped.
+    /// No tap or flick fires; its undrained forces are dropped.
     pub fn cancel(&mut self, s: Source) {
         if let Some(i) = self.index(s) {
             self.held.remove(i);
@@ -561,7 +557,7 @@ impl Hands {
         }
     }
 
-    /// Starts tracking the twist afresh whenever the set of fingers changes.
+    /// For whenever the set of fingers changes.
     fn retwist(&mut self, ms: u32) {
         self.twist = self.angle().map(|a| Twist {
             prev_angle: a,
@@ -571,8 +567,7 @@ impl Hands {
         });
     }
 
-    /// Drains the forces since the last call: gestures in the order they happened, then one
-    /// stroke splat per moving source.
+    /// Gestures in the order they happened, then one stroke splat per moving source.
     pub fn frame(&mut self, ms: u32) -> Vec<Force> {
         for i in 0..self.held.len() {
             self.stroke(i);
@@ -633,12 +628,10 @@ impl Hands {
         out
     }
 
-    /// True while a source is held or forces are waiting to be drained.
     pub fn active(&self) -> bool {
         !self.held.is_empty() || !self.queue.is_empty() || self.hover_to.is_some()
     }
 
-    /// True while a pointer button or finger is down.
     pub fn holding(&self) -> bool {
         !self.held.is_empty()
     }
@@ -871,8 +864,7 @@ mod tests {
         assert_eq!(n, 3, "one a frame once the hold has lasted");
     }
 
-    /// The dye a stroke lays in one second along the same path, with motion events at `event_hz`
-    /// and frames at `frame_hz`.
+    /// Motion events at `event_hz`, frames at `frame_hz`.
     fn dye_in_a_second(event_hz: u32, frame_hz: u32) -> f32 {
         let mut h = hands();
         h.down(Source::Finger(0), (0.0, 0.0), 0);
@@ -905,7 +897,7 @@ mod tests {
         }
     }
 
-    /// Dye at `d` look splat radii from the centre of `splats` all put at one point.
+    /// `d` look splat radii from the centre all `splats` share.
     fn dye_at(splats: &[Splat<'_>], d: f32) -> f32 {
         splats
             .iter()
@@ -913,7 +905,7 @@ mod tests {
             .sum()
     }
 
-    /// How far out, in look splat radii, `splats` lay at least `dye`.
+    /// In look splat radii.
     fn reach(splats: &[Splat<'_>], dye: f32) -> f32 {
         (0..400)
             .map(|i| i as f32 * 0.025)

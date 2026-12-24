@@ -1,18 +1,16 @@
 //! Reflection streaks: diagonal bands of light fixed to the screen. Only Frosted glass has them.
-//! Glass draws them into the blurred backdrop under the glass art, along `u = x - STREAK_SLOPE * y`
-//! ([`LIGHT`], [`SHADE`]). Onyx lays its stronger bands over the glass ([`over`]), along
-//! `u = x - ONYX_SLOPE * y` ([`ONYX_LIGHT`]): light where a band lies and a dimming where it has
-//! faded, so they show over a white backdrop too, where the lifted glass has no light to gain.
+//!
+//! Glass draws them into the blurred backdrop, under the glass art. Onyx lays stronger ones over
+//! the glass ([`over`]), with a dimming where a band has faded, so they show over a white backdrop
+//! too, where the lifted glass has no light to gain.
 
 use super::{Material, Settings, Style};
 
 pub const STREAK_SLOPE: f64 = 0.767;
 pub const ONYX_SLOPE: f64 = 0.738;
 
-/// The bands of light: (u, brightness in levels), u rising. A band
-/// brightens what lies under it by its level and lets
-/// `1 - LIGHT_ALPHA * level / 255` of it through. No light before the first
-/// stop or after the last.
+/// (u, brightness in levels), u rising. A band brightens what lies under it by its level and lets
+/// `1 - LIGHT_ALPHA * level / 255` of it through; no light outside the stops.
 #[rustfmt::skip]
 pub const LIGHT: &[(f64, f64)] = &[
     (-150.0, 0.0), (-100.0, 11.0), (-60.0, 14.0), (-10.0, 15.0), (60.0, 0.0),
@@ -26,8 +24,7 @@ pub const LIGHT: &[(f64, f64)] = &[
 
 pub const LIGHT_ALPHA: f64 = 0.4;
 
-/// Onyx's bands: (u, level), u rising, up to [`ONYX_PEAK`]. Each rises sharply at its edge, holds,
-/// and fades towards the next.
+/// (u, level), u rising, up to [`ONYX_PEAK`].
 #[rustfmt::skip]
 pub const ONYX_LIGHT: &[(f64, f64)] = &[
     (-830.0, 0.0), (-815.0, 12.0), (-700.0, 12.0), (-600.0, 2.0), (-585.0, 14.0), (-520.0, 13.0),
@@ -42,8 +39,7 @@ pub const ONYX_LIGHT: &[(f64, f64)] = &[
     (1652.0, 13.0), (1760.0, 12.0), (1900.0, 0.0),
 ];
 
-/// The faint shadows beside the bands: (u, alpha of black in levels), as
-/// [`LIGHT`].
+/// (u, alpha of black in levels): the faint shadows beside the bands.
 #[rustfmt::skip]
 pub const SHADE: &[(f64, f64)] = &[
     (-195.0, 0.0), (-180.0, 2.0), (-160.0, 0.0),
@@ -58,8 +54,8 @@ fn along(stops: &[(f64, f64)], u: f64) -> f64 {
     Along::new(stops).at(u)
 }
 
-/// [`along`] for a run of `u`s that rarely falls: the window the last `u` lay in is kept, so a
-/// rising run walks the stops once.
+/// [`along`] for `u`s that rarely fall: the last window is kept, so a rising run walks the stops
+/// once.
 struct Along<'a> {
     stops: &'a [(f64, f64)],
     i: usize,
@@ -84,7 +80,7 @@ impl<'a> Along<'a> {
         }
         self.last = u;
         let s = self.stops;
-        // The first window that ends at or past `u`: the one `u` lies in, or none.
+        // To the first window that ends at or past `u`.
         while self.i + 1 < s.len() && s[self.i + 1].0 < u {
             self.i += 1;
         }
@@ -100,10 +96,8 @@ impl<'a> Along<'a> {
     }
 }
 
-/// The streak layer at `u` along the diagonal (`x - STREAK_SLOPE * y`,
-/// screen-local logical pixels): premultiplied ARGB, white at the band's
-/// brightness over black at the shadow's alpha. It only brightens where a
-/// band lies, so its colour may exceed its alpha.
+/// The streak layer at `u` along the diagonal (screen-local logical px), premultiplied ARGB. It
+/// only brightens where a band lies, so its colour may exceed its alpha.
 pub fn at(u: f64) -> u32 {
     layer(along(LIGHT, u), along(SHADE, u), 1.0)
 }
@@ -119,16 +113,15 @@ fn layer(light: f64, shade: f64, steps: f64) -> u32 {
 /// The brightest of [`ONYX_LIGHT`]'s levels: glass there is not dimmed.
 pub const ONYX_PEAK: f64 = 20.0;
 
-/// Onyx's layer at `u` along its diagonal, premultiplied: [`ONYX_LIGHT_SHARE`] of the band's
-/// level as white light, over black covering as many levels as the band lies below
-/// [`ONYX_PEAK`]. It only brightens at the peak, so its colour may exceed its alpha.
+/// Onyx's layer at `u`, premultiplied: the band's light over black for the levels it lies below
+/// [`ONYX_PEAK`]. Its colour may exceed its alpha.
 pub fn onyx_at(u: f64) -> u32 {
     onyx_layer(along(ONYX_LIGHT, u), 1.0)
 }
 
 pub const ONYX_LIGHT_SHARE: f64 = 0.5;
 
-/// [`ONYX_LIGHT`]'s level at `u` along its diagonal, 0 to [`ONYX_PEAK`].
+/// 0 to [`ONYX_PEAK`].
 pub fn onyx_level(u: f64) -> f64 {
     along(ONYX_LIGHT, u)
 }
@@ -139,12 +132,12 @@ fn onyx_layer(level: f64, steps: f64) -> u32 {
     a << 24 | c << 16 | c << 8 | c
 }
 
-/// [`picture`] for `s`'s style, None unless [`shown`].
+/// None unless [`shown`].
 pub fn pixels(s: &Settings, px: (i32, i32), scale: f32) -> Option<Vec<u32>> {
     shown(s).then(|| picture(s.style, px, scale))
 }
 
-/// How far `style`'s diagonals move right for each pixel down.
+/// How far the diagonals move right for each pixel down.
 pub fn slope(style: Style) -> f64 {
     match style {
         Style::Glass => STREAK_SLOPE,
@@ -152,25 +145,22 @@ pub fn slope(style: Style) -> f64 {
     }
 }
 
-/// A style's streaks as one row along `u`: a pixel at (x, y) shows the row at
-/// `x - slope(style) * y`.
+/// A style's streaks along `u`: a pixel at (x, y) shows the row at `x - slope(style) * y`.
 pub struct Row {
     /// Premultiplied ARGB, [`ROW_STEPS`] steps to a level.
     pub pixels: Vec<u32>,
-    /// How many pixels lie left of `u` = 0.
+    /// Pixels left of `u` = 0.
     pub start: usize,
 }
 
-/// A [`Row`] holds the layer unrounded to an eighth of a level, so what is drawn from between its
-/// pixels rounds once, as it is blended. Eight times the brightest level fits a byte.
+/// Steps to a level, so what is drawn from between a [`Row`]'s pixels rounds once, as it is
+/// blended. Eight times the brightest level fits a byte.
 pub const ROW_STEPS: f64 = 8.0;
 
-/// Pixels a [`Row`] holds past its screen at either end, for lookups between pixels and off the
-/// screen's edge.
+/// Pixels past the screen at either end, for lookups between pixels and off the screen's edge.
 const ROW_MARGIN: usize = 8;
 
-/// `style`'s streaks for a screen of `px` pixels at `scale` pixels per logical pixel, each pixel
-/// the layer at its centre.
+/// For a screen of `px` pixels at `scale` px per logical px, each pixel the layer at its centre.
 pub fn row(style: Style, px: (i32, i32), scale: f32) -> Row {
     let (w, h) = (px.0.max(0) as usize, px.1.max(0) as usize);
     let start = (slope(style) * h as f64).ceil() as usize + ROW_MARGIN;
@@ -182,7 +172,7 @@ pub fn row(style: Style, px: (i32, i32), scale: f32) -> Row {
     }
 }
 
-/// The layer of `style` at `u`, each channel times `steps`.
+/// Each channel times `steps`.
 fn layer_at(style: Style, u: f64, steps: f64) -> u32 {
     match style {
         Style::Glass => layer(along(LIGHT, u), along(SHADE, u), steps),
@@ -190,9 +180,8 @@ fn layer_at(style: Style, u: f64, steps: f64) -> u32 {
     }
 }
 
-/// `style`'s streaks for a picture of `px` pixels that covers its screen
-/// at `scale` picture pixels per logical pixel: premultiplied ARGB rows,
-/// each pixel the layer at its centre.
+/// Premultiplied ARGB for a picture of `px` pixels that covers its screen at `scale` px per logical
+/// px, each pixel the layer at its centre.
 pub fn picture(style: Style, px: (i32, i32), scale: f32) -> Vec<u32> {
     let (w, h) = (px.0.max(0) as usize, px.1.max(0) as usize);
     let step = 1.0 / f64::from(scale);
@@ -215,14 +204,12 @@ pub fn picture(style: Style, px: (i32, i32), scale: f32) -> Vec<u32> {
     out
 }
 
-/// Whether `s`'s streaks lie over the glass as light, after the backdrop is lifted for the
-/// chrome, rather than in the backdrop under it.
+/// Whether the streaks lie over the glass, after the backdrop is lifted for the chrome, instead of
+/// in the backdrop under it.
 pub fn over(s: &Settings) -> bool {
     s.style == Style::Onyx
 }
 
-/// Whether `s`'s glass shows the streaks: Frosted glass that lets the
-/// backdrop through, with `[glass] streaks` on.
 pub fn shown(s: &Settings) -> bool {
     s.transparency && s.streaks && s.material == Material::Frosted
 }

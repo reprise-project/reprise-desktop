@@ -1,21 +1,19 @@
 use crate::raster::Rect;
 
-/// A cell, the gap between cells and the padding round them, logical px.
+/// Logical px.
 pub const CELL: (i32, i32) = (98, 64);
 pub const GAP: i32 = 12;
 pub const PAD: i32 = 13;
 pub const TILE_GAP: i32 = 4;
 pub const TILE_RADIUS: i32 = 4;
 pub const PANEL_RADIUS: i32 = 8;
-/// [`PANEL_RADIUS`] as a corner table (`backdrop::corner_radius`): what
-/// each of the top and bottom rows leaves clear at either end.
+/// The px each of the top and bottom rows leaves clear at either end.
 pub const PANEL_CORNER: &[i32] = &[6, 4, 3, 2, 1, 1, 1];
 pub const COLS: usize = 3;
 pub const ICON_PX: i32 = 16;
 /// The picker's own layouts, which `[window_snapping] layouts` replaces.
 pub const PICKER_SPECS: [&str; 6] = ["1|1", "2|1", "1|1|1", "1|1:2", "1:2|1:2", "1|2|1"];
-/// [`PickerLayout::preview`]'s cell, gap and padding, logical px, and the
-/// work area its cells stand for.
+/// Logical px; `PREVIEW_WORK` is the area the cells stand for.
 pub const PREVIEW_CELL: (i32, i32) = (26, 17);
 pub const PREVIEW_GAP: i32 = 8;
 pub const PREVIEW_PAD: i32 = 4;
@@ -52,8 +50,7 @@ impl PickerLayout {
         PickerLayout::sized(shape, work, specs, (CELL, GAP, PAD))
     }
 
-    /// `layouts` in one row of small cells, each over a 16:10 screen: how
-    /// Settings shows what a layouts setting offers.
+    /// One row of small cells, as Settings shows a layouts setting.
     pub fn preview(layouts: &[ZoneLayout]) -> PickerLayout {
         let work = Rect::new(0, 0, PREVIEW_WORK.0, PREVIEW_WORK.1);
         let specs: Vec<CellSpec> = (layouts.iter())
@@ -73,7 +70,6 @@ impl PickerLayout {
         ((cw, ch), gap, pad): ((i32, i32), i32, i32),
     ) -> PickerLayout {
         let n = specs.len().max(1);
-        // A row wider than the work area wraps onto as many rows as it takes.
         let fit = usize::try_from((work.0 - 2 * pad + gap) / (cw + gap)).unwrap_or(0);
         let cols = match shape {
             Shape::Grid => n.min(COLS),
@@ -140,18 +136,14 @@ impl PickerLayout {
             .collect()
     }
 
-    /// Whether cell `l` holds the lit tile `hot`: its filled tiles then
-    /// draw their edge lit.
+    /// Whether cell `l` holds the lit tile, which lights its filled tiles' edges.
     pub fn cell_lit(&self, hot: Option<Zone>, l: usize) -> bool {
         hot.is_some_and(|(h, _)| h == l)
     }
 }
 
-/// Zone `z` of a work area `work` big as a tile of `cell`: each side at
-/// its share of the cell's side plus one [`TILE_GAP`], the far sides
-/// giving the gap back, so an even split's tiles are equal, stand
-/// `TILE_GAP` apart and meet the cell's edges. A zone too thin for its
-/// gap keeps a pixel at the cell's far edge at most.
+/// Each side lies at its share of the cell's side plus one [`TILE_GAP`], and the far sides give the
+/// gap back, so an even split's tiles are equal and meet the cell's edges.
 fn tile(cell: Rect, z: Rect, work: (i32, i32)) -> Rect {
     let span = |v0: i32, v1: i32, len: i32, total: i32| {
         let at = |v: i32| {
@@ -176,11 +168,9 @@ pub struct ZoneLayout {
 
 pub const ZONE_MAX: usize = 6;
 
-/// Why a layout spec does not parse ([`ZoneLayout::parse`]). `Display` words it for a log; a
-/// program words `fault` for people.
+/// `Display` words it for a log; a program words `fault` for people.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpecError {
-    /// The spec, trimmed.
     pub spec: String,
     pub fault: SpecFault,
 }
@@ -285,7 +275,6 @@ fn boundaries(start: i32, size: i32, weights: &[f64]) -> Vec<i32> {
     out
 }
 
-/// A suggestion with its left half filled, then the six built-in layouts over a 1920x1050 area.
 #[cfg(test)]
 pub(crate) fn sample_cells() -> Vec<CellSpec> {
     let cols = |cuts: &[i32]| -> Vec<Rect> {

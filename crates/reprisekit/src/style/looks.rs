@@ -5,14 +5,12 @@ use super::State;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlassSpec {
-    /// Pixels outside the frame per row, outer row first; all four corners
-    /// mirror it.
+    /// Pixels outside the frame per row, outer row first; all four corners mirror it.
     pub corner: &'static [i32],
     pub panel: PanelSpec,
-    /// How the glass lifts the backdrop under a focused and an unfocused frame's art.
+    /// Focused, then unfocused.
     pub lift: [crate::backdrop::Lift; 2],
-    /// The selection colour turned to the glass colour: what a shell panel on the glass marks
-    /// its focused item with.
+    /// What a shell panel on the glass marks its focused item with.
     pub accent: Color,
     /// Whether the backdrop shows through the glass; art painted at its size is opaque when not.
     pub see_through: bool,
@@ -108,7 +106,6 @@ impl DropShadow {
     }
 }
 
-/// How a look draws its popup menus when it gives them an icon gutter.
 /// Sizes are logical px.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuLook {
@@ -117,7 +114,7 @@ pub struct MenuLook {
     pub ring: Option<Color>,
     /// None: the scheme's menu colour.
     pub face: Option<Color>,
-    /// How far in from the menu's edges its rows sit, frame included.
+    /// From the menu's edges to its rows, frame included.
     pub inset: Insets,
     pub row: i32,
     pub separator: i32,
@@ -132,11 +129,9 @@ pub struct MenuLook {
     pub arrow_inset: i32,
     pub arrow: Color,
     pub greyed: Color,
-    /// A `MenuItem::Heading`'s title.
     pub heading: Color,
     pub check_at: (i32, i32),
     pub radio_at: (i32, i32),
-    /// None: the menu casts no shadow.
     pub shadow: Option<&'static DropShadow>,
 }
 
@@ -171,8 +166,7 @@ impl SelectionBox {
     }
 }
 
-/// Colours are (colour, alpha), an alpha of 0 laying nothing; sizes are
-/// logical px.
+/// Colours are (colour, alpha); sizes are logical px.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CaptionTabLook {
     pub radius: i32,
@@ -207,13 +201,13 @@ pub struct BalloonLook {
     pub cross_at: (i32, i32),
     pub cross: &'static [u16],
     pub cross_ink: (Color, Color),
-    /// The notification's icon's side, design px.
+    /// Design px.
     pub icon: i32,
     pub shadow: Option<BalloonShadow>,
 }
 
-/// A balloon's shadow, cast by its outline (bubble and tail) moved `offset` right and down and
-/// softened over `blur` (Gaussian standard deviation), black at `opacity`; design px.
+/// Cast by the balloon's outline moved `offset` right and down, blurred by `blur` (Gaussian
+/// standard deviation), black at `opacity`; design px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BalloonShadow {
     pub opacity: f64,
@@ -226,8 +220,7 @@ impl BalloonShadow {
     pub const REACH: i32 = 5;
 }
 
-/// A notification sheet's outline. Every `match` on it is exhaustive, so a
-/// shape comes with its art.
+/// Match on it without a wildcard, so a new shape comes with its art.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SheetShape {
     Lozenge,
@@ -235,7 +228,7 @@ pub enum SheetShape {
     Droplet,
 }
 
-/// A squircle well's corner radius as a share of its side; a picture in the slot rounds the same.
+/// A share of the well's side; a picture in the slot rounds the same.
 pub const SQUIRCLE_ROUND: f64 = 0.3;
 
 /// The glass well under a notification's icon or badge.
@@ -246,7 +239,7 @@ pub enum Well {
     Badge,
 }
 
-/// What a notification sheet is painted for, in design px.
+/// Design px.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SheetSpec {
     pub shape: SheetShape,
@@ -265,14 +258,12 @@ pub struct NotifyInks {
     pub app: Color,
 }
 
-/// A look's notification sheets and the parts on them. Every painter takes
-/// design px and returns a canvas of device px at `d` per design px.
+/// Every painter takes design px and returns a canvas of device px at `d` per design px.
 #[derive(Clone, Copy, Debug)]
 pub struct NotifyLook {
     pub inks: NotifyInks,
     pub dark: bool,
-    /// The sheet's glass in the glass colour, under its rim and light: alpha and premultiplied
-    /// colour, levels.
+    /// The sheet's glass under its rim and light: alpha and premultiplied colour, levels.
     pub fill: crate::shape::Px,
     pub corner: fn(SheetShape) -> &'static [i32],
     /// The shadow's room around the sheet and its breakout.
@@ -281,8 +272,7 @@ pub struct NotifyLook {
     pub sheet: fn(&NotifyLook, &SheetSpec, d: i32) -> Canvas,
     /// A round drop of the sheet's glass `size` across, centred in its canvas.
     pub bead: fn(&NotifyLook, size: i32, d: i32) -> Canvas,
-    /// `size` square grown evenly on every side for its shadow: it centres on
-    /// the slot.
+    /// `size` square grown evenly on every side for its shadow: it centres on the slot.
     pub well: fn(&NotifyLook, Well, size: i32, d: i32) -> Canvas,
     pub pill: fn(&NotifyLook, (i32, i32), State, d: i32) -> Canvas,
     /// The round close button, its glyph drawn.
@@ -293,23 +283,17 @@ pub struct NotifyLook {
     pub colour: fn(&Canvas) -> Option<Color>,
 }
 
-/// A look's own faces for a shell window's panes. Painters fill `r`, device px at `d` per
-/// design px.
+/// Painters fill `r`, device px at `d` per design px.
 #[derive(Clone, Copy, Debug)]
 pub struct PaneLook {
     /// The navigation pane's line down the middle of its splitter, on the window colour.
     pub nav_edge: Color,
-    /// The preview pane's divider line, on the window colour.
     pub preview_edge: Color,
-    /// The details pane's backdrop.
     pub details: fn(&mut Canvas, Rect, i32),
-    /// The details pane's field names and their values.
     pub details_label: Color,
     pub details_value: Color,
-    /// A group heading's title.
     pub heading: Color,
-    /// A group heading's rule, from past the title to the heading's right end, one design px
-    /// tall in the middle of `r`.
+    /// From past the title to the heading's right end, one design px tall in the middle of `r`.
     pub heading_rule: fn(&mut Canvas, Rect, i32),
 }
 
@@ -329,17 +313,16 @@ pub struct PageInks {
     pub list_frame: Color,
     pub band_rule: [Color; 5],
     pub band: Color,
-    /// A link in a page's side pane: a task, or a page of its window.
+    /// A link in a page's side pane.
     pub task: Color,
     /// The side pane's ground, top to bottom at [`PANE_AT`].
     pub pane: [Color; 4],
-    /// A deep side pane's own text, light over its ground; `None` keeps the page's inks there and
-    /// boxes the open page.
+    /// Light text over a deep side pane; `None` keeps the page's inks there and boxes the open
+    /// page.
     pub pane_text: Option<PaneText>,
 }
 
-/// The text over a deep side pane: its group labels, its task links lit and greyed. The open
-/// page wears a bullet before its link instead of the item box.
+/// Over a deep side pane the open page wears a bullet before its link instead of the item box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaneText {
     pub label: Color,

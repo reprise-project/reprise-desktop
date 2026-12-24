@@ -1,6 +1,6 @@
-//! The hidden icons flyout: tray items kept off the bar, as a grid of 16 px icons opened by the ^
-//! cell, with a Customize... link under it. Opened from the bar's keys it holds the keyboard on a
-//! stop: a cell, or the link one past them.
+//! The hidden icons flyout: tray items kept off the bar, as a grid of 16 px icons with a
+//! Customize... link under it. Opened from the bar's keys it holds the keyboard on a stop: a cell,
+//! or the link one past them.
 
 use crate::access::accesskit::{Action, NodeId, Role};
 use crate::access::{self, Tree};
@@ -11,7 +11,6 @@ use crate::text::TextRenderer;
 use crate::theme::Theme;
 
 pub const COLS: usize = 4;
-/// A cell's side: the menu panel's, and Glass's, whose icons sit further apart.
 pub const CELL: i32 = 24;
 pub const GLASS_CELL: i32 = 32;
 const MENU_INSET: i32 = 4;
@@ -21,7 +20,6 @@ pub fn link() -> String {
     tr!("trayflyout-link")
 }
 
-/// A key on the flyout holding the keyboard ([`FlyoutLayout::key`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlyoutKey {
     /// The keyboard moves to this stop.
@@ -77,13 +75,13 @@ impl FlyoutLayout {
         }
     }
 
-    /// The stops the keyboard walks: each cell, then the link.
+    /// Each cell, then the link.
     pub fn stops(&self) -> usize {
         self.cells.len() + usize::from(self.link.is_some())
     }
 
-    /// What `sym` does with the keyboard on stop `at`: the arrows walk the grid, Down from the
-    /// last row onto the link; Tab and Shift+Tab walk every stop, wrapping.
+    /// The arrows walk the grid, Down from the last row onto the link; Tab and Shift+Tab walk every
+    /// stop, wrapping.
     pub fn key(&self, at: usize, sym: u32, shift: bool) -> Option<FlyoutKey> {
         use crate::textedit::keysym::*;
         let (n, stops) = (self.cells.len(), self.stops());
@@ -124,7 +122,7 @@ impl FlyoutLayout {
     }
 }
 
-/// The flyout with the focus ring on stop `focus` while it holds the keyboard.
+/// The focus ring is on stop `focus` while the flyout holds the keyboard.
 pub fn draw(
     theme: &Theme,
     text: &TextRenderer,
@@ -196,9 +194,8 @@ fn draw_panel(
     c
 }
 
-/// The flyout's `access` part, from its top-left: one button per cell,
-/// named from `names` (the item's tip), then the link; stop `focus` has the focus while the
-/// flyout holds the keyboard.
+/// From the flyout's top-left: a button per cell named from `names` (the item's tip), then the
+/// link; stop `focus` has the focus while the flyout holds the keyboard.
 pub fn access(
     layout: &FlyoutLayout,
     names: &[String],

@@ -314,8 +314,7 @@ fn each_interface_names_the_behaviours_in_its_own_words() {
         ]
     );
     assert_eq!(c.index(Behaviour::Mute, false), 3, "Hide, no notification");
-    // Glass has no row for Auto and shows the row that does what the
-    // status does to the icon now.
+    // Glass has no row for Auto and shows what the status does now.
     assert_eq!(g.index(Behaviour::Auto, true), 2, "Only show notifications");
     assert_eq!(g.index(Behaviour::Auto, false), 0, "Show icon...");
 }
@@ -367,8 +366,6 @@ fn a_wide_font_takes_the_behaviour_columns_room_from_the_names() {
     }
 }
 
-/// Every row's open behaviour list, on a row cut by the list's bottom too, shows its four
-/// rows inside the client, at 100% and 200% text and on a list shortened to its least.
 #[test]
 fn classic_open_behaviour_list_stays_inside_the_dialog() {
     let rows = (0..12).map(|i| {
@@ -475,8 +472,6 @@ fn the_classic_layout_has_its_parts_where_the_dialog_puts_them() {
     );
 }
 
-/// At 200% text the Classic dialog's client, list, rows and buttons grow with the text; the
-/// header keeps its one row under the frame, and the selected row's combo grows with it.
 #[test]
 fn a_grown_classic_dialog_grows_its_parts() {
     let mut t = sample(Wording::Classic);
@@ -494,8 +489,6 @@ fn a_grown_classic_dialog_grows_its_parts() {
     assert_eq!(cl.field, Rect::new(20 + 370 + 1, 199 + 64 + 36, 248, 42));
 }
 
-/// A row's icon is `list_icon_px` square at each text size, drawn from the smallest copy at
-/// least that big; the Classic name's highlight starts where the icon ends.
 #[test]
 fn a_rows_icon_grows_with_the_text() {
     let (red, blue) = (0xFFFF_0000, 0xFF00_00FF);
@@ -672,7 +665,6 @@ fn glass_ticks_its_box_and_greys_the_list() {
     assert_eq!(ch.all_icons, Some(true));
 }
 
-/// Ink rows and columns of `c` inside `r` that differ from `bg`.
 /// An antialiased edge pixel within a quarter of the range of `bg`.
 fn faint(px: u32, bg: u32) -> bool {
     let [r, g, b] = [16, 8, 0].map(|sh| (bg >> sh) as u8);
@@ -795,7 +787,6 @@ fn the_glass_page_has_its_parts_where_the_page_puts_them() {
     assert_eq!(t.focus, Focus::Combo);
 }
 
-/// The page drawn in `t`'s state, with its layout.
 fn page_pixels(t: &TrayCustomize) -> (Canvas, Layout, Theme) {
     let theme = glass_theme();
     let text = text();
@@ -904,7 +895,6 @@ fn the_glass_page_pixels_sit_where_the_page_draws_them() {
     );
 }
 
-/// Whether `c` has any pixel of `argb` in `r`.
 fn any(c: &Canvas, r: Rect, argb: u32) -> bool {
     (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == argb))
 }
@@ -1018,9 +1008,7 @@ fn the_glass_list_scrolls_a_row_at_a_time() {
     assert_eq!(l.fields[0], (2, Rect::new(584, 140, 279, 23)));
 }
 
-/// At 125% (14 px) with every glyph 9 px wide, Classic's intro wraps onto a fourth line:
-/// what lies under it moves down a line and the client grows by one. Restore Defaults
-/// widens leftward to its label and 3 px a side.
+/// At 125% with 9 px glyphs the intro wraps onto a fourth line.
 #[test]
 fn classic_fits_its_intro_and_restore_label() {
     let text = TextRenderer::stub(14, |_| 9);
@@ -1040,7 +1028,7 @@ fn classic_fits_its_intro_and_restore_label() {
     assert!(t.overflows(&text, 14).is_empty());
 }
 
-/// The sample page at 200% (22 px) in `room`, fitted with every glyph 11 px wide.
+/// At 200% (22 px), every glyph 11 px wide.
 fn grown_page(room: Option<(i32, i32)>) -> (TrayCustomize, TextRenderer) {
     let text = TextRenderer::stub(22, |_| 11);
     let mut t = sample(Wording::Glass);
@@ -1050,7 +1038,6 @@ fn grown_page(room: Option<(i32, i32)>) -> (TrayCustomize, TextRenderer) {
     (t, text)
 }
 
-/// With room for all of it, the page at 200% is twice its 100% size, its parts with it.
 #[test]
 fn a_grown_glass_page_grows_its_parts() {
     let (t, text) = grown_page(None);
@@ -1068,9 +1055,7 @@ fn a_grown_glass_page_grows_its_parts() {
     assert!(t.overflows(&text, 22).is_empty());
 }
 
-/// A 1080p output at 200% has room for a 1900x1000 client: the page narrows to 1900, its
-/// Behaviors column moves in and the intro wraps onto a second line that pushes the list
-/// down. The band keeps to the client's foot and the page above it scrolls 115 px at 100%.
+/// A 1080p output at 200% has room for a 1900x1000 client.
 #[test]
 fn a_page_bigger_than_its_room_narrows_and_scrolls_above_its_band() {
     let (t, text) = grown_page(Some((1900, 1000)));
@@ -1089,8 +1074,7 @@ fn a_page_bigger_than_its_room_narrows_and_scrolls_above_its_band() {
     assert!(t.overflows(&text, 22).is_empty());
 }
 
-/// A 1024x768 output at 200% has room for a 1000x640 client: the page takes its margins in
-/// to 24 px and its combos to 210 px, and OK and Cancel keep inside its right edge.
+/// A 1024x768 output at 200% has room for a 1000x640 client.
 #[test]
 fn a_page_on_a_small_output_takes_in_its_margins_and_combos() {
     let (t, text) = grown_page(Some((1000, 640)));
@@ -1107,8 +1091,7 @@ fn a_page_on_a_small_output_takes_in_its_margins_and_combos() {
     assert!(t.overflows(&text, 22).is_empty());
 }
 
-/// An 800x600 output at 200% has room for a 776x540 client, narrower than the columns need:
-/// the page stacks each row's combo under its name and tip and wraps its heading.
+/// An 800x600 output at 200% has room for a 776x540 client.
 #[test]
 fn a_page_narrower_than_its_columns_stacks_its_rows() {
     let text = TextRenderer::load(&crate::theme::FontConfig::default());
@@ -1138,8 +1121,7 @@ fn a_page_narrower_than_its_columns_stacks_its_rows() {
     assert_eq!(t.overflows(&text, 22), vec![]);
 }
 
-/// At 200% Classic's client is 696x782; with room for 640 px its list shortens and what lies
-/// under it moves up, so OK and Cancel keep inside. With room for all, nothing moves.
+/// At 200% Classic's client is 696x782.
 #[test]
 fn classic_shortens_its_list_to_its_room() {
     let text = TextRenderer::stub(22, |_| 11);
@@ -1165,8 +1147,6 @@ fn classic_shortens_its_list_to_its_room() {
     );
 }
 
-/// Off the list the wheel scrolls the page three lines a notch; on a list that cannot
-/// scroll, the page too. The page stops at its end, the band stays.
 #[test]
 fn the_wheel_scrolls_the_page_off_the_list_and_where_it_stops() {
     let (mut t, text) = grown_page(Some((1900, 1000)));
@@ -1184,8 +1164,6 @@ fn the_wheel_scrolls_the_page_off_the_list_and_where_it_stops() {
     assert_eq!(t.page_scroll.top, 0);
 }
 
-/// Tab walks the combos, the box and the link; each scrolls the page as little as shows it
-/// whole, down and back up.
 #[test]
 fn keyboard_focus_scrolls_the_page_to_show_the_focused_part() {
     let (mut t, _) = grown_page(Some((1900, 600)));
@@ -1206,8 +1184,6 @@ fn keyboard_focus_scrolls_the_page_to_show_the_focused_part() {
     assert_eq!(tab(&mut t, true), (Focus::Combo, Some(2), 249));
 }
 
-/// The page's bar: an arrow steps a line and repeats while held, the track a view, the
-/// thumb follows the pointer.
 #[test]
 fn the_page_bar_steps_repeats_and_drags() {
     use crate::controls::scrollbar::REPEAT_AFTER;
@@ -1239,8 +1215,6 @@ fn the_page_bar_steps_repeats_and_drags() {
     assert_eq!(t.release(None), Event::Redraw);
 }
 
-/// Scrolled, the page's parts draw only above the band: the band, its rule and the buttons
-/// stay at the client's foot and the bar runs down the right edge, at either scale.
 #[test]
 fn a_scrolled_page_draws_its_parts_above_the_band() {
     let (mut t, text) = grown_page(Some((1900, 1000)));
@@ -1354,8 +1328,6 @@ fn tab_closes_the_open_behaviour_list_and_a_letter_picks_on_the_closed_one() {
     );
 }
 
-/// The intro's lines and the check box's label keep every descender at 100%, 125% and 150%
-/// text, in either wording.
 #[test]
 fn the_intro_and_the_check_label_keep_their_descenders_at_every_text_size() {
     crate::pins::fonts();

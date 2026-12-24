@@ -1,9 +1,7 @@
-//! The details pane along a shell window's foot: a 48 px icon of the selection or folder, its
-//! name over a second line (its type, or how many items), then the host's named facts in
-//! columns, each a name right-aligned to its column's widest and the value after it. A column
-//! holds as many facts as the pane has lines. Where they do not all fit, long values are cut
-//! first ([`VALUE_MIN_W`]); a column that would still run past the pane's right edge is left out
-//! with the ones after it.
+//! The details pane along a shell window's foot: an icon, the name over a second line, then the
+//! host's named facts in columns, as many to a column as the pane has lines. Where they do not all
+//! fit, long values are cut first ([`VALUE_MIN_W`]); a column that would still run past the right
+//! edge is left out with the ones after it.
 
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
@@ -13,9 +11,7 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 use crate::theme::TextUnits;
 
-/// The pane's height, its icon's edge and inset, the gap after the icon, a line's pitch, the
-/// air above the first line and below the last, the gap between columns and between a fact's
-/// name and its value, and the widest the first column grows, all at 100% text.
+/// All at 100% text. `TITLE_MAX_W` is the widest the first column grows.
 pub const HEIGHT: i32 = 56;
 pub const ICON: i32 = 48;
 const ICON_X: i32 = 14;
@@ -25,16 +21,16 @@ const PAD_Y: i32 = 5;
 const COLUMN_GAP: i32 = 28;
 const NAME_GAP: i32 = 6;
 const TITLE_MAX_W: i32 = 260;
-/// A longer value, such as a song's title, is cut no narrower than this to make room for the
-/// columns after it; a date and time fits.
+/// A longer value is cut no narrower than this to make room for the columns after it; a date and
+/// time fits.
 const VALUE_MIN_W: i32 = 130;
 
-/// What the pane shows: the host words every line.
+/// The host words every line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
     pub icon: Option<Canvas>,
     pub title: String,
-    /// The line under the title; empty for none.
+    /// Under the title; empty for none.
     pub subtitle: String,
     /// (name, value) pairs, the name with its own colon.
     pub rows: Vec<(String, String)>,
@@ -46,7 +42,7 @@ pub struct DetailsPane {
 }
 
 impl DetailsPane {
-    /// Show `facts`; true when that changed what draws.
+    /// True when that changed what draws.
     pub fn set(&mut self, facts: Facts) -> bool {
         let changed = self.facts != facts;
         self.facts = facts;
@@ -54,8 +50,8 @@ impl DetailsPane {
     }
 }
 
-/// `pic`, a picture at its canvas's scale, fitted inside the icon box at text size `u` and never
-/// grown past its own size: a thumbnail for [`Facts::icon`].
+/// A thumbnail for [`Facts::icon`]: fitted inside the icon box at text size `u`, never grown past
+/// its own size.
 pub fn fit_picture(pic: &Canvas, u: TextUnits) -> Canvas {
     let edge = u.icon(ICON) as u32;
     let (lw, lh) = crate::raster::fit_size(pic.width, pic.height, (edge, edge));
@@ -69,12 +65,11 @@ pub fn fit_picture(pic: &Canvas, u: TextUnits) -> Canvas {
         .at_scale(pic.scale())
 }
 
-/// The pane's height at a text size: its icon grows with the text and keeps its air.
+/// The icon grows with the text and keeps its air.
 pub fn height(u: TextUnits) -> i32 {
     u.len(HEIGHT).max(u.icon(ICON) + u.len(HEIGHT - ICON))
 }
 
-/// A fact's name and value boxes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
     pub name: Rect,
@@ -87,7 +82,7 @@ pub struct Layout {
     pub icon: Rect,
     pub title: Rect,
     pub subtitle: Option<Rect>,
-    /// The facts shown, in order: the first [`Layout::rows`]`.len()` of the host's.
+    /// The first of the host's facts, as many as fit.
     pub rows: Vec<Row>,
 }
 
@@ -185,9 +180,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
     }
 }
 
-/// The backdrop (the look's, else the face colour under a shadow line), the icon centred in its
-/// box (through [`crate::icon::on_canvas`] in window text), the title in window text, the
-/// subtitle and names in the look's label ink (grey text without one) and the values in its value
+/// The subtitle and names take the look's label ink (grey text without one), the values its value
 /// ink (window text without one).
 pub fn draw(
     c: &mut Canvas,
@@ -221,8 +214,8 @@ pub fn draw(
             let ic = crate::icon::on_canvas(ic, c, at, cs.window_text, s);
             c.blit_over(at.0, at.1, &ic);
         }
-        // Text set at a scaled size can run a px or two past its 100% measure: each box takes
-        // the gap after it (before it, for a name ending at its column's edge) as slack.
+        // Text at a scaled size can run a px or two past its 100% measure, so each box takes the
+        // gap beside it as slack.
         let slack = NAME_GAP * s;
         let mut put = |r: Rect, line: &str, ink, align| {
             let r = r.scaled(s);
@@ -245,7 +238,7 @@ pub fn draw(
     });
 }
 
-/// The pane, named, holding the title, the subtitle and each fact shown as text.
+/// The pane, named, with each line as text.
 pub fn access(dp: &DetailsPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let pane = tree.push(
         parent,

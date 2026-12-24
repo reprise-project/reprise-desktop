@@ -1,6 +1,5 @@
-//! The font viewer's window: Install or Remove, a face picker for a collection, the face's names,
-//! where it is installed, and its sample ([`fontsample`]) in a well under them. The host reads the
-//! file, installs it and removes it.
+//! The font viewer's window: the button, a face picker for a collection, the names, and the sample
+//! ([`fontsample`]) in a well. The host reads, installs and removes the file.
 
 use crate::access::{Tree, accesskit::NodeId};
 use crate::classic::widgets::BUTTON_H;
@@ -28,7 +27,7 @@ const FACE_X: i32 = FACE_LABEL_X + 36;
 const RULE_Y: i32 = 44;
 const NAME_Y: i32 = 54;
 const LINE: i32 = 18;
-/// The sample's well at 100%, with no [`NOTE`] over it.
+/// At 100%, with no [`NOTE`] over it.
 const WELL: Rect = Rect {
     x: MARGIN,
     y: NAME_Y + 3 * LINE + 8,
@@ -39,7 +38,6 @@ const WELL: Rect = Rect {
 /// Where the shown face stands with the user's fonts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Install {
-    /// Not installed: Install is live.
     No,
     /// Being copied and cached.
     Running,
@@ -49,13 +47,13 @@ pub enum Install {
     Removing,
     /// In the Recycle Bin, and the file shown was the installed one.
     Removed,
-    /// The removal failed, for this reason; Remove is live again.
+    /// The removal failed, for this reason.
     Kept(String),
-    /// Installed for every user, under a system fonts folder.
+    /// Installed for every user.
     System,
     /// In a folder the user's fonts folder links to: another folder's file, so not removed here.
     Linked,
-    /// The copy failed, for this reason; Install is live again.
+    /// The install failed, for this reason.
     Failed(String),
 }
 
@@ -72,7 +70,6 @@ impl Install {
         }
     }
 
-    /// The line under the names, if the state has one.
     fn note(&self) -> Option<String> {
         match self {
             Install::No | Install::Running | Install::Removing => None,
@@ -94,9 +91,8 @@ impl Install {
     }
 }
 
-/// The window's form for face `picked` of `faces` (none: a file that is no font), the button as
-/// `install` sets it. Remove starts with no focus, so an Enter meant for something else leaves the
-/// font.
+/// `faces` is empty for a file that is no font. Remove starts with no focus, so an Enter meant for
+/// something else leaves the font alone.
 pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
     let installs = install.installs() && !faces.is_empty();
     let mut items = vec![Item::button(
@@ -154,15 +150,14 @@ pub fn form(faces: &[FaceNames], picked: usize, install: &Install) -> Form {
     f
 }
 
-/// The sample's well under the names of form `f` grown by `u`, filling the `client` (logical px)
-/// the screen gave the window down to its margins, at `s` device px per unit.
+/// The sample's well, from under form `f` grown by `u` down to the `client`'s margins (logical px),
+/// at `s` device px per unit.
 pub fn well(f: &Form, u: TextUnits, (w, h): (i32, i32), s: i32) -> Rect {
     let down = if f.item(NOTE).is_some() { LINE } else { 0 };
     let r = u.rect(Rect::new(WELL.x, WELL.y + down, WELL.width, WELL.height));
     Rect::new(r.x, r.y, (w - 2 * r.x).max(0), (h - r.y - r.x).max(0)).scaled(s)
 }
 
-/// Draw the window over all of `c`: its face, `form`, and `sample` in the well.
 pub fn draw(
     c: &mut Canvas,
     p: &Paint,
@@ -180,8 +175,7 @@ pub fn draw(
     }
 }
 
-/// The window's nodes in its `client`: the form's, then the sample named for the face `title`.
-/// Returns the focused node.
+/// The sample's node is named for the face `title`. Returns the focused node.
 pub fn access(
     tree: &mut Tree,
     parent: NodeId,

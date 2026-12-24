@@ -1,5 +1,4 @@
-//! The breadcrumb address in each state on the frame's glass, Glass light and dark, written to
-//! `target/reprisekit-gallery-breadcrumb@<scale>.png`.
+//! The breadcrumb address in each state on the frame's glass, light and dark.
 
 use crate::interfaces;
 use reprisekit::controls::breadcrumb::{self, Breadcrumb, Crumb, Hit, Part};
@@ -123,7 +122,6 @@ pub fn render(s: i32) -> Canvas {
     render_in(reprisekit::glass::Style::Glass, s)
 }
 
-/// The address's states in `style`, light and dark side by side.
 pub fn render_in(style: reprisekit::glass::Style, s: i32) -> Canvas {
     let looks = looks(style);
     let states = states();

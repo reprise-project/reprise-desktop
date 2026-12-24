@@ -24,7 +24,6 @@ const FOLD_AT: f64 = 10.5;
 /// Each line of writing: its y and the x it runs to, from x 4.
 const LINES: [(f64, f64); 3] = [(5.5, 12.0), (7.5, 12.0), (9.5, 9.0)];
 
-/// The icon `px` x `px`, drawn afresh at each size with anti-aliased edges.
 pub fn draw(px: i32) -> Canvas {
     let k = f64::from(px) / GRID;
     let at = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> {

@@ -1,5 +1,4 @@
-//! A media player's track and its transport buttons, as the volume popup, the task preview and the
-//! lock screen show them.
+//! A media player's track and transport buttons.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaGlyph {
@@ -9,13 +8,11 @@ pub enum MediaGlyph {
     Next,
 }
 
-/// The track a media player has on, and what it can do.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NowPlaying {
     pub title: String,
-    /// Empty when the player names none: the title stands alone.
+    /// Empty when the player names none.
     pub artist: String,
-    /// Playing rather than paused: the middle button pauses.
     pub playing: bool,
     pub can_previous: bool,
     pub can_next: bool,
@@ -35,8 +32,7 @@ impl Transport {
 }
 
 impl NowPlaying {
-    /// Whether button `t` acts: Play / Pause by what the middle button
-    /// would do now.
+    /// Play / Pause goes by what the button would do now.
     pub fn can(&self, t: Transport) -> bool {
         match t {
             Transport::Previous => self.can_previous,

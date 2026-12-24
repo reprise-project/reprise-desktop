@@ -1,11 +1,10 @@
-//! Numerals for counts on badges: the digits and `+`, each a few whole-pixel bars in a
-//! [`NUMERAL_W`] x [`NUMERAL_H`] cell, one pixel apart.
+//! Numerals for counts on badges: digits and `+` as whole-px bars.
 
 pub const NUMERAL_W: i32 = 3;
 pub const NUMERAL_H: i32 = 5;
 const GAP: i32 = 1;
 
-/// A bar's first and last column, first and last row, in its cell.
+/// First and last column, first and last row.
 type Bar = (i32, i32, i32, i32);
 
 const TOP: Bar = (0, 2, 0, 0);
@@ -33,15 +32,14 @@ fn bars(c: char) -> &'static [Bar] {
     }
 }
 
-/// `text`'s width in design pixels.
+/// In design px.
 pub fn numerals_width(text: &str) -> i32 {
     let n = text.chars().count() as i32;
     (n * (NUMERAL_W + GAP) - GAP).max(0)
 }
 
-/// How much of the device pixel at (`x`, `y`) `text` covers, set from (`x0`, `y0`) (device
-/// pixels) at `d` device pixels per design pixel. Every bar lies on whole design pixels, so a
-/// pixel is covered wholly or not at all.
+/// Set from (`x0`, `y0`) in device px at `d` device px per design px. Bars lie on whole design px,
+/// so the result is 0 or 1.
 pub fn numerals(x: f64, y: f64, text: &str, x0: f64, y0: f64, d: i32) -> f64 {
     let k = f64::from(d.max(1));
     let (cx, cy) = (x + 0.5 - x0, y + 0.5 - y0);

@@ -24,21 +24,20 @@ pub use draw::{
 pub use hit::slot_at;
 pub use layout::{QUICK_W, RESIZE_W, TASK_GAP, TaskRows, bar_rows, reveal_width, revealed};
 
-/// A task button's progress, as its program reports it through its launcher entry.
+/// As its program reports it through its launcher entry.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TaskProgress {
-    /// Done, from 0 to 1.
+    /// From 0 to 1.
     pub fraction: f64,
     pub paused: bool,
 }
 
-/// A look's art for a task button's progress: a canvas `w` x `h` design px at `d` device px each,
-/// laid over the button's face under its icon and label.
+/// A canvas `w` x `h` design px at `d` device px each, laid over the button's face under its icon
+/// and label.
 pub type ProgressPainter =
     Arc<dyn Fn(&TaskProgress, &crate::theme::ColorScheme, i32, i32, i32) -> Canvas + Send + Sync>;
 
-/// A look's art for a task button's unread badge: the badge alone around `text` at `d` device px
-/// per design px, set in the button's top-right corner ([`badge_at`]).
+/// The badge alone round the text, at `d` device px per design px ([`badge_at`] places it).
 pub type BadgePainter = Arc<dyn Fn(&str, &crate::theme::ColorScheme, i32) -> Canvas + Send + Sync>;
 
 /// From a task button's top and right edges to its badge, in design px.
@@ -46,7 +45,7 @@ pub const BADGE_INSET: i32 = 3;
 /// The space a badge keeps from the label before it, in design px.
 const BADGE_GAP: i32 = 2;
 
-/// The text a badge shows for `count`: the number, `99+` above 99.
+/// `99+` above 99.
 pub fn badge_text(count: u32) -> String {
     if count > 99 {
         "99+".into()
@@ -55,7 +54,7 @@ pub fn badge_text(count: u32) -> String {
     }
 }
 
-/// Where a badge `badge_w` device px wide goes on `button` (device px) at `d`.
+/// Where a badge `badge_w` wide goes on `button`, both device px.
 pub fn badge_at(button: Rect, badge_w: i32, d: i32) -> (i32, i32) {
     (
         button.right() - BADGE_INSET * d - badge_w,
@@ -63,7 +62,7 @@ pub fn badge_at(button: Rect, badge_w: i32, d: i32) -> (i32, i32) {
     )
 }
 
-/// `label` cut short of a badge at `badge_x` (device px) at `d`.
+/// `label` cut short of a badge at `badge_x`, in device px.
 pub fn label_before_badge(label: Rect, badge_x: i32, d: i32) -> Rect {
     let right = label.right().min(badge_x - BADGE_GAP * d);
     Rect::new(label.x, label.y, (right - label.x).max(0), label.height)
@@ -88,16 +87,14 @@ pub struct PagerButton {
     pub occupied: bool,
 }
 
-/// Pager numbers draw in the bold face of the bar's font.
 pub const PAGER_BOLD: bool = true;
-/// Size of the line under a pager number, in design px. Wider than tall, so a 1 over it does not
-/// read as "!".
+/// Design px; wider than tall, so a 1 over it does not read as "!".
 const PAGER_UNDERLINE: (i32, i32) = (6, 2);
-/// Clear rows from a pager number's baseline to its underline, in design px.
+/// From a pager number's baseline to its underline, in design px.
 const PAGER_UNDERLINE_GAP: i32 = 3;
 
-/// The line under the number of pager cell `r` (device px at `d`) at text `size_px`, kept a design
-/// px clear of the cell's foot where it can be, and never above the number's baseline.
+/// Clear of the foot of pager cell `r` (device px at `d`) where it can be, never above the
+/// baseline.
 pub fn pager_underline(text: &crate::text::TextRenderer, r: Rect, size_px: u32, d: i32) -> Rect {
     let (w, h) = (PAGER_UNDERLINE.0 * d, PAGER_UNDERLINE.1 * d);
     let base = (text.baseline(r, PAGER_BOLD, size_px)).unwrap_or(r.y + r.height / 2);
@@ -107,7 +104,7 @@ pub fn pager_underline(text: &crate::text::TextRenderer, r: Rect, size_px: u32, 
     Rect::new(r.x + (r.width - w) / 2, y, w, h)
 }
 
-/// How a look with slot lights marks the current pager cell: a light along its foot or a glass tile behind its number.
+/// A light along the current pager cell's foot, or a glass tile behind its number.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PagerMark {
     #[default]
@@ -130,7 +127,7 @@ impl PagerMark {
     }
 }
 
-/// The output edge the bar sits on; a side bar is a column. `[taskbar] position` names it.
+/// A side bar is a column. `[taskbar] position` names it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Edge {
     #[default]
@@ -169,7 +166,8 @@ impl Edge {
         }
     }
 
-    /// Draw bar art into `at`, written for a Bottom bar (x along, row 0 on the inner edge) and turned to this edge.
+    /// `f` draws for a Bottom bar (x along, row 0 on the inner edge); the art is turned to this
+    /// edge.
     pub fn draw_art(self, canvas: &mut Canvas, at: Rect, f: impl FnOnce(&mut Canvas, Rect)) {
         match self {
             Edge::Bottom => f(canvas, at),
@@ -184,9 +182,8 @@ impl Edge {
 
 pub const REVEAL_LINE: i32 = 2;
 
-/// A tray icon dragged along its row: cell `cell` draws dimmed (None: the icon is in no cell of
-/// this bar), and a line marks gap `gap`, the gap before tray cell `gap` (`tray.len()`: after the
-/// last).
+/// Cell `cell` draws dimmed (None: the icon is in no cell of this bar), and a line marks the gap
+/// before tray cell `gap` (`tray.len()`: after the last).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrayDrag {
     pub cell: Option<usize>,
@@ -208,25 +205,25 @@ pub struct TaskbarState {
     pub quick_more: PopupCell,
     pub pager: Vec<PagerButton>,
     pub pager_hot: Option<usize>,
-    /// The pager number a held task button would drop its windows on; it lights as a drop target.
+    /// The pager number a held task button would drop its windows on.
     pub pager_drop: Option<usize>,
     pub pager_mark: PagerMark,
     pub task_hot: Option<usize>,
     pub task_pressed: Option<usize>,
     pub task_hot_x: Option<i32>,
-    /// The lit task button's spot strength while it fades in, 0 to 1; None draws it whole.
+    /// 0 to 1 while the lit task button's spot fades in; None draws it whole.
     pub task_spot_fade: Option<f32>,
-    /// Per task button, px it is drawn along the bar from its slot while sliding; empty or 0 draws it in place.
+    /// Px each task button is drawn along the bar from its slot; empty or 0 draws it in place.
     pub task_shift: Vec<i32>,
-    /// Per task button, its opacity while it fades in, 0 to 1; empty or 1 draws it whole.
+    /// 0 to 1 while a task button fades in; empty or 1 draws it whole.
     pub task_fade: Vec<f32>,
-    /// Pictures of task buttons that left the row, fading out under the others.
+    /// Task buttons that left the row, fading out under the others.
     pub task_ghosts: Vec<TaskGhost>,
-    /// The dragged task button: its index and px along the bar it is drawn at, over the others; its own slot draws empty.
+    /// The dragged task button's index and px along the bar, over the others; its slot draws empty.
     pub task_float: Option<(usize, i32)>,
-    /// Per task button, its program's progress; empty or None draws none.
+    /// Empty or None draws none.
     pub task_progress: Vec<Option<TaskProgress>>,
-    /// Per task button, its program's unread count; empty or None draws no badge.
+    /// Empty or None draws no badge.
     pub task_badge: Vec<Option<u32>>,
     pub show_desktop_hot: bool,
     pub more: PopupCell,
@@ -235,11 +232,10 @@ pub struct TaskbarState {
     pub tray_icons: Vec<Option<Arc<TrayIcon>>>,
     pub tray_drag: Option<TrayDrag>,
     pub clock: String,
-    /// The network meter's download and upload readings; None draws the meter empty.
+    /// Download and upload; None draws the meter empty.
     pub meter: Option<[String; 2]>,
 }
 
-/// What of a bar drawn for one [`TaskbarState`] a draw for another on the same layout changes:
 /// Start's part, and a box round the other cells that change (the whole bar for a change no cell
 /// bounds).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -249,10 +245,9 @@ pub struct StateDamage {
 }
 
 impl TaskbarState {
-    /// Which cells a bar drawn for `self` on `from` redraws to show `other` on `to`. A task
-    /// button's change takes its neighbours, whose label edges meet it, and a task row laid out
-    /// again takes the buttons and » cell it moves. Any other layout change takes the whole bar
-    /// and Start. Icons count as equal only when shared.
+    /// What a bar drawn for `self` on `from` redraws to show `other` on `to`. A task button's
+    /// change takes its neighbours, whose label edges meet it; a layout change outside the task row
+    /// takes the whole bar and Start. Icons count as equal only when shared.
     pub fn damage(&self, other: &Self, from: &TaskbarLayout, to: &TaskbarLayout) -> StateDamage {
         fn icon<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
             match (a, b) {
@@ -416,9 +411,8 @@ impl TaskbarState {
     }
 }
 
-/// Where task buttons sliding or fading in `a` or `b` may draw differently: the task row from the
-/// button before the first one in motion to the row's end (the whole row once it wraps), and each
-/// ghost.
+/// The task row from the button before the first one in motion to its end (the whole row once it
+/// wraps), and each ghost.
 fn motion_damage(
     (a, from): (&TaskbarState, &TaskbarLayout),
     (b, to): (&TaskbarState, &TaskbarLayout),
@@ -454,8 +448,8 @@ fn motion_damage(
     out
 }
 
-/// A task button gone from the row while it fades out: `picture` is what the bar showed in `at`
-/// (bar px), mixed over the bar at `level` before the buttons draw.
+/// `picture` is what the bar showed in `at` (bar px), mixed over the bar at `level` before the
+/// buttons draw.
 #[derive(Clone)]
 pub struct TaskGhost {
     pub picture: Arc<Canvas>,
@@ -463,14 +457,13 @@ pub struct TaskGhost {
     pub level: f32,
 }
 
-/// A bar cell that opens a popup (» or ^); `open` wins over `hot`; a ^ cell or tray arrow also
-/// draws `held`, over both.
+/// A » or ^ cell; `open` wins over `hot`, and `held` over both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PopupCell {
     pub hot: bool,
     pub open: bool,
-    /// Tray arrow held down, or the ^ cell or arrow a dragged tray icon would hide on; never
-    /// set on the » cell.
+    /// The tray arrow is held down, or a dragged tray icon would hide here; never set on the »
+    /// cell.
     pub held: bool,
     /// The task row's » only: the latest ask among the windows behind it.
     pub attention: Attention,
@@ -481,7 +474,6 @@ pub struct PopupCell {
 pub enum AlongTasks {
     /// Across the bar from button `i`, within its span along the bar.
     Button(usize),
-    /// Between two buttons.
     Gap,
 }
 
@@ -509,7 +501,7 @@ pub enum Band {
     Tasks,
 }
 
-/// Which band comes first and how wide it is (None: natural). Persisted in the state file.
+/// The first band and its width (None: natural), persisted in the state file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Bands {
@@ -518,7 +510,7 @@ pub struct Bands {
 }
 
 impl Bands {
-    /// Arrangement after moving from `from` to `to`; a row/column turn drops the first band's width.
+    /// A turn between row and column drops the first band's width.
     pub fn turned(self, from: Edge, to: Edge) -> Bands {
         if from.is_side() == to.is_side() {
             self
@@ -539,16 +531,15 @@ pub struct TaskbarCounts {
     pub tray: usize,
     /// How many of `tray` are items a bar short of room may fold behind the ^ cell or tray arrow.
     pub items: usize,
-    /// How many of `tray` show that something is shared, recorded or captured: a bar short of room
-    /// gives these up last of all.
+    /// How many of `tray` show that something is shared, recorded or captured: given up last of
+    /// all.
     pub live: usize,
     pub show_desktop: bool,
     pub chevron: bool,
-    /// A dragged tray icon can be hidden: without `chevron`, the ^ cell or tray arrow lies over
-    /// the space before the tray's first cell, and nothing else moves.
+    /// A dragged tray icon can be hidden: without `chevron`, the ^ cell or tray arrow lies over the
+    /// space before the tray's first cell.
     pub hide_offer: bool,
-    /// With a tray arrow ([`TaskbarShape::tray_arrow`]): how many hidden
-    /// items the open run can show.
+    /// How many hidden items the open run of a [`TaskbarShape::tray_arrow`] can show.
     pub hidden: usize,
     /// Px the run has opened, 0..=[`reveal_width`]; ignored without a tray arrow.
     pub reveal: i32,
@@ -556,11 +547,11 @@ pub struct TaskbarCounts {
     pub meter: Option<(i32, i32)>,
 }
 
-/// How a look lays its bar out; describes a Bottom bar, other edges turn it.
+/// Describes a Bottom bar; other edges turn it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TaskbarShape {
-    /// Start's x, y and height at 100% text, growing by `line_growth` (0: as tall as the other
-    /// buttons). Width comes from `start_button_width`.
+    /// Its x, y and height at 100% text; a height of 0 is as tall as the other buttons. The width
+    /// comes from `start_button_width`.
     pub start: Rect,
     pub button_top: i32,
     pub button_bottom: i32,
@@ -579,34 +570,30 @@ pub struct TaskbarShape {
     pub task_icon: i32,
     /// Icon-only task button width and step to the next; None: square, `TASK_GAP` apart.
     pub icon_button: Option<(i32, i32)>,
-    /// How much longer an icon-only task button for two or more windows is than one for a single
-    /// window, room for the edge of the button drawn behind it; 0 where that edge takes room from
-    /// the button.
+    /// How much longer an icon-only button for two or more windows is than for one; 0 where the
+    /// edge behind it takes its room from the button.
     pub stack_room: i32,
     pub show_desktop_width: Option<i32>,
     pub orb: bool,
     /// Orb standing above a Bottom bar's top edge (below a Top bar's foot); None keeps Start inside the bar.
     pub orb_rise: Option<OrbRise>,
-    /// Two-line clock baselines (time, date) in px from the top of a [`TWO_LINE_CLOCK_MIN`] bar at
-    /// 100% text; None: one line.
+    /// Time and date baselines in px from the top of a [`TWO_LINE_CLOCK_MIN`] bar at 100% text;
+    /// None: one line.
     pub two_line_clock: Option<[i32; 2]>,
-    /// How far a line of the bar's text outgrows its 100% line ([`crate::theme::Theme::line_growth`]):
-    /// a two-line clock's box and lines grow by it per line, a Start of its own height by it once.
+    /// How far a line of text outgrows its 100% line ([`crate::theme::Theme::line_growth`]); each
+    /// clock line grows by it, a Start of its own height once.
     pub line_growth: i32,
-    /// How far the bar's icons outgrow their 100% size at the text size
-    /// ([`crate::theme::Theme::icon_size`]): tray cells and arrow, Quick Launch and pager cells,
-    /// task icons and a labelled button's icon box and label grow or move by it.
+    /// How far the bar's icons, and the cells that hold them, outgrow their 100% size
+    /// ([`crate::theme::Theme::icon_size`]).
     pub icon_grow: i32,
-    /// The text size the bar is laid out at: the task band's least length and the grouping width
-    /// grow with it.
+    /// The text size: the task band's least length and the grouping width grow with it.
     pub text: TextUnits,
     pub start_menu: StartMenuDock,
     pub labelled: LabelledButton,
 }
 
-/// A clock of lines: the time's and the date's baselines from the top of a box `height` px tall
-/// centred in the clock, design px, and on a bar of rows with room for it the weekday's between
-/// them.
+/// Baselines from the top of a box `height` px tall centred in the clock, design px. The weekday's
+/// is only on a bar of rows with room for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockLines {
     pub baselines: [i32; 2],
@@ -614,8 +601,7 @@ pub struct ClockLines {
     pub weekday: Option<i32>,
 }
 
-/// A bar of rows' clock at 100% text: the first baseline, the step to the next and the room
-/// past the last.
+/// At 100% text: the first baseline, the step to the next and the room past the last.
 const ROW_CLOCK: (i32, i32, i32) = (12, 15, 4);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -635,7 +621,8 @@ impl LabelledButton {
     };
 }
 
-/// Tray arrow box in px at scale 1: `size`, `gap` before the first cell after it, `well_lead` from the well's edge; side bars use the `side_*` fields.
+/// Px at scale 1. `gap` is before the first cell after the arrow, `well_lead` from the well's edge;
+/// side bars use the `side_*` fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrayArrow {
     pub size: (i32, i32),
@@ -658,8 +645,7 @@ impl TrayArrow {
         side_inset: 0,
     };
 
-    /// This box `g` px larger each way, as the tray icons beside it grow; one across the well's
-    /// edge (a negative lead) stays centred on it.
+    /// `g` px larger each way; a box across the well's edge (a negative lead) stays centred on it.
     fn grown(self, g: i32) -> TrayArrow {
         let lead = |l: i32| if l < 0 { l - g / 2 } else { l };
         TrayArrow {
@@ -672,7 +658,7 @@ impl TrayArrow {
     }
 }
 
-/// Clock box: text width plus `pad`, at least `min_width`, ending `right` px before the bar's end.
+/// Text width plus `pad`, at least `min_width`, ending `right` px before the bar's end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockBox {
     pub pad: i32,
@@ -716,16 +702,14 @@ impl TaskbarShape {
         labelled: LabelledButton::CLASSIC,
     };
 
-    /// The two clock lines on a bar `bar_height` tall, or None for one line: the bar holds the
-    /// box only while both lines of its text fit.
+    /// None for one line: the bar holds the box only while both lines of its text fit.
     pub fn clock_baselines(&self, bar_height: i32) -> Option<ClockLines> {
         self.two_line_clock
             .map(|b| self.grown_lines(b))
             .filter(|l| bar_height >= l.height)
     }
 
-    /// `baselines` at 100% text in a [`TWO_LINE_CLOCK_MIN`] box, each line [`Self::line_growth`]
-    /// taller.
+    /// Each line [`Self::line_growth`] taller than at 100% text.
     pub fn grown_lines(&self, [time, date]: [i32; 2]) -> ClockLines {
         let g = self.line_growth;
         ClockLines {
@@ -735,8 +719,7 @@ impl TaskbarShape {
         }
     }
 
-    /// The clock lines of a Bottom or Top bar `height` px deep: [`Self::row_clock_lines`] in the
-    /// clock's box on a bar of rows, else [`Self::clock_baselines`].
+    /// For a Bottom or Top bar `height` px deep; None for one line.
     pub fn bar_clock_lines(&self, m: &crate::theme::Metrics, height: i32) -> Option<ClockLines> {
         match bar_rows(m, height) {
             1 => self.clock_baselines(height),
@@ -744,8 +727,8 @@ impl TaskbarShape {
         }
     }
 
-    /// A bar of rows' clock in a box `room` px tall: time, weekday and date when the three lines
-    /// fit, else time and date, else None for the time alone.
+    /// Time, weekday and date when three lines fit `room`, else time and date, else None for the
+    /// time alone.
     pub fn row_clock_lines(&self, room: i32) -> Option<ClockLines> {
         let (first, step, past) = ROW_CLOCK;
         let step = step + self.line_growth;
@@ -763,7 +746,6 @@ impl TaskbarShape {
         [three, two].into_iter().find(|l| l.height <= room)
     }
 
-    /// This shape with its icons grown `g` px past their 100% size ([`Self::icon_grow`]).
     pub fn with_icon_grow(self, g: i32) -> TaskbarShape {
         TaskbarShape {
             icon_grow: g,
@@ -809,8 +791,8 @@ impl TaskbarShape {
         }
     }
 
-    /// Width of a side bar `wanted` px wide, at least one slot, at most a third of the output. At
-    /// 0 it is the look's default, widened to hold a one-line clock `clock` px wide.
+    /// At least one slot, at most a third of the output. `wanted` 0 is the look's default, widened
+    /// to hold a one-line clock `clock` px wide.
     pub fn side_width(&self, m: &Metrics, wanted: i32, output_width: i32, clock: i32) -> i32 {
         let slot = self.side_slot(m);
         let w = if wanted <= 0 {
@@ -843,7 +825,7 @@ pub enum StartMenuDock {
 }
 
 impl StartMenuDock {
-    /// Start of a Start menu `extent` across the bar, opening from a bar along `edge` whose long edges are `bar.0` and `bar.1`.
+    /// Where a menu `extent` px deep starts across a bar whose long edges are `bar.0` and `bar.1`.
     pub fn menu_at(self, edge: Edge, bar: (i32, i32), extent: i32) -> i32 {
         match (edge, self) {
             (Edge::Bottom | Edge::Right, StartMenuDock::Into(n)) => bar.0 + n - extent,
@@ -870,14 +852,14 @@ impl StartMenuDock {
     }
 }
 
-/// A Start orb whose art reaches past the bar: a disc `diameter` across, `rise` above the bar, art reaching `reach`. A Top bar turns it over.
+/// A disc `diameter` across, `rise` above the bar, its art reaching `reach`; a Top bar turns it
+/// over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrbRise {
     pub rise: i32,
     pub diameter: i32,
     pub reach: i32,
-    /// The disc lets the bar through, so the bar leaves its edge lines out where the disc crosses
-    /// them.
+    /// The bar leaves its edge lines out where the disc crosses them.
     pub see_through: bool,
 }
 
@@ -902,11 +884,11 @@ pub struct BarSpan {
     pub thickness: i32,
 }
 
-/// The clock's widest time and date lines, in px.
+/// The widest lines, in px.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClockText {
     pub time: i32,
-    /// The date's; with the weekday under the time (`ClockLines::weekday`) the wider of the two.
+    /// With the weekday under the time (`ClockLines::weekday`), the wider of the two.
     pub date: i32,
 }
 
@@ -923,13 +905,13 @@ pub struct TaskbarLayout {
     pub edge: Edge,
     pub start: Rect,
     pub grips: Vec<Rect>,
-    /// Quick Launch buttons shown; the hidden rest are the items past them, behind `quick_more`.
+    /// Those shown; the rest wait behind `quick_more`.
     pub quick: Vec<Rect>,
-    /// The » cell ending a Quick Launch band too short for its buttons.
+    /// Only on a band too short for its buttons.
     pub quick_more: Option<Rect>,
     pub pager: Vec<Rect>,
     pub tasks: Vec<Rect>,
-    /// Windows per task button (2+ draws stacked edges); 0 is a pinned app with no windows, a bare icon.
+    /// Windows per task button (2+ draws stacked edges); 0 is a pinned app's bare icon.
     pub stacks: Vec<u8>,
     pub icons_only: bool,
     /// With a [`TrayArrow`], the arrow's box before the open run.
@@ -937,27 +919,26 @@ pub struct TaskbarLayout {
     pub tray: Vec<Rect>,
     /// Leading `tray` cells that are hidden items slid out by an open run.
     pub tray_hidden: usize,
-    /// How many tray items have no room on the bar and are left out of `tray`. The ^ cell or arrow
-    /// then opens them after the hidden items in the flyout, in every look.
+    /// Tray items with no room, left out of `tray`; the ^ cell or arrow opens them after the hidden
+    /// items in the flyout.
     pub tray_folded: usize,
-    /// How many cells that are neither items nor `live` have no room, the last ones, left out of
-    /// `tray`.
+    /// Cells that are neither items nor `live` and have no room, left out of `tray`.
     pub tray_dropped: usize,
-    /// Px a tray arrow's run opens fully: [`reveal_width`] of the hidden
-    /// items that fit on the bar, whatever the run's `reveal`.
+    /// Px the run opens fully for the hidden items that fit ([`reveal_width`]), whatever its
+    /// `reveal`.
     pub run_width: i32,
     pub tray_arrow: bool,
-    /// The network meter between the tray and the clock.
     pub meter: Option<Rect>,
     pub clock: Rect,
     pub notification: Rect,
     pub show_desktop: Option<Rect>,
     pub more: Option<Rect>,
-    /// Strip along an unlocked bar's inner edge that drags its width or rows; takes the pointer over what lies under it.
+    /// The strip along an unlocked bar's inner edge that drags its width or rows; it wins over what
+    /// lies under it.
     pub resize: Option<Rect>,
     pub clock_lines: Option<ClockLines>,
-    /// Rows past the bar's screen-side edge covered by the orb's art, and the disc's box when it
-    /// reaches past the bar or, on a bar of rows or a side bar, stands whole inside it.
+    /// `start_above` is the orb's art past the bar's screen-side edge; `start_disc` may also stand
+    /// whole inside a bar of rows or a side bar.
     pub start_above: Option<Rect>,
     pub start_disc: Option<Rect>,
     /// Disc rows past the bar's edge; 0 without a disc.
@@ -966,11 +947,11 @@ pub struct TaskbarLayout {
     tasks_end: i32,
     band_x: i32,
     row: (i32, i32),
-    /// Rows of a Bottom or Top bar, each `row_pitch` px below the last; 1 on a side bar.
+    /// Each `row_pitch` px below the last; 1 on a side bar.
     rows: i32,
     row_pitch: i32,
     button: i32,
-    /// Whether the row may label its buttons: always on Bottom/Top bars, on a side bar once the row is `LABEL_ROOM` past `text_x`.
+    /// Always on Bottom and Top bars; on a side bar once the row is `LABEL_ROOM` past `text_x`.
     labels: bool,
     pub bands: Bands,
 }

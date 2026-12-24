@@ -1,11 +1,5 @@
-//! The spinner's buttons through [`Part::SpinUp`] and [`Part::SpinDown`]:
-//! each part's frame drawn into its button's rect.
-//!
-//! Blue lays buttons out at 15x8. The atlas fixes a plain seam column and
-//! row for a nine-grid to stretch, so a larger rect (Classic's 16 px buddy
-//! column) repeats a seam instead of any part of the chevron. Pixel pins for
-//! the buttons are in `blue::controls::spin`; the tests here hold the
-//! forwarder to them.
+//! The spinner's buttons through [`Part::SpinUp`] and [`Part::SpinDown`]. A rect larger than 15x8
+//! repeats the atlas's plain seam column or row, never part of the chevron.
 
 use crate::classic::widgets::Arrow;
 use crate::look::Paint;
@@ -13,10 +7,7 @@ use crate::pointer::{Lit, lit_of};
 use crate::raster::{Canvas, Rect};
 use crate::style::{Part, Style};
 
-/// [`crate::look::widgets::draw_spin_buttons`] through `st`; `false` when `st`
-/// lacks either spin part. The white well and the gap row between the halves
-/// belong to [`super::field::draw_spin_field`]. The `lit` button takes its Hot
-/// or Pressed frame; a greyed spinner ignores the pointer.
+/// The white well and the gap row between the halves belong to [`super::field::draw_spin_field`].
 pub fn draw_spin_buttons(
     st: &Style,
     c: &mut Canvas,
@@ -96,7 +87,7 @@ mod tests {
         }
     }
 
-    /// The chevron's ink, read from the middle of its solid core.
+    /// Read from the middle of the chevron's solid core.
     fn ink(part: Part, state: State) -> u32 {
         match part {
             Part::SpinUp => px(part, state, 7, 3),
@@ -130,8 +121,6 @@ mod tests {
         }
     }
 
-    /// The button under the pointer takes Hot, held takes Pressed, the other
-    /// stays at rest; a greyed spinner ignores the pointer.
     #[test]
     fn the_lit_blue_spin_button_takes_its_hot_or_pressed_frame() {
         let theme = theme_for(Interface::Blue);
@@ -182,7 +171,7 @@ mod tests {
         }
     }
 
-    /// Pixels painted `ink` inside `r`: the chevron's solid core, so a stretch never duplicates or drops one.
+    /// Counts the chevron's solid core, so a stretch that duplicates or drops one shows.
     fn chevron_ink_count(c: &Canvas, r: Rect, ink: u32) -> usize {
         (r.y..r.y + r.height)
             .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
@@ -219,7 +208,6 @@ mod tests {
         }
     }
 
-    /// At scale 2 the frame is the scale-2 atlas's, and a wider button lands the same solid chevron.
     #[test]
     fn at_scale_2_the_buttons_are_painted_at_2() {
         let s = blue::style();
@@ -253,7 +241,8 @@ mod tests {
         }
     }
 
-    /// Offsets of the `ink` pixels from their own top-left corner, so draws at different sizes compare shapes alone.
+    /// Offsets from the `ink` pixels' own top-left, so draws at different sizes compare shapes
+    /// alone.
     fn ink_shape(c: &Canvas, r: Rect, ink: u32) -> std::collections::BTreeSet<(i32, i32)> {
         let hits: Vec<(i32, i32)> = (r.y..r.y + r.height)
             .flat_map(|y| (r.x..r.x + r.width).map(move |x| (x, y)))
@@ -266,7 +255,7 @@ mod tests {
             .collect()
     }
 
-    /// A year field's buttons are 16x9 or 16x10, the plain spinner 15x8; the chevron keeps its shape at each.
+    /// A year field's buttons are 16x9 or 16x10, the plain spinner's 15x8.
     #[test]
     fn the_chevron_keeps_its_shape_at_every_buddy_size() {
         let s = blue::style();
@@ -288,8 +277,7 @@ mod tests {
         }
     }
 
-    /// Two 8 px buttons with a gap row, as a 21 px field's 17 px column splits:
-    /// the field wells the column in white and runs the gap row in face across it.
+    /// Two 8 px buttons with a gap row, as a 21 px field splits its 17 px column.
     #[test]
     fn the_field_wells_the_buttons_with_a_face_gap_row() {
         let theme = theme_for(Interface::Blue);

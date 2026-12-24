@@ -14,8 +14,7 @@ const BLUE: u32 = 0xFF00_00FF;
 
 const RED: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#;
 
-/// The sizes and `images` flag of each call to [`green`], but for `later`, `never`, `blue` and
-/// the `held-once` files.
+/// The sizes and `images` flag of [`green`]'s calls, but for the files other tests ask for.
 static ASKED: Mutex<Vec<(Vec<u32>, bool)>> = Mutex::new(Vec::new());
 static LATER_ASKED: AtomicU32 = AtomicU32::new(0);
 static NEVER_ASKED: AtomicU32 = AtomicU32::new(0);
@@ -27,9 +26,8 @@ fn hold_alone() -> MutexGuard<'static, ()> {
     HOLDS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Paints every size green, and `blue` blue; refuses `refuse` and answers `short` with too few
-/// pixels. Draws nothing for `never`, and nothing yet the first time it is asked for `later` or
-/// a file starting `held-once`.
+/// `refuse` is refused, `short` answered with too few pixels, `never` with nothing, and `later` and
+/// `held-once` files with nothing the first time.
 fn green(file: &[u8], sizes: &[u32], images: bool) -> SvgDrawn {
     match file {
         b"never" => {

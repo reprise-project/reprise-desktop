@@ -1,8 +1,6 @@
 use crate::controls::shellview::{Field, Mode};
 
-/// The Views pick, the Details sort and Hidden Items one dialog hands the next: hosts read it with
-/// [`FileDlg::remembered`], store it as [`Remembered::text`] and open with
-/// [`FileDlg::restore`].
+/// The view, sort and Hidden Items one dialog hands the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Remembered {
     pub mode: Mode,
@@ -41,7 +39,7 @@ const FIELD_KEYS: [(Field, &str); 6] = [
 ];
 
 impl Remembered {
-    /// `view`, `sort`, `ascending` and `hidden` as TOML lines.
+    /// As TOML lines.
     pub fn text(&self) -> String {
         fn key<T: PartialEq>(table: &[(T, &'static str)], v: T) -> &'static str {
             table.iter().find(|(k, _)| *k == v).map_or("", |(_, s)| *s)
@@ -55,7 +53,7 @@ impl Remembered {
         )
     }
 
-    /// Reads [`Remembered::text`]'s lines; a missing or unknown value keeps its default.
+    /// A missing or unknown value keeps its default.
     pub fn parse(text: &str) -> Remembered {
         let mut r = Remembered::default();
         for line in text.lines() {

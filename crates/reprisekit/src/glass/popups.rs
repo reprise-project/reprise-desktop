@@ -1,4 +1,5 @@
-//! Glass's tooltip box, the calendar's weekday band and frame, the file dialog's places bar, and the thumbnail popup's close button. The tooltip and close button are drawn at the style's scale, the rest at the design's size.
+//! Glass's tooltip, calendar, places bar and thumbnail close button parts. The tooltip and close
+//! button are drawn at the style's scale, the rest at the design's size.
 
 use crate::raster::{Canvas, Insets};
 use crate::shape::{
@@ -22,20 +23,19 @@ pub const BAND_RULE_INSET: i32 = 5;
 pub const TIP_LINE: Color = Color::rgb(0x72, 0x73, 0x73);
 pub const TIP_TOP: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 pub const TIP_FOOT: Color = Color::rgb(0xE3, 0xE3, 0xEF);
-/// The tooltip frame's size at one line, and how far its shadow reaches past the box's right and bottom edges.
+/// The box's size at one line, and how far its shadow reaches past its right and bottom.
 const TIP_BOX: i32 = 20;
 const TIP_SHADOW: i32 = 5;
 const TIP_RADIUS: f64 = 3.0;
+/// Share of the body that each end's colour holds before the shading.
 const TIP_HOLD: f64 = 0.12;
-/// Share of the body's height the top colour holds before it shades, and the share from the bottom that holds the foot colour.
+/// Darkest alpha, and the power the edges fade by (above 1 the fade starts gently).
 const TIP_SHADOW_ALPHA: f64 = 0.44;
 const TIP_SHADOW_FADE: f64 = 1.5;
-/// The shadow's darkest alpha, and the power its edges fade by (above 1 the fade starts gently).
+/// Where the shadow starts, so that it is whole by the stretching rows and columns.
 const TIP_SHADOW_FROM: (i32, i32) = (5, 4);
 
-/// Where the shadow starts: 5 px in from the box's left edge, 4 px down, so it is whole by the stretching rows and columns.
 pub fn parts(d: i32) -> [(Part, PartImage); 4] {
-    // The parts that are the same in every glass colour; the tooltip is painted at `d`.
     let tip = PartImage::new(tooltip(d), &[State::Normal], Layout::Vertical)
         .sizing(Insets::new(10, 9, 14, 11))
         .outset(Insets::new(0, 0, TIP_SHADOW, TIP_SHADOW))
@@ -54,7 +54,6 @@ pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     ]
 }
 
-/// The left 10 columns, right 14 (the shadow's 5 among them), top 9 rows and bottom 11 stay as drawn; the middle stretches.
 fn tooltip(d: i32) -> Canvas {
     let n = TIP_BOX + TIP_SHADOW;
     let fill = [
@@ -88,7 +87,7 @@ fn tooltip(d: i32) -> Canvas {
     })
 }
 
-/// The tooltip frame at `d`: the box over its shadow, 25 px square.
+/// At design point (`x`, `y`): black from [`TIP_SHADOW_FROM`] to the frame's far corner.
 fn tip_shadow(x: f64, y: f64) -> Px {
     let end = f64::from(TIP_BOX + TIP_SHADOW) - 0.5;
     let reach = f64::from(TIP_SHADOW);
@@ -100,7 +99,6 @@ fn tip_shadow(x: f64, y: f64) -> Px {
     scale(pre(Color::rgb(0, 0, 0), 255), TIP_SHADOW_ALPHA * k)
 }
 
-/// The tooltip's shadow at design point (`x`, `y`): black over a rect from [`TIP_SHADOW_FROM`] to the frame's far corner, fading in over its outer 5 px.
 pub const CLOSE_RIM: Color = Color::rgb(0x41, 0x13, 0x1F);
 pub const CLOSE_LINE_TOP: Color = Color::rgb(0xF4, 0xD4, 0xCA);
 pub const CLOSE_LINE_FOOT: Color = Color::rgb(0xEB, 0xC6, 0xBE);
@@ -118,7 +116,7 @@ const CLOSE: i32 = 14;
 const CLOSE_RADIUS: f64 = 2.0;
 const CLOSE_GLOSS_ROWS: (f64, f64) = (2.0, 4.0);
 const CLOSE_FACE_ROWS: (f64, f64) = (5.0, 11.0);
-/// The X fills the 6 px square from (4, 4); each line is 2 px across a row, the outline 1 px round it.
+/// Each line of the X is 2 px across a row, its outline 1 px round it.
 const CLOSE_X: (f64, f64) = (4.0, 10.0);
 const CLOSE_X_WEIGHT: f64 = 2.0;
 const CLOSE_X_SPLIT: f64 = 6.5;
@@ -141,7 +139,7 @@ pub fn preview_close(d: i32) -> PartImage {
     });
     let k = f64::from(d);
     let (a, b) = CLOSE_X;
-    // Falling line through the middles of the top and bottom rows, and how far it runs across per row down.
+    // Through the middles of the top and bottom rows, and the run across per row down.
     let (top, foot) = ((a + 1.0, a + 0.5), (b - 1.0, b - 0.5));
     let run = (foot.0 - top.0) / (foot.1 - top.1);
     let across = |w: f64| w * k / run.hypot(1.0);
@@ -170,7 +168,7 @@ pub fn preview_close(d: i32) -> PartImage {
     PartImage::new(canvas, &[State::Normal], Layout::Vertical).at_scale(d)
 }
 
-/// The calendar's frame: a 3x3 ring of [`CALENDAR_LINE`], so the box's own fill shows inside it.
+/// Clear inside, so the box's own fill shows.
 fn calendar_frame() -> PartImage {
     let mut a = Canvas::new(3, 3);
     a.fill_rect(a.bounds(), CALENDAR_LINE);
@@ -181,7 +179,7 @@ fn calendar_frame() -> PartImage {
     img
 }
 
-/// The weekday band: Normal white, Disabled clear, each over the [`BAND_RULE`] row along its foot. A frame is 11x3; its middle column stretches.
+/// Normal is white and Disabled clear, each over the [`BAND_RULE`] row.
 fn band() -> PartImage {
     let (w, h) = (2 * BAND_RULE_INSET + 1, 3);
     let white = Color::rgb(0xFF, 0xFF, 0xFF);

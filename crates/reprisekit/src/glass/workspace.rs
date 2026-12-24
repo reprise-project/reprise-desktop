@@ -1,5 +1,4 @@
-//! The pale blue work area round a program's document (a picture editor's canvas surround),
-//! lighter at its top. Dark Glass remaps both inks.
+//! The work area round a program's document, as a picture editor's canvas surround.
 
 use crate::glass::Mode;
 use crate::glass::dark::remap_color;

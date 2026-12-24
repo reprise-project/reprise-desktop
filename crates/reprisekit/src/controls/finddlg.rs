@@ -1,5 +1,4 @@
-//! The Find and Replace dialogs, laid out in client coordinates. Replace's
-//! label column is wider, so each dialog has its own constants.
+//! The Find and Replace dialogs, in client coordinates.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
 use crate::controls::form::{Control, Form, Item};
@@ -67,8 +66,7 @@ fn match_case_row(xy: (i32, i32), checked: bool) -> Item {
     )
 }
 
-/// Focus Find what with its query selected, as either dialog opens, so typing replaces the
-/// query and End or an arrow keeps it. A host bringing an open dialog forward calls it too.
+/// Focuses Find what with its query selected. A host bringing an open dialog forward calls it too.
 pub fn focus_query(form: &mut Form) {
     form.focus_id(QUERY);
     form.select_edit_text(QUERY);

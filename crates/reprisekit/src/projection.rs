@@ -1,8 +1,6 @@
-//! How the connected displays show the desktop: the four choices the display switcher (Super+P)
-//! and the Display page's "Multiple displays" combo offer.
+//! The choices of the display switcher (Super+P) and the Display page's "Multiple displays" combo.
 
-/// One way of using the connected displays. `Only(i)` shows the desktop on display `i` (from 0,
-/// in the Display page's order) and turns the others off.
+/// `Only(i)` shows the desktop on display `i` (from 0, in the Display page's order) alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Projection {
     Extend,
@@ -11,7 +9,7 @@ pub enum Projection {
 }
 
 impl Projection {
-    /// The choices in the order the switcher's tiles and the combo's rows list them.
+    /// In the order the switcher's tiles and the combo's rows list them.
     pub const ALL: [Projection; 4] = [
         Projection::Extend,
         Projection::Duplicate,
@@ -37,13 +35,12 @@ impl Projection {
         }
     }
 
-    /// Its place in [`Projection::ALL`]; None for an `Only` past the second display.
+    /// None for an `Only` past the second display.
     pub fn index(self) -> Option<usize> {
         Projection::ALL.iter().position(|p| *p == self)
     }
 
-    /// Whether it can be picked with `connected` displays: Extend and Duplicate need two, `Only(i)`
-    /// needs display `i`.
+    /// Whether it can be picked with `connected` displays.
     pub fn available(self, connected: usize) -> bool {
         match self {
             Projection::Extend | Projection::Duplicate => connected >= 2,

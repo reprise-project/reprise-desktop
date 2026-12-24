@@ -1,5 +1,4 @@
-//! Names ordered and matched as a folder lists and finds them: case and accents ignored, runs of
-//! digits by value.
+//! Names as a folder sorts and finds them: case and accents ignored, runs of digits by value.
 
 use icu_normalizer::properties::{
     CanonicalCompositionBorrowed, CanonicalDecompositionBorrowed, Decomposed,
@@ -8,14 +7,13 @@ use icu_normalizer::{ComposingNormalizerBorrowed, Composition};
 use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
-/// Names compared by their [`fold`], each run of digits taken as a number ("img9" before
-/// "img10"). Names equal that way compare with their accents (cafe before café), then by bytes,
-/// so the order is total. A sort takes [`natural_key`] once per name instead.
+/// By [`fold`], digit runs as numbers ("img9" before "img10"), then by accents, then by bytes, so
+/// the order is total. A sort takes [`natural_key`] once per name instead.
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     natural_key(a).cmp(&natural_key(b))
 }
 
-/// `name`'s place in [`natural_cmp`] order, for `sort_by_cached_key`.
+/// [`natural_cmp`]'s order, for `sort_by_cached_key`.
 pub fn natural_key(name: &str) -> NaturalKey {
     let folded = fold(name);
     let low = name.to_lowercase();
@@ -26,8 +24,8 @@ pub fn natural_key(name: &str) -> NaturalKey {
     NaturalKey(parts(&folded), accented, name.to_string())
 }
 
-/// [`natural_key`] without its tiebreaks: names equal but for case, accents or leading zeros
-/// ("Abbey Road" and "abbey road", "Band 2" and "Band 02") get one key.
+/// [`natural_key`] without its tiebreaks: "Abbey Road" and "abbey road", or "Band 2" and "Band 02",
+/// get one key.
 pub fn folded_key(name: &str) -> NaturalKey {
     NaturalKey(parts(&fold(name)), Vec::new(), String::new())
 }
@@ -49,8 +47,8 @@ fn parts(s: &str) -> Vec<Part> {
     parts
 }
 
-/// `s` as names compare and match: lowercased, each char as [`fold_char`] has it. Letters of
-/// scripts whose marks change the letter stay whole, written decomposed or not.
+/// `s` as names compare: each char through [`fold_char`]. Letters of scripts whose marks change the
+/// letter stay whole, written decomposed or not.
 pub fn fold(s: &str) -> String {
     if s.is_ascii() {
         return s.to_ascii_lowercase();
@@ -58,8 +56,8 @@ pub fn fold(s: &str) -> String {
     whole_letters(s).flat_map(fold_char).collect()
 }
 
-/// The chars of `s` with each decomposed letter of its own ([`own_letter_parts`]) composed, for
-/// a walk that folds a char at a time and must take и with U+0306 as й, and ｶﾞ as ガ.
+/// `s` with each decomposed letter of its own ([`own_letter_parts`]) composed, for a walk that
+/// folds a char at a time.
 pub fn whole_letters(s: &str) -> impl Iterator<Item = char> + '_ {
     let mut chars = s.chars().peekable();
     std::iter::from_fn(move || {
@@ -72,8 +70,8 @@ pub fn whole_letters(s: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
-/// The letter of its own `base` and `mark` make (й for и and U+0306, ガ for ｶ and ﾞ), if they
-/// make one. A half-width kana or voicing mark is taken as its full-width form.
+/// The letter of its own `base` and `mark` make (й, ガ), if they do; half-width kana count as
+/// full-width.
 pub fn own_letter_of(base: char, mark: char) -> Option<char> {
     let (base, mark) = (full_width_kana(base), full_width_kana(mark));
     match own_letter(base, mark) {
@@ -82,8 +80,7 @@ pub fn own_letter_of(base: char, mark: char) -> Option<char> {
     }
 }
 
-/// The full-width kana or combining voicing mark a half-width one stands for (ｶ as カ, ﾞ as
-/// U+3099), else `c`.
+/// ｶ as カ, ﾞ as U+3099; any other char as it is.
 fn full_width_kana(c: char) -> char {
     if !HALF_WIDTH_KANA.contains(&c) {
         return c;
@@ -97,8 +94,8 @@ fn full_width_kana(c: char) -> char {
 
 const HALF_WIDTH_KANA: RangeInclusive<char> = '\u{ff65}'..='\u{ff9f}';
 
-/// `c` lowercased without its accents ("Ä" as "a", "Ø" as "o"), a compatibility form as plain
-/// letters ("ﬁ" as "fi", "Ａ" as "a"), ß, æ, œ and þ as two letters, an [`accent`] alone as none.
+/// Lowercased, without accents ("Ø" as "o"), compatibility forms as plain letters ("ﬁ" as "fi"), ß,
+/// æ, œ and þ as two letters, an [`accent`] alone as none.
 pub fn fold_char(c: char) -> impl Iterator<Item = char> {
     let ascii = c.is_ascii().then(|| c.to_ascii_lowercase());
     let other = ascii.is_none().then(|| {
@@ -106,7 +103,7 @@ pub fn fold_char(c: char) -> impl Iterator<Item = char> {
             .filter(|&l| !accent(l))
             .map(bare)
             .flat_map(compatible)
-            // A compatibility form may stand for capitals or accented letters (㎒ as "MHz").
+            // A compatibility form may hold capitals or accented letters (㎒).
             .flat_map(char::to_lowercase)
             .filter(|&l| !accent(l))
             .map(bare)
@@ -115,8 +112,8 @@ pub fn fold_char(c: char) -> impl Iterator<Item = char> {
     ascii.into_iter().chain(other.into_iter().flatten())
 }
 
-/// `c` as its compatibility mapping (NFKC) writes it: a ligature as its letters, a fullwidth
-/// letter as the plain one. A letter with a canonical decomposition [`bare`] kept stays whole.
+/// `c`'s compatibility mapping (NFKC). A letter with a canonical decomposition [`bare`] kept stays
+/// whole.
 fn compatible(c: char) -> Compatible {
     if c.is_ascii()
         || !matches!(
@@ -149,7 +146,7 @@ impl Iterator for Compatible {
     }
 }
 
-/// The two letters [`fold`] spells ß, æ, œ and þ with, else `c` itself.
+/// The two letters of ß, æ, œ and þ, else `c`.
 fn spelled(c: char) -> impl Iterator<Item = char> {
     let (first, second) = match c {
         'ß' => ('s', Some('s')),
@@ -161,7 +158,7 @@ fn spelled(c: char) -> impl Iterator<Item = char> {
     std::iter::once(first).chain(second)
 }
 
-/// `c` without the accents its canonical decomposition adds, or the letter a stroke crosses.
+/// `c` without its accents or a stroke across it (ø as o).
 fn bare(mut c: char) -> char {
     if c.is_ascii() {
         return c;
@@ -188,8 +185,7 @@ fn bare(mut c: char) -> char {
     }
 }
 
-/// The base and mark `c` decomposes into when they make a letter of its own (й as и and U+0306,
-/// ガ as カ and U+3099): the decomposed spelling [`fold`] composes.
+/// The base and mark of a letter of its own (й as и and U+0306), which [`fold`] composes.
 pub fn own_letter_parts(c: char) -> Option<(char, char)> {
     match CanonicalDecompositionBorrowed::new().decompose(c) {
         Decomposed::Expansion(base, mark) if own_letter(base, mark) => Some((base, mark)),
@@ -197,16 +193,16 @@ pub fn own_letter_parts(c: char) -> Option<(char, char)> {
     }
 }
 
-/// Whether `mark` on `base` makes a letter of its own rather than an accent on it: a Cyrillic
-/// letter with a breve or diaeresis (й, ё, ў, ї), or kana with a voicing mark (が, パ).
+/// Whether `mark` makes a letter of its own rather than an accent: Cyrillic й, ё, ў, ї, or voiced
+/// kana.
 fn own_letter(base: char, mark: char) -> bool {
     let cyrillic = ('\u{400}'..='\u{4ff}').contains(&base) && matches!(mark, '\u{306}' | '\u{308}');
     let kana = ('\u{3040}'..='\u{30ff}').contains(&base) && matches!(mark, '\u{3099}' | '\u{309a}');
     cyrillic || kana
 }
 
-/// The Combining Diacritical Marks blocks: the accents [`fold`] drops. Other scripts' marks (a
-/// virama, a Thai tone mark, kana's voicing marks) stay, as they change the letter.
+/// The Combining Diacritical Marks blocks, which [`fold`] drops. Other scripts' marks (a virama, a
+/// Thai tone mark) stay, as they change the letter.
 pub const ACCENTS: [RangeInclusive<char>; 5] = [
     '\u{300}'..='\u{36f}',
     '\u{1ab0}'..='\u{1aff}',
@@ -219,12 +215,12 @@ pub fn accent(c: char) -> bool {
     ACCENTS.iter().any(|r| r.contains(&c))
 }
 
-/// The folded name as characters and digit runs; then the lowercased name the same way, empty
-/// when it has no accents so a bare name sorts before its accented twins; then the name itself.
+/// The folded parts; the lowercased parts, empty without accents so a bare name sorts first; the
+/// name itself.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NaturalKey(Vec<Part>, Vec<Part>, String);
 
-/// A character, or a run of ASCII digits with its leading zeros dropped.
+/// A digit run drops its leading zeros.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Part {
     Char(char),
@@ -232,8 +228,8 @@ enum Part {
 }
 
 impl Ord for Part {
-    /// Numbers by value (a longer run is bigger). A digit run against a character sorts as its
-    /// first digit would: no other character falls between `0` and `9`.
+    /// A longer digit run is bigger. Against a character a run sorts as its first digit would: no
+    /// other character falls between `0` and `9`.
     fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
             (Part::Number(x), Part::Number(y)) => x.len().cmp(&y.len()).then_with(|| x.cmp(y)),

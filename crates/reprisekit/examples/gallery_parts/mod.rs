@@ -1,9 +1,8 @@
-//! Every part of the Blue and Glass styles in every frame, at the scale
-//! `REPRISE_GALLERY_SCALE` asks for: one page per Blue scheme and one per dark twin
-//! (`target/reprisekit-gallery-parts-blue-<scheme>[-dark].png`) and one per Glass
-//! setting (`target/reprisekit-gallery-parts-glass-<sky|dark|smoked>.png`).
-//! Each part is a row of frames labelled by state, at their own size (at most
-//! [`MAX_W`] x [`MAX_H`] design px).
+//! Every part of the Blue and Glass styles in every frame: one page per Blue scheme and dark twin
+//! and one per Glass setting.
+//!
+//! Each part is a row of frames labelled by state, at their own size up to [`MAX_W`] x [`MAX_H`]
+//! design px.
 
 use crate::interfaces;
 use crate::write_preview;

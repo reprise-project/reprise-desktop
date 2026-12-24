@@ -1,25 +1,5 @@
-//! Glass's item boxes and tree expanders.
-//!
-//! A list, tree or icon view item stands in a light box rounded over 3 px with
-//! the text in the window's text colour: a 1 px outline, a 1 px line inside it
-//! and a fill, the line and fill shading down the box. Five boxes: under the
-//! pointer (B6D1FB round a near-white fill), selected (81A5DC round EAF3FE to
-//! CDE1FE), selected and hot or focused (7A9BCD round DBE9FC to BFD7FC), selected
-//! without the focus (D8D7D8 round F7F8F8 to E3E4E4), and the focus alone (the
-//! 7A9BCD outline round a white line, nothing inside).
-//!
-//! A places bar tile lights, is selected and is selected under the pointer with the same
-//! boxes; held, it sinks into a grey box (A6A7A7 round 8C8D8D to CFCFCF, a CACBCB to E6E6E6
-//! fill).
-//!
-//! A desktop icon stands in a see-through box, so the wallpaper shows through: faint under the
-//! pointer, blue when selected (outline at 90%, line at 83%, fill at 75%) and stronger when
-//! also under the pointer or focused, grey while the desktop lacks the keyboard, and the
-//! outline alone round the focused icon. Dark Glass draws them in its lists' darker blues.
-//!
-//! A tree's expander is a triangle: hollow grey pointing right when collapsed,
-//! filled near-black pointing down-right when expanded, either cyan with a soft
-//! glow under the pointer.
+//! Glass's item boxes and tree expanders. Desktop icons get see-through boxes, so the wallpaper
+//! shows through.
 
 use std::borrow::Cow;
 
@@ -56,8 +36,8 @@ pub(super) const DARK_SELECTED_HOT: LightBox =
     opaque(0x5E9DE8, (0x3A6494, 0x325887), (0x345D8C, 0x2B507C));
 /// A lit list row: lighter than [`DARK_HOT`], as the list under it is lighter than the places bar.
 const DARK_ROW_HOT: LightBox = opaque(0x56708F, (0x4A5058, 0x434951), (0x434850, 0x3D424A));
-/// A selection without the focus: a grey box lighter than [`DARK_ROW_HOT`], so the picked row
-/// stays easy to find once the focus leaves the list and reads above the one under the pointer.
+/// Grey, but lighter than [`DARK_ROW_HOT`], so the picked row stays easy to find once the focus
+/// leaves the list.
 pub(super) const DARK_SELECTED_DIM: LightBox =
     opaque(0x7C8188, (0x60656C, 0x585D64), (0x5A5F66, 0x51565D));
 const FOCUS: LightBox = LightBox {
@@ -67,8 +47,6 @@ const FOCUS: LightBox = LightBox {
     radius: 3.0,
     fade: Fade::Ring,
 };
-/// The focus alone on a dark list: the blue of [`DARK_SELECTED_HOT`]'s outline round a faint
-/// line, nothing inside.
 const DARK_FOCUS: LightBox = LightBox {
     outline: ink(0x5E9DE8, 255),
     line: Some((ink(0xFFFFFF, 24), ink(0xFFFFFF, 24))),
@@ -85,7 +63,6 @@ const fn glassy(outline: (u32, u8), line: (u32, u32, u8), fill: (u32, u32, u8)) 
     }
 }
 
-/// A desktop look's see-through boxes, one per state.
 struct DeskBoxes {
     hot: LightBox,
     selected: LightBox,
@@ -94,8 +71,7 @@ struct DeskBoxes {
     focus: LightBox,
 }
 
-/// A selected icon reads as [`SELECTED`] over white: a 739CD8 outline at 90%, an EEF6FF line
-/// at 83% shading to D8E8FF, and an E5F0FF fill at 75% shading to BED8FF.
+/// `selected` reads as [`SELECTED`] over white.
 const DESK: DeskBoxes = DeskBoxes {
     hot: glassy(
         (0x9DBEF0, 200),
@@ -124,7 +100,6 @@ const DESK: DeskBoxes = DeskBoxes {
     ),
 };
 
-/// Dark Glass's desktop boxes, in the blues and grey of its list boxes ([`DARK`]).
 const DARK_DESK: DeskBoxes = DeskBoxes {
     hot: glassy(
         (0x6F8DB3, 200),
@@ -154,7 +129,6 @@ const DARK_DESK: DeskBoxes = DeskBoxes {
 };
 
 impl DeskBoxes {
-    /// [`Part::DesktopItem`] in the list items' states.
     fn part(&self, d: i32) -> PartImage {
         boxes(
             &[
@@ -169,14 +143,12 @@ impl DeskBoxes {
     }
 }
 
-/// The boxes' art: 10 px wide, stretching past the rounded corners; 70 rows,
-/// the tallest box (an icon cell), so a shorter one samples the shading down.
+/// 70 rows are the tallest box (an icon cell); a shorter one samples the shading down.
 const BOX_W: i32 = 10;
 const BOX_H: i32 = 70;
 const BOX_GRID: Insets = Insets::new(4, 4, 4, 4);
 
-/// A look's item boxes, one per state. With `remap_held`, `pressed` is a light box drawn
-/// through the dark remap.
+/// With `remap_held`, `pressed` is a light box drawn through the dark remap.
 pub(super) struct Boxes {
     /// A places tile under the pointer.
     pub hot: LightBox,
@@ -201,9 +173,8 @@ const LIGHT: Boxes = Boxes {
     remap_held: false,
 };
 
-/// Dark Glass's boxes: the remap turns the light blue boxes into near-black ones alike, so
-/// the lit and selected boxes take their own blues, each lighter and bluer than the last, and
-/// the focus alone a light blue outline.
+/// The remap turns the light blue boxes into near-black ones alike, so the lit and selected boxes
+/// take blues of their own, each lighter than the last.
 const DARK: Boxes = Boxes {
     hot: DARK_HOT,
     row_hot: DARK_ROW_HOT,
@@ -220,7 +191,6 @@ impl Boxes {
         panel::light_box(b, BOX_W, BOX_H, d)
     }
 
-    /// The held tile's box.
     fn held(&self, d: i32) -> Canvas {
         match self.remap_held {
             true => remapped(&self.pressed, d),
@@ -228,7 +198,6 @@ impl Boxes {
         }
     }
 
-    /// The list and tree rows' boxes ([`Part::ListItem`]).
     pub fn items(&self, d: i32) -> PartImage {
         stack(
             vec![
@@ -242,7 +211,6 @@ impl Boxes {
         )
     }
 
-    /// The places bar's tiles ([`Part::PlacesTile`]), standing 1 px in from the bar's sides.
     pub fn tiles(&self, d: i32) -> PartImage {
         stack(
             vec![
@@ -278,16 +246,13 @@ fn stack(boxes: Vec<(Canvas, State)>, d: i32) -> PartImage {
         .sizing(BOX_GRID)
 }
 
-/// The expander cell's size: the triangle's middle sits on its pixel
-/// (7, 8) ([`Part::TreeExpander`]).
+/// The triangle's middle sits on pixel (7, 8).
 const EXPANDER: i32 = 16;
 
-/// A part's painter at a scale.
 type Paint = fn(i32) -> PartImage;
 
-/// The list items' boxes, the tree's expanders and the places bar's tiles, each standing
-/// 1 px in from the bar's sides (remapped in dark Glass with the rest of the control art,
-/// but for the items and tiles: [`dark_items`], [`dark_places`]), each with its painter.
+/// Dark Glass remaps these with the other control art, except the items and tiles ([`dark_items`],
+/// [`dark_places`]).
 pub fn painters() -> [(Part, Paint); 3] {
     [
         (Part::ListItem, list_items),
@@ -336,28 +301,23 @@ fn remapped(b: &LightBox, d: i32) -> Canvas {
     c
 }
 
-/// Dark Glass's list items ([`DARK`]).
 pub fn dark_items(d: i32) -> PartImage {
     DARK.items(d)
 }
 
-/// Dark Glass's places tiles ([`DARK`]); held keeps the remapped grey box.
+/// Held keeps the remapped grey box.
 pub fn dark_places(d: i32) -> PartImage {
     DARK.tiles(d)
 }
 
-/// The desktop icons' boxes.
 pub fn desktop_part(d: i32) -> PartImage {
     DESK.part(d)
 }
 
-/// Dark Glass's desktop icons' boxes.
 pub fn dark_desktop_part(d: i32) -> PartImage {
     DARK_DESK.part(d)
 }
 
-/// A collapsed node's triangle: a 1 px outline pointing right, its back
-/// down column 5 from row 4 to row 12, its point at (9, 8).
 const COLLAPSED: Mark = Mark {
     w: EXPANDER,
     h: EXPANDER,
@@ -366,8 +326,6 @@ const COLLAPSED: Mark = Mark {
         1.1,
     )]),
 };
-/// An expanded node's triangle: solid, pointing down to the right, its
-/// right angle at the bottom right of (10, 10), its sides 6 px.
 const EXPANDED: Mark = Mark {
     w: EXPANDER,
     h: EXPANDER,
@@ -377,13 +335,10 @@ const EXPANDED: Mark = Mark {
         (4.6, 11.0),
     ]))]),
 };
-/// The collapsed triangle's grey, the expanded one's near-black, and
-/// either's cyan under the pointer.
 const COLLAPSED_INK: Color = Color::rgb(0x7C, 0x7D, 0x7D);
 const EXPANDED_INK: Color = Color::rgb(0x24, 0x25, 0x25);
 const HOT_INK: Color = Color::rgb(0x17, 0xB8, 0xF7);
-/// The glow round a triangle under the pointer: its cyan at this alpha
-/// beside the triangle, gone this many px out.
+/// The glow's alpha beside a triangle, and the px out where it is gone.
 const GLOW_PEAK: f64 = 0.16;
 const GLOW_REACH: f64 = 4.5;
 
@@ -433,9 +388,7 @@ mod tests {
         TextRenderer::load(&FontConfig::default())
     }
 
-    /// A two-column list of six rows, `set` applied, drawn at (10, 10)
-    /// 260x150 on white; returns the canvas and the rows' top and the
-    /// body's left edge.
+    /// Six rows drawn at (10, 10); returns the canvas, the rows' top and the body's left edge.
     fn list(theme: &Theme, set: impl Fn(&mut ListView)) -> (Canvas, i32, i32) {
         let text = text();
         let mut lv = ListView {
@@ -461,8 +414,7 @@ mod tests {
         (c, lay.body.y, lay.body.x)
     }
 
-    /// The Folders tree: Desktop open over Documents (holding a folder)
-    /// and Music, Music selected; `set` applied, drawn at (10, 10) 180x120.
+    /// Drawn at (10, 10), Music selected.
     fn tree(
         theme: &Theme,
         set: impl Fn(&mut TreeView, &treeview::Layout),
@@ -491,21 +443,15 @@ mod tests {
         (c, lay)
     }
 
-    /// Row `i`'s top in a [`list`] whose rows start at `top`.
     fn row_y(top: i32, i: usize) -> i32 {
         top + i as i32 * listview::ROW_H
     }
 
-    /// Whether row `i`'s name has ink of `v` in it.
     fn inked(c: &Canvas, top: i32, i: usize, left: i32, v: u32) -> bool {
         let y = row_y(top, i);
         (y + 3..y + 14).any(|y| (left + 20..left + 60).any(|x| c.get(x, y) == rgb(v)))
     }
 
-    /// Each state boxes the row from the first column to the body's
-    /// right edge, a row past its foot, with its outline along the top,
-    /// its line under that and its fill shading down; the names stay
-    /// black.
     #[test]
     fn a_list_boxes_each_state_across_the_row() {
         let theme = theme_for(Interface::Glass);
@@ -538,7 +484,6 @@ mod tests {
         );
         // Row 5: nothing.
         assert_eq!(c.get(x, row_y(top, 5) + 2), rgb(0xFFFFFF), "a plain row");
-        // The box starts on the first column, its corner rounded.
         assert_eq!(c.get(left, row_y(top, 3) + 8), rgb(0x7A9BCD), "left edge");
         assert_ne!(c.get(left, row_y(top, 3)), rgb(0x7A9BCD), "rounded corner");
         for i in [0, 1, 3] {
@@ -550,9 +495,6 @@ mod tests {
         }
     }
 
-    /// A list without the focus, or in an inactive window, greys its
-    /// selection; the focus alone is the lead's outline round a white
-    /// line with the window showing inside.
     #[test]
     fn a_list_without_the_focus_greys_and_the_focus_alone_is_an_outline() {
         let mut theme = theme_for(Interface::Glass);
@@ -570,7 +512,7 @@ mod tests {
         );
         near("unfocused fill", c.get(x, row_y(top, 0) + 2), 0xF7F8F8, 2);
         assert_eq!(c.get(x, row_y(top, 2)), rgb(0x7A9BCD), "focus outline");
-        // A face wider than the default UI face reaches the point with the row's size.
+        // In a wider font the row's size text would reach the point.
         crate::pins::fonts();
         assert_eq!(c.get(x, row_y(top, 2) + 8), rgb(0xFFFFFF), "nothing inside");
         theme.active = false;
@@ -581,11 +523,6 @@ mod tests {
         assert_eq!(c.get(x, row_y(top, 0)), rgb(0xD8D7D8), "inactive window");
     }
 
-    /// The tree boxes its rows across the body: the selection in the
-    /// lighter blue, the darker one under the pointer, grey without the
-    /// focus. Its expanders are hidden while the tree lacks both the
-    /// focus and the pointer and show as grey triangles otherwise, the
-    /// one under the pointer cyan; no Classic box is drawn.
     #[test]
     fn the_tree_boxes_rows_and_shows_triangles_while_the_pointer_is_in() {
         let theme = theme_for(Interface::Glass);
@@ -649,8 +586,6 @@ mod tests {
         assert!(cyan, "the hot triangle is cyan");
     }
 
-    /// The shell view boxes an icon cell from its top to under the label
-    /// and a List entry's icon and name; the names stay black.
     #[test]
     fn the_shell_view_boxes_icon_cells_and_list_entries() {
         use crate::controls::shellview::{self, Mode};
@@ -680,7 +615,6 @@ mod tests {
         }
     }
 
-    /// The "Computer" desktop cell in `theme` at scale `d` over `bg`, marked `mark`.
     fn desk_cell(theme: &Theme, bg: u32, mark: Mark, d: i32) -> Canvas {
         thread_local!(static TEXT: TextRenderer = text());
         let theme = theme.scaled(d);
@@ -718,8 +652,6 @@ mod tests {
         ring: false,
     };
 
-    /// A selected desktop icon stands in a see-through box over the
-    /// wallpaper, from the cell's top to under its label.
     #[test]
     fn a_selected_desktop_icon_stands_in_a_see_through_box() {
         let theme = theme_for(Interface::Glass);
@@ -732,7 +664,6 @@ mod tests {
         assert_eq!(black.get(37, 79), rgb(0), "the box ends under the label");
     }
 
-    /// The desktop cell's marks in pin order, each with its name.
     const DESK_MARKS: [(&str, Mark); 8] = [
         (
             "hot",
@@ -791,9 +722,6 @@ mod tests {
         ),
     ];
 
-    /// Each desktop mark draws a see-through box of its own in light and dark Glass, except that a
-    /// selected icon focused or under the pointer draws one lit box; the wallpaper shows through
-    /// every fill, and the focused icon alone keeps the wallpaper inside its outline.
     #[test]
     fn desktop_marks_each_draw_a_see_through_box() {
         let bare = desk_cell(&theme_for(Interface::Glass), 0x3A6EA5, Mark::default(), 1);
@@ -807,8 +735,8 @@ mod tests {
             for (i, (a, c)) in DESK_MARKS.iter().zip(&drawn).enumerate() {
                 assert_ne!(c.pixels, bare.pixels, "{look} {}: a box is drawn", a.0);
                 for (b, other) in DESK_MARKS.iter().zip(&drawn).skip(i + 1) {
-                    // The focus on a selected icon is the box it takes under the pointer, and
-                    // under the pointer a selected icon lights whoever has the keyboard.
+                    // A selected icon takes one lit box when focused, or under the pointer
+                    // whoever has the keyboard.
                     const LIT: [&str; 3] =
                         ["selected hot", "selected focused", "selected hot away"];
                     let same = LIT.contains(&a.0) && LIT.contains(&b.0);
@@ -840,8 +768,6 @@ mod tests {
         }
     }
 
-    /// The focus shows only while the desktop has the keyboard: away, a focused icon draws no
-    /// box and a selected one the grey box, whether focused or not.
     #[test]
     fn away_from_the_keyboard_the_desktop_focus_goes_and_the_selection_greys() {
         let theme = theme_for(Interface::Glass);
@@ -882,7 +808,6 @@ mod tests {
         );
     }
 
-    /// Dark Glass draws the desktop boxes darker than light Glass does.
     #[test]
     fn dark_glass_draws_darker_desktop_boxes() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
@@ -896,7 +821,6 @@ mod tests {
         }
     }
 
-    /// The desktop marks keep their pixels at scale 1 and 2, light and dark.
     #[test]
     fn desktop_marks_pin_at_scale_1_and_2() {
         let got: Vec<_> = [
@@ -920,10 +844,6 @@ mod tests {
 
     use crate::pins::fnv;
 
-    /// The expanders are drawn at each scale: 16 px cells, 32 at 2; the
-    /// four states distinct; the collapsed outline grey with whole pixels
-    /// down its back, the expanded triangle near-black, the hot ones cyan
-    /// in a faint glow; soft along their slants at 2.
     #[test]
     fn the_expanders_are_drawn_at_each_scale() {
         use crate::style::{Part, State};
@@ -973,7 +893,6 @@ mod tests {
         }
     }
 
-    // The states places_tiles and rows_in draw, in order.
     const TILE_STATES: [&str; 5] = ["plain", "hot", "selected", "selected hot", "held"];
     const ROW_STATES: [&str; 6] = [
         "bare",
@@ -984,7 +903,6 @@ mod tests {
         "focused",
     ];
 
-    /// Each of `drawn` at scale `d` keyed by its state, for a pin file.
     fn keyed(states: &[&str], d: i32, drawn: Vec<Canvas>) -> Vec<(String, u64)> {
         assert_eq!(states.len(), drawn.len());
         states
@@ -994,15 +912,12 @@ mod tests {
             .collect()
     }
 
-    /// The expanders keep their pixels at scale 1 and 2.
     #[test]
     fn expanders_pin_at_scale_1_and_2() {
         let got = [1, 2].map(|d| (format!("{d}"), fnv(&super::parts(d)[1].1.atlas)));
         crate::pins::check("glass/expanders", &got);
     }
 
-    /// A 59 px places tile in each state at scale `d`, over the bar's panel: the plain tile
-    /// first.
     fn places_tiles(d: i32) -> Vec<Canvas> {
         tiles_in(&theme_for(Interface::Glass), d)
     }
@@ -1044,9 +959,6 @@ mod tests {
         .collect()
     }
 
-    /// A places tile stands 1 px in from the bar's sides with its corners round: lit, selected
-    /// and selected under the pointer in the list items' boxes, held in a grey box; at 2 its
-    /// round corners are soft.
     #[test]
     fn glass_places_tiles_box_each_state() {
         for d in [1, 2] {
@@ -1089,7 +1001,6 @@ mod tests {
         }
     }
 
-    /// The places tiles keep their pixels at scale 1 and 2.
     #[test]
     fn places_tiles_pin_at_scale_1_and_2() {
         let got: Vec<_> = [1, 2]
@@ -1099,8 +1010,7 @@ mod tests {
         crate::pins::check("glass/places_tiles", &got);
     }
 
-    /// In dark Glass the lit, selected and selected-and-lit tiles stand apart: each fill is
-    /// lighter than the last and the selected ones bluer than the lit one.
+    /// Each fill is lighter than the last, the selected ones bluer than the lit one.
     #[test]
     fn dark_glass_places_tiles_tell_their_states_apart() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
@@ -1131,7 +1041,6 @@ mod tests {
         }
     }
 
-    /// The dark places tiles keep their pixels at scale 1 and 2.
     #[test]
     fn dark_places_tiles_pin_at_scale_1_and_2() {
         let got: Vec<_> = [1, 2]
@@ -1141,8 +1050,6 @@ mod tests {
         crate::pins::check("glass/places_tiles_dark", &got);
     }
 
-    /// A 120x20 row's box in each list state at scale `d` over the theme's window colour: the
-    /// bare row first.
     fn rows_in(theme: &Theme, d: i32) -> Vec<Canvas> {
         use crate::style::{Part, State};
         let st = theme.look.style().expect("a styled look");
@@ -1167,9 +1074,6 @@ mod tests {
         .collect()
     }
 
-    /// In dark Glass a lit, a selected and a selected-and-lit row stand apart as the places
-    /// tiles do: lit lighter than the list, selected bluer than lit, selected-and-lit lighter
-    /// than selected.
     #[test]
     fn dark_glass_list_items_tell_their_states_apart() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
@@ -1193,8 +1097,6 @@ mod tests {
         }
     }
 
-    /// A dark list's focus alone is a blue outline well lighter than the list, round the list's
-    /// own face.
     #[test]
     fn a_dark_focus_outline_reads_on_the_list() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
@@ -1216,8 +1118,6 @@ mod tests {
         }
     }
 
-    /// A dark list's selection without the focus is a grey box lighter than the list and than
-    /// a lit row, so the picked row stays easy to find once the focus leaves.
     #[test]
     fn a_dark_selection_without_the_focus_reads_above_a_lit_row() {
         let lum = |p: u32| [16, 8, 0].map(|sh| (p >> sh) & 0xFF).iter().sum::<u32>();
@@ -1238,7 +1138,6 @@ mod tests {
         }
     }
 
-    /// The dark list rows keep their pixels at scale 1 and 2.
     #[test]
     fn dark_list_items_pin_at_scale_1_and_2() {
         let got: Vec<_> = [1, 2]
@@ -1248,8 +1147,6 @@ mod tests {
         crate::pins::check("glass/list_items_dark", &got);
     }
 
-    /// Writes target/glass-dark-places-preview.png: the dark places tiles plain, lit,
-    /// selected, selected and lit, held.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_dark_places_preview() {
@@ -1261,9 +1158,6 @@ mod tests {
         crate::raster::write_preview(&out, "glass-dark-places-preview.png");
     }
 
-    /// Writes target/glass-items-preview.png: lists in each state, the
-    /// tree with the pointer in it and over Documents' expander, and a
-    /// selected desktop icon over black and over white.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_glass_items_preview() {

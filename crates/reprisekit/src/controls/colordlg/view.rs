@@ -1,6 +1,4 @@
-//! The Color dialog's window: the wells, Define Custom Colors >>, OK and Cancel down the left;
-//! once widened, the field, the luminosity bar, the preview, the spinners and Add to Custom
-//! Colors to the right. The wells, field, bar and preview draw over the form's blank items.
+//! The Color dialog's window. The wells, field, bar and preview draw over the form's blank items.
 
 use super::{BASIC_ROWS, COLS, CUSTOM_ROWS, ColorDlg, Grid, HLS_MAX, Outcome, Well, rgb_at};
 use crate::access::accesskit::{NodeId, Role};
@@ -33,7 +31,7 @@ pub const GREEN: &str = "green";
 pub const BLUE: &str = "blue";
 pub const ADD: &str = "add";
 
-/// The client before and after Define Custom Colors >>.
+/// Before and after Define Custom Colors >>.
 pub const CLIENT_NARROW: (i32, i32) = (224, 296);
 pub const CLIENT_WIDE: (i32, i32) = (492, 296);
 
@@ -61,7 +59,7 @@ const SPIN_COLS: [(i32, i32, i32); 2] = [(304, 30, 336), (392, 40, 434)];
 const WELL_INSET: i32 = 3;
 const CROSS_GAP: i32 = 3;
 const CROSS_ARM: i32 = 5;
-/// The crosshair is black in every look: it sits on the field's colours, not the window's.
+/// Black in every look: it sits on the field's colours, not the window's.
 const CROSS_INK: Color = Color::rgb(0, 0, 0);
 
 pub fn client(dlg: &ColorDlg) -> (i32, i32) {
@@ -84,7 +82,7 @@ fn spin(id: &'static str, x: i32, y: i32, value: i32, max: i32) -> Item {
     )
 }
 
-/// The window for `dlg`, narrow or widened as it is; the focus on OK.
+/// The focus starts on OK.
 pub fn form(dlg: &ColorDlg) -> Form {
     let wide = dlg.expanded();
     let mut items = vec![
@@ -194,7 +192,7 @@ pub fn form(dlg: &ColorDlg) -> Form {
     f
 }
 
-/// Brings the spinners to `dlg`'s colour, all but `skip`, the one being typed in.
+/// `skip` is the spinner being typed in.
 pub fn follow(f: &mut Form, dlg: &ColorDlg, skip: Option<&str>) {
     let (hsl, c) = (dlg.hsl(), dlg.color());
     let values = [
@@ -222,7 +220,7 @@ pub fn spin_value(f: &Form, id: &str) -> Option<i32> {
     }
 }
 
-/// The access key label `id` underlines, lower case.
+/// Lower case.
 pub(super) fn access_char(f: &Form, id: &str) -> Option<char> {
     let Control::Label { text, .. } = &f.item(id)?.control else {
         return None;
@@ -235,10 +233,10 @@ pub(super) fn access_char(f: &Form, id: &str) -> Option<char> {
 pub struct Layout {
     pub basic: Rect,
     pub custom: Rect,
-    /// The field's frame, and the hues and saturations inside it; `None` while narrow.
+    /// The field's frame; `None` while narrow.
     pub field: Option<Rect>,
     pub bar: Option<Rect>,
-    /// The arrow's column right of the bar, which takes presses too.
+    /// Right of the bar; it takes presses too.
     pub arrow: Option<Rect>,
     pub preview: Option<Rect>,
 }
@@ -267,7 +265,6 @@ impl Layout {
         }
     }
 
-    /// Well `i`'s cell in `grid`.
     pub fn cell(&self, grid: Grid, i: usize) -> Rect {
         let r = self.grid(grid);
         let rows = grid.rows() as i32;
@@ -283,7 +280,7 @@ impl Layout {
         self.cell(grid, i).inset(WELL_INSET)
     }
 
-    /// The hues and saturations: the field inside its frame.
+    /// The field inside its frame.
     fn inside(&self) -> Option<Rect> {
         self.field.map(|r| r.inset(2))
     }
@@ -292,7 +289,7 @@ impl Layout {
         self.bar.map(|r| r.inset(2))
     }
 
-    /// The hue and saturation at (`x`, `y`), clamped into the field.
+    /// Clamped into the field.
     pub fn hue_sat_at(&self, x: i32, y: i32) -> Option<(i32, i32)> {
         let r = self.inside()?;
         let h = ((2 * (x - r.x) + 1) * HLS_MAX / (2 * r.width.max(1))).clamp(0, HLS_MAX - 1);
@@ -305,7 +302,6 @@ impl Layout {
         Some(HLS_MAX - ((y - r.y) * HLS_MAX / (r.height - 1).max(1)).clamp(0, HLS_MAX))
     }
 
-    /// The point the crosshair marks for hue `h` and saturation `s`.
     pub fn cross_at(&self, h: i32, s: i32) -> Option<(i32, i32)> {
         let r = self.inside()?;
         Some((
@@ -314,7 +310,7 @@ impl Layout {
         ))
     }
 
-    /// The row the arrow points at for luminosity `l`.
+    /// The row the arrow points at.
     pub fn arrow_at(&self, l: i32) -> Option<i32> {
         let r = self.lum_inside()?;
         Some(r.y + (HLS_MAX - l) * (r.height - 1) / HLS_MAX)
@@ -328,7 +324,6 @@ pub enum Hit {
     Lum(i32),
 }
 
-/// What (`x`, `y`) presses: a well's cell, a point of the field, or a row of the bar or its arrow.
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     for grid in [Grid::Basic, Grid::Custom] {
         if lay.grid(grid).contains(x, y) {
@@ -353,8 +348,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
 }
 
 impl ColorDlg {
-    /// A primary press at (`x`, `y`): `None` when it misses the wells, field and bar, for the form
-    /// to take.
+    /// `None` when the press misses the wells, field and bar, for the form to take.
     pub fn press(&mut self, f: &mut Form, x: i32, y: i32) -> Option<Outcome> {
         if f.popup_open() {
             return None;
@@ -375,7 +369,7 @@ impl ColorDlg {
         Some(Outcome::Redraw)
     }
 
-    /// The pointer at (`x`, `y`): while a press on the field or bar drags, the colour follows it.
+    /// While a press on the field or bar drags, the colour follows the pointer.
     pub fn motion(&mut self, f: &mut Form, x: i32, y: i32) -> Option<Outcome> {
         if !self.dragging() {
             return None;
@@ -391,14 +385,12 @@ impl ColorDlg {
     }
 }
 
-/// `c` as `#rrggbb`.
+/// `#rrggbb`.
 pub fn hex(c: Color) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
-/// The window: the form, then the wells, and once widened the field with its crosshair, the bar
-/// with its arrow and the preview. Those are drawn on device pixels, at the canvas's scale times
-/// `p.s`.
+/// The field, bar and preview are drawn on device pixels, at the canvas's scale times `p.s`.
 pub fn draw_window(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -465,8 +457,8 @@ fn draw_wells(c: &mut Canvas, p: &Paint, lay: &Layout, dlg: &ColorDlg, grid: Gri
     }
 }
 
-/// Every hue across `r` (logical, drawn at `s`), full saturation at the top to grey at the
-/// bottom, at the middle luminosity; each device pixel takes the colour at its middle.
+/// Every hue across `r` (logical), full saturation at the top to grey at the bottom; each device
+/// pixel takes the colour at its middle.
 fn draw_field(c: &mut Canvas, s: i32, r: Rect) {
     let d = r.scaled(s);
     let max = f64::from(HLS_MAX);
@@ -480,7 +472,7 @@ fn draw_field(c: &mut Canvas, s: i32, r: Rect) {
     }
 }
 
-/// Luminosity from white at the top of `r` to black at the bottom, at hue `h` and saturation `s`.
+/// White at the top of `r` to black at the bottom.
 fn draw_lum(c: &mut Canvas, scale: i32, r: Rect, h: i32, s: i32) {
     let d = r.scaled(scale);
     let max = f64::from(HLS_MAX);
@@ -492,7 +484,7 @@ fn draw_lum(c: &mut Canvas, scale: i32, r: Rect, h: i32, s: i32) {
     }
 }
 
-/// The crosshair round `at`: four arms 3 px thick, clear of the point, kept inside `field`, at `s`.
+/// Four arms clear of the point, kept inside `field`.
 fn draw_cross(c: &mut Canvas, s: i32, field: Rect, (x, y): (i32, i32)) {
     let (g, a) = (CROSS_GAP, CROSS_ARM);
     let arms = [
@@ -508,7 +500,7 @@ fn draw_cross(c: &mut Canvas, s: i32, field: Rect, (x, y): (i32, i32)) {
     });
 }
 
-/// The arrow pointing left at row `y`, its tip at column `x`.
+/// Points left at row `y`, its tip at column `x`.
 fn draw_arrow(c: &mut Canvas, p: &Paint, x: i32, y: i32) {
     let s = p.s;
     let (w, h) = ARROW;
@@ -527,8 +519,7 @@ fn draw_arrow(c: &mut Canvas, p: &Paint, x: i32, y: i32) {
     c.blit_alpha(x * s, (y - h / 2) * s, &mask, p.cs.button_text);
 }
 
-/// The window's access part: the form's controls, a group of buttons per grid, the field as a
-/// colour well and the bar as a slider. Returns the node with the keyboard.
+/// Returns the node with the keyboard.
 pub fn access_window(
     f: &Form,
     dlg: &ColorDlg,

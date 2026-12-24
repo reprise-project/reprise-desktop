@@ -1,4 +1,4 @@
-//! The keyboard layout cell: the layout's short name on a highlighted square.
+//! The keyboard layout cell.
 
 use crate::raster::Canvas;
 use crate::text::{Align, TextRenderer};

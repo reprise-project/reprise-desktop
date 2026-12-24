@@ -1,13 +1,13 @@
-//! A window frame's shape and state, apart from how any one look paints it: layout around the
-//! client, hit test and caption buttons. `classic::frame` and `style::frame` turn this into pixels.
+//! A window frame's layout, hit test and caption buttons, apart from how any one look paints it:
+//! `classic::frame` and `style::frame` turn this into pixels.
 
 use crate::access::{self, Tree, accesskit};
 use crate::raster::{Canvas, Rect};
 use crate::theme::{Color, Metrics};
 use accesskit::{Action, HasPopup, NodeId, Role};
 
-/// The wash over the client area of a window whose program stopped answering: `color` at
-/// `alpha` of 255. Each look names its own (`look::hung_veil`).
+/// Laid over the client of a window whose program stopped answering; each look names its own
+/// (`look::hung_veil`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Veil {
     pub color: Color,
@@ -79,8 +79,8 @@ impl std::ops::BitOrAssign for Edges {
     }
 }
 
-/// The edges point `(x, y)` of a `w`x`h` box lies within `band` of; along an edge's band, a
-/// point within `corner` of a corner takes that corner. `NONE` inside the band or off the box.
+/// Along an edge's band, a point within `corner` of a corner takes that corner. `NONE` inside the
+/// band or off the box.
 pub fn band_edges((w, h): (i32, i32), x: i32, y: i32, band: i32, corner: i32) -> Edges {
     if x < 0 || y < 0 || x >= w || y >= h {
         return Edges::NONE;
@@ -116,8 +116,7 @@ pub fn band_edges((w, h): (i32, i32), x: i32, y: i32, band: i32, corner: i32) ->
     e
 }
 
-/// What a left press grabs on a window that draws its own frame: the window to move, or its
-/// size from these edges.
+/// What a left press grabs on a window that draws its own frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grip {
     Move,
@@ -126,7 +125,7 @@ pub enum Grip {
 
 pub const ICON_AREA: i32 = 20;
 
-/// The caption's icon area (the window menu's target) with `m`'s icon grown with the text.
+/// With `m`'s icon grown with the text.
 pub fn icon_area(m: &Metrics) -> i32 {
     ICON_AREA + m.icon_grow
 }
@@ -145,7 +144,7 @@ impl CaptionButton {
         CaptionButton::Close,
     ];
 
-    /// What the button is called, on its tip and to a screen reader.
+    /// On its tip and to a screen reader.
     pub fn name(self, maximized: bool) -> String {
         match self {
             CaptionButton::Minimize => tr!("frame-minimize"),
@@ -180,8 +179,8 @@ impl ButtonSet {
 pub struct Chrome {
     pub buttons: ButtonSet,
     pub resizable: bool,
-    /// False when the client draws its own decorations (client-side xdg-decoration, or X11 Motif
-    /// hints asking for no frame): no border or caption, and the frame buffer is never drawn.
+    /// False when the client draws its own decorations (xdg-decoration, or X11 Motif hints): no
+    /// border or caption, and the frame buffer is never drawn.
     pub decorated: bool,
     pub icon: bool,
     pub help: bool,
@@ -236,16 +235,13 @@ pub struct FrameGeometry {
     pub caption: Rect,
     /// In `CaptionButton::ALL` order; rects the chrome lacks are laid out but never hit or drawn.
     pub buttons: [Rect; 3],
-    /// The strip the three buttons are cut from when the metrics join them
-    /// ([`Metrics::caption_group`]).
+    /// What the three buttons are cut from when the metrics join them ([`Metrics::caption_group`]).
     pub group: Option<Rect>,
     pub client: Rect,
     pub chrome: Chrome,
-    /// How many of the client's top rows the frame's glass runs down under (the client's blur
-    /// region, `ext-background-effect-v1`); 0 for none. Only a look with [`Part::ClientGlass`]
-    /// draws it.
-    ///
-    /// [`Part::ClientGlass`]: crate::style::Part::ClientGlass
+    /// How many of the client's top rows the frame's glass runs down under
+    /// (`ext-background-effect-v1`), for a look with
+    /// [`ClientGlass`](crate::style::Part::ClientGlass).
     pub glass_top: i32,
 }
 
@@ -285,8 +281,8 @@ pub struct FrameState<'a> {
     pub pressed: Option<CaptionButton>,
     pub glow: Glow,
     pub icon: Option<&'a Canvas>,
-    /// No window icon or title on the caption: a tab strip draws over it, or the window asked
-    /// for a bare caption.
+    /// No window icon or title: a tab strip draws over the caption, or the window asked for a bare
+    /// one.
     pub tabbed: bool,
 }
 
@@ -351,7 +347,7 @@ impl FrameGeometry {
         g
     }
 
-    /// This frame with its glass run `rows` down the client's top, at most the client's height.
+    /// At most the client's height.
     pub fn with_glass_top(self, rows: i32) -> FrameGeometry {
         FrameGeometry {
             glass_top: rows.clamp(0, self.client.height),
@@ -378,8 +374,8 @@ impl FrameGeometry {
         }
     }
 
-    /// The frame as four scene buffers around the client hole (caption band with borders, left,
-    /// right, bottom), so a huge client surface never costs a matching raster.
+    /// Caption band with borders, left, right and bottom, so a huge client surface never costs a
+    /// matching raster.
     pub fn strips(&self) -> [Rect; 4] {
         let (w, h) = self.total;
         let f = self.frame;
@@ -423,8 +419,8 @@ impl FrameGeometry {
         ((total_w - 2 * f).max(1), (total_h - 2 * f - ch).max(1))
     }
 
-    /// Where a dialog's ? box goes: the maximize slot, or with joined buttons a cell as wide as
-    /// minimize's, its right divider the one close starts on.
+    /// The maximize slot, or with joined buttons a cell as wide as minimize's, its right divider
+    /// the one close starts on.
     pub fn help_box(&self) -> Rect {
         let b = self.buttons[1];
         match self.group {
@@ -489,15 +485,13 @@ impl FrameGeometry {
     }
 }
 
-/// The caption button sides a frame laid out with `m` draws, each once ([`button_side`]): what a
-/// style's [`crate::style::Style::warm_button_sides`] builds ahead.
+/// What [`crate::style::Style::warm_button_sides`] builds ahead, each once.
 pub fn caption_button_sides(m: &Metrics) -> Vec<i32> {
     vec![button_side(m)]
 }
 
-/// The side [`crate::style::Style::at_button_side`] builds a frame's caption buttons at: their
-/// height, or a joined strip's restored height (maximized, it draws a row shorter from the same
-/// build).
+/// The caption buttons' height, or a joined strip's restored height: maximized, it draws a row
+/// shorter from the same build.
 pub fn button_side(m: &Metrics) -> i32 {
     m.caption_group
         .map_or(m.caption_button_height, |g| g.restored.height)
@@ -517,11 +511,11 @@ pub fn caption_buttons(m: &Metrics, caption: Rect, gap: i32) -> [Rect; 3] {
     ]
 }
 
-/// The longest side of a frame strip's canvas, in device px: a texture side every GPU takes.
+/// Device px: a texture side every GPU takes.
 pub const FRAME_CANVAS_MAX: i32 = 16384;
 
-/// Canvas for a strip of `size` device px, each side cut at [`FRAME_CANVAS_MAX`]: the client picks
-/// its size, and a strip is thin, so that bounds its area. Never cut at the outputs' size.
+/// The client picks `size`; cutting each side at [`FRAME_CANVAS_MAX`] bounds the area, as a strip
+/// is thin. Never cut at the outputs' size.
 pub fn frame_canvas_size(size: (i32, i32)) -> (u32, u32) {
     let side = |v: i32| v.clamp(1, FRAME_CANVAS_MAX) as u32;
     (side(size.0), side(size.1))
@@ -531,10 +525,8 @@ pub fn held_button(hit: FrameHit, pressed: CaptionButton) -> Option<CaptionButto
     (hit == FrameHit::Button(pressed)).then_some(pressed)
 }
 
-/// The frame's `access` part under `parent`, in `geom`'s coordinates: a title bar named `title`
-/// holding the window menu (the icon) and the caption buttons `geom` has. A tabbed caption has no
-/// icon, [`icon_area`] wide: `strip` adds its tabs under the title bar in the menu's place. The
-/// buttons offer only Click: the keyboard never rests on them.
+/// A tabbed caption has no icon, [`icon_area`] wide: `strip` adds its tabs under the title bar in
+/// the window menu's place. The buttons offer only Click: the keyboard never rests on them.
 pub fn access(
     geom: &FrameGeometry,
     icon_area: i32,

@@ -1,13 +1,7 @@
-//! The radio button's [`Part::Radio`] atlas: eight 13x13 frames, Unchecked then
-//! Checked, each Normal, Hot, Pressed, Disabled, drawn at the style's scale.
-//!
-//! The button is a disc 13 px across: a dark rim a little over 1 px wide round a
-//! well shaded diagonally, grey at the top-left to white at the bottom-right.
-//! Hot rings the well with an orange band round a pale core; Pressed darkens the
-//! well. Greyed is a thinner grey rim round a clear well. The checked dot is 5 px
-//! across, lit at its upper left and shaded toward its lower right; greyed, it is
-//! flat. Colours come from the scheme's radio faces. A button grown with the
-//! text ([`sided`]) keeps its rim and Hot band widths; the dot grows with it.
+//! The radio button's [`Part::Radio`] atlas, in the scheme's radio faces: a rim round a well shaded
+//! diagonally. Hot rings the well with a band round a pale core; greyed is a thinner rim round a
+//! clear well. A button grown with the text ([`sided`]) keeps its rim and Hot band widths; the dot
+//! grows with it.
 
 use super::checkbox::{Well, solid};
 use crate::blue::Tone;
@@ -47,7 +41,6 @@ fn radio(v: Tone, d: i32) -> PartImage {
     sided(v, SIZE, d)
 }
 
-/// [`radio`] `side` design px across.
 pub(super) fn sided(v: Tone, side: i32, d: i32) -> PartImage {
     let faces = &v.scheme().radio;
     let frames: Vec<Frame> = CHECKS
@@ -128,8 +121,8 @@ impl Frame {
     }
 }
 
-/// The dot's colour at (`cx`, `cy`) in design px on a disc `side` px across, its dot grown `g`
-/// times: `ink` lit toward white up and left of the middle, shaded toward black at its far edge.
+/// At (`cx`, `cy`) in design px on a disc `side` px across, its dot grown `g` times: lit toward
+/// white up and left of the middle, shaded toward black at its far edge.
 fn dot_shade(ink: Px, cx: f64, cy: f64, side: i32, g: f64) -> Px {
     let mid = f64::from(side - 1) / 2.0;
     let (r, at) = (DOT_R * g, DOT_LIGHT_AT * g);
@@ -176,8 +169,6 @@ mod tests {
         [16, 8, 0].map(|s| (((p >> s) & 0xFF) * 255 + a / 2) / a.max(1))
     }
 
-    /// Every frame is 13 design px square at d = 1 and 2, true to its
-    /// size, and every check and state draws its own frame.
     #[test]
     fn every_frame_is_13_square_and_its_own() {
         for v in Tone::ALL {
@@ -207,9 +198,7 @@ mod tests {
         }
     }
 
-    /// The corners are clear, the rim's outer edge blends in the rim's own
-    /// colour (no dark fringe) and softly at d = 2, the middle of the rim
-    /// is solid, and a greyed well is clear in every scheme.
+    /// The rim's outer edge blends in its own colour, with no dark fringe.
     #[test]
     fn the_disc_is_round_soft_edged_and_greyed_hollow() {
         for v in Tone::ALL {
@@ -264,9 +253,7 @@ mod tests {
         }
     }
 
-    /// A checked radio has its dot in the middle and an unchecked one none;
-    /// the dot is lit at its upper left, and flat in the face's mark when
-    /// greyed.
+    /// Lit at its upper left, and flat in the face's mark when greyed.
     #[test]
     fn a_checked_radio_has_a_dot() {
         for v in Tone::ALL {
@@ -292,7 +279,6 @@ mod tests {
         }
     }
 
-    /// Each scheme's atlas at d = 1 and 2, hashed with its size.
     #[test]
     fn radio_pins_at_scale_1_and_2() {
         let got: Vec<_> = Tone::ALL

@@ -1,6 +1,4 @@
-//! UI strings through Fluent. Each crate compiles its English `locale/en.ftl` in with
-//! [`strings!`](crate::strings) and looks ids up with [`tr!`](crate::tr); other locales load from
-//! `reprise/locale/<lang>/<domain>.ftl` under the XDG data dirs. docs/i18n.md has the workflow.
+//! UI strings through Fluent. docs/i18n.md has the workflow.
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::types::FluentNumberOptions;
@@ -20,11 +18,9 @@ pub use fluent_bundle::FluentValue as Value;
 
 type Bundle = FluentBundle<FluentResource>;
 
-/// Declares the calling crate's `i18n::STRINGS`, the domain [`tr!`](crate::tr) reads; it goes
-/// at the crate root. `domain` names the installed `<lang>/<domain>.ftl` files, `locale/en.ftl`
-/// beside the crate's Cargo.toml is the compiled-in English. Under `cfg(test)` the crate's
-/// strings are English whatever the locale, and every number in the process takes English
-/// separators, unless `REPRISE_TEST_LOCALE=1`.
+/// Declares the calling crate's `i18n::STRINGS`, which [`tr!`](crate::tr) reads; it goes at the
+/// crate root. `domain` names the installed `<lang>/<domain>.ftl` files. Under `cfg(test)` strings
+/// and number separators are English whatever the locale, unless `REPRISE_TEST_LOCALE=1`.
 #[macro_export]
 macro_rules! strings {
     ($domain:literal) => {
@@ -49,9 +45,8 @@ macro_rules! strings {
     };
 }
 
-/// The calling crate's string `id`, with Fluent variables as `name = value` pairs:
-/// `tr!("window-title", name = "notes.txt")`. The id is a literal so `scripts/i18n-check`
-/// can list every one; it resolves through the crate's [`strings!`](crate::strings).
+/// The calling crate's string `id`, with Fluent variables: `tr!("window-title", name =
+/// "notes.txt")`. The id is a literal so `scripts/i18n-check` can list every one.
 #[macro_export]
 // `crate` is the caller's: each crate reads its own strings.
 #[allow(clippy::crate_in_macro_def)]
@@ -67,12 +62,11 @@ macro_rules! tr {
     };
 }
 
-/// reprisekit's own strings, which [`kit_tr!`](crate::kit_tr) reads from any crate.
+/// reprisekit's own strings.
 pub static STRINGS: Strings =
     Strings::new("reprisekit", include_str!("../locale/en.ftl"), cfg!(test));
 
-/// reprisekit's string `id` (the common buttons: `ok`, `cancel`, `yes`...) from any crate, with
-/// Fluent variables as [`tr!`](crate::tr) takes them.
+/// reprisekit's string `id` (the common buttons: `ok`, `cancel`, `yes`...) from any crate.
 #[macro_export]
 macro_rules! kit_tr {
     ($id:literal) => {
@@ -86,8 +80,7 @@ macro_rules! kit_tr {
     };
 }
 
-/// One crate's strings: the English text compiled in, and the [`Catalog`] built from it and the
-/// user's locale on first use.
+/// One crate's strings; the user's locale is loaded on first use.
 pub struct Strings {
     domain: &'static str,
     en: &'static str,
@@ -130,20 +123,19 @@ impl Strings {
     }
 }
 
-/// A chain of languages, the most preferred first and English last: an id missing from a
-/// translation, or failing to format there, falls through to the next.
+/// Languages, the most preferred first and English last: an id missing from a translation, or
+/// failing to format there, falls through to the next.
 pub struct Catalog {
     languages: Vec<Messages>,
 }
 
 impl Catalog {
-    /// `en` alone, its numbers written with English separators whatever the locale.
+    /// `en` alone, with English separators whatever the locale.
     pub fn english(en: &'static str) -> Catalog {
         Catalog::with_separators([(english(), en.into())], true)
     }
 
-    /// `en` behind the translations of `domain` in `dirs` (earlier dirs win) for the languages
-    /// `requested` negotiates to (`negotiate`).
+    /// `en` behind the translations of `domain` in `dirs`; earlier dirs win.
     pub fn load(
         domain: &str,
         en: &'static str,
@@ -153,8 +145,8 @@ impl Catalog {
         Catalog::load_from(domain, en, requested, dirs, |_| None)
     }
 
-    /// [`Catalog::load`], a dir `waited` gives a worker and wait for read on that worker: one that
-    /// has not answered within the wait (a network mount that stopped answering) holds none.
+    /// A dir `waited` gives a worker for is read there, and left out when it does not answer within
+    /// the wait (a network mount that stopped answering).
     fn load_from<'w>(
         domain: &str,
         en: &'static str,
@@ -188,8 +180,8 @@ impl Catalog {
         Catalog::with_separators(chain, false)
     }
 
-    /// A catalog of the given `(language, ftl text)` pairs, most preferred first; the last
-    /// should be English and hold every id. Numbers take [`separators`].
+    /// `(language, ftl text)` pairs, most preferred first; the last should be English and hold
+    /// every id.
     pub fn from_texts(chain: &[(LanguageIdentifier, &str)]) -> Catalog {
         let owned = |(lang, text): &(LanguageIdentifier, &str)| (lang.clone(), text.to_string());
         Catalog::with_separators(chain.iter().map(owned).map(|(l, t)| (l, t.into())), false)
@@ -205,8 +197,8 @@ impl Catalog {
         Catalog { languages }
     }
 
-    /// Whether the text that answers `id` is in the language of `locale` (`hu_HU.UTF-8`; `C`
-    /// is English), so its text can sit among words that locale writes.
+    /// Whether the text that answers `id` is in the language of `locale` (`hu_HU.UTF-8`; `C` is
+    /// English), so it can sit among words that locale writes.
     pub fn words_in(&self, id: &str, locale: &str) -> bool {
         let want = if is_posix(locale) {
             Some(english())
@@ -219,7 +211,7 @@ impl Catalog {
             .is_some_and(|(l, w)| l.lang.language == w.language)
     }
 
-    /// `id` formatted with `args`; the id itself when no language has it.
+    /// The id itself when no language has it.
     pub fn tr_args(&self, id: &str, args: &[(&str, Value)]) -> String {
         let fargs = (!args.is_empty()).then(|| {
             let mut a = FluentArgs::with_capacity(args.len());
@@ -246,8 +238,8 @@ impl Catalog {
     }
 }
 
-/// One language's messages, read out of its `.ftl` text when they are asked for: one that is a
-/// single line without placeables is a slice of the text, any other is parsed once and kept.
+/// One language's messages: one that is a single line without placeables is a slice of the text,
+/// any other is parsed once, when asked for, and kept.
 struct Messages {
     lang: LanguageIdentifier,
     text: Cow<'static, str>,
@@ -255,29 +247,28 @@ struct Messages {
     parsed: RwLock<Parsed>,
 }
 
-/// Every message and term of a text by name; those of one name come in file order, as the first
-/// one wins.
+/// Entries of one name come in file order, as the first one wins.
 struct Index {
     entries: Vec<Entry>,
-    /// Open addressing: an entry's place in `entries` from the slot its hash names onward, or
-    /// [`Index::FREE`]. Under half the slots are taken.
+    /// Open addressing from the slot an entry's hash names: its place in `entries` or
+    /// [`Index::FREE`].
     slots: Box<[u32]>,
 }
 
-/// A message or term as byte offsets into the text.
+/// Byte offsets into the text.
 struct Entry {
-    /// [`name_hash`] of its name.
+    /// [`name_hash`] of the name.
     hash: u32,
     start: u32,
     end: u32,
-    /// Where the value starts, which then runs to `end`, in a message that is one line without
-    /// placeables and has its hash to itself.
+    /// Where the value starts, in a message that is one line without placeables and has its hash to
+    /// itself.
     plain: Option<NonZeroU32>,
 }
 
 struct Parsed {
     bundle: Bundle,
-    /// The `start` of each entry added to `bundle`, those that do not parse too.
+    /// The `start` of each entry added, those that do not parse too.
     tried: FxHashSet<u32>,
 }
 
@@ -309,7 +300,7 @@ impl Messages {
         &self.text[start as usize..end as usize]
     }
 
-    /// The entries named `name`, in file order.
+    /// In file order.
     fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Entry> {
         (self.index.hashed(name_hash(name))).filter(move |e| self.is_named(e, name))
     }
@@ -328,7 +319,7 @@ impl Messages {
             })
     }
 
-    /// `id`'s text and what went wrong in it; None for an id this language has no text for.
+    /// The text and what went wrong in it; None for an id this language lacks.
     fn format(&self, id: &str, args: Option<&FluentArgs>) -> Option<(String, Vec<FluentError>)> {
         if let Some(text) = self.plain(id) {
             return Some((text.to_string(), Vec::new()));
@@ -365,7 +356,7 @@ impl Messages {
         read(&parsed.bundle)
     }
 
-    /// Adds the entries named `id`, and those they refer to, to the bundle.
+    /// Adds the entries named `id`, and those they refer to.
     fn parse(&self, id: &str) {
         let mut parsed = self.parsed.write().unwrap_or_else(|e| e.into_inner());
         let Parsed { bundle, tried } = &mut *parsed;
@@ -397,7 +388,7 @@ impl Messages {
 impl Index {
     const FREE: u32 = u32::MAX;
 
-    /// An entry of `text` runs to the next one or a comment.
+    /// An entry runs to the next one or a comment.
     fn new(text: &str) -> Index {
         let mut starts = Vec::new();
         let mut at = 0;
@@ -419,7 +410,7 @@ impl Index {
         index
     }
 
-    /// Adds the entry at `start..end` of `text`; None for a comment, or past 4 GB.
+    /// None for a comment, or past 4 GB.
     fn add(&mut self, text: &str, start: usize, end: usize) -> Option<()> {
         let entry = &text[start..end];
         let hash = name_hash(entry_name(entry)?);
@@ -467,8 +458,8 @@ fn is_name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '-' | '_')
 }
 
-/// The name of the message (`name = ...`) or term (`-name = ...`) that starts `text`. Fluent text
-/// goes on in indented lines, so no other line of an entry reads as one.
+/// The name of the message or term that starts `text`. Fluent text goes on in indented lines, so no
+/// other line of an entry reads as one.
 fn entry_name(text: &str) -> Option<&str> {
     let text = text.strip_prefix('-').unwrap_or(text);
     let end = text.bytes().position(|b| !is_name_char(b.into()))?;
@@ -477,7 +468,7 @@ fn entry_name(text: &str) -> Option<&str> {
     (starts && rest.trim_start_matches(' ').starts_with('=')).then_some(name)
 }
 
-/// Where in a message `entry` its value is, when that is one line without placeables.
+/// Where the value is, when it is one line without placeables.
 fn plain_value(entry: &str) -> Option<Range<usize>> {
     const BLANK: [char; 3] = [' ', '\r', '\n'];
     let (name, value) = entry.split_once('=')?;
@@ -488,7 +479,6 @@ fn plain_value(entry: &str) -> Option<Range<usize>> {
     plain.then_some(start..entry.len())
 }
 
-/// The digit separators of numbers in UI text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Separators {
     pub group: String,
@@ -519,21 +509,18 @@ fn english_number_formatter<M>(v: &Value, _: &M) -> Option<String> {
 
 static TEST_BUILD: AtomicBool = AtomicBool::new(false);
 
-/// Marks the process as a crate's test build; [`strings!`](crate::strings) calls it before main.
+/// Called by [`strings!`](crate::strings) before main.
 #[doc(hidden)]
 pub fn mark_test_build() {
     TEST_BUILD.store(true, Ordering::Relaxed);
 }
 
-/// Whether this process is a crate's test build ([`strings!`](crate::strings)).
 pub fn is_test_build() -> bool {
     cfg!(test) || TEST_BUILD.load(Ordering::Relaxed)
 }
 
-/// The separators numbers are written with: the environment's LC_NUMERIC locale's (the one
-/// `LC_ALL`, `LC_NUMERIC` or `LANG` names), read once; reprisekit's strings in the UI language
-/// when that locale is C or POSIX, does not load, or has no decimal separator. English in a
-/// test build ([`strings!`](crate::strings)) unless `REPRISE_TEST_LOCALE=1`.
+/// The environment's LC_NUMERIC separators, read once; reprisekit's strings where that locale has
+/// none (C, POSIX, not installed).
 pub fn separators() -> &'static Separators {
     static SEPARATORS: OnceLock<Separators> = OnceLock::new();
     SEPARATORS.get_or_init(|| {
@@ -553,7 +540,6 @@ pub fn separators() -> &'static Separators {
     })
 }
 
-/// reprisekit's English separators, which English-only catalogs write numbers with.
 fn english_separators() -> &'static Separators {
     static ENGLISH: OnceLock<Separators> = OnceLock::new();
     ENGLISH.get_or_init(|| {
@@ -567,13 +553,11 @@ fn english_separators() -> &'static Separators {
     })
 }
 
-/// The locale numbers follow, as `env` names it: `LC_ALL`, then `LC_NUMERIC`, then `LANG`.
 fn numeric_locale(env: impl Fn(&str) -> Option<String>) -> Option<String> {
     ["LC_ALL", "LC_NUMERIC", "LANG"].iter().find_map(|n| env(n))
 }
 
-/// `locale`'s LC_NUMERIC separators; None for C or POSIX, a locale that does not load, or one
-/// without a decimal separator or with one that is not UTF-8.
+/// None for C or POSIX, a locale that does not load, or one without a UTF-8 decimal separator.
 fn locale_separators(locale: &str) -> Option<Separators> {
     if is_posix(locale) {
         return None;
@@ -618,9 +602,8 @@ fn separators_from(read: impl FnOnce() -> [String; 2]) -> Separators {
     Separators { group, decimal }
 }
 
-/// `value` as Fluent's `NUMBER()` asks: fraction digits between the minimum and maximum
-/// (0 and 3 by default, as in `Intl.NumberFormat`), digits grouped in threes unless
-/// `useGrouping: "false"`.
+/// `value` as Fluent's `NUMBER()` asks: 0 to 3 fraction digits by default, as in
+/// `Intl.NumberFormat`, and digits grouped in threes unless `useGrouping: "false"`.
 pub fn format_number(value: f64, opts: &FluentNumberOptions, seps: &Separators) -> String {
     let min = opts.minimum_fraction_digits.unwrap_or(0);
     let max = opts.maximum_fraction_digits.unwrap_or(3).max(min);
@@ -644,20 +627,18 @@ pub fn format_number(value: f64, opts: &FluentNumberOptions, seps: &Separators) 
     out
 }
 
-/// A size in bytes, three significant digits past a kilobyte, rounded up as the file list's Size
-/// column rounds ([`crate::controls::shellview::size_text`]): "512 bytes", "1.24 KB", "12.4 MB",
-/// "123 GB". Free space, room and limits read as [`short_size_floor`].
+/// Three significant digits past a kilobyte ("1.24 KB"), rounded up as the file list's Size column
+/// does ([`crate::controls::shellview::size_text`]).
 pub fn short_size(bytes: u64) -> String {
     sized(bytes, u128::div_ceil)
 }
 
 /// [`short_size`] cut, not rounded up, so a free space, room or limit never reads as more than it
-/// is: 1023.6 MB free reads "0.99 GB", never "1.00 GB".
+/// is.
 pub fn short_size_floor(bytes: u64) -> String {
     sized(bytes, |a, b| a / b)
 }
 
-/// [`short_size`] with each division rounded by `div`.
 fn sized(bytes: u64, div: fn(u128, u128) -> u128) -> String {
     if bytes < 1024 {
         return tr!("size-bytes", bytes = bytes);
@@ -681,11 +662,11 @@ fn sized(bytes: u64, div: fn(u128, u128) -> u128) -> String {
     tr!("size-short", n = n, places = places, unit = units[unit])
 }
 
-/// The installed languages to load for `requested`, most preferred first. Each requested tag
-/// takes its exact match, then its less specific forms (`sr-Latn-RS`, `sr-Latn`, `sr`), never a
-/// sibling region. A tag without a script also tries its likely script (`zh-CN` finds `zh-Hans`)
-/// before the bare language. An English request ends the list, as the built-in English answers it; an
-/// installed `en` is never loaded over it.
+/// The installed languages for `requested`, most preferred first. Each tag takes its exact match,
+/// then its less specific forms (`sr-Latn-RS`, `sr-Latn`, `sr`), never a sibling region; one
+/// without a script also tries its likely script (`zh-CN` finds `zh-Hans`) before the bare
+/// language. English ends the list: the built-in text answers it, and an installed `en` is never
+/// loaded over it.
 fn negotiate(
     requested: &[LanguageIdentifier],
     installed: impl Fn(&LanguageIdentifier) -> bool,
@@ -722,8 +703,7 @@ fn negotiate(
     chosen
 }
 
-/// The script a language is written in when the tag names none, for the languages that ship
-/// in more than one.
+/// For the languages that ship in more than one script.
 fn likely_script(language: &str, region: Option<&str>) -> Option<&'static str> {
     match (language, region) {
         ("zh", Some("TW" | "HK" | "MO")) => Some("Hant"),
@@ -737,9 +717,8 @@ fn english() -> LanguageIdentifier {
     LanguageIdentifier::from_bytes(b"en").expect("en is a language id")
 }
 
-/// A POSIX locale or a language tag (`de_DE.UTF-8@euro`, `pt-BR`) as a language id. The
-/// script modifiers `@latin` and `@cyrillic` become its script (`sr_RS@latin` is `sr-Latn-RS`);
-/// other modifiers are dropped.
+/// A POSIX locale or language tag as a language id. `@latin` and `@cyrillic` become its script
+/// (`sr_RS@latin` is `sr-Latn-RS`); other modifiers are dropped.
 fn langid(s: &str) -> Option<LanguageIdentifier> {
     let base = s.split(['.', '@']).next()?.replace('_', "-");
     let mut id: LanguageIdentifier = base.parse().ok().filter(|_| !base.is_empty())?;
@@ -758,8 +737,7 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// The UI languages asked for, in order: [`requested_locales`] as language ids, a `C` or
-/// `POSIX` locale as English.
+/// [`requested_locales`] as language ids.
 pub fn requested(env: impl Fn(&str) -> Option<String>) -> Vec<LanguageIdentifier> {
     (requested_locales(env).iter())
         .filter_map(|l| {
@@ -772,9 +750,8 @@ pub fn requested(env: impl Fn(&str) -> Option<String>) -> Vec<LanguageIdentifier
         .collect()
 }
 
-/// The message locales asked for as written (`de_AT.UTF-8@euro`), in order: `LANGUAGE`'s list,
-/// then the message locale (`LC_ALL`, `LC_MESSAGES`, `LANG`). As in gettext, a `C` or `POSIX`
-/// locale silences `LANGUAGE` and is the only one.
+/// The message locales as written (`de_AT.UTF-8@euro`): `LANGUAGE`'s list, then the message locale.
+/// As in gettext, a `C` or `POSIX` locale silences `LANGUAGE` and is the only one.
 pub fn requested_locales(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
@@ -793,18 +770,18 @@ pub fn requested_locales(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
         .collect()
 }
 
-/// [`requested_locales`] of this process's environment, read once.
+/// This process's, read once.
 pub fn ui_locales() -> &'static [String] {
     static LOCALES: OnceLock<Vec<String>> = OnceLock::new();
     LOCALES.get_or_init(|| requested_locales(env))
 }
 
-/// Whether `locale` is `C` or `POSIX`, with or without an encoding or modifier.
+/// With or without an encoding or modifier.
 pub fn is_posix(locale: &str) -> bool {
     matches!(locale.split(['.', '@']).next(), Some("C" | "POSIX"))
 }
 
-/// The `<lang>/<file>` files in locale dir `dir` of a language in `wanted`, with their texts.
+/// The `<lang>/<file>` texts in `dir` for the languages in `wanted`.
 fn domain_files(
     dir: &Path,
     file: &str,
@@ -830,16 +807,14 @@ fn domain_files(
     files
 }
 
-/// For a locale dir under home, which can sit on a network mount that stops answering, the
-/// process's worker for such dirs and [`reprisexdg::worker::WAIT`]; None for a system dir, read
-/// on the caller's thread.
+/// A dir under home can sit on a network mount that stops answering, so it is read on a worker;
+/// None for a system dir.
 fn home_wait(dir: &Path) -> Option<(&'static reprisexdg::worker::Worker, Duration)> {
     static HOME_READS: std::sync::LazyLock<reprisexdg::worker::Worker> =
         std::sync::LazyLock::new(|| reprisexdg::worker::Worker::new("locale"));
     reprisexdg::under_home(dir).then(|| (&*HOME_READS, reprisexdg::worker::WAIT))
 }
 
-/// `$REPRISE_LOCALE_DIR`, then `reprise/locale` under `$XDG_DATA_HOME` and each `$XDG_DATA_DIRS`.
 pub fn locale_dirs() -> Vec<PathBuf> {
     let xdg = (reprisexdg::data_home().into_iter())
         .chain(reprisexdg::data_dirs())

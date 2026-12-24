@@ -1,6 +1,5 @@
-//! The font viewer in Classic, Blue and Glass light and dark, one face installable and a
-//! collection installed for every user, written to `target/reprisekit-gallery-fonts@<scale>.png`.
-//! The sample is the Tahoma `REPRISE_TEST_FONTS` holds; without it the wells stay empty.
+//! The font viewer with one face installable and a collection installed for every user. The sample
+//! is the Tahoma `REPRISE_TEST_FONTS` holds; without it the wells stay empty.
 
 use crate::interfaces;
 use reprisekit::controls::fontview::{self, Install};

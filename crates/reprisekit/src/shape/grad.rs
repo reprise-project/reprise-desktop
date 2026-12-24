@@ -1,11 +1,7 @@
-//! Gradients: colours straight between stops, along any one measure
-//! ([`Stops::at`]) or out from a centre ([`radial`]).
-
 use super::Px;
 
-/// A gradient through `stops`, each (position, colour), positions rising;
-/// straight between stops (alpha and every channel alike), flat past the
-/// first and the last. Two stops at one position make a hard step there.
+/// (position, colour) stops, positions rising: straight between them, flat past the ends; two at
+/// one position make a hard step.
 #[derive(Clone, Copy)]
 pub struct Stops<'a>(pub &'a [(f64, Px)]);
 
@@ -30,10 +26,8 @@ impl Stops<'_> {
     }
 }
 
-/// `stops` at the middle of the pixel at (`x`, `y`) (its top-left corner),
-/// by how far out it lies on the ellipse round (`cx`, `cy`) with radii
-/// `rx`, `ry`: 0 at the centre, 1 on the ellipse, more past it. All in
-/// device pixels.
+/// `stops` by how far out the px at (`x`, `y`) lies on the ellipse round (`cx`, `cy`): 0 at the
+/// centre, 1 on it. All in device px.
 pub fn radial(x: f64, y: f64, cx: f64, cy: f64, rx: f64, ry: f64, stops: &Stops) -> Px {
     let (u, v) = ((x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry);
     stops.at((u * u + v * v).sqrt())

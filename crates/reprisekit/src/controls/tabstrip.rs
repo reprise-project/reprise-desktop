@@ -1,20 +1,9 @@
-//! A property sheet's tab strip: closed tabs are 18 px tall from the
-//! strip's top plus 2, from 2 px in, each as wide as its label plus 13; the
-//! open one grows 2 px up and 2 px out each side and runs into the page.
+//! A property sheet's tab strip. Tabs that do not fit wrap onto rows of near-equal tab counts
+//! (first rows take the spare ones) that share out the width; the open tab's row sits next to the
+//! page.
 //!
-//! Tabs that do not fit between 2 px in from each side of the page wrap onto
-//! rows 18 px apart. Rows hold near-equal tab counts (first rows take the
-//! spare ones) and share out the width, the first tabs taking the odd pixels.
-//! The open tab's row sits next to the page, the others follow above, so the
-//! page starts 18 px lower per extra row.
-//!
-//! While the strip holds focus and the cues are out, a dotted ring (a dot
-//! wherever x + y is odd from its top-left) runs 3 px inside the open tab's
-//! left, top and right edges, 16 rows tall. Each look inks it its own way
-//! ([`crate::look::widgets::draw_tab_focus`]).
-//!
-//! A [`Mode::Document`] strip holds one row of equal tabs with close boxes, a
-//! trailing + with a menu part, and reorders by dragging ([`doc_layout`]).
+//! A [`Mode::Document`] strip is one row of equal tabs with close boxes and a + with a menu part,
+//! reordered by dragging ([`doc_layout`]).
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::Arrow;
@@ -45,15 +34,12 @@ const CLOSE: i32 = 13;
 pub const DOC_ICON: i32 = 16;
 const ADD_W: i32 = 22;
 const MENU_W: i32 = 14;
-/// A document strip's scroll arrow button, square.
 const ARROW: i32 = 16;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
-    /// A property sheet's tabs, wrapping into rows.
     #[default]
     Sheet,
-    /// One row of closable tabs and a new-tab button.
     Document,
 }
 
@@ -76,7 +62,6 @@ pub enum DocHit {
     Close(usize),
     Add,
     Menu,
-    /// A scroll arrow: towards the first tab, or the last.
     Back,
     Forward,
     Empty,
@@ -93,24 +78,22 @@ pub struct Drag {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabStrip {
     pub labels: Vec<String>,
-    /// A document tab's icon before its label, by index; a tab past the end wears none.
+    /// By tab; one past the end wears none.
     pub icons: Vec<Option<Canvas>>,
     pub open: usize,
     pub hot: Option<usize>,
-    /// Holds the keyboard focus: Left/Right turn tabs, the open tab wears the ring.
     pub focused: bool,
     pub mode: Mode,
     pub hot_close: Option<usize>,
     pub hot_adder: Option<AdderPart>,
     pub hot_arrow: Option<ArrowPart>,
-    /// The close box, adder part or scroll arrow a left press holds down ([`TabStrip::press`]);
-    /// it draws pressed while the pointer is on it.
+    /// What a left press holds down ([`TabStrip::press`]); drawn pressed while the pointer is on
+    /// it.
     pub held: Option<DocHit>,
     pub dragging: Option<Drag>,
     /// A document strip's new-tab button has its menu part.
     pub adder_menu: bool,
-    /// The first tab a document strip shows. The arrows move it; [`doc_layout`] moves it only as
-    /// far as the open tab needs to show whole, and keeps the result.
+    /// The arrows move it; [`doc_layout`] moves it only as far as the open tab needs to show whole.
     first: Cell<usize>,
     /// The open tab, tab count and strip width [`TabStrip::first`] was last fitted to: while they
     /// hold, the arrows may leave the open tab off the strip.
@@ -149,7 +132,7 @@ impl TabStrip {
         }
     }
 
-    /// Move tab `from` to index `to`; the open tab stays open wherever it lands.
+    /// The open tab stays open wherever it lands.
     pub fn move_tab(&mut self, from: usize, to: usize) {
         let n = self.labels.len();
         if from >= n || to >= n || from == to {
@@ -175,8 +158,7 @@ impl TabStrip {
         self.hot_close = None;
     }
 
-    /// Light what `hit` points at: a closed tab, a close box (and its tab), an adder part or a
-    /// scroll arrow. True when anything lit changed.
+    /// A close box lights its tab too. True when anything lit changed.
     pub fn doc_hover(&mut self, hit: DocHit) -> bool {
         let (tab, close, adder, arrow) = match hit {
             DocHit::Tab(i) => (Some(i), None, None, None),
@@ -194,15 +176,12 @@ impl TabStrip {
         changed
     }
 
-    /// A left press on `part`: it lights and holds until the host's release clears
-    /// [`TabStrip::held`].
+    /// Holds until the host's release clears [`TabStrip::held`].
     pub fn press(&mut self, part: DocHit) {
         self.doc_hover(part);
         self.held = Some(part);
     }
 
-    /// A left press on the back or `forward` scroll arrow: it holds ([`TabStrip::press`]) and the
-    /// strip scrolls one tab ([`TabStrip::scroll_tabs`]).
     pub fn press_arrow(&mut self, l: &DocLayout, forward: bool) {
         self.press(if forward {
             DocHit::Forward
@@ -212,7 +191,6 @@ impl TabStrip {
         self.scroll_tabs(l, forward);
     }
 
-    /// How `part` draws: pressed while held with the pointer on it, hot under the pointer alone.
     fn part_ptr(&self, part: DocHit) -> Interaction {
         let hot = match part {
             DocHit::Close(i) => self.hot_close == Some(i),
@@ -229,8 +207,8 @@ impl TabStrip {
         }
     }
 
-    /// The dragged tab's pointer is at `x`: it passes every neighbour whose middle its middle
-    /// passed. True when the order changed; lay the strip out again before the next call.
+    /// Passes every neighbour whose middle the dragged tab's middle passed. True when the order
+    /// changed; lay the strip out again before the next call.
     pub fn drag_to(&mut self, l: &DocLayout, x: i32) -> bool {
         let Some(mut d) = self.dragging else {
             return false;
@@ -253,8 +231,7 @@ impl TabStrip {
         moved
     }
 
-    /// A scroll arrow pressed: the strip shows from one tab nearer the first, or the last. True
-    /// when it moved.
+    /// One tab towards the first, or the last. True when it moved.
     pub fn scroll_tabs(&mut self, l: &DocLayout, forward: bool) -> bool {
         let Some([(_, back), (_, on)]) = l.arrows else {
             return false;
@@ -268,8 +245,7 @@ impl TabStrip {
         true
     }
 
-    /// Scroll so tab `i` shows whole, for a reader's reveal; `lay` lays the strip out as it is
-    /// drawn. True when the strip moved.
+    /// Shows tab `i` whole; `lay` lays the strip out as it is drawn. True when the strip moved.
     pub fn reveal(&mut self, i: usize, lay: impl Fn(&TabStrip) -> DocLayout) -> bool {
         let from = lay(self).first;
         if i < from {
@@ -287,7 +263,7 @@ impl TabStrip {
         }
     }
 
-    /// The pointer is over tab `over`; only a closed tab lights. True when the lit tab changed.
+    /// Only a closed tab lights. True when the lit tab changed.
     pub fn hover(&mut self, over: Option<usize>) -> bool {
         let hot = over.filter(|&i| i != self.open);
         let changed = hot != self.hot;
@@ -295,7 +271,6 @@ impl TabStrip {
         changed
     }
 
-    /// Ctrl+Tab / Ctrl+Shift+Tab: the next tab round, or the previous.
     pub fn cycle(&mut self, backwards: bool) -> bool {
         let n = self.labels.len();
         if n < 2 {
@@ -309,7 +284,7 @@ impl TabStrip {
         true
     }
 
-    /// Left / Right with the strip focused: the neighbouring tab, stopping at the ends.
+    /// Stops at the ends.
     pub fn step(&mut self, right: bool) -> bool {
         let next = if right {
             (self.open + 1).min(self.labels.len().saturating_sub(1))
@@ -322,7 +297,6 @@ impl TabStrip {
     }
 }
 
-/// The labels' widths grouped into rows (ranges of tabs) for a strip `width` wide.
 fn rows(widths: &[i32], width: i32) -> Vec<std::ops::Range<usize>> {
     let room = width - 4;
     let n = widths.len();
@@ -358,8 +332,7 @@ fn rows(widths: &[i32], width: i32) -> Vec<std::ops::Range<usize>> {
     }
 }
 
-/// How many rows of tabs `strip` takes in a page `width` wide. The page
-/// under a strip at `y` starts at `y + 20 + ROW_H * (rows - 1)`.
+/// At 100% text the page under a strip at `y` starts at `y + 20 + ROW_H * (rows - 1)`.
 pub fn row_count(text: &TextRenderer, px: u32, strip: &TabStrip, width: i32) -> usize {
     let widths: Vec<i32> = strip
         .labels
@@ -369,9 +342,8 @@ pub fn row_count(text: &TextRenderer, px: u32, strip: &TabStrip, width: i32) -> 
     rows(&widths, width).len()
 }
 
-/// The tabs' rects, parallel to the labels: closed ones as laid out, the open
-/// one grown. `x`, `y` is the strip's top-left, `width` the page's; tabs and
-/// rows are as tall as `u` grows 18 px.
+/// Parallel to the labels, the open tab's rect grown. `x`, `y` is the strip's top-left, `width` the
+/// page's.
 pub fn layout(
     text: &TextRenderer,
     px: u32,
@@ -389,8 +361,7 @@ pub fn layout(
     place(&widths, strip.open, x, y, width, u.len(TAB_H))
 }
 
-/// [`layout`] for tabs already measured: `widths` include the 13 px pad; tabs and rows are
-/// `tab_h` tall.
+/// `widths` include the pad; tabs and rows are `tab_h` tall.
 fn place(widths: &[i32], open: usize, x: i32, y: i32, width: i32, tab_h: i32) -> Vec<Rect> {
     let rows = rows(widths, width);
     let count = rows.len();
@@ -427,13 +398,10 @@ pub fn hit(tabs: &[Rect], x: i32, y: i32) -> Option<usize> {
     tabs.iter().position(|r| r.contains(x, y))
 }
 
-/// The focus ring round the open tab laid out at `open`.
 pub fn focus_ring(open: Rect) -> Rect {
     Rect::new(open.x + 3, open.y + 3, open.width - 6, open.height - 4)
 }
 
-/// Draw the strip over `page`: closed tabs first, then the open one, with its
-/// focus ring while focused and `cues` are out.
 #[expect(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -486,7 +454,6 @@ pub fn draw(
     }
 }
 
-/// The strip's `access` part: a tab list at the [`layout`] rects, the open one selected.
 pub fn access(
     strip: &TabStrip,
     tabs: &[Rect],
@@ -515,8 +482,7 @@ pub fn access(
         .collect()
 }
 
-/// A document strip laid out: tab rects parallel to the labels (the open one grown), their close
-/// boxes and the new-tab button's two parts. Tabs from `add.x` on are cut off.
+/// `tabs` run parallel to the labels, the open one grown; those from `add.x` on are cut off.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocLayout {
     pub area: Rect,
@@ -526,23 +492,19 @@ pub struct DocLayout {
     pub menu: Rect,
     /// The first tab shown; those before it have empty rects.
     pub first: usize,
-    /// While not every tab fits: the back and forward scroll arrows at the strip's end, each with
-    /// whether it can move.
+    /// The back and forward arrows while not every tab fits, each with whether it can move.
     pub arrows: Option<[(Rect, bool); 2]>,
     /// The close cross, + and arrow's multiple of their 100% size.
     pub glyph: i32,
 }
 
-/// How tall a document strip is: its tabs as tall as `u` grows 18 px, the open one 2 px more,
-/// and the [`DOC_LIP`] under them.
 pub fn doc_height(u: TextUnits) -> i32 {
     u.len(TAB_H) + 2 + DOC_LIP
 }
 
-/// Lay a document strip out on one row across `area`: equal tabs between [`DOC_MIN`] and
-/// [`DOC_MAX`]. The strip shows from its kept first tab (leading tabs get empty rects): after the
-/// open tab, the tab count or the width changed, moved just far enough to show the open tab whole,
-/// and never so far that room is left after the last tab.
+/// Equal tabs between [`DOC_MIN`] and [`DOC_MAX`] wide, from the strip's kept first tab (those
+/// before it get empty rects). After the open tab, the tab count or the width changed, the first
+/// tab moves just far enough to show the open one whole, and never leaves room after the last.
 pub fn doc_layout(
     _text: &TextRenderer,
     _px: u32,
@@ -633,8 +595,6 @@ pub fn doc_layout(
     }
 }
 
-/// What the point `x`, `y` is over: a scroll arrow, the new-tab button's parts, then a close box,
-/// then a tab (the taller open one where it overlaps a neighbour).
 pub fn doc_hit(l: &DocLayout, x: i32, y: i32) -> DocHit {
     if let Some([(back, _), (on, _)]) = l.arrows {
         if back.contains(x, y) {
@@ -664,9 +624,8 @@ pub fn doc_hit(l: &DocLayout, x: i32, y: i32) -> DocHit {
         .map_or(DocHit::Empty, |(i, _)| DocHit::Tab(i))
 }
 
-/// Draw a document strip laid out as `l`, a dragged tab last and following the pointer. With
-/// `on_glass` a look with glass tabs draws them and no lip; off it a look with its own
-/// [`Part::DocStrip`] lays that under the tabs.
+/// The dragged tab draws last, under the pointer. Off glass a look with its own [`Part::DocStrip`]
+/// lays that under the tabs.
 pub fn doc_draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -755,13 +714,10 @@ pub fn doc_draw(
     }
 }
 
-/// The document strip's `access` part: a tab list holding a tab per label (the open one
-/// selected), each with its close button, then the new-tab button, its menu button and, while
-/// not every tab fits, the two scroll arrows. A tab cut short is boxed where it shows; one
-/// scrolled off is an empty box at the strip's end it left by. A close button out of sight has
-/// no box.
-/// While the strip scrolls, the tab list publishes its first tab as `scroll_x`, so a reader's
-/// action on a tab scrolled off reveals it ([`TabStrip::reveal`]) before it lands.
+/// A tab cut short is boxed where it shows; one scrolled off is an empty box at the strip's end it
+/// left by, and a close button out of sight has no box. While the strip scrolls, the list publishes
+/// its first tab as `scroll_x`, so a reader's action on a tab scrolled off reveals it
+/// ([`TabStrip::reveal`]) before it lands.
 pub fn doc_access(
     strip: &TabStrip,
     l: &DocLayout,
@@ -853,8 +809,7 @@ mod tests {
         assert!(s2.cycle(false) && s2.open == 0);
     }
 
-    /// Seven tabs on a 401 px page: four on the open tab's row, three above,
-    /// both spread to 2 px in from each side, the odd pixel to each row's first tab.
+    /// On a 401 px page: four on the open tab's row, three above.
     const SEVEN: [i32; 7] = [50, 89, 59, 62, 87, 103, 50];
 
     #[test]
@@ -889,8 +844,6 @@ mod tests {
         );
     }
 
-    /// Where the rows meet: the upper row runs 2 px under the open tab's top,
-    /// the lower row's closed tabs cover it from 20 px down.
     #[test]
     fn the_lower_row_is_drawn_over_the_upper() {
         let theme = Theme::default();
@@ -971,7 +924,6 @@ mod tests {
         assert_eq!(c.get(open.x, open.y + 5), cs.button_hilight.argb());
     }
 
-    /// In Classic both labels' baselines are 13 rows down; the closed one is 2 rows below the open one's.
     #[test]
     fn closed_and_open_labels_sit_13_rows_under_their_tops() {
         let theme = Theme::default();
@@ -1004,7 +956,7 @@ mod tests {
         assert_eq!(tabs[1].y, tabs[0].y + 2);
     }
 
-    /// A two-tab strip over its page in look `i` at scale `s`, first tab open; returns the open tab's rect.
+    /// Two tabs over their page, the first open; returns its rect.
     fn strip_in(i: Interface, s: i32, focused: bool, cues: bool) -> (Canvas, Rect) {
         let one = interfaces::theme_for(i);
         let mut strip = TabStrip::new(&["Themes", "Desktop"], 0);
@@ -1077,8 +1029,7 @@ mod tests {
         }
     }
 
-    /// Classic's dots are black; Glass's are the white tab body XORed with
-    /// its F0F0F0 face.
+    /// Glass's dots are the white tab body XORed with its F0F0F0 face.
     #[test]
     fn the_ring_is_black_in_classic_and_dark_grey_on_a_glass_tab() {
         let (lit, open) = strip_in(Interface::Classic, 1, true, true);
@@ -1314,7 +1265,6 @@ mod tests {
         assert_eq!(off.first, 1, "a tab opened left of the strip leads it");
     }
 
-    /// `strip` in `area` with its arrows pressed forward until it shows from `first` or the end.
     fn scrolled(text: &TextRenderer, px: u32, strip: &mut TabStrip, area: Rect, first: usize) {
         let mut l = doc_layout(text, px, strip, area, TextUnits::ONE);
         while l.first < first && strip.scroll_tabs(&l, true) {
@@ -1629,7 +1579,7 @@ mod tests {
         assert_eq!(buttons, 4, "three close boxes and +");
     }
 
-    /// One strip per state, labels empty so the hashes hold on any font.
+    /// The labels are empty so the hashes hold on any font.
     fn doc_scenes() -> Vec<(&'static str, TabStrip)> {
         let base = TabStrip::document(vec![String::new(); 3], 0);
         let with = |f: &dyn Fn(&mut TabStrip)| {
@@ -1707,7 +1657,6 @@ mod tests {
         ]
     }
 
-    /// A back arrow alone in `theme` at scale `s`, 16 px square at (2, 2) on a clear canvas.
     fn arrow_in(theme: &Theme, s: i32, enabled: bool, ptr: Interaction, glass: bool) -> Canvas {
         let theme = theme.scaled(s);
         let mut c = Canvas::new((20 * s) as u32, (20 * s) as u32);
@@ -1808,7 +1757,6 @@ mod tests {
         );
     }
 
-    /// A 16 px icon at scale `s`: a red square inset 2 px, its top-left quarter blue.
     fn scene_icon(s: i32) -> Canvas {
         let mut icon = Canvas::new((DOC_ICON * s) as u32, (DOC_ICON * s) as u32);
         icon.fill_rect(Rect::new(2, 2, 12, 12).scaled(s), Color::rgb(0xC0, 0, 0));
@@ -1816,7 +1764,6 @@ mod tests {
         icon
     }
 
-    /// `strip` drawn in `theme` at scale `s`, a scene's icons redrawn at `s`.
     fn doc_strip_in(theme: &Theme, strip: &TabStrip, s: i32, on_glass: bool) -> Canvas {
         let mut strip = strip.clone();
         for icon in strip.icons.iter_mut().flatten() {
@@ -1957,7 +1904,7 @@ mod tests {
         crate::pins::check("doc_tab_labels", &got);
     }
 
-    /// `strip` drawn in `theme` at scale 1 on a canvas of `scale` device pixels per pixel.
+    /// The theme at scale 1, the canvas at `scale` device px per pixel.
     fn doc_strip_on_canvas(theme: &Theme, strip: &TabStrip, scale: i32) -> Canvas {
         let text = TextRenderer::load(&theme.fonts);
         let area = Rect::new(2, 2, 300, doc_height(TextUnits::ONE));
@@ -1986,8 +1933,6 @@ mod tests {
         crate::pins::check("doc_tab_labels_canvas_2", &got);
     }
 
-    /// On a scale 2 canvas a closed glass tab's label rasterises per device pixel, and the glow
-    /// around its close cross and the new-tab glyph is laid per device pixel.
     #[test]
     fn a_closed_glass_tabs_ink_is_drawn_per_device_pixel_on_a_scale_2_canvas() {
         crate::pins::fonts();
@@ -2032,8 +1977,6 @@ mod tests {
         }
     }
 
-    /// The glow layer under a closed glass tab's label keeps the glyphs' anti-aliased edges:
-    /// only the pixels the glyphs cover whole are solid ink.
     #[test]
     fn a_closed_glass_tabs_label_is_solid_only_where_its_glyphs_cover_whole() {
         crate::pins::fonts();

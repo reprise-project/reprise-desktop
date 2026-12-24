@@ -40,8 +40,7 @@ fn a_translation_wins_and_a_missing_id_falls_back_to_english() {
     assert_eq!(c.tr_args("no-such-id", &[]), "no-such-id");
 }
 
-/// A message words a locale's text when the bundle answering it speaks that locale's language:
-/// a fallen-through English id does not word a German date.
+/// A fallen-through English id does not word a German date.
 #[test]
 fn a_message_words_in_the_language_of_the_bundle_that_answers_it() {
     let c = Catalog::from_texts(&[(lang("de"), DE), (lang("en"), EN)]);
@@ -262,8 +261,8 @@ fn installed_files_load_for_the_negotiated_language_user_dir_first() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// Stand-ins for locale dirs on a network mount that stopped answering: [`domain_files`] waits
-/// on one until it is let go.
+/// Locale dirs on a network mount that stopped answering: [`domain_files`] waits on one until it is
+/// let go.
 pub(super) mod dead {
     use std::path::{Path, PathBuf};
     use std::sync::{Condvar, Mutex};
@@ -383,7 +382,7 @@ fn reprisekits_strings_resolve_in_english_under_test() {
     assert_eq!(tr!("edit-select-all"), "Select &All");
 }
 
-/// `text` parsed whole into one bundle, what every lookup has to agree with.
+/// `text` parsed whole, what every lookup has to agree with.
 fn whole(lang: &LanguageIdentifier, text: &str) -> Bundle {
     let resource = FluentResource::try_new(text.to_string()).unwrap_or_else(|(r, _)| r);
     let mut bundle = Bundle::new_concurrent(vec![lang.clone()]);
@@ -394,8 +393,8 @@ fn whole(lang: &LanguageIdentifier, text: &str) -> Bundle {
     bundle
 }
 
-/// Checks every id of `text`, and some it lacks, against [`whole`], with its variables set to
-/// numbers and to each selector key in it. Returns how many texts it compared.
+/// Checks every id of `text` against [`whole`], with its variables set to numbers and to each
+/// selector key. Returns how many texts it compared.
 fn agrees_with_the_whole_parse(name: &str, code: &str, text: &str) -> usize {
     let whole = whole(&lang(code), text);
     let expected = |id: &str, args: Option<&FluentArgs>| {
@@ -544,8 +543,6 @@ ending = no newline at the end";
     }
 }
 
-/// The memory a language keeps past its text: a parsed entry only for those looked up that are
-/// not plain, and for what they refer to.
 #[test]
 fn a_string_is_parsed_only_once_it_is_asked_for_and_not_plain() {
     let text = "plain = Text\nother = { $x }\nsum = { -unit } of { plain }\n-unit = MB\n";
@@ -560,8 +557,7 @@ fn a_string_is_parsed_only_once_it_is_asked_for_and_not_plain() {
     }
 }
 
-/// The first number of a translated session, whose separators are strings with placeables of the
-/// catalog that is formatting it. Runs in a child of its own: the separators are read once.
+/// Runs in a child of its own: the separators are read once per process.
 #[test]
 fn the_first_number_reads_separators_from_the_strings_it_is_in() {
     const NAME: &str = "i18n::tests::the_first_number_reads_separators_from_the_strings_it_is_in";
@@ -600,7 +596,7 @@ fn the_first_number_reads_separators_from_the_strings_it_is_in() {
     assert!(status.success());
 }
 
-/// Parsed whole, a file loses the entry after a line that ends in an open brace.
+/// Parsed whole, the file would lose the entry after the open brace.
 #[test]
 fn an_entry_after_a_broken_one_still_reads() {
     let text = "broken = {\nafter = Text\n";

@@ -1,7 +1,5 @@
-//! The security page in Classic, Blue, Glass, Onyx and Glass in High Contrast Black at 800x600, at
-//! rest and with Cancel lit, the power button focused, Switch User and Change a password greyed
-//! and the access keys underlined, written to
-//! `target/reprisekit-gallery-security@<scale>.png`.
+//! The security page in each look: at rest, a button lit or focused, rows greyed, access keys
+//! underlined.
 
 use crate::interfaces::{default_wallpaper, theme_with};
 use reprisekit::glass::contrast::Contrast;

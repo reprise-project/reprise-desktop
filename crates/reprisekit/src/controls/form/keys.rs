@@ -29,20 +29,18 @@ pub enum Key {
     Enter,
     Escape,
     Backspace,
-    /// Alt+Left, which presses the round Back button ([`Item::nav_back`]) wherever the focus is.
+    /// Alt+Left, which presses the round Back button wherever the focus is.
     GoBack,
     Char(char),
-    /// Alt+letter: the access key, whichever control has the focus. A
-    /// bare `Char` reaches a focused edit field, list or combo first;
-    /// this never does (Alt+B on Run presses Browse...).
+    /// Alt+letter. A bare `Char` reaches a focused edit field, list or combo first; this never
+    /// does.
     Access(char),
     Edit(EditKey),
     Drop,
-    /// Ctrl+Enter, which a host reads only for a form: a new line in a
-    /// focused memo (Enter in one whose `enter_breaks` is on), and Enter anywhere else.
+    /// Ctrl+Enter: a new line in a focused memo (Enter in one whose `enter_breaks` is on), Enter
+    /// anywhere else.
     NewLine,
-    /// Ctrl+Home, or Ctrl+End when `end`, Shift to `select`: a focused
-    /// memo's caret to its first or last character, and Home or End
+    /// Ctrl+Home, or Ctrl+End when `end`: to a focused memo's first or last character, Home or End
     /// anywhere else.
     DocEdge {
         end: bool,
@@ -50,7 +48,7 @@ pub enum Key {
     },
 }
 
-/// The dialog key a keysym stands for before any editing-key reading, or `None`; one table for every host.
+/// The dialog key a keysym stands for before any editing-key reading; one table for every host.
 pub fn special_key(sym: u32, shift: bool, alt: bool) -> Option<Key> {
     use crate::textedit::keysym;
     Some(match sym {
@@ -68,8 +66,7 @@ pub fn special_key(sym: u32, shift: bool, alt: bool) -> Option<Key> {
     })
 }
 
-/// The way Ctrl+arrow `sym` moves a focused arrangement's picked tile
-/// ([`Form::shove`]), or `None` for any other press.
+/// The way Ctrl+arrow moves a focused arrangement's picked tile ([`Form::shove`]).
 pub fn shove_dir(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Option<arrange::Dir> {
     use crate::textedit::keysym;
     if !ctrl || shift || alt {
@@ -84,9 +81,8 @@ pub fn shove_dir(sym: u32, ctrl: bool, shift: bool, alt: bool) -> Option<arrange
     })
 }
 
-/// What `key` stands for with Ctrl held, for a host reading a form:
-/// Ctrl+Enter is [`Key::NewLine`] and Ctrl+Home / Ctrl+End are
-/// [`Key::DocEdge`], which `textedit::key_for` folds into Home and End.
+/// What `key` stands for with Ctrl held: `textedit::key_for` folds Ctrl+Home and Ctrl+End into Home
+/// and End.
 pub fn ctrl_key(key: Key) -> Key {
     match key {
         Key::Enter => Key::NewLine,
@@ -96,8 +92,8 @@ pub fn ctrl_key(key: Key) -> Key {
     }
 }
 
-/// The flat dialog key an editing key stands for when it is not going into an edit field,
-/// or `None`. Public so a host with a control of its own beside a form degrades keys the same way.
+/// The dialog key an editing key stands for when it is not going into an edit field. Public so that
+/// a host's own control beside a form reads keys the same way.
 pub fn flat_key(k: &EditKey) -> Option<Key> {
     Some(match k {
         EditKey::Left { .. } => Key::Left,
@@ -105,10 +101,9 @@ pub fn flat_key(k: &EditKey) -> Option<Key> {
         EditKey::Home { .. } => Key::Home,
         EditKey::End { .. } => Key::End,
         EditKey::Backspace { .. } => Key::Backspace,
-        // Space works the focused control; as Key::Char(' ') it would be taken for an access key.
+        // As Key::Char(' ') Space would be taken for an access key.
         EditKey::Insert(s) if s == " " => Key::Space,
-        // A one-character insert is an access key or a combo's
-        // type-ahead; anything longer (a paste) is not.
+        // One character is an access key or type-ahead; anything longer is a paste.
         EditKey::Insert(s) => {
             let mut chars = s.chars();
             match (chars.next(), chars.next()) {
@@ -135,7 +130,7 @@ impl Form {
         self.changed(i, moved)
     }
 
-    /// Whether a hot-key field has the focus, and no drop-down is open over it.
+    /// False while a drop-down is open over it.
     pub fn hotkey_focused(&self) -> bool {
         let at = self.focus.filter(|_| self.open_combo().is_none());
         matches!(
@@ -147,9 +142,8 @@ impl Form {
         )
     }
 
-    /// The window lost the keyboard: a focused hot-key field forgets the
-    /// modifiers it saw go down, whose releases go elsewhere
-    /// ([`HotKey::blur`](crate::controls::hotkey::HotKey::blur)). `true` when one was focused, to be redrawn.
+    /// The window lost the keyboard: a focused hot-key field forgets the modifiers it saw go down,
+    /// whose releases go elsewhere. `true` when one was focused.
     pub fn blur_hotkey(&mut self) -> bool {
         match self.focus.and_then(|i| self.items.get_mut(i)) {
             Some(Item {
@@ -163,9 +157,9 @@ impl Form {
         }
     }
 
-    /// A raw key for a focused hot-key field, pressed (`down`) or released. Hosts call this
-    /// before reading the key as a dialog key, and read it that way only on `None`. `name` is
-    /// xkb's lower-case keysym name, `held` the seat's modifiers. See [`HotKey::key`](crate::controls::hotkey::HotKey::key).
+    /// A raw key for a focused hot-key field. Hosts call this before reading a dialog key, and read
+    /// it as one only on `None`. `name` is xkb's lower-case keysym name, `held` the seat's
+    /// modifiers.
     pub fn hotkey_key(
         &mut self,
         sym: u32,
@@ -184,8 +178,7 @@ impl Form {
         }
     }
 
-    /// [`Form::hotkey_key`] for a wheel turn anywhere or a button press on the field at `(x,
-    /// y)` ([`hotkey::HotKey::mouse`]).
+    /// [`Form::hotkey_key`] for a wheel turn anywhere or a button press on the field.
     pub fn hotkey_mouse(
         &mut self,
         input: hotkey::MouseInput,
@@ -208,8 +201,7 @@ impl Form {
         }
     }
 
-    /// Ctrl+arrow for a focused arrangement: its picked tile moves ([`arrange::Arrange::shove`]).
-    /// `None` when something else has the focus, which then reads the press as usual.
+    /// Moves a focused arrangement's picked tile; `None` when something else has the focus.
     pub fn shove(&mut self, dir: arrange::Dir) -> Option<Event> {
         let i = self.focus.filter(|_| self.open_combo().is_none())?;
         let id = self.items[i].id;
@@ -223,7 +215,7 @@ impl Form {
         })
     }
 
-    /// List box `i` moved by an arrow, page, Home or End key; `Event::None` for any other key.
+    /// `Event::None` for a key that is no arrow, page, Home or End.
     fn step_list(&mut self, i: usize, k: &Key) -> Event {
         let rect = self.at(&self.items[i]);
         let cm = self.rendered.controls.get();
@@ -257,8 +249,8 @@ impl Form {
         if self.completion_key(&key) {
             return Event::Redraw;
         }
-        // A control greyed through `item_mut` keeps the focus but takes no key. `set_enabled`
-        // parks the focus instead, and a parked Enter below presses nothing either.
+        // A control greyed through `item_mut` keeps the focus but takes no key; `set_enabled` parks
+        // the focus instead.
         if self.focus.is_some_and(|i| !self.items[i].focusable()) {
             return match key {
                 Key::Tab { back } => self.move_focus(back),
@@ -309,7 +301,6 @@ impl Form {
         if key == Key::Enter && self.retype_submit() {
             return Event::Redraw;
         }
-        // Typing into an editable combo closes its list.
         if matches!(
             key,
             Key::Edit(_) | Key::Char(_) | Key::Space | Key::Backspace | Key::Access(_)
@@ -319,8 +310,8 @@ impl Form {
         {
             c.open = None;
         }
-        // An editing key goes to a focused edit field or spinner that takes it; elsewhere it
-        // degrades to its flat key. Above the popup guard, since an open drop-list takes these keys too.
+        // A field or spinner takes the editing key; elsewhere it degrades to its flat key. Above
+        // the popup guard, since an open drop-list takes these keys too.
         if let Key::Edit(k) = &key {
             let open = self.open_combo().is_some();
             if !open
@@ -525,7 +516,7 @@ impl Form {
                         }
                     }
                     (Control::ListBox { list, .. }, Key::Space) => {
-                        // With nothing picked, Space acts on the first row, where the mark sits.
+                        // With nothing picked, the focus mark sits on the first row.
                         let row = list.selected.unwrap_or(0);
                         if list.toggle(row) {
                             let cm = self.rendered.controls.get();
@@ -684,8 +675,7 @@ impl Form {
                         let ch = t.step(t.page as i32);
                         self.track_keyed(i, ch)
                     }
-                    // A space in a field is text; it only presses or
-                    // toggles the controls that have nothing to type in.
+                    // A space in a field is text.
                     (Control::Edit { edit, .. }, Key::Space) => {
                         let changed = edit.key(EditKey::Insert(" ".into())).edited();
                         if changed {
@@ -700,8 +690,8 @@ impl Form {
         }
     }
 
-    /// A typed character: a digit into a spinner, a letter into a combo, list box or tree
-    /// (type-ahead), else an access key, except on a consent form, which takes those with Alt only.
+    /// A digit into a spinner, type-ahead in a combo, list box or tree, else an access key, which a
+    /// consent form takes with Alt only.
     fn char_key(&mut self, ch: char) -> Event {
         if let Some(i) = self.focus {
             if let Some(ev) = self.combo_typed(i, &ch.to_string()) {
@@ -748,7 +738,7 @@ impl Form {
                         listbox::layout(list, rect, &self.rendered.controls.get()).visible;
                     match list.jump(ch, visible) {
                         Some(true) => return Event::Changed(id),
-                        // The letter belongs to a row's name: it is no access key.
+                        // The letter belongs to a row's name.
                         Some(false) => return Event::Redraw,
                         None => {}
                     }
@@ -772,13 +762,10 @@ impl Form {
         self.access_key(ch)
     }
 
-    /// The round Back button's index ([`Item::nav_back`]), if the form has one.
     pub fn nav_back(&self) -> Option<usize> {
         self.items.iter().position(|it| it.nav_back)
     }
 
-    /// Alt+Left or a Backspace outside an edit field: the round Back button pressed while it is
-    /// live.
     fn press_nav_back(&self) -> Event {
         match self.nav_back().map(|i| &self.items[i]) {
             Some(it) if it.focusable() => Event::Pressed(it.id),

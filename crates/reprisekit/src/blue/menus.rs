@@ -1,6 +1,4 @@
-//! The menus the Blue Start menu opens beside it (All Programs, Recent Items and their folders):
-//! the scheme's menu colour in a thin frame of the Start menu's edge colour, a strip of its band down the left, rows
-//! lit in the scheme's selection colour.
+//! The menus the Blue Start menu opens beside it (All Programs, Recent Items and their folders).
 
 use crate::blue::scheme::Scheme;
 use crate::raster::Insets;
@@ -28,7 +26,6 @@ const SHADOW: DropShadow = DropShadow {
     inset: 5.0,
 };
 
-/// The menu look of the Start menu's menus in `s`; [`parts`] paints its frame and lit rows.
 pub fn look(s: &Scheme) -> MenuLook {
     let face = s.system.menu;
     MenuLook {
@@ -56,7 +53,6 @@ pub fn look(s: &Scheme) -> MenuLook {
     }
 }
 
-/// [`Part::MenuFrame`] and [`Part::MenuItem`] (Hot, and Disabled for a greyed row) at `d`.
 pub(super) fn parts(s: &Scheme, d: i32) -> Vec<(Part, PartImage)> {
     vec![(Part::MenuFrame, frame(s, d)), (Part::MenuItem, lit(s, d))]
 }

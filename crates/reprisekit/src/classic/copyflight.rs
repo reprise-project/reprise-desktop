@@ -1,5 +1,3 @@
-//! The copy dialog's flight in flat colours.
-
 use crate::copyart::{self, Flight, Palette};
 use crate::raster::Canvas;
 use crate::theme::{Color, ColorScheme};

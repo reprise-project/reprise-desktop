@@ -1,23 +1,7 @@
-//! The trackbar's parts, drawn from shapes at the style's scale in the
-//! scheme's colours ([`Scheme`](crate::blue::scheme::Scheme)'s
-//! `trackbar_*` faces).
-//!
-//! [`Part::TrackbarTrack`] is a 5x4 sunken channel: a 1 px ring, dark
-//! along the top and down the left, light along the bottom and up the
-//! right, round two pale rows, its corners rounded over 1 px. Each end
-//! keeps two columns; the middle column stretches along the track.
-//! [`Part::TrackbarTrackV`] is the same channel stood upright, 4x5. A
-//! greyed trackbar keeps its channel: Disabled repeats Normal.
-//!
-//! [`Part::TrackbarThumb`] is an 11x21 pointer in Normal, Hot, Pressed
-//! and Disabled: a 1 px outline (lit on the top and left, shaded down
-//! the right), a three-row cap under the top edge, a pale body shading
-//! toward the right, and a point under it narrowing at 45 degrees to the
-//! tip, lined inside by a 2 px band in the cap's colour.
-//! [`Part::TrackbarThumbV`] is a 22x11 box thumb: a 1 px outline round a
-//! pale body shading down, with a 2 px cap down each end. It stretches to
-//! fill a larger rect. No greyed box thumb is drawn anywhere, so its
-//! Disabled repeats Normal.
+//! The trackbar's parts, in the scheme's `trackbar_*` faces: a sunken channel whose middle
+//! stretches along the track, a pointer thumb, and a box thumb that stretches to fill a larger
+//! rect. A greyed trackbar keeps its channel, so Disabled repeats Normal there; no greyed box thumb
+//! is drawn anywhere, so its Disabled repeats Normal too.
 
 use crate::blue::Tone;
 use crate::blue::scheme::{Face, Grad, stops};
@@ -25,8 +9,7 @@ use crate::raster::{Canvas, Insets};
 use crate::shape::{CLEAR, Px, Stops, centre, draw, mix, polygon, premul, ringed, shares};
 use crate::style::{Layout, Part, PartImage, State};
 
-/// The channel's frame: two columns of end either side of one column that
-/// stretches.
+/// Two columns of end either side of one column that stretches.
 const TRACK_W: i32 = 5;
 const TRACK_H: i32 = 4;
 const TRACK_END: i32 = 2;
@@ -35,11 +18,9 @@ const TRACK_R: f64 = 1.0;
 const BOX_W: i32 = 22;
 const BOX_H: i32 = 11;
 const BOX_R: f64 = 1.5;
-/// Where the box thumb's caps end: columns 1 and 2 on the left, 19 and
-/// 20 on the right.
+/// Where the box thumb's caps end, from either side.
 const BOX_CAP_IN: f64 = 3.0;
-/// A box thumb fills its rect: the columns between the caps and the row
-/// across the pale body (row 4) stretch.
+/// The columns between the caps and the row across the pale body stretch.
 const BOX_SIZING: Insets = Insets::new(3, 4, 3, 6);
 
 const THUMB_W: i32 = 11;
@@ -101,19 +82,16 @@ fn at(g: Grad, t: f64) -> Px {
     Stops(&stops(g)).at(t)
 }
 
-/// The channel at `d`, its colours across its width from `profile` (the
-/// face's gradient from the dark edge to the light one): lying flat, or
-/// stood on end when `upright`.
+/// Its colours across its width come from `profile`, the face's gradient from the dark edge to the
+/// light one.
 fn channel(profile: Grad, upright: bool, d: i32) -> Canvas {
     let (len, wide) = (f64::from(TRACK_W), f64::from(TRACK_H));
     let shadow = at(profile, 0.5 / wide);
     let light = at(profile, (wide - 0.5) / wide);
     let prof = stops(profile);
     let end = f64::from(TRACK_END);
-    // `l` along the channel and `c` across it, design-pixel positions
-    // from its start. The ring turns from dark to light round each end;
-    // the middle column's colours depend on `c` alone, so it stretches
-    // evenly.
+    // `l` along the channel and `c` across it, in design px. The middle column's colours depend on
+    // `c` alone, so it stretches evenly.
     let paint = |l: f64, c: f64, ring: usize| {
         if ring > 0 {
             return Stops(&prof).at(c / wide);
@@ -280,8 +258,6 @@ mod tests {
         }
     }
 
-    /// At 2 every frame is twice its design size, painted for 2, with
-    /// the same design-pixel border, size and states as at 1.
     #[test]
     fn every_part_is_its_design_size_times_the_scale() {
         for v in Tone::ALL {
@@ -306,8 +282,7 @@ mod tests {
         }
     }
 
-    /// The thumbs differ in every state but the box thumb's greyed one,
-    /// which is the one at rest; the channel's two frames are one.
+    /// The box thumb's greyed frame is the one at rest; the channel's two frames are one.
     #[test]
     fn the_thumbs_light_hold_and_grey() {
         for v in Tone::ALL {
@@ -331,8 +306,6 @@ mod tests {
         }
     }
 
-    /// The pointer's top corners are all but clear, its sides opaque, and
-    /// its point narrows to the tip on row 20 with nothing beside it.
     #[test]
     fn the_pointer_has_round_top_corners_and_a_point() {
         for v in Tone::ALL {
@@ -350,8 +323,6 @@ mod tests {
         }
     }
 
-    /// At 2 every curved or slanted edge has partial-alpha pixels: the
-    /// pointer's corners and point, the box's and channel's corners.
     #[test]
     fn curved_edges_are_smooth_at_scale_2() {
         let partial = |px: u32| (1..255).contains(&alpha(px));
@@ -376,8 +347,7 @@ mod tests {
         }
     }
 
-    /// The channel's stretched middle is one colour along its length at
-    /// both scales, flat and upright, so a long channel has no seams.
+    /// At both scales, flat and upright, so a long channel has no seams.
     #[test]
     fn the_channels_middle_stretches_evenly() {
         for v in Tone::ALL {
@@ -405,9 +375,7 @@ mod tests {
         }
     }
 
-    /// A partly covered edge pixel laid over white is never darker than
-    /// the darkest colour the part's outline uses: the outline and the
-    /// fill split edge pixels rather than stacking.
+    /// The outline and the fill split edge pixels rather than stacking.
     #[test]
     fn edge_pixels_leave_no_dark_fringe() {
         let lum = |px: u32| {
@@ -448,11 +416,7 @@ mod tests {
         crate::pins::check("blue/trackbar", &got);
     }
 
-    /// Under Blue an upright trackbar is 32 wide: the 22 px box thumb at
-    /// x 5, its channel down the thumb's middle at x 14, and the ticks a
-    /// pixel clear of the thumb either side (the left ones ending at x 3,
-    /// the right ones from x 28). Classic's stays 31 wide with its channel
-    /// at x 13.
+    /// Classic's stays 31 wide with its channel at x 13.
     #[test]
     fn a_blue_upright_trackbar_lays_out_round_its_22_px_thumb() {
         use crate::trackbar::{TrackBar, layout_vertical, layout_vertical_with, vertical_ticks};
@@ -489,8 +453,6 @@ mod tests {
         );
     }
 
-    /// Every state of `v`'s box thumb drawn into a `w` x `h` rect, one
-    /// under the other.
     fn box_in(v: Tone, w: i32, h: i32, d: i32) -> Canvas {
         let img = part(v, d, Part::TrackbarThumbV);
         let n = THUMB_STATES.len() as i32;
@@ -515,8 +477,7 @@ mod tests {
         }
     }
 
-    /// The volume popup's thumb is 26x15 under Blue: the box reaches each
-    /// edge, its caps stay 2 px wide and its corners stay clear.
+    /// The box reaches each edge, its caps stay 2 px wide and its corners stay clear.
     #[test]
     fn the_box_thumb_fills_the_volume_popups_26_by_15_rect() {
         for v in Tone::ALL {

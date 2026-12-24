@@ -553,8 +553,7 @@ fn italic_is_the_families_slanted_face_when_installed() {
     assert!(std::ptr::eq(none.italic(), &none), "no config to load");
 }
 
-/// Tahoma has no italic face: its upright faces lean right, a stem's top ink right of
-/// its foot.
+/// Tahoma has no italic face.
 #[test]
 fn italic_shears_a_family_without_a_slanted_face() {
     crate::pins::fonts();
@@ -863,7 +862,7 @@ fn mono_text_draws_a_fallback_char_from_a_bitmap_face_at_scale_1_only() {
     assert!(!is_mono(&two), "smoothed outline at scale 2");
 }
 
-/// A BDF face with one strike at `px` whose only glyph, 中, is a solid `px` x `px` block.
+/// Its only glyph, 中, is a solid `px` x `px` block.
 pub(super) fn block_strike_face(px: u32) -> (PathBuf, Face) {
     let row = format!("{:06X}", ((1u32 << px) - 1) << (24 - px));
     let rows = vec![row; px as usize].join("\n");
@@ -1519,8 +1518,6 @@ fn draw_inks_a_clear_canvas_where_it_inks_an_opaque_one_at_scale_1_and_2() {
     }
 }
 
-/// Every printable ASCII char at either end of a run, Tahoma and DejaVu Sans, mono and
-/// antialiased, 11 to 17 px, regular and bold.
 fn each_end_glyph(mut f: impl FnMut(&TextRenderer, String, bool, u32, &str)) {
     for (family, antialias) in ["Tahoma", "DejaVu Sans"]
         .into_iter()
@@ -1822,8 +1819,6 @@ fn shown_exact_escapes_what_draws_nothing_and_keeps_the_rest() {
     );
 }
 
-/// The underline under a descender letter sits a clear row below its ink, inside the label's
-/// columns; under a letter without one it stays a row under the baseline.
 #[test]
 fn an_access_key_on_a_descender_underlines_below_its_ink() {
     crate::pins::fonts();
@@ -1871,9 +1866,7 @@ fn an_access_key_on_a_descender_underlines_below_its_ink() {
     }
 }
 
-/// A descender key's underline in a 13 px row at 11 px, where a clear row below the ink would
-/// leave the row, takes the row's last line: nothing lands below or beside the rect, so the next
-/// row filled afterwards leaves it in place.
+/// A clear row below the ink would leave the 13 px row, so the underline takes its last line.
 #[test]
 fn a_descender_underline_stays_inside_a_tight_rect() {
     crate::pins::fonts();

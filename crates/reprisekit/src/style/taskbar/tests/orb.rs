@@ -65,8 +65,7 @@ fn a_lit_orb_glows_onto_the_bar_from_a_glow_built_once_per_state() {
     st.start_hot = true;
     let (lit, layout) = draw_glass(&s, 40, &st);
     let (plain, _) = draw_glass(&bare, 40, &st);
-    // Left of the disc, on the bar: lighter with the glow, never darker.
-    // The disc fills x 9..45 of Start, centred on row 20.
+    // Left of the disc, which fills x 9..45 of Start: lighter with the glow, never darker.
     let (x, y) = (layout.start.x + 8, layout.start.y + 20);
     let ch = |p: u32| [p >> 16, p >> 8, p].map(|c| c & 0xFF);
     let (a, b) = (ch(lit.get(x, y)), ch(plain.get(x, y)));
@@ -413,8 +412,8 @@ fn a_bar_grown_with_the_text_draws_the_orb_round_and_centred() {
     }
 }
 
-/// The bar drawn by `s` with the orb's own buffer laid over it, cut to the orb's columns; the bar's
-/// top row is at the returned y.
+/// The orb's own buffer laid over the bar, cut to the orb's columns; also returns the bar's top
+/// row.
 fn orb_on_bar(s: &Style, layout: &TaskbarLayout, st: &TaskbarState, sc: i32) -> (Canvas, i32) {
     let theme = theme_for(Interface::Glass).scaled(sc);
     let text = TextRenderer::load(&theme.fonts);
@@ -438,7 +437,7 @@ fn orb_on_bar(s: &Style, layout: &TaskbarLayout, st: &TaskbarState, sc: i32) -> 
     (c, top)
 }
 
-/// `s` with its bar's edge rows drawn as the glass row inside them.
+/// The edge rows drawn as the glass row inside them.
 fn without_edge_lines(s: &Style, sc: i32) -> Style {
     let mut bar = s.part(Part::Taskbar).unwrap().clone();
     let f = bar.frame(State::Normal);
@@ -469,7 +468,7 @@ fn small_glass_layout(s: &Style, edge: Edge, sc: i32) -> TaskbarLayout {
     .scaled(sc)
 }
 
-/// The bar's edge rows on `edge`, device px from the bar's top.
+/// Device px from the bar's top.
 fn edge_rows(layout: &TaskbarLayout, sc: i32) -> std::ops::Range<i32> {
     let (rows, h) = (GLASS_BAR_EDGE_ROWS * sc, layout.height);
     match layout.edge {
@@ -478,7 +477,7 @@ fn edge_rows(layout: &TaskbarLayout, sc: i32) -> std::ops::Range<i32> {
     }
 }
 
-/// The disc's cover of device pixel (x, y): 1 whole, 0 untouched.
+/// 1 whole, 0 untouched.
 fn disc_cover(layout: &TaskbarLayout, x: i32, y: i32) -> f64 {
     let d = layout.start_disc.unwrap();
     let r = f64::from(d.width) / 2.0;

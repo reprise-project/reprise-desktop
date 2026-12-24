@@ -40,15 +40,13 @@ pub fn draw_pane(
             None => bar.right(),
         };
         let r = Rect::new(pane.x, bar.y, right - pane.x, bar.height);
-        // The last pane's divider hides under the grip; its content box is still
-        // the part's.
+        // The last pane's divider hides under the grip.
         let content = if next.is_none() && grip {
             st.content_rect(Part::StatusPane, r, p.s)
         } else {
             styled::statusbar::draw_pane(st, c, p, r).unwrap_or(pane)
         };
-        // Every pane after the first starts its boxes a pixel left, three past the
-        // divider before it.
+        // Panes after the first start a pixel left, three past the divider before them.
         let dx = if first { 0 } else { p.s };
         let (x, w) = (pane.x - dx, pane.width + dx);
         return PaneBox {
@@ -72,8 +70,7 @@ pub fn draw_grip(c: &mut Canvas, p: &Paint, bar: Rect, g: Rect) {
         return;
     }
     let s = p.s;
-    // The ridge box and one row and column past it wipe the last pane's recess lines
-    // under the grip.
+    // Wipes the last pane's recess lines under the grip.
     c.fill_rect(g, p.cs.button_face);
     let row = Rect::new(g.x + 4 * s, g.bottom(), g.width - 3 * s, s);
     c.fill_rect(row, p.cs.button_face);

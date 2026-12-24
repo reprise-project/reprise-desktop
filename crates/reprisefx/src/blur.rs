@@ -27,11 +27,9 @@ const MAX_PAIRS: f32 = 16.0;
 pub enum Quality {
     #[default]
     Full,
-    /// While a window is dragged or sized with `[glass] fast_drag` on: at a
-    /// quarter of the resolution, the same spread. A sigma at or below
-    /// `[glass] blur = 1`'s is too light to lose half its texels, so it
-    /// stays at the full blur. At output scale 2 and up the full blur is
-    /// already this coarse.
+    /// While a window is dragged or sized with `[glass] fast_drag` on: a quarter of the resolution,
+    /// the same spread. A sigma at or below `[glass] blur = 1`'s is too light to lose half its
+    /// texels and keeps the full blur.
     Coarse,
 }
 
@@ -51,25 +49,20 @@ pub fn sigma(blur: u8, material: Material) -> f32 {
     }
 }
 
-/// Output pixels per texel of the backdrop a host draws for an output at
-/// `scale`: at 2 and up the output's pixels are small enough that a
-/// quarter of them holds all the blur shows.
+/// Output pixels per texel of the backdrop; at scale 2 and up a quarter of the output's pixels
+/// holds all the blur shows.
 pub fn backdrop_downscale(scale: f64) -> i32 {
     if scale >= 2.0 { 4 } else { 2 }
 }
 
-/// How far the blur reads, in physical pixels: what changes this close to
-/// glass shows in it, and the glass element reaches this far past its
-/// shapes so the frame there is drawn before it is copied. A blurred texel
-/// reads `2·pairs` texels either way, and the downscale and the linear
-/// upscale one more each.
+/// How far the blur reads, in physical pixels: what changes this close to glass shows in it. A
+/// blurred texel reads `2·pairs` texels either way, the downscale and the linear upscale one more
+/// each.
 pub fn reach(blur: u8, material: Material, quality: Quality, scale: f64) -> i32 {
     let p = Plan::new(blur, material, quality, scale);
     p.factor * (2 * p.pairs as i32 + 2)
 }
 
-/// [`Plan::keep_reach`]: how far a lookup from a backdrop source at the edge of a glass's first
-/// hole moves out, in physical pixels.
 pub fn keep_reach(blur: u8, material: Material, quality: Quality, scale: f64) -> i32 {
     Plan::new(blur, material, quality, scale).keep_reach()
 }
@@ -103,9 +96,9 @@ impl Plan {
         }
     }
 
-    /// How far out from the glass's first hole (a window's own client) a lookup from a backdrop
-    /// source at the hole's edge moves, in physical pixels: two sigmas, past which a Gaussian
-    /// reads under 3%, and a texel each for the downscale and the linear upscale.
+    /// How far a lookup from a backdrop source moves out at the edge of the glass's first hole, in
+    /// physical pixels: two sigmas, past which a Gaussian reads under 3%, and a texel each for the
+    /// downscale and the upscale.
     pub fn keep_reach(&self) -> i32 {
         (2.0 * self.sigma * self.factor as f32).ceil() as i32 + 2 * self.factor
     }
@@ -135,8 +128,7 @@ pub(crate) struct Levels {
     pub drawn: Option<(u64, Plan, Space)>,
 }
 
-/// `slot` holding a texture of `size`, made when it has none or another
-/// size. Its edges clamp, so the blur reads the edge texel past them.
+/// Clamped at its edges, so the blur reads the edge texel past them.
 pub(crate) fn fit(
     slot: &mut Option<GlesTexture>,
     renderer: &mut GlesRenderer,
@@ -315,7 +307,6 @@ pub(crate) struct Streaks<'a> {
 }
 
 impl Streaks<'_> {
-    /// Blend them over `parts` of a target of `size`.
     pub fn draw_over(
         &self,
         frame: &mut GlesFrame<'_, '_>,

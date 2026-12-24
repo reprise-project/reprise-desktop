@@ -1,6 +1,5 @@
-//! The `TabItem` (Normal, Hot, Checked) and `TabPane` atlases, drawn from the scheme's faces at the style's scale.
-//! A closed tab is 11 columns plus a clear gap column against its right neighbour; the open tab has no gap
-//! since it grows over both neighbours.
+//! The `TabItem` (Normal, Hot, Checked) and `TabPane` atlases. A closed tab ends in a clear gap
+//! column against its right neighbour; the open tab has none since it grows over both neighbours.
 
 use crate::blue::Tone;
 use crate::blue::scheme::{Face, stops};

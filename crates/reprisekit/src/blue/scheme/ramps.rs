@@ -1,9 +1,8 @@
-//! Stop positions a ramp has in every scheme, and [`grad`], which pairs positions with a scheme's
-//! colours. A ramp whose positions differ between schemes keeps them inline in each scheme.
+//! Stop positions a ramp has in every scheme; one whose positions differ between schemes keeps them
+//! inline in each.
 
 use crate::theme::Color;
 
-/// Pairs each position with the `0xRRGGBB` colour at the same index.
 pub const fn grad<const N: usize>(at: [f32; N], rgb: [u32; N]) -> [(f32, Color); N] {
     let mut out = [(0.0, Color::rgb(0, 0, 0)); N];
     let mut i = 0;
@@ -15,8 +14,8 @@ pub const fn grad<const N: usize>(at: [f32; N], rgb: [u32; N]) -> [(f32, Color);
     out
 }
 
-/// A [`super::Grad`] from `stops![position: 0xRRGGBB, ...]`, or from a shared position list and
-/// one colour per position: `stops![ramps::NAME; 0xRRGGBB, ...]`.
+/// `stops![position: 0xRRGGBB, ...]`, or `stops![ramps::NAME; 0xRRGGBB, ...]` with one colour per
+/// shared position.
 macro_rules! stops {
     ($at:path; $($rgb:literal),+ $(,)?) => {
         &$crate::blue::scheme::ramps::grad($at, [$($rgb),+])

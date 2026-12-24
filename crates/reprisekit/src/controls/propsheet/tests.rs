@@ -97,7 +97,6 @@ const LINK_GROUPS: &[(&str, &[pagelist::Item])] = &[
     ),
 ];
 
-/// Two pages under Look; Bluetooth, Mouse and Printers under Devices, the first and last links.
 fn link_sheet() -> PropSheet {
     let pages = ["Night Light", "Effects", "Mouse"]
         .into_iter()
@@ -120,8 +119,7 @@ fn grey(s: &mut PropSheet, link: usize) {
     }
 }
 
-/// A sheet drawn under `theme`, which tells its pages whether the look
-/// lights parts under the pointer.
+/// Drawing tells the pages whether the look lights parts under the pointer.
 fn drawn(s: &PropSheet, theme: &Theme) -> Canvas {
     let text = TextRenderer::load(&theme.fonts);
     let mut c = Canvas::new(s.size.0 as u32, s.size.1 as u32);

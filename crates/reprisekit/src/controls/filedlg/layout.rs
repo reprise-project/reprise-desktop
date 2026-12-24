@@ -38,8 +38,8 @@ impl FileDlg {
         lay.filename.inset(widgets::FIELD_PAD)
     }
 
-    /// The places bar's rect when the dialog lays out in client `r`: wider by its scrollbar while
-    /// it scrolls, and empty in a client too narrow for it beside a view of [`SHELL_LEAST_W`].
+    /// Wider by its scrollbar while it scrolls, and empty in a client too narrow for it beside a
+    /// view of [`SHELL_LEAST_W`].
     pub(super) fn places_rect(&self, r: Rect, cm: &ControlMetrics) -> Rect {
         let dy = self.grow(r, cm);
         let client_w = r.width;
@@ -58,8 +58,8 @@ impl FileDlg {
         }
     }
 
-    /// How far right of their places at 100% the view and the rows sit: by the places bar's
-    /// scrollbar, or back over the room of a bar that is not shown.
+    /// How far the view and the rows shift right: by the places bar's scrollbar, or left over the
+    /// room of a bar that is not shown.
     pub(super) fn places_shift(&self, r: Rect, cm: &ControlMetrics) -> i32 {
         let u = |v: i32| cm.text.len(v);
         match self.places_rect(r, cm).width {
@@ -68,8 +68,7 @@ impl FileDlg {
         }
     }
 
-    /// How far the rows run short of their opening width in a client `client_w` wide with
-    /// everything beside the places bar moved by `shift`.
+    /// How far the rows run short of their opening width in a client `client_w` wide.
     fn tight(client_w: i32, shift: i32, cm: &ControlMetrics) -> i32 {
         (cm.text.len(CLIENT.0) + shift - client_w).max(0)
     }
@@ -80,8 +79,8 @@ impl FileDlg {
         (u(FIELD_BUTTON_GAP) - tight).max(u(FIELD_BUTTON_LEAST))
     }
 
-    /// Lays the extra rows, which a host set out for the opening width, out for the client as it
-    /// is: in a narrower one an item ends with the fields, or at the margin if it ran past them.
+    /// Narrows the extra rows, set out for the opening width, to end with the fields, or at the
+    /// margin if they ran past them.
     pub(super) fn fit_extra(&mut self) {
         let cm = (self.drawn.3.borrow().controls_at_100()).grown(self.text);
         let u = |v: i32| cm.text.len(v);
@@ -130,7 +129,7 @@ impl FileDlg {
         let r = rows(r, cm);
         // 100% lengths at the text size.
         let u = |v: i32| cm.text.len(v);
-        // A label's box grows with its line and stays centred where it sat at 100%.
+        // A label stays centred as its line grows.
         let grow = line_growth(px) - line_growth(cm.text.base_px(px));
         let label_h = px as i32 + 2 + grow;
         let label_dy = u(LABEL_DY) - grow / 2;
@@ -150,8 +149,7 @@ impl FileDlg {
         let toolbar_h = toolbar::height(false, cm);
         let toolbar_y = r.y + u(TOOLBAR_Y) + (lookin_h - toolbar_h) / 2;
 
-        // An item's width does not depend on the rect, so one pass at x 0
-        // gives the natural width, and the rects shift into place after it.
+        // An item's width does not depend on the rect: lay out at x 0, then shift into place.
         let mut toolbar_rects = toolbar::layout(
             &self.toolbar,
             text,
@@ -198,7 +196,7 @@ impl FileDlg {
             )
             .max(text.measure(&split_mnemonic(&filetype_label()).0, false, px));
         let field_x = r.x + u(FIELD_X) + shift;
-        // Accept and Cancel share a width, grown past 75 px for a label that needs it.
+        // Accept and Cancel share a width that fits both labels.
         let label_need = [&*self.accept_label(), &*cancel_label()]
             .map(|l| text.measure(&split_mnemonic(l).0, false, px) + u(6));
         let button_w = label_need.into_iter().fold(u(BUTTON_W), i32::max);
@@ -216,8 +214,6 @@ impl FileDlg {
         let filename = Rect::new(field_x, filename_y, field_w, u(FILENAME_H));
         let accept = Rect::new(accept_x, filename_y, button_w, button_h);
 
-        // This label sits 2 px higher against its field than the other
-        // two (its baseline 13 px below the field's top).
         let filetype_y = r.y + dy + u(FILETYPE_Y);
         let filetype_label = Rect::new(
             r.x + u(ROW_LABEL_X) + shift,
@@ -258,9 +254,9 @@ impl FileDlg {
         }
     }
 
-    /// Files of type's layout in `field`. Its list hangs under the field, where a host showing it
-    /// on a popup puts it ([`super::Popped`]). The row sits near the client's bottom edge, and a
-    /// list the dialog draws itself past it could not be clicked: that one opens above the field.
+    /// The list hangs under the field, where a host shows it on a popup. One the dialog draws
+    /// itself opens above the field when it would pass the client's bottom, where it could not be
+    /// clicked.
     pub(super) fn filetype_layout(
         &self,
         field: Rect,
@@ -320,10 +316,8 @@ impl FileDlg {
         MenuLayout::compute_styled(&style, &items, usize::MAX)
     }
 
-    /// The labels and the accept button with their access keys. The caller's keys (the extra
-    /// rows' and the accept button's own) win; each label keeps its letter unless one of those
-    /// takes it, then moves to its first free one, and a keyless accept button takes its first
-    /// letter left free.
+    /// The extra rows' access keys and the accept button's own win; a label whose letter is taken
+    /// moves to its first free one.
     pub(super) fn labels(&self) -> Labels<'_> {
         let mut taken: Vec<char> = (self.extra.iter())
             .flat_map(|(f, _)| f.items.iter().filter_map(form::Item::mnemonic))
@@ -356,7 +350,6 @@ impl FileDlg {
     }
 }
 
-/// The size grip's square in client `r`'s lower right corner.
 pub(super) fn grip(r: Rect) -> Rect {
     Rect::new(r.right() - GRIP, r.bottom() - GRIP, GRIP, GRIP)
 }

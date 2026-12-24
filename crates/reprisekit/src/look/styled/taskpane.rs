@@ -37,14 +37,13 @@ pub fn draw_header(
     let s = p.s;
     let state = state(true, ptr);
     st.draw(c, r, Part::TaskGroupHeader, State::Normal, s);
-    // An atlas painted at scale holds `scale` pixels per design pixel.
+    // An atlas holds `scale` px per design px.
     let frame = img.frame(state);
     let (w, h) = (frame.width / img.scale * s, frame.height / img.scale * s);
     if r.height == h {
         st.draw(c, Rect::new(r.right() - w, r.y, w, h), button, state, s);
     } else if let Some(img) = st.part(mark) {
-        // A band grown with the text centres the button's mark down it, drawn without the band's
-        // 100% rows behind it, as large as the style painted it for the text size.
+        // A band grown with the text centres the mark, drawn without the 100% rows behind it.
         let frame = img.frame(state);
         let (w, h) = (frame.width / img.scale * s, frame.height / img.scale * s);
         let y = r.y + (r.height - h) / 2;
@@ -279,8 +278,6 @@ mod tests {
         }
     }
 
-    /// At 200% text a band grown with the text carries a fold mark painted afresh as much larger as
-    /// the icons grow, with anti-aliased edges at scale 2; at 100% the mark keeps its size.
     #[test]
     fn a_blue_fold_mark_grows_with_the_text() {
         let text = TextRenderer::load(&FontConfig::default());

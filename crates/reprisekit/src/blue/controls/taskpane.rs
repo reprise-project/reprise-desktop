@@ -1,5 +1,3 @@
-//! The task pane in Blue, drawn from each scheme's faces at the draw's scale.
-
 use crate::blue::scheme::{Face, Grad, Scheme};
 use crate::blue::{Tone, Variant};
 use crate::metrics::TaskMetrics;
@@ -25,7 +23,7 @@ const DISC_RIM: f64 = 1.0;
 /// The disc's glint at its top-left, in a light scheme and in a twin.
 const DISC_LIGHT: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 const DARK_DISC_LIGHT: Color = Color::rgb(0x88, 0x91, 0xAE);
-/// The disc's shadow: offset down and right, its edge softened over `SHADOW_SOFT` px each way.
+/// Offset down and right, its edge softened over `SHADOW_SOFT` px each way.
 const SHADOW_DX: f64 = 0.75;
 const SHADOW_DY: f64 = 1.25;
 const SHADOW_SOFT: f64 = 1.75;
@@ -250,8 +248,8 @@ fn button(
     })
 }
 
-/// The fold button's disc and chevrons alone over a `h` px band, `g` times their design size and
-/// drawn afresh at it: the mark a band grown with the text carries.
+/// The disc and chevrons alone over a `h` px band, `g` times their design size: the mark a band
+/// grown with the text carries.
 fn grown_mark(
     f: &Face,
     light: Color,

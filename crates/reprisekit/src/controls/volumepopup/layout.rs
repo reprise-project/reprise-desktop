@@ -22,17 +22,14 @@ use super::{
 #[derive(Clone, Debug)]
 pub struct ColumnLayout {
     pub rect: Rect,
-    /// The column's icon; `None` on a column without one.
     pub icon: Option<Rect>,
     pub label: Rect,
     /// The level in percent, under the name.
     pub level: Rect,
     pub track: trackbar::Layout,
-    /// The peak meter right of the trackbar, as tall as its channel, while the host meters.
+    /// While the host meters.
     pub meter: Option<Rect>,
-    /// The speaker button that mutes.
     pub mute: Rect,
-    /// A program's output combo, its list above it.
     pub output: Option<combo::Layout>,
 }
 
@@ -44,23 +41,20 @@ pub struct Layout {
     pub input_label: Rect,
     pub input: combo::Layout,
     pub separator: Rect,
-    /// The etched line between master and the programs; `None` with no program.
+    /// `None` with no program.
     pub divider: Option<Rect>,
     /// One per `columns` entry; `None` for a program scrolled out of view.
     pub columns: Vec<Option<ColumnLayout>>,
-    /// How many programs fit side by side, [`MAX_SHOWN`] at most.
+    /// [`MAX_SHOWN`] at most.
     pub fits: usize,
-    /// The first program shown: [`VolumePopup::first`], or fewer on where the row would end short.
+    /// [`VolumePopup::first`], or fewer on where the row would end short.
     pub first: usize,
     pub bar: Option<Rect>,
-    /// The look's shortest scrollbar thumb, for the bar's parts.
     pub bar_thumb_min: i32,
     pub strip: Option<StripLayout>,
-    /// The [`SETTINGS`] link, as wide as its text, at the panel's foot on the right.
     pub settings: Rect,
 }
 
-/// Where the now-playing strip's parts go.
 #[derive(Clone, Debug)]
 pub struct StripLayout {
     pub separator: Rect,
@@ -89,16 +83,14 @@ pub enum Hit {
     Outside,
 }
 
-/// A column's height, its trackbar `given` shorter: taller by the output combo's row when any
-/// column has one.
+/// Taller by the output combo's row when any column has one, the trackbar `given` shorter.
 fn column_h(vp: &VolumePopup, u: TextUnits, given: i32) -> i32 {
     let devices = vp.columns.iter().any(|c| c.output.is_some());
     u.len(COL_H) - given + i32::from(devices) * (u.len(DEVICE_GAP) + u.len(COMBO_H))
 }
 
-/// A column's parts with its top-left at (`x`, `y`), `w` wide, its lengths grown by `u` and its
-/// trackbar `given` shorter. A program's output list opens above its combo, as wide as its widest row
-/// inside `bounds`, the screen.
+/// Lengths grown by `u`, the trackbar `given` shorter. An output list opens above its combo, as
+/// wide as its widest row inside `bounds`, the screen.
 pub(super) fn column_layout(
     col: &Column,
     cm: &ControlMetrics,
@@ -154,11 +146,9 @@ pub(super) fn column_layout(
     }
 }
 
-/// Lay the panel out with its edge nearest the taskbar centred on `anchor`, kept inside `bounds`.
-/// Lengths grow by `theme.text`; where the room between the anchor and the far edge of `bounds`
-/// is shorter than the panel, the trackbars give up height, down to half. Where `bounds` is
-/// narrower than the panel, fewer programs show side by side, then the columns, the combos and
-/// the strip narrow.
+/// The edge nearest the taskbar is centred on `anchor`, inside `bounds`. Where the room is shorter
+/// than the panel the trackbars give up height, down to half; where it is narrower, fewer programs
+/// show, then the columns, the combos and the strip narrow.
 pub fn layout(
     vp: &VolumePopup,
     theme: &Theme,
@@ -237,8 +227,7 @@ pub fn layout(
     );
     let col_h = column_h(vp, u, given);
     let h = rest + col_h;
-    // Across the bar the near edge is on the anchor; along it the panel is
-    // centred on the anchor, kept inside `bounds`.
+    // The near edge is on the anchor; along the bar the panel is centred on it, inside `bounds`.
     let centred_x = (anchor.0 - w / 2).min(bounds.right() - w).max(bounds.x);
     let centred_y = (anchor.1 - h / 2).min(bounds.bottom() - h).max(bounds.y);
     let (x, y) = match edge {
@@ -397,7 +386,7 @@ impl Layout {
         }
     }
 
-    /// Combo `p`'s layout; `None` for a program scrolled out of view or without one.
+    /// `None` for a program scrolled out of view or without a combo.
     pub(super) fn pick(&self, p: Pick) -> Option<&combo::Layout> {
         match p {
             Pick::Device(dir) => Some(self.combo(dir)),

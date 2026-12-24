@@ -1,8 +1,5 @@
-//! The Turn Off Computer and Log Off panels as a Classic box: the picture at the top left, a drop
-//! list of what the panel offers under its question with the picked choice's description below,
-//! the Install updates check box while an update is prepared, and Restart Into..., OK, Cancel and
-//! Help along the foot. [`Fields`] is the model, read off a [`Panel`]; [`form`] lays it out over
-//! [`client`]'s size as a [`Form`]; [`answer`] reads a form event as the answer.
+//! The Turn Off Computer and Log Off panels as a Classic box. [`Fields`] is the model, read off a
+//! [`Panel`]; [`form`] lays it out over [`client`]'s size and [`answer`] reads a form event.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::combo::COMBO_H;
@@ -23,12 +20,10 @@ pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
 pub const HELP: &str = "help";
 
-/// The box's model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fields {
     /// Asks what to do with the session rather than the computer.
     pub log_off: bool,
-    /// The drop list's rows, in the panel's order.
     pub choices: Vec<Choice>,
     pub selected: usize,
     /// The Install updates check box and whether it is checked; None while it does not show.
@@ -40,8 +35,7 @@ pub struct Fields {
 }
 
 impl Fields {
-    /// What `p` offers: each live big button, with Hibernate after Stand By when Shift turns one
-    /// into the other, the focused one picked (the middle one while the focus is elsewhere).
+    /// The live big buttons, each with its Shift choice; the focused one picked, else the middle.
     pub fn of(p: &Panel) -> Fields {
         let mut choices = Vec::new();
         for b in &p.bigs {
@@ -85,7 +79,6 @@ impl Fields {
     }
 }
 
-/// What the user answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     /// OK, or Enter on anything but a button: the picked choice.
@@ -94,8 +87,7 @@ pub enum Answer {
     RestartInto,
 }
 
-/// The answer a form event stands for, the drop list's rows being `choices`. Help answers
-/// nothing.
+/// `choices` are the drop list's rows. Help answers nothing.
 pub fn answer(form: &Form, choices: &[Choice], ev: &Event) -> Option<Answer> {
     let picked = || {
         let i = form.combo_selected(CHOICE)?;
@@ -109,8 +101,7 @@ pub fn answer(form: &Form, choices: &[Choice], ev: &Event) -> Option<Answer> {
     }
 }
 
-/// The description under the drop list follows the picked row of `choices`, and Restart Into...
-/// greys while Install updates is checked. True when either changed.
+/// True when the description or Restart Into... changed.
 pub fn sync(form: &mut Form, choices: &[Choice]) -> bool {
     let picked = form.combo_selected(CHOICE).and_then(|i| choices.get(i));
     let tip = picked.map(|c| c.tip()).unwrap_or_default();
@@ -149,9 +140,7 @@ struct Plan {
     button_y: i32,
 }
 
-/// The box at 100% for text set at `px`, which grows by `u`: the description keeps room for the
-/// longest of its choices', wrapped at the width its column grows to as an output at `scale`
-/// draws it.
+/// Keeps room for the longest description, wrapped as an output at `scale` draws it.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) -> Plan {
     let s = scale.max(1);
     let col = u.len(W - TEXT_X - MARGIN) * s;

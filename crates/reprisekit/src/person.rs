@@ -1,11 +1,10 @@
-//! What another program or person wrote, as a box may show it, and a person's account by both of its
-//! names.
+//! Text from another program or person as a box may show it, and an account by both of its names.
 
-/// Combining marks drawn on one character past this many are dropped.
+/// Combining marks kept on one character.
 const MARKS_MAX: usize = 2;
 
-/// `s` with each control, format, separator or blank character as `?` and runs of combining
-/// marks cut to [`MARKS_MAX`], at most `max` characters with "..." after.
+/// Control, format, separator and blank characters become `?`, combining marks are cut to
+/// [`MARKS_MAX`], and "..." follows `max` characters.
 pub fn printable(s: &str, max: usize) -> String {
     let mut out = String::new();
     let (mut count, mut marks) = (0, 0);
@@ -32,9 +31,8 @@ pub fn printable(s: &str, max: usize) -> String {
     out
 }
 
-/// Unicode's format characters (bidi controls, zero widths, tags, shorthand and hieroglyph
-/// controls), the line and paragraph separators, variation selectors and the letters that draw
-/// blank, which would reorder, hide or fake the text around them.
+/// Characters that would reorder, hide or fake the text around them: format characters, line
+/// separators, variation selectors and letters that draw blank.
 fn invisible(c: char) -> bool {
     matches!(c,
         '\u{AD}'
@@ -61,7 +59,7 @@ fn invisible(c: char) -> bool {
         | '\u{E0100}'..='\u{E01EF}')
 }
 
-/// The common blocks of combining marks.
+/// The common blocks.
 fn combining(c: char) -> bool {
     matches!(c,
         '\u{300}'..='\u{36F}'
@@ -75,19 +73,17 @@ fn combining(c: char) -> bool {
         | '\u{FE20}'..='\u{FE2F}')
 }
 
-/// The most characters of a full name shown.
+/// Characters of a full name shown.
 const NAME_MAX: usize = 60;
 
-/// An account by its full name and its user name: "Mia Long (mia)", or the user name alone when it
-/// has no other. The user name always shows whole, as an account's owner may choose the full name:
-/// a place too narrow for the text cuts it before its last `keep` bytes.
+/// "Mia Long (mia)", or the user name alone without a full name. The owner may choose the full
+/// name, so the user name always shows whole: a narrow place cuts before the last `keep` bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
     pub text: String,
     pub keep: usize,
 }
 
-/// The account `login`, whose full name is `full`.
 pub fn named(full: &str, login: &str) -> Named {
     let full = printable(full.trim(), NAME_MAX);
     if full.is_empty() || full == login {

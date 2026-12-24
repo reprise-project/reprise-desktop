@@ -1,7 +1,5 @@
-//! Classic's login screen: the "Log On to Reprise" dialog centred on the desktop colour, Ease of
-//! Access at the start of its button row when the host offers it. The lock fixes the name and
-//! puts Switch User there instead; its now-playing strip sits in a raised panel the dialog's width
-//! under it.
+//! Classic's login screen, a "Log On to Reprise" dialog on the desktop colour. The lock fixes the
+//! name and puts Switch User where Ease of Access sits.
 
 use crate::art::logo;
 use crate::classic::indicator;
@@ -18,34 +16,31 @@ use crate::text::{Align, TextRenderer, split_mnemonic};
 use crate::textedit::{Caret, TextEdit, edit_first_visible};
 use crate::theme::Theme;
 
-/// The client area under the caption, design px at 100% text: padding, label column, rows and
-/// buttons.
+/// Design px at 100% text.
 const CLIENT_W: i32 = 352;
 const PAD: i32 = 12;
-/// The band sits one face row under the caption, with an etched rule under it.
 const BAND_Y: i32 = 1;
 const BAND_H: i32 = 64;
 const RULE: i32 = 2;
 const LOGO: i32 = 40;
 const MARK_GAP: i32 = 10;
 const LABEL_W: i32 = 90;
-/// The widest the label column grows to for a question, and what it keeps clear of the field.
+/// The widest the label column grows to for a question.
 const LABEL_MAX: i32 = 200;
 const LABEL_GAP: i32 = 6;
 const ROW_H: i32 = 20;
 const ROW_GAP: i32 = 8;
 const MESSAGE_LINES: usize = 2;
-/// The most rows the message grows to, for a long text shown whole and the Caps Lock notice.
+/// Room for a long text shown whole and the Caps Lock notice.
 const MESSAGE_MAX: usize = 5;
 const BADGE_GAP: i32 = 6;
-/// The Ease of Access mark's radius, inside the button's focus rectangle.
+/// The Ease of Access mark's radius.
 const EASE_MARK: f64 = 5.0;
-/// The band's wordmark: the product's name, never translated.
+/// The product's name, never translated.
 const MARK: &str = "Reprise";
-/// The now-playing panel's gap under the dialog.
 const MEDIA_GAP: i32 = 8;
 
-/// Every rect of the dialog, design px in the output's space.
+/// Design px in the output's space.
 struct Geometry {
     chrome: Chrome,
     label_x: i32,
@@ -56,12 +51,11 @@ struct Geometry {
     cancel: Rect,
     power: Rect,
     switch: Rect,
-    /// Ease of Access: a square button in Switch User's place.
+    /// In Switch User's place.
     ease: Rect,
     badge: Rect,
 }
 
-/// A logon dialog's frame rects: the dialog, its caption, its client and the logo band.
 struct Chrome {
     dialog: Rect,
     caption: Rect,
@@ -69,8 +63,7 @@ struct Chrome {
     band: Rect,
 }
 
-/// The dialog round a client `cw` x `ch` design px (`cw` at 100% text), centred on `output`, its
-/// frame and caption from `theme`'s metrics and the band at the client's top.
+/// `cw` is the client's width at 100% text, `ch` its grown height.
 fn chrome(theme: &Theme, output: Rect, cw: i32, ch: i32) -> Chrome {
     let u = theme.text;
     let s = theme.scale.max(1);
@@ -95,8 +88,6 @@ fn chrome(theme: &Theme, output: Rect, cw: i32, ch: i32) -> Chrome {
     }
 }
 
-/// The frame and caption come from `theme`'s metrics; the client grows with its text size and
-/// the message's `rows`.
 fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
     let u = theme.text;
     let name_y = BAND_Y + BAND_H + RULE + PAD;
@@ -139,8 +130,7 @@ fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
     }
 }
 
-/// The message's rows: the lines of the heading or of a text shown whole, wrapped as [`draw`] does
-/// at the theme's scale, plus one while the Caps Lock notice shows; never fewer than two.
+/// Wraps as [`draw`] does at the theme's scale.
 fn message_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
     let s = theme.scale.max(1);
     let badge = m.layout.as_ref().map_or(0, |_| ICON_SIZE + BADGE_GAP);
@@ -152,7 +142,7 @@ fn message_rows(m: &Logon, theme: &Theme, text: &TextRenderer) -> usize {
     (lines + usize::from(m.caps_lock)).clamp(MESSAGE_LINES, MESSAGE_MAX)
 }
 
-/// The message's width in device px at scale `s`: up to the badge while it shows.
+/// In device px; it stops short of the badge while that shows.
 fn message_width(m: &Logon, g: &Geometry, s: i32) -> i32 {
     match m.layout {
         Some(_) => (g.badge.x - BADGE_GAP - g.message.x) * s,
@@ -160,8 +150,7 @@ fn message_width(m: &Logon, g: &Geometry, s: i32) -> i32 {
     }
 }
 
-/// The message's lines, `width` device px wide at `px` in `rows`: the Caps Lock notice, then
-/// what the screen says.
+/// `width` is in device px.
 fn said_lines(
     m: &Logon,
     text: &TextRenderer,
@@ -183,7 +172,7 @@ fn said_lines(
     lines
 }
 
-/// The rows `l` was laid out with: the count whose dialog it is.
+/// The message rows `l` was laid out with.
 fn laid_rows(theme: &Theme, l: &LogonLayout) -> usize {
     (MESSAGE_LINES..=MESSAGE_MAX)
         .find(|&n| Some(geometry(theme, l.output, n).chrome.dialog) == l.dialog)
@@ -194,7 +183,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     laid_out(m, theme, text, output, message_rows(m, theme, text))
 }
 
-/// The label column's width in design px, wide enough for the question asked in it.
+/// Design px, wide enough for the question asked in it.
 fn label_width(m: &Logon, theme: &Theme, text: &TextRenderer) -> i32 {
     let (u, s) = (theme.text, theme.scale.max(1));
     let asked = m.prompt.as_ref().map_or(0, |q| {
@@ -204,7 +193,6 @@ fn label_width(m: &Logon, theme: &Theme, text: &TextRenderer) -> i32 {
     asked.clamp(u.len(LABEL_W), u.len(LABEL_MAX))
 }
 
-/// [`layout`] with the message `rows` tall.
 fn laid_out(
     m: &Logon,
     theme: &Theme,
@@ -258,8 +246,7 @@ fn laid_out(
     }
 }
 
-/// The message rows, the badge at their end included, for the notes; for the badge too while `l`
-/// has one, as the rows narrow for it.
+/// The badge's note covers the message rows too, as they narrow when the badge comes or goes.
 pub fn notes(theme: &Theme, l: &LogonLayout) -> Notes {
     let g = geometry(theme, l.output, laid_rows(theme, l));
     Notes {
@@ -268,8 +255,7 @@ pub fn notes(theme: &Theme, l: &LogonLayout) -> Notes {
     }
 }
 
-/// Where `draw` paints from the model on a dialog that stays where `l` puts it: the title, the
-/// rows with their labels, the message rows and the buttons.
+/// Where [`draw`] paints from the model while the dialog stays where `l` puts it.
 pub fn live(theme: &Theme, l: &LogonLayout) -> Vec<Rect> {
     let g = geometry(theme, l.output, laid_rows(theme, l));
     let row = |r: Rect| Rect::new(g.label_x, r.y, r.right() - g.label_x, r.height);
@@ -328,7 +314,7 @@ pub fn draw(
     field(c, text, &p, name, shown, caret(Part::Name), px);
     let password = at(field_of(Part::Password, g.password));
     match &m.prompt {
-        // The conversation's text has no access keys: an `&` in it is drawn as is.
+        // An `&` in the conversation's text is drawn as is.
         Some(q) => {
             let asked = text.ellipsize(&q.text, label_w, false, px);
             let r = label_at(password);
@@ -394,7 +380,7 @@ pub fn draw(
         (Part::Cancel, strings::cancel()),
         (Part::Power, strings::shut_down()),
         (Part::SwitchUser, strings::switch_user()),
-        // The mark is drawn over it below.
+        // The mark is drawn below.
         (Part::EaseOfAccess, String::new()),
     ] {
         let Some(r) = l.rect(part) else { continue };
@@ -445,8 +431,7 @@ pub fn draw(
     }
 }
 
-/// The backdrop (none `over_picture`), the dialog's frame, its caption titled `title` and the logo
-/// band, `o` the output.
+/// No backdrop `over_picture`; `o` is the output.
 #[expect(clippy::too_many_arguments)]
 fn draw_chrome(
     c: &mut Canvas,
@@ -518,8 +503,7 @@ fn short_name(m: &Logon, text: &TextRenderer, width: i32, px: u32) -> Option<Tex
     Some(fixed_name(cut.text.into_owned()))
 }
 
-/// A sunken field showing `edit`, from its start without the focus; a read-only one keeps the
-/// face colour.
+/// Shows `edit` from its start while it lacks the focus; a read-only one keeps the face colour.
 fn field(
     c: &mut Canvas,
     text: &TextRenderer,

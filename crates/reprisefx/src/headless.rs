@@ -6,9 +6,8 @@ use std::sync::OnceLock;
 use smithay::backend::egl::{EGLContext, EGLDevice, EGLDisplay};
 use smithay::backend::renderer::gles::GlesRenderer;
 
-/// A renderer on the first hardware EGL device, or on Mesa's software
-/// device when `LIBGL_ALWAYS_SOFTWARE` is set (or no other is found).
-/// Err says why there is no EGL display; a display that gives no renderer
+/// On the first hardware EGL device, or on Mesa's software device when `LIBGL_ALWAYS_SOFTWARE` is
+/// set or no other is found. Err when there is no EGL display; a display that gives no renderer
 /// panics, so a test never skips over a broken one.
 pub fn renderer() -> Result<GlesRenderer, String> {
     let display = display()?;

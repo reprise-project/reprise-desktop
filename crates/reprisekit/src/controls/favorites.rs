@@ -1,8 +1,5 @@
-//! Favorites' two boxes. Add Favorite is a [`NameBox`] titled [`ADD_TITLE`]. Organize Favorites
-//! lists the favorites with Delete, Move Up and Move Down beside the list, and under it the
-//! picked one's name in an edit with Rename, its address, and a greyed note when Explorer cannot
-//! open it. The host keeps the rows and hands them back through [`set_rows`] whenever the
-//! bookmarks change.
+//! Favorites' two boxes: Add Favorite, a [`NameBox`], and Organize Favorites. The host keeps the
+//! rows and hands them back through [`set_rows`] whenever the bookmarks change.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
 use crate::controls::form::{Control, Form, Item};
@@ -42,13 +39,12 @@ const EDIT_H: i32 = 20;
 const ADDRESS_Y: i32 = 218;
 const NOTE_Y: i32 = 236;
 
-/// Whether a favorite opens, and why not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Opens,
     /// A folder that is not there, an unplugged drive's.
     Missing,
-    /// An address of a kind Explorer has no way into.
+    /// An address of a kind Explorer cannot open.
     Unsupported,
 }
 
@@ -62,16 +58,14 @@ impl State {
     }
 }
 
-/// One favorite in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub label: String,
-    /// The folder or URI, as the Address line shows it.
+    /// The folder or URI.
     pub address: String,
     pub state: State,
 }
 
-/// Organize Favorites over `rows`, `selected` picked.
 pub fn organize(rows: &[Row], selected: Option<usize>) -> Form {
     let button = |id, i: i32, text| {
         let r = Rect::new(BUTTON_X, LIST_Y + i * BUTTON_STEP, BUTTON_W, BUTTON_H);
@@ -150,8 +144,7 @@ pub fn selected(form: &Form) -> Option<usize> {
     }
 }
 
-/// Lists `rows`, `selected` picked (clamped to the last row), and shows that row as
-/// [`show_selected`] does.
+/// Clamps `selected` to the last row.
 pub fn set_rows(form: &mut Form, rows: &[Row], selected: Option<usize>) {
     if let Some(Control::ListBox { list, .. }) = form.item_mut(LIST).map(|i| &mut i.control) {
         list.items = rows.iter().map(|r| r.label.clone()).collect();
@@ -165,8 +158,6 @@ pub fn set_rows(form: &mut Form, rows: &[Row], selected: Option<usize>) {
     show_selected(form, rows);
 }
 
-/// The picked row's name, address and note, and the buttons live for it: Move Up off the first
-/// row, Move Down off the last, all of them off with nothing picked.
 pub fn show_selected(form: &mut Form, rows: &[Row]) {
     let at = selected(form);
     let row = at.and_then(|i| rows.get(i));
@@ -183,7 +174,6 @@ pub fn show_selected(form: &mut Form, rows: &[Row]) {
     follow_name(form, rows);
 }
 
-/// Rename is live while the name typed is not blank and not the picked row's.
 pub fn follow_name(form: &mut Form, rows: &[Row]) {
     let typed = form.edit_text(NAME).trim().to_string();
     let row = selected(form).and_then(|i| rows.get(i));

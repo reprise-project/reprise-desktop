@@ -1,6 +1,4 @@
-//! Calculator, Character Map and the Color dialog in Classic, Blue and Glass light and dark,
-//! written to `target/reprisekit-gallery-calculator@<scale>.png`, `-charmap@<scale>.png` and
-//! `-colordlg@<scale>.png`.
+//! Calculator, Character Map and the Color dialog in each look.
 
 use crate::interfaces;
 use reprisekit::controls::calculator::{self, Calc, Input, Mode};
@@ -45,7 +43,7 @@ fn fed(mode: Mode, keys: &str) -> Calc {
 /// The key sampler's width: one key per state.
 const KEYS_W: i32 = 4 * 46;
 
-/// Each tint's key at rest, under the pointer, held and greyed, on the look's calculator face.
+/// Each tint's key at rest, under the pointer, held and greyed.
 fn calc_keys(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -79,8 +77,7 @@ fn calc_keys(
     }
 }
 
-/// Each look's row: Standard with an operation in progress and the memory set, Scientific
-/// with its history, and the key sampler.
+/// A row per look: Standard mid-operation, Scientific with its history, and the key sampler.
 pub fn calculator(s: i32) -> Canvas {
     let mut standard = fed(Mode::Standard, "1250*3+");
     standard.input(Input::MemStore);
@@ -125,7 +122,6 @@ pub fn calculator(s: i32) -> Canvas {
     c
 }
 
-/// Character Map in each look, its grid in the UI font with a character picked.
 pub fn charmap(s: i32) -> Canvas {
     use reprisekit::controls::charmap::{self, CharMap};
     let (cw, ch) = charmap::CLIENT;
@@ -178,8 +174,7 @@ pub fn charmap(s: i32) -> Canvas {
     c
 }
 
-/// The Color dialog in each look: narrow on a basic colour, then widened with a custom colour
-/// picked and the field, bar and spinners showing.
+/// Narrow on a basic colour, then widened with a custom colour picked.
 pub fn colordlg(s: i32) -> Canvas {
     use reprisekit::controls::colordlg::{self, BASIC, CUSTOM, ColorDlg, Grid, Well};
     let white = Color::rgb(0xFF, 0xFF, 0xFF);

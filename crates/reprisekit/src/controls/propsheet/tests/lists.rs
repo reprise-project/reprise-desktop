@@ -1,7 +1,6 @@
 use super::*;
 
-/// A list sheet of 30 pages under one heading: 527 px of rows in the
-/// list's 352 px inside.
+/// 527 px of rows in the list's 352 px inside.
 fn long_list_sheet() -> PropSheet {
     let labels: Vec<String> = (0..30).map(|i| format!("Page {i}")).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -55,8 +54,6 @@ fn the_pointer_is_a_hand_on_a_live_link_row_and_an_i_beam_in_the_search_field() 
     );
 }
 
-/// The filter hides the open page's row: the page stays open with its title, the panel has
-/// no list item to name it, and Down from the list opens the first shown page.
 #[test]
 fn an_open_page_the_filter_hides_stays_open() {
     use crate::access::{ROOT, Tree};
@@ -94,8 +91,6 @@ fn enter_on_the_link_the_list_rests_on_opens_it() {
     assert_eq!((s.tabs.open, cursor(&s)), (2, None));
 }
 
-/// Tab from a link row walks the cleared page's OK, Cancel and Apply alone, the row staying
-/// picked, and comes back to it; the search field keeps it too. Down opens the next page.
 #[test]
 fn tab_from_a_link_row_walks_the_buttons_and_finds_the_row_again() {
     let mut s = link_sheet();
@@ -352,9 +347,6 @@ fn a_pressed_link_half_out_of_the_list_scrolls_into_view() {
     assert_eq!((s.tabs.focused, cursor(&s)), (true, Some(0)));
 }
 
-/// A resized list sheet keeps its buttons in the bottom-right corner
-/// and its page and list to the new edges; a page takes a template's
-/// rects by id, moved to where the pages sit, and keeps its state.
 #[test]
 fn a_resized_sheet_moves_its_buttons_and_pages_take_a_layout() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -392,9 +384,6 @@ fn a_resized_sheet_moves_its_buttons_and_pages_take_a_layout() {
     );
 }
 
-/// The list's down arrow held: the sheet asks for ticks, repeats on
-/// them after the pause, lights the arrow under the pointer and stops
-/// at the release.
 #[test]
 fn a_held_list_arrow_repeats_on_the_hosts_ticks() {
     use crate::classic::widgets::BarHit;
@@ -415,9 +404,6 @@ fn a_held_list_arrow_repeats_on_the_hosts_ticks() {
     assert_eq!(s.leave(), Event::Redraw, "lit back to rest");
 }
 
-/// The overflowing list scrolls under the wheel and its bar, and a
-/// page opened from the keys or by the host comes into view.
-/// At 200% the rows are taller than at 100%, and a wheel notch still moves three of them.
 #[test]
 fn the_wheel_over_the_page_list_moves_whole_rows_at_200_percent() {
     let mut s = long_list_sheet();
@@ -444,7 +430,6 @@ fn a_long_page_list_scrolls_to_the_open_page() {
     assert_eq!(s.hit(30, 36, &text, px), Some(Hit::List), "the heading");
     assert_eq!(s.hit(135, 36, &text, px), Some(Hit::ListBar(BarHit::Back)));
 
-    // The keys: End brings the last row's bottom to the inside's.
     assert_eq!(s.click(Some(Hit::Tab(0))), Event::Redraw);
     assert!(s.tabs.focused);
     assert_eq!(s.key(form::Key::End, None), Event::Redraw);
@@ -453,8 +438,6 @@ fn a_long_page_list_scrolls_to_the_open_page() {
     assert_eq!(s.key(form::Key::Home, None), Event::Redraw);
     assert_eq!(list_top(&s), 0);
 
-    // The wheel over the list scrolls it a row per row; over the
-    // page it is the page's.
     assert_eq!(s.wheel(Some(Hit::List), 3), Event::Redraw);
     assert_eq!(list_top(&s), 51);
     assert_eq!(s.wheel(None, 3), Event::None);
@@ -462,7 +445,6 @@ fn a_long_page_list_scrolls_to_the_open_page() {
     assert_eq!(s.click(Some(Hit::ListBar(BarHit::Back))), Event::Redraw);
     assert_eq!(list_top(&s), 34);
 
-    // The thumb, grabbed and dragged to the bottom.
     let lay = s.layout(&text, px).list.unwrap();
     let thumb = pagelist::bar_parts(&lay).unwrap().thumb.unwrap();
     let Some(Hit::ListBar(grab)) = s.hit(135, thumb.y + 2, &text, px) else {
@@ -480,17 +462,11 @@ fn a_long_page_list_scrolls_to_the_open_page() {
     assert_eq!(s.motion(135, thumb.y, None), Event::None, "let go");
     assert_eq!(list_top(&s), 175);
 
-    // A host opening a page itself reveals it after.
     s.tabs.open = 0;
     assert!(s.reveal_open());
     assert_eq!(list_top(&s), 0, "the first page brings its heading");
 }
 
-/// A list sheet is its pages' client plus the list: 146 px wider, the
-/// search field at the strip's top-left, the list 4 px under it down to
-/// the page's bottom, the page
-/// and its controls 146 px right of where they were built, the
-/// buttons in the whole sheet's bottom-right corner.
 #[test]
 fn a_list_sheets_geometry() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -541,11 +517,6 @@ fn a_list_row_without_a_page_is_refused() {
     PropSheet::with_list(LIST_GROUPS, vec![check_page("Night Light")], (398, 424));
 }
 
-/// The list is the tab stop the strip was: Shift+Tab off the page's
-/// first control reaches it, Up and Down open the page above or below
-/// across a heading and stop at the ends, Home and End open the first
-/// and the last, Left and Right do nothing, Ctrl+Tab still wraps, and
-/// Tab goes into the open page.
 #[test]
 fn the_lists_keys_step_the_pages() {
     let mut s = list_sheet();
@@ -611,9 +582,6 @@ fn an_access_key_takes_the_keyboard_from_the_list_or_the_strip() {
     }
 }
 
-/// A press on a page's row opens that page and gives the list the
-/// focus; a press on a heading opens nothing; a row under the pointer
-/// lights nothing.
 #[test]
 fn a_press_on_a_row_opens_its_page_and_focuses_the_list() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -732,8 +700,6 @@ fn a_readers_focus_on_a_page_control_takes_the_keyboard_from_the_list() {
     assert_eq!(s.open().focus(), Some(ok), "OK takes it unpressed");
 }
 
-/// The open page's item names the page's panel, which holds its
-/// controls; with the list focused, the item has the focus.
 #[test]
 fn a_list_sheets_open_item_names_the_page_it_holds() {
     use crate::access::{ROOT, Tree, accesskit::Role};
@@ -789,10 +755,7 @@ fn ctrl_tab_and_ctrl_page_keys_step_the_pages() {
     assert_eq!(page_step(u32::from(b'a'), true, false), None);
 }
 
-/// A Blue sheet hands its page to the controls on it: the blank that
-/// breaks the Recycle Bin Global page's group line (156x2 at 30,70 on
-/// a 338x376 sheet) shows the page there, and the group's line runs
-/// on past it.
+/// The blank breaks the Recycle Bin Global page's group line.
 #[test]
 fn a_blank_on_a_blue_page_shows_the_page() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);

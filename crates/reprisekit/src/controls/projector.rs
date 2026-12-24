@@ -1,6 +1,5 @@
-//! The display switcher (Super+P): its model, access part and Classic's and Blue's painter, a tile
-//! per [`Projection::ALL`] choice. The geometry and pictures are the root [`crate::projector`],
-//! re-exported here.
+//! The display switcher (Super+P): its model, access part and the Classic and Blue painter.
+//! [`crate::projector`] holds the geometry and the pictures.
 
 pub use crate::projector::*;
 
@@ -28,8 +27,7 @@ pub enum Event {
     Close,
 }
 
-/// The lit tile (the keys' choice), the hot one (under the pointer) and which can be picked, by
-/// index into [`Projection::ALL`].
+/// Tiles are indexes into [`Projection::ALL`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Projector {
     pub lit: usize,
@@ -38,8 +36,7 @@ pub struct Projector {
 }
 
 impl Projector {
-    /// Lit on `current` (the first tile when it has none), the choices `connected` displays allow
-    /// enabled.
+    /// Lit on `current`, else the first tile; `connected` displays decide which tiles are live.
     pub fn new(current: Projection, connected: usize) -> Projector {
         Projector {
             lit: current.index().unwrap_or(0),
@@ -52,8 +49,7 @@ impl Projector {
         Projection::ALL[self.lit]
     }
 
-    /// Next and Prev light the next or previous enabled tile, round past the ends; Enter picks
-    /// the lit tile when it is enabled, Escape closes.
+    /// Next and Prev skip greyed tiles and go round past the ends.
     pub fn key(&mut self, key: Key) -> Event {
         let n = self.enabled.len();
         let step = match key {
@@ -75,7 +71,7 @@ impl Projector {
         }
     }
 
-    /// The pointer is on `tile` (None: off every tile); a greyed tile takes no hot frame.
+    /// `None` is off every tile; a greyed tile takes no hot frame.
     pub fn hover(&mut self, tile: Option<usize>) -> Event {
         let tile = tile.filter(|&i| self.enabled[i]);
         if tile == self.hot {
@@ -93,9 +89,7 @@ impl Projector {
     }
 }
 
-/// Classic's and Blue's switcher, `layout` in device pixels at `theme.scale`, captions in `text`:
-/// the look's flyout panel, each tile's picture over its caption, the lit tile ringed 2 px in
-/// `hilight`, the hot one 1 px; a greyed tile in `gray_text` with its screens dark.
+/// `layout` is in device pixels at `theme.scale`.
 pub fn draw(theme: &Theme, text: &TextRenderer, layout: &ProjectorLayout, p: &Projector) -> Canvas {
     let cs = &theme.colors;
     let s = layout.scale.max(1);
@@ -147,8 +141,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, layout: &ProjectorLayout, p: &Pr
     c
 }
 
-/// The switcher's access part: a radio button per tile named by its caption, the lit one checked
-/// and selected, a greyed one disabled. Returns the lit tile's node.
+/// Returns the lit tile's node.
 pub fn access(layout: &ProjectorLayout, p: &Projector, tree: &mut Tree, parent: NodeId) -> NodeId {
     let mut lit = parent;
     for (i, (choice, tile)) in Projection::ALL.into_iter().zip(layout.tiles).enumerate() {

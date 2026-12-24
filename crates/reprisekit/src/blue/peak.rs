@@ -1,6 +1,4 @@
-//! A peak meter's inside in Blue: a ladder of short blocks shaded across like the scheme's
-//! progress blocks, lit from the foot, the unlit ones faint; its hold lights the block it reaches.
-//! A greyed meter keeps the shading without its colour.
+//! A peak meter's inside in Blue; a greyed meter keeps the shading without its colour.
 
 use std::sync::Arc;
 
@@ -10,13 +8,12 @@ use crate::perfart::{self, Peak, PeakPainter};
 use crate::raster::Canvas;
 use crate::shape::{Px, Stops, centre, mix, pack, premul};
 
-/// A block and the gap over it, in design px.
+/// Design px.
 const BLOCK: i32 = 2;
 const GAP: i32 = 1;
 /// How much of its colour an unlit block keeps over the paper.
 const UNLIT: f64 = 0.18;
 
-/// `p` at its own brightness with no colour.
 fn grey((a, [r, g, b]): Px) -> Px {
     let y = 0.299 * r + 0.587 * g + 0.114 * b;
     (a, [y, y, y])

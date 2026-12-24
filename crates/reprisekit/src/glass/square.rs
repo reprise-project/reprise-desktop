@@ -7,8 +7,7 @@ use crate::shape;
 use crate::style::{Layout, Part, PartImage, State, Style};
 use crate::theme::{CaptionGroup, Color, ColorScheme, GroupPlace};
 
-/// The caption buttons: minimize and maximize 26 px wide, close 45, no divider. Restored, the cells
-/// are 21 rows: the frame's outline row over the 20 the buttons fill.
+/// Restored, the cells take the frame's outline row over the rows a button fills.
 pub const CAPTION_GROUP: CaptionGroup = CaptionGroup {
     widths: [MIN_W, MIN_W, CLOSE_W],
     divider: 0,
@@ -24,39 +23,30 @@ pub const CAPTION_GROUP: CaptionGroup = CaptionGroup {
     },
 };
 
-/// Minimize's and maximize's width, and a dialog's ? box's.
+/// Minimize, maximize and a dialog's ? box.
 pub const MIN_W: i32 = 26;
-/// Close's width.
 pub const CLOSE_W: i32 = 45;
-/// The rows a button fills.
 pub const FILL_H: i32 = 20;
 
-/// Close at rest on the focused window: a muted red.
+/// At rest on the focused window.
 pub const CLOSE_REST: Color = Color::rgb(0xC7, 0x50, 0x50);
-/// Close under the pointer: a bright red.
 pub const CLOSE_HOT: Color = Color::rgb(0xE0, 0x43, 0x43);
-/// Close held: a dark red.
 pub const CLOSE_PRESSED: Color = Color::rgb(0x99, 0x3D, 0x3D);
-/// Close's glyph on its red.
 pub const CLOSE_GLYPH: Color = Color::rgb(0xFF, 0xFF, 0xFF);
-/// Minimize, maximize or ? under the pointer: white at this alpha.
+/// White over the other buttons.
 pub const HOT_ALPHA: u8 = 0x55;
-/// Minimize, maximize or ? held: black at this alpha.
+/// Black over the other buttons.
 pub const PRESSED_ALPHA: u8 = 0x40;
-/// A glyph's alpha on a window that is not the focused one.
+/// A glyph's, on a window that is not the focused one.
 pub const DIM_ALPHA: u8 = 0x80;
-/// The title's edge colour round a glyph: at most this alpha, half of it on a window that is not
-/// the focused one, falling off from the glyph's strokes as [`EDGE_SIGMA`] and [`EDGE_GAIN`] set
-/// ([`edge_alpha`]).
+/// The most alpha of the title's edge colour round a glyph, half of it on an unfocused window.
 pub const EDGE_ALPHA: u8 = 0x60;
-/// How far a glyph's edge spreads: the sigma, in px, of the Gaussian its strokes are blurred by.
+/// The sigma, in px, of the Gaussian a glyph's strokes are blurred by.
 pub const EDGE_SIGMA: f32 = 0.8;
-/// How strongly a glyph's blurred strokes saturate toward [`EDGE_ALPHA`].
+/// How strongly the blurred strokes saturate toward [`EDGE_ALPHA`].
 pub const EDGE_GAIN: f32 = 3.0;
 
-/// `st`, a Glass style built for the Square frame (caption band and bottom border already square):
-/// square corners on the backdrop, the flat caption buttons and their row's geometry, a lone ? box
-/// beside close, and the title centred.
+/// `st` is built for the Square frame: its caption band and bottom border are square already.
 pub fn frame(mut st: Style, n: i32) -> Style {
     let ink = Ink::of(&st);
     let max_ink = Ink::maximized(&st);
@@ -70,9 +60,8 @@ pub fn frame(mut st: Style, n: i32) -> Style {
     with_buttons(st, ink, max_ink, n)
 }
 
-/// `st`, a Square-frame style worn in a High Contrast scheme, with its caption buttons drawn flat
-/// in `cs`: the face inside an outline in the button text colour, the glyph in it too. A lit cell
-/// fills with the highlight under the highlight text, the glyph a pixel down and right while held.
+/// The buttons drawn flat in `cs`: a lit cell takes the highlight, and the glyph moves a pixel down
+/// and right while held.
 pub fn in_contrast(st: Style, cs: &ColorScheme, n: i32) -> Style {
     let ink = Ink {
         active: premul(cs.button_text, 0xFF),
@@ -102,11 +91,10 @@ struct Ink {
     active: u32,
     inactive: u32,
     edge: Option<Color>,
-    /// Under a High Contrast scheme ([`in_contrast`]).
     flat: Option<Flat>,
 }
 
-/// A High Contrast scheme's button colours, premultiplied.
+/// Premultiplied.
 #[derive(Clone, Copy)]
 struct Flat {
     face: u32,
@@ -125,7 +113,7 @@ impl Ink {
         }
     }
 
-    /// A maximized frame's ink: [`Style::max_title`]'s where it has one.
+    /// [`Style::max_title`]'s ink where `st` has one.
     fn maximized(st: &Style) -> Ink {
         match st.max_title {
             Some(([active, inactive], glow)) => Ink {
@@ -187,7 +175,7 @@ fn button(c: &mut Canvas, r: Rect, g: Glyph, lit: Lit, active: bool, ink: &Ink, 
         r.x + n * ((r.width / n - mark.w) / 2) + push,
         r.y + n * ((r.height / n - mark.h) / 2) + push,
     );
-    // Pushed x-major, so `dots` is sorted for `edge_alpha`'s binary search.
+    // Pushed x-major: `edge_alpha` searches it as sorted.
     let mut dots = Vec::new();
     for dx in 0..mark.w * n {
         for dy in 0..mark.h * n {
@@ -213,8 +201,8 @@ fn button(c: &mut Canvas, r: Rect, g: Glyph, lit: Lit, active: bool, ink: &Ink, 
     }
 }
 
-/// Under a High Contrast scheme, `r`'s top and bottom design px in the text colour, and its left
-/// and right ones as `(left, right)` say: cells side by side share one rule between them.
+/// Under a High Contrast scheme. Cells side by side share one rule, so the left and right ones are
+/// drawn only as asked.
 fn outline(c: &mut Canvas, r: Rect, (left, right): (bool, bool), ink: &Ink, n: i32) {
     let Some(f) = ink.flat else {
         return;
@@ -229,8 +217,7 @@ fn outline(c: &mut Canvas, r: Rect, (left, right): (bool, bool), ink: &Ink, n: i
     }
 }
 
-/// Beside a straight stroke the edge comes to 0x42 of 0x60, further out or off a stroke's end much
-/// less, so it shades the glyph without outlining it.
+/// Fades off a stroke's sides and ends, so it shades the glyph without outlining it.
 fn edge_alpha(dots: &[(i32, i32, f64)], r: Rect, peak: u8, n: i32) -> Vec<(i32, i32, u8)> {
     let reach = 2 * n;
     let sigma = EDGE_SIGMA * n as f32;
@@ -263,8 +250,8 @@ fn edge_alpha(dots: &[(i32, i32, f64)], r: Rect, peak: u8, n: i32) -> Vec<(i32, 
     out
 }
 
-/// Atlas order, as `Part::CaptionGroup` lists it: the state and, for a one-button state, which
-/// button is lit (0 minimize, 1 maximize, 2 close).
+/// As `Part::CaptionGroup` lists them: the state and, for a one-button state, which button is lit
+/// (0 minimize, 1 maximize, 2 close).
 const GROUP_FRAMES: [(State, Option<usize>); 11] = [
     (State::Normal, None),
     (State::Inactive, None),
@@ -290,8 +277,7 @@ fn lit_of(state: State) -> (Lit, bool) {
 }
 
 /// The row carries no caption band: the frame lays it over the band
-/// ([`Style::buttons_over_caption`]). `grow` rows taller than the design, laid out as
-/// [`CaptionGroup::grown`].
+/// ([`Style::buttons_over_caption`]).
 fn group(ink: &Ink, maximized: bool, grow: i32, n: i32) -> PartImage {
     let g = CAPTION_GROUP.grown(grow);
     let place = if maximized { g.maximized } else { g.restored };
@@ -305,7 +291,7 @@ fn group(ink: &Ink, maximized: bool, grow: i32, n: i32) -> PartImage {
     strip(ink, &cells, (place.height, grow), &GROUP_FRAMES, n)
 }
 
-/// [`GROUP_FRAMES`] with minimize and close only, for `Part::MinCloseGroup`.
+/// Minimize and close only, for `Part::MinCloseGroup`.
 const MIN_CLOSE_FRAMES: [(State, Option<usize>); 8] = [
     (State::Normal, None),
     (State::Inactive, None),
@@ -323,8 +309,8 @@ fn min_close(ink: &Ink, grow: i32, n: i32) -> PartImage {
     strip(ink, &cells, (g.restored.height, grow), &MIN_CLOSE_FRAMES, n)
 }
 
-/// `cells` (glyph, width) side by side in rows `height` tall, filled [`FILL_H`] + `grow` rows from
-/// the bottom, one frame per entry of `frames`.
+/// `cells` (glyph, width) side by side, filled [`FILL_H`] + `grow` rows from the bottom, one frame
+/// per entry of `frames`.
 fn strip(
     ink: &Ink,
     cells: &[(Glyph, i32)],
@@ -351,7 +337,7 @@ fn strip(
     PartImage::new(a, &states, Layout::Vertical).at_scale(n)
 }
 
-/// The buttons for a caption whose restored row is `side` tall, painted at `n`.
+/// `side` is the height of the caption's restored row.
 fn sided(ink: &Ink, n: i32, side: i32) -> Vec<(Part, PartImage)> {
     let grow = side - CAPTION_GROUP.restored.height;
     vec![
@@ -379,16 +365,15 @@ fn lone(ink: &Ink, g: Glyph, grow: i32, n: i32) -> PartImage {
         let (lit, active) = lit_of(state);
         let r = Rect::new(0, i as i32 * h + h - fill, w, fill);
         button(&mut a, r, g, lit, active, ink, n);
-        // The ? box stands against close, whose left edge is the rule between them.
+        // The ? box shares close's left rule.
         outline(&mut a, r, (true, g != Glyph::Help), ink, n);
     }
     PartImage::new(a, &STATES, Layout::Vertical).at_scale(n)
 }
 
-/// Piece `i` of the active or inactive shadow around a square frame, as [`shadow::piece`] gives the
-/// rounded frame's: edges are the same; each corner is the shades of its two sides multiplied, the
-/// side running on past the corner into the frame as its outside falls away, and clear over the
-/// frame. Each device pixel takes the shade at its middle, so a finer scale draws the corner anew.
+/// [`shadow::piece`] around a square frame. Each corner is the shades of its two sides multiplied,
+/// a side running on past the corner into the frame as its outside falls away, and clear over the
+/// frame.
 pub fn shadow_piece(active: bool, i: usize, scale: i32) -> Canvas {
     if i >= shadow::TOP {
         return shadow::piece(active, i, scale);
@@ -665,8 +650,8 @@ mod tests {
         );
     }
 
-    /// The columns from `x0` to `x1` holding a dark title's ink: opaque, near black pixels, which
-    /// the translucent band never has.
+    /// Columns `x0..x1` holding a dark title's ink: opaque, near black pixels, which the
+    /// translucent band never has.
     fn inked(c: &Canvas, x0: i32, x1: i32) -> Vec<i32> {
         let ink = |px: u32| px >> 24 >= 0xF0 && (px >> 16) & 0xFF < 0x40;
         (x0..x1)

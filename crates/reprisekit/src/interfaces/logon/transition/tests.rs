@@ -7,7 +7,7 @@ use crate::logon::{LogonKey, LogonUser, Moves, PowerAction, Screen, UserNote, te
 
 const OUTPUT: Rect = Rect::new(0, 0, 1024, 768);
 
-/// A change's name, the screen before it, and what changes it.
+/// Name, the screen before, and what changes it.
 type Case = (&'static str, Logon, fn(&mut Logon));
 
 use crate::pins::fnv;
@@ -28,7 +28,6 @@ fn users(n: usize) -> Vec<LogonUser> {
         .collect()
 }
 
-/// `interface`'s login screen on `screen`, moving, nothing noted yet.
 fn screen(interface: Interface, screen: Screen) -> Logon {
     let mut m = Logon::new(interface, users(3), true, Some("user0"));
     m.moves = Moves::Full;
@@ -45,7 +44,6 @@ fn screen(interface: Interface, screen: Screen) -> Logon {
     m
 }
 
-/// One change played: the screen after, its theme and text, the change and its transition.
 struct Played {
     m: Logon,
     theme: Theme,
@@ -99,7 +97,6 @@ impl Played {
         c
     }
 
-    /// The frame `at` ms in, over the static screen after as the host's canvas holds it.
     fn at(&self, at: u32) -> Canvas {
         let mut c = self.still(&self.m);
         self.t.frame(&mut c, &self.m, at);
@@ -179,7 +176,6 @@ fn blue_changes() -> Vec<Case> {
     ]
 }
 
-/// Pins at the start, the middle and the end of every change at scale 1 and 2.
 fn pins(changes: Vec<Case>, v: Variant, got: &mut Vec<(String, u64)>) {
     for (name, m, act) in changes {
         for s in [1, 2] {
@@ -208,8 +204,8 @@ fn blue_motion_pins_at_scale_1_and_2() {
     crate::pins::check("blue/logon-motion", &got);
 }
 
-/// The meaning of every change: it starts on the screen before and ends on the screen after,
-/// pixel for pixel, differs from both midway, and moves nothing outside its rect.
+/// Starts on the old screen, ends on the new one, differs from both midway, moves nothing outside
+/// its rect.
 fn check(name: &str, p: &Played) {
     let (ms, s) = (p.t.ms(), p.s);
     let after = p.still(&p.m);
@@ -441,7 +437,7 @@ fn a_line_that_comes_up_under_an_entering_block_ends_in_place() {
     }
 }
 
-/// The CPU time this thread has used, which a busy machine inflates less than the wall clock.
+/// CPU time of this thread: a busy machine inflates it less than the wall clock.
 fn cpu_ms() -> f64 {
     let mut t = libc::timespec {
         tv_sec: 0,
@@ -452,9 +448,8 @@ fn cpu_ms() -> f64 {
     t.tv_sec as f64 * 1000.0 + t.tv_nsec as f64 / 1e6
 }
 
-/// Prints the median and worst CPU cost of a frame and the copy of its rect, and of the flying
-/// frame alone, per change, 1920x1080 at scales 1 and 2. Run with `--ignored --nocapture`; the
-/// budget is 8 ms. `FRAME_COST=pick:2` keeps one change and scale and plays it ten times.
+/// Median and worst CPU cost of a frame per change, 1920x1080 at scales 1 and 2; the budget is 8
+/// ms. `FRAME_COST=pick:2` keeps one change and scale and plays it ten times.
 #[test]
 #[ignore = "timing tool, run by hand"]
 fn transition_frame_cost() {
@@ -524,8 +519,7 @@ fn transition_frame_cost() {
     }
 }
 
-/// Prints the median cost of a click's draw and of the settle frame against painting the screen
-/// whole, per change, 1920x1080 at scales 1 and 2. Run with `--ignored --nocapture`.
+/// Median cost of a click's draw and of the settle frame against painting the screen whole.
 #[test]
 #[ignore = "timing tool, run by hand"]
 fn click_and_settle_cost() {

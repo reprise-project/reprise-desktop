@@ -1,9 +1,5 @@
-//! Onyx's Start orb at output scale: a 41 px disc of dark blue glass standing [`RISE`] px over
-//! the bar's top edge, its foot running off the bar's (and the screen's) lower edge, opaque out to
-//! its anti-aliased edge. A black outline and a navy rim round the whole disc, a pale gloss inside
-//! the rim over the upper half that fades downward with a thin bright line along the rim, and a
-//! cyan light rising from the foot; under the pointer the light climbs and the body brightens, held
-//! the body darkens. The icon's own glow is Glass's ([`super::orb::bloom`]).
+//! Onyx's Start orb, a disc of dark blue glass standing [`RISE`] px over the bar's top edge, its
+//! foot running off the bar's lower edge. The icon's own glow is Glass's ([`super::orb::bloom`]).
 
 use crate::raster::Canvas;
 use crate::shape::{CLEAR, Px, Stops, draw, ellipse, over, premul, radial, scale, shares, smooth};
@@ -11,11 +7,11 @@ use crate::style::{Layout, PartImage, State};
 use crate::taskbar::OrbRise;
 use crate::theme::{Color, ColorScheme};
 
-/// The Start cell: the disc centred in it, 9 px in from the screen's edge.
+/// The Start cell, with the disc centred in it.
 pub const WIDTH: i32 = 59;
 pub const DIAMETER: i32 = 41;
 pub const RISE: i32 = 4;
-/// Rows over the bar the orb's buffer holds: the disc's [`RISE`] and the lit icon's glow above it.
+/// Rows the orb's buffer holds over the bar: the disc's [`RISE`] and the lit icon's glow.
 pub const REACH: i32 = 11;
 
 pub const ORB_RISE: OrbRise = OrbRise {
@@ -27,19 +23,19 @@ pub const ORB_RISE: OrbRise = OrbRise {
 
 const R: f64 = DIAMETER as f64 / 2.0;
 const CX: f64 = WIDTH as f64 / 2.0;
-/// The disc's centre, design px down from the bar's top edge.
+/// Design px down from the bar's top edge.
 const CY: f64 = R - RISE as f64;
 
 const OUTLINE: Color = Color::rgb(0x0b, 0x0e, 0x10);
 const NAVY: Color = Color::rgb(0x06, 0x22, 0x3a);
 const RIM: Color = Color::rgb(0x00, 0x4c, 0x82);
-/// The soft shade the lower half casts on the bar: its alpha and width.
+/// The shade the lower half casts on the bar: alpha and width.
 const SHADE: (f64, f64) = (110.0, 2.0);
 
-/// The gloss: an ellipse over the upper half whose flat foot lies 3 px above the disc's centre.
+/// The gloss is an ellipse with a flat foot 3 px above the disc's centre.
 const GLOSS_CY: f64 = CY - 14.0;
 const GLOSS_R: (f64, f64) = (30.0, 11.0);
-/// The gloss from the disc's top (0) to its foot (1).
+/// From the disc's top (0) to its foot (1).
 const GLOSS: [(f64, Color, u8); 5] = [
     (0.0, Color::rgb(0xe4, 0xec, 0xf2), 240),
     (0.12, Color::rgb(0xc4, 0xd4, 0xe0), 235),
@@ -47,22 +43,21 @@ const GLOSS: [(f64, Color, u8); 5] = [
     (0.7, Color::rgb(0x88, 0xa6, 0xbe), 105),
     (1.0, Color::rgb(0x70, 0x94, 0xb4), 70),
 ];
-/// How much the gloss brightens along the body's edge inside the rim, and over how many px inward
-/// it fades.
+/// How much the gloss brightens inside the rim, and the px inward it fades over.
 const GLOSS_EDGE: (f64, f64) = (0.25, 1.0);
 
-/// The foot light's spread across, as a share of how far up it reaches.
+/// The foot light's width as a share of its height.
 const FOOT_SPREAD: f64 = 1.4;
-/// The foot light from the disc's foot (0) to its reach (1).
+/// From the disc's foot (0) to the light's reach (1).
 const FOOT_FADE: [(f64, u8); 3] = [(0.0, 255), (0.5, 235), (1.0, 0)];
 
 #[derive(Clone, Copy)]
 struct Look {
-    /// The body at the disc's top and at its foot.
+    /// At the disc's top and at its foot.
     body: [Color; 2],
     gloss: f64,
     foot: Color,
-    /// Design px up from the disc's foot the light reaches.
+    /// Design px up from the disc's foot.
     foot_reach: f64,
 }
 
@@ -100,8 +95,7 @@ fn opaque(c: Color) -> Px {
     premul(c, 255)
 }
 
-/// The orb's pixel at device (`x`, `y`) of a buffer whose top row lies `top` design px below the
-/// bar's top edge.
+/// Device pixel (`x`, `y`) of a buffer whose top row lies `top` design px below the bar's top edge.
 fn px(look: Look, top: i32, x: f64, y: f64, d: i32) -> Px {
     let k = f64::from(d);
     let y = y + f64::from(top) * k;
@@ -152,8 +146,7 @@ fn px(look: Look, top: i32, x: f64, y: f64, d: i32) -> Px {
     over(scale(gloss, strength * g), ring)
 }
 
-/// The orb in a High Contrast scheme `cs` at device (`x`, `y`), as [`px`] places it
-/// ([`super::contrast::flat_orb`]).
+/// [`px`] in a High Contrast scheme.
 fn flat_px(cs: &ColorScheme, state: State, top: i32, x: f64, y: f64, d: i32) -> Px {
     let k = f64::from(d);
     let y = y + f64::from(top) * k;
@@ -162,8 +155,7 @@ fn flat_px(cs: &ColorScheme, state: State, top: i32, x: f64, y: f64, d: i32) -> 
     })
 }
 
-/// The orb's three looks stacked, `h` rows each, the top row `top` design px below the bar's
-/// top edge, flat in `scheme` when given.
+/// The three looks stacked, `h` rows each, `top` as in [`px`].
 fn frames(scheme: Option<&ColorScheme>, top: i32, h: i32, d: i32) -> PartImage {
     let mut atlas = Canvas::new((WIDTH * d) as u32, (3 * h * d) as u32);
     for (i, &(state, look)) in LOOKS.iter().enumerate() {
@@ -177,18 +169,17 @@ fn frames(scheme: Option<&ColorScheme>, top: i32, h: i32, d: i32) -> PartImage {
     PartImage::new(atlas, &states, Layout::Vertical).at_scale(d)
 }
 
-/// The orb's rows inside a bar `bar_height` px tall.
+/// The rows inside the bar.
 pub fn orb(scheme: Option<&ColorScheme>, bar_height: i32, d: i32) -> PartImage {
     frames(scheme, 0, bar_height, d)
 }
 
-/// The [`REACH`] rows over the bar: the disc's top [`RISE`] rows at their foot.
+/// The [`REACH`] rows over the bar.
 pub fn above(scheme: Option<&ColorScheme>, d: i32) -> PartImage {
     frames(scheme, -REACH, REACH, d)
 }
 
-/// The whole disc from its top row, with the shade it casts under its lower half (none when
-/// flat), for a bar of rows that holds it inside.
+/// The whole disc with the shade under it, for a bar of rows that holds it inside.
 pub fn disc(scheme: Option<&ColorScheme>, d: i32) -> PartImage {
     frames(scheme, -RISE, DIAMETER + SHADE.1 as i32, d)
 }
@@ -300,8 +291,7 @@ mod tests {
         }
     }
 
-    /// [`above`] over [`orb`] at scale `d`: the pixel `y` device rows below the bar's top edge
-    /// (negative over the bar).
+    /// [`above`] over [`orb`]; `y` is negative over the bar.
     fn stacked(d: i32) -> impl Fn(State, i32, i32) -> u32 {
         let (a, o) = (above(None, d), orb(None, 30, d));
         move |st, x, y| {

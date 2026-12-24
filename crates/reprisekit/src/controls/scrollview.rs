@@ -1,8 +1,6 @@
-//! A view onto content larger than it, with a bar down its right edge and one along its bottom.
-//! A bar shows while the content reaches past its edge, and one bar can make the other needed.
-//! The host owns the content: each call that scrolls returns how far the view's offsets moved,
-//! and the host moves the content back by that. [`Frame`] says where the view lies and how far
-//! the content reaches, at 100%; the bars lay out in px from the view's inside there.
+//! A view onto content larger than it, with a bar down its right edge and one along its bottom; one
+//! bar can make the other needed. The host owns the content: each call that scrolls returns how far
+//! the view's offsets moved, and the host moves the content back by that.
 
 use std::time::Instant;
 
@@ -21,7 +19,6 @@ pub struct Frame {
     pub inside: Rect,
     /// How far right and down the content reaches with the view unscrolled.
     pub reach: (i32, i32),
-    /// The bars' width.
     pub bar: i32,
     /// What the page around the inside adds to the length a bar measures, both edges together.
     pub edge: i32,
@@ -37,7 +34,6 @@ impl Frame {
         (v || (h && low > bottom - self.bar), h)
     }
 
-    /// The inside less the bars: where the content shows.
     pub fn clip(&self) -> Rect {
         let (v, h) = self.taken();
         let r = self.inside;
@@ -109,7 +105,6 @@ pub type Moved = (i32, i32);
 pub struct ScrollView {
     /// The scroll down; its `short` is the host's to keep.
     pub down: PageScroll,
-    /// The scroll across, as `down`.
     pub across: PageScroll,
 }
 
@@ -144,8 +139,8 @@ impl ScrollView {
         dx
     }
 
-    /// Scroll as little as it takes for `r`, a 100% rect where the content is now, to show
-    /// whole in the view; its top-left shows when it is larger than the view.
+    /// `r` is a 100% rect where the content is now; its top-left shows when it is larger than the
+    /// view.
     pub fn reveal(&mut self, f: &Frame, r: Rect) -> Moved {
         let c = f.clip();
         let down = PageScroll::reveal((c.y, c.bottom()), (r.y, r.bottom()));
@@ -164,13 +159,11 @@ impl ScrollView {
         Some(Hit::Across(bar_hit(&parts, x, y, true)))
     }
 
-    /// The bar down the view laid out in `bar`.
     pub fn bar_parts(&self, f: &Frame, bar: Rect, thumb_min: i32) -> ScrollParts {
         let (visible, total) = f.span();
         self.down.parts(bar, visible, total, thumb_min)
     }
 
-    /// The bar along the view laid out in `bar`.
     pub fn hbar_parts(&self, f: &Frame, bar: Rect, thumb_min: i32) -> ScrollParts {
         let (visible, total) = f.hspan();
         self.across.parts(bar, visible, total, thumb_min)
@@ -190,8 +183,7 @@ impl ScrollView {
         }
     }
 
-    /// The pointer at (`x`, `y`) while a thumb is held: the view follows it. None unless a thumb
-    /// is held on a bar that shows.
+    /// None unless a thumb is held on a bar that shows.
     pub fn drag(
         &mut self,
         f: &Frame,
@@ -248,8 +240,7 @@ impl ScrollView {
         (dx, dy)
     }
 
-    /// The wheel turned `rows` rows (down positive): down a line a row, or across a view that
-    /// scrolls only that way.
+    /// `rows` down positive; across when the view scrolls only that way.
     pub fn wheel(&mut self, f: &Frame, rows: i32) -> Moved {
         if f.range().1 == 0 {
             return self.wheel_across(f, rows);
@@ -276,8 +267,7 @@ impl ScrollView {
         }
     }
 
-    /// The view's `access` part under `parent`: a scroll view node over the clip, which the host
-    /// hangs the scrolled content under, and a scroll bar node per bar. Returns the view's node.
+    /// Returns the view's node, which the host hangs the scrolled content under.
     pub fn access(
         &self,
         f: &Frame,

@@ -1,5 +1,3 @@
-//! Details' columns and fields, sorting by a column, and the transient `listview` Details runs through.
-
 use super::{Entry, ICON_PX, Layout, ShellView, list_icon, size_text};
 use crate::controls::listview;
 use crate::controls::metrics::ControlMetrics;
@@ -10,8 +8,6 @@ use crate::text::TextRenderer;
 use crate::theme::TextUnits;
 use std::borrow::Cow;
 
-/// Details' four columns in Explorer's fixed order: Name 178, Size 94 and
-/// Type 118 wide, Size aligned right, Date Modified 120.
 pub fn details_columns() -> Vec<listview::Column> {
     vec![
         listview::Column::new(&tr!("details-name"), 178),
@@ -26,9 +22,8 @@ pub fn details_columns() -> Vec<listview::Column> {
     ]
 }
 
-/// Details' column `col`, `from` 100% px wide when its divider was pressed,
-/// dragged `dx` px at text size `u`: it takes the longest 100% width that grows
-/// to at most the dragged edge, held to `listview::MIN_COL_W`. `true` when it changed.
+/// Dragged `dx` px at text size `u` from `from` 100% px: the longest 100% width that grows to at
+/// most the dragged edge. True when it changed.
 pub fn resize_column(sv: &mut ShellView, col: usize, from: i32, dx: i32, u: TextUnits) -> bool {
     let Some(c) = sv.columns.get_mut(col) else {
         return false;
@@ -37,9 +32,8 @@ pub fn resize_column(sv: &mut ShellView, col: usize, from: i32, dx: i32, u: Text
     std::mem::replace(&mut c.width, width) != width
 }
 
-/// Details' column `col` at the width that shows its title (with the sort arrow while sorted) and
-/// every cell whole in `text` at `px` in `p`'s look, narrower or wider than it was: a double-click on its divider. `true`
-/// when it changed.
+/// Fits column `col` to its title and every cell, as a double-click on its divider does. True when
+/// the width changed.
 pub fn fit_column(
     sv: &mut ShellView,
     col: usize,
@@ -57,9 +51,7 @@ pub fn fit_column(
     std::mem::replace(&mut c.width, width) != width
 }
 
-/// Name at `base`, widened toward its widest cell as far as Details laid out in `frame` leaves
-/// room beside the other columns and the vertical bar, so a long name shows whole without a
-/// horizontal bar.
+/// Widens Name from `base` toward its widest cell as far as Details in `frame` leaves room.
 pub fn fit_name(
     sv: &mut ShellView,
     base: i32,
@@ -85,16 +77,13 @@ pub enum Field {
     Kind,
     Modified,
     Deleted,
-    /// A drive's [`super::Space`] total, and its free space.
     Total,
     Free,
-    /// A song's tags, which a host shows in its Music folders.
     Track,
     Title,
     Artist,
     Album,
     Length,
-    /// A picture's date taken and its size, which a host shows in its picture folders.
     Taken,
     Dimensions,
 }
@@ -118,7 +107,7 @@ impl Field {
         Field::Dimensions,
     ];
 
-    /// The name a host saves the field under, as in a saved column order.
+    /// What a host saves the field under.
     pub fn key(self) -> &'static str {
         match self {
             Field::Name => "name",
@@ -139,13 +128,12 @@ impl Field {
         }
     }
 
-    /// The field [`Field::key`] names.
     pub fn from_key(key: &str) -> Option<Field> {
         Field::ALL.into_iter().find(|f| f.key() == key)
     }
 
-    /// A sort as a program's launch argument, `--sort=<key>`, `:desc` after a descending one:
-    /// how Explorer hands its window's sort to the program a file opens in.
+    /// `--sort=<key>`, `:desc` after a descending one: how Explorer hands its window's sort to the
+    /// program a file opens in.
     pub fn sort_arg(self, asc: bool) -> String {
         match asc {
             true => format!("--sort={}", self.key()),
@@ -153,7 +141,6 @@ impl Field {
         }
     }
 
-    /// The field and direction a [`Field::sort_arg`] names.
     pub fn from_sort_arg(arg: &str) -> Option<(Field, bool)> {
         let sort = arg.strip_prefix("--sort=")?;
         let (key, asc) = match sort.strip_suffix(":desc") {
@@ -168,8 +155,6 @@ pub fn details_fields() -> Vec<Field> {
     vec![Field::Name, Field::Size, Field::Kind, Field::Modified]
 }
 
-/// Computer's four columns: Name 178, Type 118, Total Size 94 and Free Space 94, both
-/// right-aligned.
 pub fn computer_columns() -> Vec<listview::Column> {
     let right = |title: &str| listview::Column {
         title: title.into(),
@@ -189,8 +174,6 @@ pub fn computer_fields() -> Vec<Field> {
     vec![Field::Name, Field::Kind, Field::Total, Field::Free]
 }
 
-/// The Recycle Bin's six columns: Name 178, Original Location 180, Date
-/// Deleted 120, Size 96 (right-aligned), Type 120, Date Modified 120.
 pub fn bin_columns() -> Vec<listview::Column> {
     vec![
         listview::Column::new(&tr!("details-name"), 178),
@@ -218,15 +201,12 @@ pub fn bin_fields() -> Vec<Field> {
     ]
 }
 
-/// Search results' five columns: Name 178, In Folder 180, Size 94 (right-aligned), Type 118,
-/// Date Modified 120.
 pub fn search_columns() -> Vec<listview::Column> {
     let mut cols = details_columns();
     cols.insert(1, in_folder_column());
     cols
 }
 
-/// Search results' In Folder column, 180 wide.
 pub fn in_folder_column() -> listview::Column {
     listview::Column::new(&tr!("details-in-folder"), 180)
 }
@@ -246,14 +226,13 @@ pub fn search_fields() -> Vec<Field> {
 pub enum SortBy {
     Name,
     Size(u64),
-    /// Compared without case.
+    /// Lowercased by [`SortBy::file`], so case does not count.
     Text(String),
     Date(Option<i64>),
 }
 
 impl SortBy {
-    /// A file's or folder's key under `field`: Size (a folder's as 0), Type or Date Modified, and
-    /// the name alone for any other column.
+    /// A folder's size is 0; a field other than Size, Type and Date Modified has the name alone.
     pub fn file(field: Field, folder: bool, size: u64, kind: &str, mtime: Option<i64>) -> SortBy {
         match field {
             Field::Size => SortBy::Size(if folder { 0 } else { size }),
@@ -274,13 +253,8 @@ pub fn sort_by_column(sv: &mut ShellView, col: usize) {
     sort(sv);
 }
 
-/// Puts `sv.entries` in `sv.sort`'s order, the selection following its rows.
-/// Ascending lists folders ([`Entry::is_folder`]) first, each part by the
-/// column's key (type case-insensitively, size and date numerically), then by
-/// name ([`crate::names::natural_cmp`]); descending is that order reversed, so
-/// files come first. A view with no sort, or with groups, keeps the host's
-/// order. The file dialog's [`details_fields`] are the columns it sorts; any
-/// other sorts by name.
+/// The selection follows its rows. Ascending lists folders ([`Entry::is_folder`]) first; descending
+/// is that order reversed. A view with no sort, or with groups, keeps the host's order.
 pub fn sort(sv: &mut ShellView) {
     let Some((col, asc)) = sv.sort else {
         return;
@@ -314,8 +288,7 @@ pub fn sort(sv: &mut ShellView) {
     sv.selection.reorder(&order);
 }
 
-/// `sv.entries` as Details rows through `sv.fields`: a folder's size cell is
-/// empty unless [`Entry::sized`], a file's is `size_text`.
+/// A folder's size cell is empty unless [`Entry::sized`].
 pub struct DetailsRows<'a>(pub &'a [Entry], pub &'a [Field]);
 
 impl listview::Rows for DetailsRows<'_> {
@@ -383,8 +356,7 @@ impl listview::Rows for DetailsRows<'_> {
     }
 }
 
-/// The transient `listview::ListView` a Details arm builds over `sv`; it
-/// borrows the columns, selection and groups, so a layout, hit or draw copies nothing large.
+/// Borrows the columns, selection and groups, so a layout, hit or draw copies nothing large.
 type DetailsView<'a> = listview::ListView<
     DetailsRows<'a>,
     &'a [listview::Column],
@@ -428,7 +400,6 @@ pub(super) fn details_listview(sv: &ShellView) -> DetailsView<'_> {
     }
 }
 
-/// Details' transient view of `sv` and its layout in `lay`.
 pub(super) fn details_in<'a>(
     sv: &'a ShellView,
     lay: &Layout,
@@ -438,8 +409,8 @@ pub(super) fn details_in<'a>(
     (lv, lv_lay)
 }
 
-/// Run `f` on a Details `ListView` that owns `sv`'s columns, selection and rename for the
-/// call (moved out, not copied) and on its layout in `lay`, then move changes back into `sv`.
+/// Runs `f` on a Details `ListView` that owns `sv`'s columns, selection and rename for the call,
+/// then moves changes back into `sv`.
 pub(super) fn with_details<T>(
     sv: &mut ShellView,
     lay: &Layout,
@@ -508,7 +479,7 @@ pub(super) fn with_details<T>(
     out
 }
 
-/// A left press at `x` on Details' column `i` title ([`listview::ListView::press_header`]).
+/// [`listview::ListView::press_header`] on title `i`.
 pub fn press_header(sv: &mut ShellView, i: usize, x: i32) {
     let mut lv = details_listview(sv);
     lv.press_header(i, x);
@@ -516,8 +487,7 @@ pub fn press_header(sv: &mut ShellView, i: usize, x: i32) {
     sv.moving = moving;
 }
 
-/// The pointer at `x` with a Details title held for a move
-/// ([`listview::ListView::drag_header`]). True when what draws changed.
+/// True when what draws changed ([`listview::ListView::drag_header`]).
 pub fn drag_header(sv: &mut ShellView, lay: &Layout, x: i32) -> bool {
     let (mut lv, lv_lay) = details_in(sv, lay);
     let changed = lv.drag_header(&lv_lay, x);
@@ -526,8 +496,8 @@ pub fn drag_header(sv: &mut ShellView, lay: &Layout, x: i32) -> bool {
     changed
 }
 
-/// The release ends a Details title's move: the column's old and new index when it moves
-/// ([`listview::ListView::drop_header`]). The host applies it with [`move_column`].
+/// The column's old and new index when a held title moves it ([`listview::ListView::drop_header`]);
+/// the host applies it with [`move_column`].
 pub fn drop_header(sv: &mut ShellView) -> Option<(usize, usize)> {
     let mut lv = details_listview(sv);
     let moved = lv.drop_header();
@@ -536,8 +506,7 @@ pub fn drop_header(sv: &mut ShellView) -> Option<(usize, usize)> {
     moved
 }
 
-/// Drop a held Details title where it was ([`listview::ListView::cancel_move`]). True when one
-/// was held.
+/// True when a title was held ([`listview::ListView::cancel_move`]).
 pub fn cancel_move(sv: &mut ShellView) -> bool {
     let mut lv = details_listview(sv);
     let held = lv.cancel_move();

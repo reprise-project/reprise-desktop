@@ -1,8 +1,6 @@
-//! A shared multi-selection model: selected indices, focus and the Shift anchor, with no drawing.
-//! [`listview`] and [`shellview`] translate clicks, keys and marquee drags into calls here.
-//!
-//! [`listview`]: crate::controls::listview
-//! [`shellview`]: crate::controls::shellview
+//! Multi-selection: selected indices, focus and the Shift anchor.
+//! [`listview`](crate::controls::listview) and [`shellview`](crate::controls::shellview) turn
+//! clicks, keys and marquee drags into calls here.
 
 use crate::names::{fold_char, own_letter_of, whole_letters};
 use crate::raster::Rect;
@@ -20,17 +18,13 @@ pub struct Selection {
     pub set: BTreeSet<usize>,
     pub focus: Option<usize>,
     pub anchor: Option<usize>,
-    /// The list put the focus where it is ([`Selection::enter`]) and no user action has moved
-    /// it or acted on its row since.
+    /// The list put the focus here ([`Selection::enter`]) and the user has not acted on it since.
     pub placed: bool,
 }
 
 impl Selection {
-    /// A click on index `i`: plain replaces the set with `{i}`; Ctrl
-    /// toggles `i` in place and anchors there; Shift selects the anchor..=i range,
-    /// from the focus when there is no anchor, added to the existing set
-    /// instead of replacing it when Ctrl is also held. Focus always ends
-    /// on `i`.
+    /// Plain replaces the set, Ctrl toggles `i` and anchors there, Shift selects from the anchor
+    /// (else the focus) to `i`, adding to the set with Ctrl. The focus ends on `i`.
     pub fn click(&mut self, i: usize, mods: Mods) {
         self.placed = false;
         if mods.shift {
@@ -85,8 +79,8 @@ impl Selection {
         self.placed = false;
     }
 
-    /// A list of `len` entries took the keyboard: with nothing focused, the keyboard lands on
-    /// the first entry without selecting it.
+    /// A list of `len` entries took the keyboard: without a focus it lands on the first entry,
+    /// unselected.
     pub fn enter(&mut self, len: usize) {
         if self.focus.is_none() && len > 0 {
             self.focus = Some(0);
@@ -94,7 +88,7 @@ impl Selection {
         }
     }
 
-    /// The focused entry when it is also selected: what a single-pick list acts on.
+    /// What a single-pick list acts on.
     pub fn picked(&self) -> Option<usize> {
         self.focus.filter(|&i| self.is(i))
     }
@@ -131,19 +125,19 @@ impl Selection {
         }
     }
 
-    /// [`Selection::click`] on a view that shows index `order[k]` k-th: a Shift range runs in
-    /// that order, not by index. An empty `order` is index order.
+    /// [`Selection::click`] on a view that shows index `order[k]` k-th: a Shift range runs in that
+    /// order. An empty `order` is index order.
     pub fn click_in(&mut self, order: &[usize], i: usize, mods: Mods) {
         self.in_order(order, i, |s, at| s.click(at, mods));
     }
 
-    /// [`Selection::move_focus`] on a view shown in `order`, as [`Selection::click_in`].
+    /// [`Selection::move_focus`] on a view shown in `order`.
     pub fn move_focus_in(&mut self, order: &[usize], to: usize, mods: Mods) {
         self.in_order(order, to, |s, at| s.move_focus(at, mods));
     }
 
-    /// Runs `f` with the selection and `i` taken to their places in `order`, then back; in index
-    /// order when `order` is no permutation holding `i`.
+    /// Runs `f` in `order`'s places, then goes back to indices; in index order when `order` is no
+    /// permutation holding `i`.
     fn in_order(&mut self, order: &[usize], i: usize, f: impl FnOnce(&mut Selection, usize)) {
         let mut place = vec![usize::MAX; order.len()];
         for (k, &j) in order.iter().enumerate() {
@@ -159,8 +153,8 @@ impl Selection {
         self.reorder(&place);
     }
 
-    /// A marquee band touching the items `touched`: they become the set, or with `ctrl` toggle
-    /// against `base`, the press-time set; the last one touched has the focus.
+    /// `touched` becomes the set, or with `ctrl` toggles against `base`, the press-time set; the
+    /// last one touched has the focus.
     pub fn band_select(&mut self, touched: BTreeSet<usize>, base: &BTreeSet<usize>, ctrl: bool) {
         self.placed = false;
         self.focus = touched.iter().next_back().copied();
@@ -182,7 +176,7 @@ impl Selection {
         self.anchor = shift_index(self.anchor, i);
     }
 
-    /// Moves each index `order[k]` to `k`; an index past `order`'s end keeps its number.
+    /// Index `order[k]` becomes `k`; one past `order`'s end keeps its number.
     pub fn reorder(&mut self, order: &[usize]) {
         let mut new_of = vec![0; order.len()];
         for (new, &old) in order.iter().enumerate() {
@@ -226,37 +220,34 @@ pub fn scroll_into_view(top: &mut usize, i: usize, visible: usize) {
     }
 }
 
-/// `n` is 0. A `cur` of `None` sits before the first row, so Down from
-/// nothing lands on row 0.
+/// None when `n` is 0. A `cur` of `None` sits before the first row, so Down from nothing lands on
+/// row 0.
 pub fn step_index(cur: Option<usize>, delta: i64, n: usize) -> Option<usize> {
     let last = n.checked_sub(1)? as i64;
     let from = cur.map_or(-1, |i| i as i64);
     Some((from + delta).clamp(0, last) as usize)
 }
 
-/// How long after a letter typed on a list the next one still adds to the prefix: a word typed
-/// at any pace a reader keeps up stays one search, and a pause to read the list starts a new one.
+/// Until this passes, the next letter adds to the prefix: long enough for a word typed at a
+/// reader's pace.
 pub const TYPE_AHEAD_GAP: Duration = Duration::from_secs(1);
 
-/// The letters typed on a list in a row, each within [`TYPE_AHEAD_GAP`] of the last.
+/// Letters typed in a row, each within [`TYPE_AHEAD_GAP`] of the last.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TypeAhead {
     typed: String,
-    /// The bytes of `typed` the first key folded to: "ss" for ß.
+    /// Bytes of `typed` the first key folded to: 2 for ß.
     first: usize,
-    /// The keys that added to `typed`.
     keys: usize,
     last: Option<Instant>,
 }
 
 impl TypeAhead {
-    /// Whether a letter typed now adds to the ones before it.
     pub fn under_way(&self) -> bool {
         !self.typed.is_empty() && self.adds_at(Instant::now())
     }
 
-    /// Whether a list takes `c`, typed now, for type-ahead: [`types_ahead`], and a space in the
-    /// middle of a name.
+    /// [`types_ahead`], and a space in the middle of a name.
     pub fn takes(&self, c: char) -> bool {
         types_ahead(c) || c == ' ' && self.under_way()
     }
@@ -266,7 +257,6 @@ impl TypeAhead {
             .is_some_and(|t| now.saturating_duration_since(t) <= TYPE_AHEAD_GAP)
     }
 
-    /// [`TypeAhead::find_at`] for a letter typed now.
     pub fn find<S: AsRef<str>>(
         &mut self,
         names: impl IntoIterator<Item = S>,
@@ -276,11 +266,10 @@ impl TypeAhead {
         self.find_at(names, from, ch, Instant::now())
     }
 
-    /// The row of `names` for `ch` typed at `now` with row `from` focused, matched without case
-    /// or accents ([`fold`](crate::names::fold)).
-    /// One letter, or one letter typed again and again, steps to the next row after `from` that
-    /// starts with it, wrapping; a longer prefix takes the first row from `from` on that starts
-    /// with it, so `from` stays while it still matches.
+    /// The row for `ch` typed at `now` with row `from` focused, ignoring case and accents
+    /// ([`fold`](crate::names::fold)). One letter, or the same one again, steps to the next match
+    /// after `from`, wrapping; a longer prefix starts at `from`, so `from` stays while it still
+    /// matches.
     pub fn find_at<S: AsRef<str>>(
         &mut self,
         names: impl IntoIterator<Item = S>,
@@ -292,8 +281,8 @@ impl TypeAhead {
         self.find_from(names, starts, ch, now)
     }
 
-    /// [`TypeAhead::find`] on a multi-selection list: a focus that is not selected (a list that
-    /// just took the keyboard) is where one letter's search starts, not the row before it.
+    /// [`TypeAhead::find`] on a multi-selection list: one letter's search starts at a focus that is not
+    /// selected, not after it.
     pub fn find_in<S: AsRef<str>>(
         &mut self,
         names: impl IntoIterator<Item = S>,
@@ -303,8 +292,7 @@ impl TypeAhead {
         self.find_from(names, starts_in(sel), ch, Instant::now())
     }
 
-    /// [`TypeAhead::find_in`] on names that start with a dot, which the letters typed may leave
-    /// out: "odt" finds ".odt".
+    /// For names that start with a dot, which the letters may leave out: "odt" finds ".odt".
     pub fn find_dotted_in<S: AsRef<str>>(
         &mut self,
         names: impl IntoIterator<Item = S>,
@@ -325,7 +313,6 @@ impl TypeAhead {
         )
     }
 
-    /// [`TypeAhead::find_any_at`] for a letter typed now.
     pub fn find_any<'a, R: IntoIterator<Item = &'a str>>(
         &mut self,
         rows: impl IntoIterator<Item = R>,
@@ -335,9 +322,8 @@ impl TypeAhead {
         self.find_any_at(rows, from, ch, Instant::now())
     }
 
-    /// [`TypeAhead::find_at`] on rows that answer to several names: a row matches when any of
-    /// its names starts with the letters typed. Spaces, `/` and `_` count on neither side, as a
-    /// combo takes no Space ("europelon" finds "Europe/London").
+    /// For rows that answer to several names. Spaces, `/` and `_` count on neither side, as a combo
+    /// takes no Space ("europelon" finds "Europe/London").
     fn find_any_at<'a, R: IntoIterator<Item = &'a str>>(
         &mut self,
         rows: impl IntoIterator<Item = R>,
@@ -352,7 +338,6 @@ impl TypeAhead {
         })
     }
 
-    /// The search behind [`TypeAhead::find_at`] over `names`.
     fn find_from<S: AsRef<str>>(
         &mut self,
         names: impl IntoIterator<Item = S>,
@@ -366,8 +351,8 @@ impl TypeAhead {
         })
     }
 
-    /// The row of `n` for `ch` typed at `now`, `matches` telling whether row `k` answers to a
-    /// prefix: one letter from row `starts.0`, a longer prefix from row `starts.1`.
+    /// `matches` tells whether row `k` of `n` answers to a prefix: one letter searches from row
+    /// `starts.0`, a longer prefix from `starts.1`.
     fn find_by(
         &mut self,
         n: usize,
@@ -410,20 +395,18 @@ impl TypeAhead {
     }
 }
 
-/// Where a search on a multi-selection list starts, as [`TypeAhead::find_by`] takes it.
+/// As [`TypeAhead::find_by`] takes it, on a multi-selection list.
 fn starts_in(sel: &Selection) -> (usize, usize) {
     let single = sel.focus.map_or(0, |f| f + usize::from(sel.is(f)));
     (single, sel.focus.unwrap_or(0))
 }
 
-/// Whether `c` starts a type-ahead: any printing character but a space, which works the focused
-/// row.
+/// Any printing character but a space, which works the focused row.
 pub fn types_ahead(c: char) -> bool {
     !c.is_control() && !c.is_whitespace()
 }
 
-/// Whether `name`, folded a letter at a time ([`fold_char`] over [`whole_letters`]), starts
-/// with `prefix`, which is folded the same way.
+/// `prefix` is folded as `name` is here: a letter at a time.
 fn starts_with_folded(name: &str, prefix: &str) -> bool {
     let mut name = whole_letters(name).flat_map(fold_char);
     prefix.chars().all(|c| name.next() == Some(c))
@@ -442,9 +425,8 @@ fn range_between(a: usize, b: usize) -> std::ops::RangeInclusive<usize> {
     a.min(b)..=a.max(b)
 }
 
-/// The rectangle a marquee drag from `from` to `to` (in either direction)
-/// spans: it runs from the lower point up to but not including the
-/// higher one, so a drag that has not moved on an axis has no width there.
+/// The rect a drag spans, its higher point excluded, so a drag that has not moved on an axis has no
+/// width there.
 pub fn band(from: (i32, i32), to: (i32, i32)) -> Rect {
     let x = from.0.min(to.0);
     let y = from.1.min(to.1);

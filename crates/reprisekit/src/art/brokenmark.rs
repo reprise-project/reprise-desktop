@@ -31,7 +31,6 @@ fn mark(side: i32, d: i32) -> Canvas {
     })
 }
 
-/// `icon` with the mark over its bottom right corner.
 pub fn put_on(icon: &mut Canvas) {
     put_on_at(icon, icon.scale());
 }

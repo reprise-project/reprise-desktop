@@ -1,5 +1,5 @@
-//! Glass's status bar, pane and size grip parts.
-//! The bar is 23 rows: a line along its top, a white row, a flat face and a white bottom row, with a white column down each end. A pane is no box: one divider column at its right end, the bar showing elsewhere. The size grip is six 2x2 dots in a triangle, each lit white at its upper left and shaded grey to its lower right, corners eased, in an 8x8 box one column and row short of the bar's white ends; drawn at the output scale.
+//! Glass's status bar, pane and size grip parts. A pane is no box: one divider column at its right
+//! end, the bar showing elsewhere.
 
 use crate::raster::{Canvas, Insets, Rect};
 use crate::shape::{self, Px, Stops, centre, premul, rounded};
@@ -13,11 +13,9 @@ pub const PANE_LINE: Color = Color::rgb(0xD6, 0xD5, 0xD6);
 
 const BAR_W: i32 = 3;
 const BAR_H: i32 = 23;
-/// Where a pane's icon and text box starts under the bar's top, so the
-/// text's capitals start on row 8.
+/// So the text's capitals start on row 8.
 const CONTENT_TOP: i32 = 3;
-/// Where a pane's icon box ends over the bar's bottom: the box is 18 rows,
-/// so a 16 px icon starts a row under the content top.
+/// Leaves an 18 row box, so a 16 px icon starts a row under the content top.
 const CONTENT_BOTTOM: i32 = 2;
 
 const GRIP: i32 = 9;
@@ -26,7 +24,6 @@ const DOTS: [(i32, i32); 6] = [(6, 0), (3, 3), (6, 3), (0, 6), (3, 6), (6, 6)];
 const DOT_RADIUS: f64 = 0.5;
 pub const GRIP_LIGHT: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 pub const GRIP_SHADE: Color = Color::rgb(0xAC, 0xAD, 0xAD);
-/// Dark Glass's dots: lit and shaded the same way, both well lighter than its bar's face.
 const DARK_GRIP_LIGHT: Color = Color::rgb(0xB4, 0xB5, 0xB5);
 const DARK_GRIP_SHADE: Color = Color::rgb(0x76, 0x77, 0x77);
 
@@ -37,9 +34,8 @@ pub fn parts(d: i32) -> [(Part, PartImage); 3] {
     a.fill_rect(Rect::new(1, 2, 1, BAR_H - 3), BAR_FACE);
     let bar = PartImage::new(a, &[State::Normal], Layout::Vertical).sizing(Insets::new(1, 2, 1, 1));
 
-    // One clear column, then the divider down the face rows: a nine-grid
-    // whose right column keeps the divider and whose top two rows and
-    // bottom row stay clear over the bar's own.
+    // The right column keeps the divider; the top two rows and the bottom one stay clear over the
+    // bar's.
     let mut a = Canvas::new(2, BAR_H as u32);
     a.fill_rect(Rect::new(1, 2, 1, BAR_H - 3), PANE_LINE);
     let pane = PartImage::new(a, &[State::Normal], Layout::Vertical)
@@ -53,7 +49,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 3] {
     ]
 }
 
-/// Dark Glass's [`Part::SizeBox`], drawn in its own greys instead of remapped.
+/// In its own greys instead of remapped.
 pub fn dark_size_grip(d: i32) -> PartImage {
     size_grip(DARK_GRIP_LIGHT, DARK_GRIP_SHADE, d)
 }
@@ -189,8 +185,6 @@ mod tests {
         }
     }
 
-    /// In dark Glass each dot is lit at its upper left and shaded to its lower right, both
-    /// well lighter than the bar's face.
     #[test]
     fn the_dark_glass_size_grip_reads_on_the_bar_face() {
         let theme = crate::interfaces::theme_with(

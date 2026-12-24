@@ -9,11 +9,10 @@ use crate::textedit::keysym;
 /// The longest sequence libxkbcommon reads from a table.
 const LONGEST: usize = 10;
 
-/// What the compose state makes of a press.
 pub enum Fed {
-    /// No part of a sequence. A modifier leaves one begun as it was.
+    /// A modifier leaves a sequence begun as it was.
     Plain,
-    /// The press began or went on with a sequence.
+    /// It began or went on with a sequence.
     Waiting,
     /// The press ended a sequence, which types this, maybe nothing.
     Composed(Zeroizing<String>),
@@ -21,12 +20,10 @@ pub enum Fed {
     Cancelled,
 }
 
-/// What a press comes to.
 #[derive(Default)]
 pub struct Press {
-    /// Typed first.
     pub text: Zeroizing<String>,
-    /// The sequence took the key, which then does nothing of its own.
+    /// The key then does nothing of its own.
     pub took: bool,
 }
 
@@ -82,7 +79,7 @@ impl Sequence {
         ends
     }
 
-    /// Forget a sequence begun; the host resets its compose state with it.
+    /// The host resets its compose state with it.
     pub fn end(&mut self) {
         self.0.zeroize();
     }
@@ -99,10 +96,9 @@ impl Sequence {
 /// The Compose key's keysym.
 const MULTI_KEY: u32 = 0xff20;
 
-/// The dead keys' keysyms, `dead_grave` to `dead_longsolidusoverlay`.
+/// `dead_grave` to `dead_longsolidusoverlay`.
 const DEAD_KEYS: std::ops::RangeInclusive<u32> = 0xfe50..=0xfe93;
 
-/// Whether keysym `sym` is a dead key or the Compose key.
 pub fn begins(sym: u32) -> bool {
     sym == MULTI_KEY || DEAD_KEYS.contains(&sym)
 }
@@ -113,13 +109,11 @@ fn is_modifier(sym: u32) -> bool {
     matches!(sym, 0xffe1..=0xffee | 0xfe01..=0xfe0f | 0xff7e | 0xff7f)
 }
 
-/// Whether keysym `sym` is part of what a field's text is made of, which a password field's host
-/// tells no one.
+/// Part of what a field's text is made of; a password field's host tells no one about such a key.
 pub fn makes_text(sym: u32) -> bool {
     begins(sym) || crate::keycap::typed_char(sym).is_some()
 }
 
-/// The dead keys' keysyms and the accents they stand for.
 #[rustfmt::skip]
 const ACCENTS: [(u32, char); 21] = [
     (0xfe50, '`'), // grave

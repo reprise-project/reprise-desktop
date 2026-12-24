@@ -1,16 +1,6 @@
-//! The Blue tray arrow's round button, drawn per colour scheme at any scale:
-//! a 19 px disc with a rim, a shaded face, and a chevron pointing at the
-//! hidden icons (‹ while folded away, › while shown). Each scheme's
-//! [`ArrowRecipe`] holds the shapes and inks; [`art`] paints the six frames
-//! (‹ and ›, each at rest, lit and held) at `d` device px per design px, a
-//! number of design px larger where the text size grows the tray icons.
-//!
-//! Navy, olive green and silver are a sphere lit from the top left
-//! ([`Shading::Lit`]); slate, sapphire, obsidian and ember a glass bead
-//! ([`Shading::Banded`]): lighter upper half under a gloss cap, dark lower
-//! half with a glow rising from the bottom. Slate's and ember's discs are
-//! 17 px, centred in the 19 px box. The disc's edge is anti-aliased and the
-//! rest clear, so the button draws over any bar.
+//! The Blue tray arrow's round button, its chevron pointing at the hidden icons: ‹ while folded
+//! away, › while shown. The disc's edge is anti-aliased and the rest clear, so it draws over any
+//! bar.
 
 use crate::blue::Tone;
 use crate::raster::Canvas;
@@ -21,12 +11,12 @@ use crate::style::trayarrow::{SIZE, TrayArrowArt};
 use crate::theme::Color;
 
 const CENTRE: f64 = 9.5;
-/// Where a banded face turns from its light upper half to its dark lower half, in design px from the top.
+/// Where a banded face turns from light to dark, design px from the top.
 const SPLIT: f64 = 8.0;
-/// A lit face's light spot (x, y) and the reach of its shading (x, y): lightest at the spot, darkest a reach away.
+/// Design px: a lit face is lightest at the spot and darkest a reach away.
 const LIGHT_SPOT: (f64, f64) = (4.5, 3.5);
 const LIGHT_REACH: (f64, f64) = (12.5, 15.0);
-/// How far a lit face stays at its light ink, as a share of the reach.
+/// A share of the reach.
 const LIGHT_HOLD: f64 = 0.3;
 const LIGHT_MIDDLE: f64 = 0.62;
 const RIM_HOLD: f64 = 0.45;
@@ -36,23 +26,21 @@ const RING_FADE: f64 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shading {
-    /// A sphere lit from the top left: an elliptical gradient from [`LIGHT_SPOT`] through the state's three face inks.
+    /// A sphere lit from the top left.
     Lit,
-    /// A glass bead: lighter upper half under a gloss cap, split at [`SPLIT`]
-    /// from a dark lower half with a bottom glow, and a 1 px ring whose ink
-    /// rises from the middle to the bottom.
+    /// A glass bead: a light upper half under a gloss cap, a dark lower half with a glow, split at
+    /// [`SPLIT`].
     Banded {
         ring: Option<f64>,
-        /// The gloss cap: an ellipse (x radius, y radius, centre's y offset from the disc's centre), cut off at the split.
+        /// x radius, y radius, centre's y offset from the disc's; cut off at the split.
         gloss: (f64, f64, f64),
-        /// The bottom glow: an elliptical gradient (x reach, y reach, centre's y offset from the disc's centre).
+        /// x reach, y reach, centre's y offset from the disc's.
         glow: (f64, f64, f64),
     },
 }
 
-/// A ‹ whose tip sits at `tip` on the middle row and whose arms end `half`
-/// rows above and below at `arm`, stroked `width` wide (along the row). An
-/// `edge` above 0 draws a darker outline that far out. The › is the ‹ flipped.
+/// A ‹ with its tip at column `tip` and its arms ending `half` rows above and below at column
+/// `arm`, stroked `width` wide along the row; `edge` is how far out a darker outline goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chevron {
     pub(crate) tip: f64,
@@ -95,8 +83,8 @@ impl Chevron {
     }
 }
 
-/// One state's inks. `face` is a lit face's light, middle and dark, or a
-/// banded face's upper half top and bottom and lower half dark.
+/// `face` is a lit face's light, middle and dark, or a banded face's upper top, upper bottom and
+/// lower dark.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ArrowInks {
     pub(crate) face: [Color; 3],
@@ -118,7 +106,7 @@ pub struct ArrowRecipe {
     pub(crate) states: [ArrowInks; 3],
 }
 
-/// The six frames, `grow` design px larger than [`SIZE`].
+/// `grow` is design px past [`SIZE`].
 pub(crate) fn art(recipe: &ArrowRecipe, d: i32, grow: i32) -> TrayArrowArt {
     let side = (SIZE + grow) * d;
     let frame = |open, st: usize| paint(recipe, &recipe.states[st], open, side);
@@ -133,7 +121,7 @@ pub(crate) fn art(recipe: &ArrowRecipe, d: i32, grow: i32) -> TrayArrowArt {
     }
 }
 
-/// One frame, `side` device px square.
+/// `side` is in device px.
 fn paint(recipe: &ArrowRecipe, inks: &ArrowInks, open: bool, side: i32) -> Canvas {
     let k = f64::from(side) / f64::from(SIZE);
     let c = CENTRE * k;
@@ -248,7 +236,7 @@ pub(crate) const fn banded(
     }
 }
 
-/// The diagonal a lit face's rim runs along: dark top left, light bottom right.
+/// From the dark top left to the light bottom right.
 pub(crate) const DIAGONAL: (f64, f64) = (
     std::f64::consts::FRAC_1_SQRT_2,
     std::f64::consts::FRAC_1_SQRT_2,
@@ -307,8 +295,6 @@ mod tests {
         }
     }
 
-    /// Grown 7 px, each frame is drawn at 26 px: a round disc of the same share of its box, its
-    /// chevron in ink at the same place.
     #[test]
     fn a_grown_arrow_is_the_same_button_drawn_larger() {
         for v in Variant::ALL {
@@ -414,8 +400,8 @@ mod tests {
         }
     }
 
-    /// A partly covered edge pixel, unpremultiplied, is never darker than both
-    /// the rim's ink there and the pixel inside it: no dark fringe.
+    /// Compares unpremultiplied colours: never darker than both the rim's ink there and the pixel
+    /// inside it.
     #[test]
     fn the_disc_edge_has_no_dark_fringe() {
         let lum = |p: u32| {
@@ -455,7 +441,6 @@ mod tests {
         }
     }
 
-    /// At scale 1 each arm of the chevron has a pixel wholly in the glyph's ink.
     #[test]
     fn the_chevron_holds_solid_pixels_on_each_arm_at_scale_1() {
         for v in Variant::ALL {

@@ -1,8 +1,10 @@
-//! The combo box: a sunken field with a drop button and, while open, the list under it in the look's 1 px frame, with a scrollbar once the items outgrow `rows`.
+//! The combo box: a field with a drop button and, while open, the list under it, with a scrollbar
+//! once the items outgrow `rows`.
 //!
-//! Two kinds: the plain one (`Combo::new`) shows the pick on a highlight in a label field, with rows the look's `combo_row` tall; the shell one (`Combo::with_items` with icons) has 16 px rows with an icon at an indent level and the highlight over the label only. With `edit` set the field is an icon and a [`TextEdit`] (the address bar, see [`addressbar`](crate::controls::addressbar)).
-//!
-//! An editable combo without icons is a command line over its history (Run): picking or stepping to an item puts its text in the field, selected, and the list opens on the item the field holds.
+//! Three kinds: a plain one ([`Combo::new`]) shows the pick in a label field; a shell one (items
+//! with icons) indents its rows and highlights the label only; one with `edit` set takes typed text
+//! (the address bar, Run). In an editable combo without icons a pick or step puts the item's text
+//! in the field, selected, and the list opens on the item the field holds.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::{
@@ -38,7 +40,8 @@ mod complete;
 pub use act::{Act, list_above, widen_within, widen_within_to};
 pub use complete::{access_completion, completion_hit, completion_layout, draw_completion};
 
-/// One row of the drop list: label, optional 16 px icon and indent level (levels under the root). A list with no icon anywhere is plain and ignores indents. A greyed row draws in `gray_text` and is never highlighted or picked: an open list whose keys rest on one (a greyed pick) only rings it in focus dots.
+/// A list with no icon anywhere is plain and ignores indents. A greyed row is never highlighted or
+/// picked: an open list whose keys rest on one only rings it in focus dots.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ListItem {
     pub text: String,
@@ -50,10 +53,10 @@ pub struct ListItem {
     pub keep: usize,
     /// What the row stands for when that is not its text ([`ListItem::stands_for`]).
     pub value: Option<String>,
-    /// A plain list draws a box of this colour before the label, as wide as the row is tall and
-    /// 2 px shorter, and the closed field draws it while the row is picked.
+    /// A plain list draws a box of this colour before the label, and the closed field draws it
+    /// while the row is picked.
     pub swatch: Option<Color>,
-    /// Another name type-ahead finds the row by, besides its text.
+    /// Another name type-ahead finds the row by.
     pub also: Option<String>,
 }
 
@@ -79,40 +82,36 @@ impl ListItem {
         ListItem { swatch, ..self }
     }
 
-    /// The row's value: [`ListItem::value`], else its text.
     pub fn stands_for(&self) -> &str {
         self.value.as_deref().unwrap_or(&self.text)
     }
 }
 
-/// A row with an icon, at 100% text: it grows with the text and centres its 16 px icon.
+/// A row with an icon, at 100% text.
 pub const SHELL_ROW_H: i32 = 16;
 
 /// One indent level, in px.
 pub const INDENT_STEP: i32 = 10;
 
-/// A shell row's icon sits this far inside the list's frame, past the
-/// 1 px frame line.
+/// Past the list's 1 px frame line.
 const LIST_ICON_X: i32 = 3;
-/// A plain open list's text this far past its 1 px frame line, grown with the text so it starts
-/// under the closed field's.
+/// Past the list's 1 px frame line, grown with the text so it starts under the closed field's.
 const LIST_TEXT_X: i32 = 2;
 
-/// The gap between a 16 px icon and the label after it, in the list and
-/// in the field alike.
+/// Between an icon and its label, in the list and in the field alike.
 const ICON_GAP: i32 = 4;
 
-/// A shell row's icon at text `u`, the size a host fetches [`ListItem::icon`] at: grown with
-/// the row ([`TextUnits::icon_within`]).
+/// The size a host fetches [`ListItem::icon`] at; it grows with the row
+/// ([`TextUnits::icon_within`]).
 pub fn row_icon_px(u: TextUnits) -> i32 {
     u.icon_within(16, u.len(SHELL_ROW_H) - SHELL_ROW_H)
 }
 
-/// The field's icon box at 100% text: the 16 px icon and a px above and below.
+/// The field's icon box at 100% text.
 const FIELD_ICON_ROOM: i32 = 18;
 
-/// The field's icon ([`Combo::icon`]) in a field `field_h` px tall at text `u`: grown with the
-/// text as far as the field is taller than at 100% ([`TextUnits::icon_within`]).
+/// [`Combo::icon`] in a field `field_h` px tall: grows as far as the field does
+/// ([`TextUnits::icon_within`]).
 pub fn field_icon_px(u: TextUnits, field_h: i32) -> i32 {
     u.icon_within(16, field_h - 4 - FIELD_ICON_ROOM)
 }
@@ -121,8 +120,8 @@ fn shell(items: &[ListItem]) -> bool {
     items.iter().any(|i| i.icon.is_some())
 }
 
-/// A shell list's icon column: 16 px, or as wide as its widest icon drawn `device` px per px,
-/// up to the `row_h` row it sits in.
+/// 16 px, or as wide as the widest icon, drawn `device` px per px, up to the `row_h` row it sits
+/// in.
 fn icon_slot(items: &[ListItem], device: i32, row_h: i32) -> i32 {
     let widest = items
         .iter()
@@ -133,8 +132,8 @@ fn icon_slot(items: &[ListItem], device: i32, row_h: i32) -> i32 {
     widest.min(row_h).max(16)
 }
 
-/// Where a plain list's label starts past its row's left edge, logical px: after the swatch
-/// column when any row has a swatch, which starts under the field's ([`FIELD_PAD`]).
+/// From its row's left edge, logical px: after the swatch column when any row has a swatch, which
+/// starts under the field's ([`FIELD_PAD`]).
 fn plain_text_x(items: &[ListItem], row_h: i32, u: TextUnits) -> i32 {
     match items.iter().any(|i| i.swatch.is_some()) {
         true => FIELD_PAD - 1 + row_h + ICON_GAP,
@@ -142,7 +141,7 @@ fn plain_text_x(items: &[ListItem], row_h: i32, u: TextUnits) -> i32 {
     }
 }
 
-/// The swatch the closed field shows: the picked row's, on a combo that is no edit.
+/// None in an editable combo.
 fn field_swatch(combo: &Combo) -> Option<Color> {
     match combo.edit {
         Some(_) => None,
@@ -180,7 +179,7 @@ pub struct Combo {
     pub icon: Option<Canvas>,
     /// A drag of text resting on the editable field, at this logical x ([`Combo::drag_over`]).
     pub drop_x: Option<i32>,
-    /// The open list's corner where a host showing it on a popup put it ([`list_rect`]).
+    /// The open list's corner on a host's popup ([`list_rect`]).
     pub list_at: Option<(i32, i32)>,
     /// A host shows the open list on a popup: its owner's draw leaves it out.
     pub hosted: bool,
@@ -192,7 +191,7 @@ pub struct Combo {
     /// A row was picked from the open list, the one already picked too, since
     /// [`Form::take_chosen`](crate::controls::form::Form::take_chosen) last read it.
     pub chosen: bool,
-    /// The letters typed on the field or the open list in a row, for type-ahead.
+    /// For type-ahead, on the field or the open list.
     pub typed: crate::selection::TypeAhead,
     /// Completes the path typed into the editable field ([`Combo::edit_key`], [`completion_layout`]).
     pub complete: Option<Box<PathComplete>>,
@@ -229,13 +228,11 @@ impl Combo {
         }
     }
 
-    /// Replace the rows with `rows`, `selected` picked, the open list `drop` rows at most; a
-    /// greyed or eliding combo stays so.
+    /// `drop` is the most rows the open list shows; a greyed or eliding combo stays so.
     pub fn set_rows(&mut self, rows: &[String], selected: usize, drop: usize) {
         self.set_items(rows.iter().map(ListItem::new).collect(), selected, drop);
     }
 
-    /// [`Combo::set_rows`] with whole rows.
     pub fn set_items(&mut self, items: Vec<ListItem>, selected: usize, drop: usize) {
         let (enabled, elide) = (self.enabled, self.elide);
         *self = Combo::with_items(items, selected, drop);
@@ -275,20 +272,19 @@ impl Combo {
         }
     }
 
-    /// Selects the row showing `want`, adding it after the listed rows when they lack it. A row
-    /// added for an earlier value goes first.
+    /// Adds a row after the listed ones when none shows `want`; a row added for an earlier value
+    /// goes first.
     pub fn select_text(&mut self, want: &str) {
         self.select_by(want, |i| i.text == want);
     }
 
-    /// Selects the row standing for `want` ([`ListItem::stands_for`]), adding a row showing it
-    /// as [`Combo::select_text`] does when none does.
+    /// Matches by [`ListItem::stands_for`], adding a row as [`Combo::select_text`] does when none
+    /// does.
     pub fn select_value(&mut self, want: &str) {
         self.select_by(want, |i| i.stands_for() == want);
     }
 
-    /// Selects listed row `at`, or with `None` a row showing `shown` added after the listed rows
-    /// as [`Combo::select_text`] adds one.
+    /// `None` adds a row showing `shown`, as [`Combo::select_text`] does.
     pub fn select_or_add(&mut self, at: Option<usize>, shown: &str) {
         self.drop_added();
         self.selected = match at {
@@ -342,7 +338,7 @@ impl Combo {
         }
     }
 
-    /// Replace an editable combo's text, caret at the end; does nothing to a plain combo.
+    /// The caret goes to the end; a plain combo stays as it was.
     pub fn set_text(&mut self, text: &str) {
         if self.edit.is_some() {
             self.edit = Some(TextEdit::new(text, false));
@@ -387,9 +383,9 @@ impl Combo {
         true
     }
 
-    /// Places the just opened list for a host that shows it past its owner's edges, as a popup
-    /// list goes: under `field`, or over it when its rows don't fit below inside `room`; with
-    /// room for neither, on the roomier side with the rows that fit there, `most` rows at most.
+    /// For a host that shows the just opened list on a popup: under `field`, or over it when its
+    /// rows don't fit below inside `room`; with room for neither, on the roomier side with the rows
+    /// that fit, `most` at most.
     pub fn drop_within(&mut self, field: Rect, cm: &ControlMetrics, room: Rect, most: usize) {
         let Some(at) = self.open else {
             return;
@@ -462,8 +458,7 @@ impl Combo {
         self.enabled && self.neighbour(down).is_some()
     }
 
-    /// Move the open list's highlight to `i`, scrolled into view, or with the list closed pick `i`.
-    /// True when the pick changed.
+    /// With the list closed picks `i`. True when the pick changed.
     fn move_to(&mut self, i: usize) -> bool {
         match self.open {
             Some(_) => {
@@ -545,15 +540,12 @@ pub struct Layout {
     pub icon: Option<Rect>,
     pub highlight: Rect,
     pub text: Rect,
-    /// The open list under the field, and its scrollbar when the items
-    /// outgrow the rows.
+    /// The open list and, when the items outgrow the rows, its scrollbar.
     pub list: Rect,
     pub scrollbar: Option<Rect>,
-    /// The look's shortest scrollbar thumb, which hit and drag lay the
-    /// bar out with as `draw` does.
+    /// Hit and drag lay the bar out with it as `draw` does.
     pub thumb_min: i32,
-    /// The open list's row height, which hit and access lay the rows out
-    /// with as `draw_list` does.
+    /// Hit and access lay the rows out with it as `draw_list` does.
     pub row_h: i32,
 }
 
@@ -563,7 +555,7 @@ pub const COMBO_H: i32 = ROW_H;
 /// text: 3 px further in than a plain edit's `FIELD_PAD`.
 pub const EDIT_TEXT_X: i32 = 6;
 
-/// Where the open list goes under `field`: its rows plus a 1 px border above and below (a shadow falls outside).
+/// The rows plus a 1 px border; a shadow falls outside.
 pub fn list_rect(combo: &Combo, field: Rect, cm: &ControlMetrics) -> Rect {
     list_rect_rows(combo, field, combo.row_h(cm))
 }
@@ -583,7 +575,6 @@ pub struct Popped<'a> {
     pub px: u32,
 }
 
-/// Dismissing it closes the list.
 impl Hosted for Popped<'_> {
     fn spots(&self) -> Vec<Spot> {
         if self.combo.open.is_none() {
@@ -645,7 +636,7 @@ impl Hosted for Popped<'_> {
     }
 }
 
-/// How far right and down of the open list its shadow reaches under `theme`'s look, logical px.
+/// Logical px right and down of the open list.
 pub fn list_shadow(theme: &crate::theme::Theme) -> i32 {
     match theme
         .look
@@ -662,7 +653,7 @@ pub fn layout(combo: &Combo, field: Rect, cm: &ControlMetrics) -> Layout {
     layout_rows(combo, field, cm, combo.row_h(cm))
 }
 
-/// [`layout`] with the open list's rows `row_h` tall; draw it with [`draw_list_rows`].
+/// Rows `row_h` tall; draw them with [`draw_list_rows`].
 pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) -> Layout {
     let inner = field.inset(2);
     let drop = Rect::new(
@@ -671,8 +662,7 @@ pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) 
         cm.combo_drop,
         inner.height,
     );
-    // The place icon, or else the picked row's swatch as a list row draws it, sits 3 px inside
-    // the frame, centred down the field's inner box.
+    // The place icon, or else the picked row's swatch.
     let icon = match (&combo.icon, field_swatch(combo)) {
         (Some(_), _) => {
             let side = field_icon_px(cm.text, field.height);
@@ -702,9 +692,8 @@ pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) 
         drop.x - cm.combo_gap - inner.x - 1,
         inner.height - 2,
     );
-    // The address bar's edit sits 1 px below the centre of the inner
-    // box; a plain editable one starts `EDIT_TEXT_X` in and fills the
-    // field's height less its 3 px pad.
+    // The address bar's edit sits 1 px below the centre of the inner box; a plain editable one
+    // fills the field's height less its 3 px pad.
     let text = match (icon, combo.edit.is_some()) {
         (None, true) => Rect::new(
             text_x,
@@ -741,19 +730,17 @@ pub fn layout_rows(combo: &Combo, field: Rect, cm: &ControlMetrics, row_h: i32) 
     }
 }
 
-/// Widens `lay`'s open list past its field to the width its widest row's text takes at `px`,
-/// to `right` at most; a row still wider ends in an ellipsis when drawn.
+/// Widens `lay`'s open list to its widest row's text at `px`, up to `right`; a row still wider is
+/// cut when drawn.
 pub fn widen_list(combo: &Combo, lay: &mut Layout, text: &TextRenderer, px: u32, right: i32) {
     widen_to(lay, rows_need(combo, lay.row_h, text, px, 1), right);
 }
 
-/// The width in logical px the open list's rows, `row_h` tall, take for the widest row's text at
-/// `px`, scrollbar aside. A canvas drawn at scale `s` passes `s` times the 1x px.
+/// Logical px, scrollbar aside. A canvas drawn at scale `s` passes `s` times the 1x px.
 pub fn rows_need(combo: &Combo, row_h: i32, text: &TextRenderer, px: u32, s: i32) -> i32 {
     items_need(&combo.items, row_h, text, px, s)
 }
 
-/// [`rows_need`] for a list of `items`.
 pub fn items_need(items: &[ListItem], row_h: i32, text: &TextRenderer, px: u32, s: i32) -> i32 {
     let s = s.max(1);
     let shell = shell(items);
@@ -782,13 +769,13 @@ fn widen_to(lay: &mut Layout, need: i32, right: i32) {
     }
 }
 
-/// What a point lands on. The open list covers whatever is under it.
+/// The open list covers whatever is under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Field,
     Drop,
     Row(usize),
-    /// A part of the open list's scrollbar, a thumb with its grab offset.
+    /// A thumb comes with its grab offset.
     Bar(BarHit),
 }
 
@@ -797,8 +784,7 @@ pub fn hit(combo: &Combo, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
         if let Some(sb) = lay.scrollbar.filter(|sb| sb.contains(x, y)) {
             return combo.at().hit(sb, lay.thumb_min, x, y).map(Hit::Bar);
         }
-        // The frame's bottom pixel sits under the last row in view: no
-        // row, rather than the hidden one after it.
+        // The frame's bottom pixel under the last row in view is no row.
         let k = ((y - lay.list.y - 1) / lay.row_h).max(0) as usize;
         let row = combo.top + k;
         return (k < combo.visible() && row < combo.items.len()).then_some(Hit::Row(row));
@@ -825,7 +811,7 @@ impl Hit {
 }
 
 impl Combo {
-    /// The pointer over part `hit`: the I-beam on an enabled editable field.
+    /// The I-beam on an enabled editable field.
     pub fn shape(&self, hit: Option<Hit>) -> Shape {
         match hit {
             Some(Hit::Field) if self.enabled && self.edit.is_some() => Shape::Text,
@@ -833,8 +819,8 @@ impl Combo {
         }
     }
 
-    /// A drag at (`x`, `y`): over an enabled editable field with its list closed the field shows
-    /// a drop caret there and takes the drag (`true`); anywhere else the drop caret goes.
+    /// An enabled editable field with its list closed shows a drop caret and takes the drag
+    /// (`true`); anywhere else the drop caret goes.
     pub fn drag_over(&mut self, lay: &Layout, x: i32, y: i32) -> bool {
         let takes = self.enabled
             && self.open.is_none()
@@ -844,7 +830,7 @@ impl Combo {
         takes
     }
 
-    /// The drag left or ended: `true` when a drop caret was showing.
+    /// `true` when a drop caret was showing.
     pub fn drag_leave(&mut self) -> bool {
         self.drop_x.take().is_some()
     }
@@ -858,7 +844,7 @@ impl Combo {
         crate::textedit::drag_scroll(text, edit.text(), from, w, LINE_H, x - lay.text.x, px)
     }
 
-    /// Take [`Combo::drag_scroll`]'s step, for a host's tick; `true` when the field moved.
+    /// For a host's tick; `true` when the field moved.
     pub fn drag_tick(&mut self, lay: &Layout, text: &TextRenderer, px: u32) -> bool {
         let Some(to) = self.drag_scroll(lay, text, px) else {
             return false;
@@ -867,9 +853,8 @@ impl Combo {
         true
     }
 
-    /// A drag dropped `line` on the field: it goes in at the drop caret as
-    /// [`TextEdit::drop_text`] puts it. `false` when the field was not taking the drag or
-    /// nothing went in.
+    /// `line` goes in at the drop caret as [`TextEdit::drop_text`] puts it; `false` when the field
+    /// was not taking the drag or nothing went in.
     pub fn drop_text(
         &mut self,
         lay: &Layout,
@@ -884,7 +869,8 @@ impl Combo {
         self.edit.as_mut().is_some_and(|e| e.drop_text(at, line))
     }
 
-    /// A press on part `bar` of the open list's scrollbar: an arrow scrolls a row, the track a page; the thumb is grabbed into `thumb` for [`Combo::drag_bar`]. True when the list scrolled.
+    /// An arrow scrolls a row, the track a page; the thumb is grabbed into `thumb` for
+    /// [`Combo::drag_bar`]. True when the list scrolled.
     pub fn press_bar(&mut self, bar: BarHit, thumb: &mut ThumbDrag) -> bool {
         match thumb.press(Axis::Vertical, bar).by(1, self.rows as i64) {
             0 => false,
@@ -916,7 +902,10 @@ impl ComboLit {
     };
 }
 
-/// The closed part: field, picked item and drop button. `focus` draws the picked item on the highlight (its place icon blended half); `cue` adds focus dots on the highlight's edge, hidden until the keyboard is used. Under a style with a [`Part::ComboList`] the list is one button: the picked item stays plain on it, `cue` rings it 3 px inside the button, and it draws held while the list is open. An editable combo draws its icon and edit instead. `lit` is what the pointer does to its frame and drop button. The open list is `draw_list`, drawn last by the caller.
+/// The closed part; the caller draws the open list last ([`draw_list`]). `focus` puts the picked
+/// item on the highlight, `cue` adds focus dots, hidden until the keyboard is used, and `lit` is
+/// the pointer's state. With a [`Part::ComboList`] the field is one button: the item stays plain,
+/// `cue` rings it, and it draws held while the list is open.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     c: &mut Canvas,
@@ -943,8 +932,6 @@ pub fn draw(
         .look
         .style()
         .is_some_and(|st| st.part(Part::ComboList).is_some());
-    // A list that is one button draws it held while its list is open,
-    // wherever the pointer is.
     let ptr = if list_button && !editable && combo.open.is_some() {
         Interaction::Pressed
     } else {
@@ -985,8 +972,7 @@ pub fn draw(
     };
     let value = fitted(text, combo.text(), keep, tr.width, px);
     if !combo.enabled {
-        // Under a style's edit border the ring of what sits behind the
-        // combo runs 3 px left of the drop button, inside the text rect's
+        // Under a style's edit border the ring of what sits behind the combo covers the text rect's
         // last column, so the greyed value stops short of it.
         let ringed = p
             .look
@@ -1037,9 +1023,7 @@ pub fn draw(
         text.pinned(value.lang)
             .draw(c, tr, &value.text, false, ink, Align::Left, px);
         if focus && cue && combo.open.is_none() {
-            // It starts where the highlight would (3 px in, or past an
-            // icon a host draws over the field and moves the highlight
-            // for), or a pixel right of the combo's own place icon.
+            // Where the highlight would start, or a pixel right of the combo's own place icon.
             let left = lay
                 .icon
                 .map_or(lay.highlight.scaled(s).x, |r| r.scaled(s).right() + s);
@@ -1056,9 +1040,7 @@ pub fn draw(
             draw_focus_ring_screen(c, ring, s, RingInk::Xor(white), origin);
         }
     } else if focus {
-        // With a place icon the highlight covers the label alone: the
-        // text's advance from its left edge, 13 px tall on the text's
-        // row.
+        // With a place icon the highlight covers the label alone.
         let hl = match lay.icon {
             Some(_) => {
                 let w = text.pinned(value.lang).measure(&value.text, false, px);
@@ -1071,9 +1053,8 @@ pub fn draw(
         text.pinned(value.lang)
             .draw(c, tr, &value.text, false, cs.hilight_text, Align::Left, px);
         if cue {
-            // The field's ring alternates the inverted highlight with
-            // ink; the second pass, its origin off by one, takes the
-            // other parity.
+            // The ring alternates the inverted highlight with ink: the second pass, its origin off
+            // by one, takes the other parity.
             draw_focus_ring_screen(c, hl, s, cs.hilight.inverted(), (0, 0));
             draw_focus_ring_screen(c, hl, s, cs.button_text, (1, 0));
         }
@@ -1112,8 +1093,8 @@ fn fitted<'t>(
     }
 }
 
-/// Where a click at logical `x` puts an editable combo's caret (a byte index), counted from
-/// the scroll `draw` left; `px` and `s` are what `draw` got.
+/// The caret's byte index for a click at logical `x`, counted from the scroll `draw` left; `px` and
+/// `s` are what `draw` got.
 pub fn index_at(
     combo: &Combo,
     lay: &Layout,
@@ -1130,7 +1111,8 @@ pub fn index_at(
     crate::textedit::field_index_at(text, edit.text(), first, x * s - tr.x, px)
 }
 
-/// The open list: the look's frame and shadow ([`crate::look::widgets::draw_drop_list`]), white rows from `top`, and `scrollbar` when given. A plain list highlights the whole row inside the frame, text 3 px in (grown with the text) on a 13 px line; a plain row's swatch sits before its text; a shell list (any item with an icon) draws 16 px rows with the icon at its indent, the label 4 px after it, and the highlight behind the label only.
+/// A plain list highlights the whole row; a shell list (any item with an icon) indents the icon and
+/// highlights the label only.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_list(
     c: &mut Canvas,
@@ -1162,7 +1144,7 @@ pub fn draw_list(
     );
 }
 
-/// [`draw_list`] with rows `row_h` tall, for a list laid out by [`layout_rows`].
+/// For a list laid out by [`layout_rows`].
 #[allow(clippy::too_many_arguments)]
 pub fn draw_list_rows(
     c: &mut Canvas,
@@ -1203,8 +1185,7 @@ pub fn draw_list_rows(
         };
         if !shell {
             c.fill_rect(r, bg);
-            // The text is set on a 13 px line (grown with the text) centred
-            // in the row: the whole of a 13 px row, a row down a 15 px one.
+            // A 13 px line, grown with the text, centred in the row.
             let line = p.text.len(LINE_H) * s;
             let ty = r.y + (r.height - line) / 2;
             if let Some(color) = items[i].swatch {
@@ -1270,7 +1251,11 @@ pub fn draw_list_rows(
     }
 }
 
-/// The combo's `access` part: a combo box valued by its picked row's text (an editable one by its text input) over its rows (the picked one selected, the highlighted one while open unless greyed), plus a text input for an editable combo. A row with a swatch, and the combo while it is picked, are described by the colour's hex. While open, the list's bounds are its rows in view and a row scrolled out lies outside them ([`Combo::reveal`]). Returns the focused node: the highlighted row while open, else the field of an editable combo, else the combo. `name` is the spoken name of the combo and of its text input.
+/// A combo box valued by its picked row's text (an editable one by its text input) over its rows. A
+/// row with a swatch, and the combo while it is picked, are described by the colour's hex. While
+/// open, a row scrolled out lies outside the list's bounds ([`Combo::reveal`]). Returns the focused
+/// node: the highlighted row while open, else the field of an editable combo, else the combo.
+/// `name` names the combo and its text input.
 #[expect(clippy::too_many_arguments)]
 pub fn access(
     combo: &Combo,
@@ -1285,7 +1270,8 @@ pub fn access(
     push_access(combo, lay, text, px, tree, parent, key, Some(name))
 }
 
-/// [`access`] for a combo a caption labels through `push_labelled_by`, which sets no name of its own (a form, the file dialog, the tray sheet, a dialog field).
+/// [`access`] for a combo a caption labels through `push_labelled_by`, which sets no name of its
+/// own.
 pub fn access_unlabelled(
     combo: &Combo,
     lay: &Layout,
@@ -1378,8 +1364,8 @@ fn push_access(
             let row = Rect::new(rows.x, y, rows.width, rh);
             o.set_bounds(access::row_bounds(rows, row));
         }
-        // A closed editable combo's field holds its value, so its rows stay unselected: a
-        // selection there would pull a reader's focus to the list whenever the items change.
+        // A closed editable combo's field holds its value: a selected row there would pull a
+        // reader's focus to the list whenever the items change.
         let selected = match combo.open {
             Some(_) => !item.greyed,
             None => combo.edit.is_none(),

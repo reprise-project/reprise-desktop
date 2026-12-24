@@ -1,7 +1,6 @@
-//! The month calendar's weekday band, [`Part::CalendarBand`]: a flat fill in the scheme's inactive
-//! title colour, one pixel stretched across the band, lettered in the scheme's `calendar_letters` ink
-//! (registered as the part's text colour). A greyed calendar keeps the band and letters as they are, so
-//! Disabled repeats Normal; only the day numbers grey.
+//! The month calendar's weekday band, [`Part::CalendarBand`]: one pixel stretched, lettered in the
+//! scheme's `calendar_letters`. A greyed calendar keeps the band and letters as they are; only the
+//! day numbers grey.
 
 use crate::blue::Tone;
 use crate::raster::Canvas;
@@ -24,7 +23,6 @@ mod tests {
     use crate::look::widgets::draw_calendar_band;
     use crate::raster::Rect;
 
-    /// Each variant's band fills with its scheme's inactive title colour and letters in its calendar ink, in use and greyed.
     #[test]
     fn every_variant_band_takes_its_inactive_title_colours() {
         for v in Variant::ALL {

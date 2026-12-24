@@ -1,30 +1,6 @@
-//! The Explorer bar's frame: a title strip (title left, close box right), a
-//! line under it, and the 4 px splitter between the bar and the view. The
-//! body under the line is the host's. The look's [`BarMetrics`] size the
-//! pieces and [`crate::look::widgets::explorerbar`] paints the strip and
-//! close box.
-//!
-//! Classic's bar, 200 px wide:
-//!
-//! ```text
-//! x 0 / 1              an etched ring's shadow and hilight columns (x w-2
-//!                      and w-1 on the right, the last two rows at the
-//!                      bottom)
-//! y 0 / 1              its top rows; the strip's face from y 2
-//! y 22                 shadow from x 2 to w-2, joining the right column
-//! y 23                 hilight from x 1 to w-3
-//! (2, 24)              the body's top-left
-//! ```
-//!
-//! Its close box is [`Glyph::Close`](crate::art::glyph::Glyph::Close) in a
-//! 16x14 unit, bare cold and in a 1 px `ThinRaised` ring hot. Blue's has no
-//! ring: a 22 px strip over a 1 px line, the body from the bar's edges, and
-//! a 20x17 close box against the strip's top.
-//!
-//! The navigation pane ([`nav_layout`]) is the same bar without a strip or close box: its body
-//! runs the bar's whole height on the window colour, and its splitter is a 1 px divider in a look
-//! with its own panes' ([`PaneLook`](crate::style::PaneLook)) line colour. A press takes the
-//! divider and [`NAV_GRAB`] px of the view right of it, clear of the pane's scrollbar.
+//! The Explorer bar's frame: a title strip with a close box, a line under it, and the splitter
+//! between the bar and the view. The host fills the body. The navigation pane ([`nav_layout`]) is
+//! the same bar without a strip or close box.
 
 use crate::access::accesskit::{NodeId, Role};
 use crate::access::{self, Tree};
@@ -36,7 +12,7 @@ use crate::raster::{Canvas, Rect};
 use crate::text::{Align, TextRenderer};
 
 pub const SPLITTER_W: i32 = 4;
-/// The navigation pane's divider, and how far right of it a press takes it.
+/// A press takes the divider and [`NAV_GRAB`] px right of it, clear of the pane's scrollbar.
 pub const NAV_DIVIDER_W: i32 = 1;
 pub const NAV_GRAB: i32 = 4;
 
@@ -45,14 +21,12 @@ pub const MIN_W: i32 = 100;
 /// The width the Folders tree and the task pane open at, splitter excluded.
 pub const DEFAULT_W: i32 = 200;
 
-/// One Explorer bar: which one, its width, and whether the pointer rests on its X.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExplorerBar {
     pub title: String,
     pub width: i32,
     pub hot_close: bool,
-    /// The title in grey rather than window text: a bar that is drawn
-    /// but has nothing behind it.
+    /// The title in grey: the bar is drawn but has nothing behind it.
     pub greyed: bool,
 }
 
@@ -72,14 +46,12 @@ pub struct Layout {
     pub frame: Rect,
     pub header: Rect,
     pub close: Rect,
-    /// Inside the ring and under the strip's line, for the host to fill.
     pub body: Rect,
-    /// The 4 px face column between the bar and the view.
     pub splitter: Rect,
-    /// Title text box start from the strip's left, and its line's offset below the strip's middle.
+    /// From the strip's left edge, and below its middle.
     pub title_x: i32,
     pub title_dy: i32,
-    /// The navigation pane's frame ([`nav_layout`]): no strip, no close box.
+    /// Set by [`nav_layout`]: no strip, no close box.
     pub nav: bool,
 }
 
@@ -100,10 +72,8 @@ impl Hit {
     }
 }
 
-/// The bar's pieces inside `r`, which spans the bar *and* its splitter,
-/// at `cm.bar`'s sizes: the bar itself is `eb.width` wide, at least
-/// [`MIN_W`], and never more than `r` leaves after the splitter, even
-/// when that is under `MIN_W`.
+/// `r` spans the bar and its splitter. The bar never takes more than `r` leaves after the
+/// splitter, even when that is under [`MIN_W`].
 pub fn layout(eb: &ExplorerBar, r: Rect, cm: &ControlMetrics) -> Layout {
     let BarMetrics {
         ring,
@@ -140,8 +110,7 @@ pub fn layout(eb: &ExplorerBar, r: Rect, cm: &ControlMetrics) -> Layout {
     }
 }
 
-/// The navigation pane in `r` (pane and divider): [`layout`]'s width, the body the bar's whole
-/// height, the [`NAV_DIVIDER_W`] divider as its splitter, no strip or close box.
+/// `r` spans the pane and its divider.
 pub fn nav_layout(eb: &ExplorerBar, r: Rect) -> Layout {
     let width = eb.width.max(MIN_W).min((r.width - NAV_DIVIDER_W).max(0));
     Layout {
@@ -156,9 +125,7 @@ pub fn nav_layout(eb: &ExplorerBar, r: Rect) -> Layout {
     }
 }
 
-/// What is under `(x, y)`. The header's empty face is [`Hit::Nothing`]:
-/// only the X and the splitter do anything there. Nothing outside the
-/// frame hits, even where a squeezed bar's X unit pokes past it.
+/// Nothing outside the frame hits, even where a squeezed bar's X pokes past it.
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
     if lay.nav && grip(lay).contains(x, y) {
         return Hit::Splitter;
@@ -176,9 +143,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
     }
 }
 
-/// Where a press takes the splitter: the splitter and the bar's ring columns
-/// left of it, so the grip runs from the body's edge to the view; the navigation pane's divider
-/// and [`NAV_GRAB`] px right of it.
+/// Where a press takes the splitter: from the body's edge to the view.
 pub fn grip(lay: &Layout) -> Rect {
     if lay.nav {
         let s = lay.splitter;
@@ -193,8 +158,7 @@ pub fn grip(lay: &Layout) -> Rect {
     )
 }
 
-/// The bar's pane, named by its title, holding its close box as a button (the navigation pane
-/// has none). The host adds the body's nodes under the pane it returns.
+/// The host adds the body's nodes under the pane it returns.
 pub fn access(eb: &ExplorerBar, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let pane = tree.push(
         parent,
@@ -213,9 +177,7 @@ pub fn access(eb: &ExplorerBar, lay: &Layout, tree: &mut Tree, parent: NodeId) -
     pane
 }
 
-/// Paint the strip and its frame, the splitter and the close box, clipped
-/// to the frame, with the title ellipsized to the room left of the X. The
-/// body is left untouched for the host.
+/// Leaves the body to the host.
 pub fn draw(
     c: &mut Canvas,
     text: &TextRenderer,
@@ -256,8 +218,6 @@ pub fn draw(
     });
 }
 
-/// The navigation pane's body on the window colour and its divider in the look's line colour,
-/// else the face colour.
 fn draw_nav(c: &mut Canvas, p: &Paint, lay: &Layout) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(lay.body.scaled(s), cs.window);
@@ -277,8 +237,6 @@ mod tests {
     const CM: ControlMetrics = ControlMetrics::CLASSIC;
     const TITLE_X: i32 = 8;
 
-    /// A Folders bar at its default width, 83 px down a client: the
-    /// bar and its splitter, 204 px across.
     const BAR: Rect = Rect::new(0, 83, 204, 300);
     const HEADER_Y: i32 = 85;
     const SPLITTER_X: i32 = 200;
@@ -312,8 +270,6 @@ mod tests {
         assert_eq!(layout(&eb, BAR, &CM).header.width, 200);
     }
 
-    /// A rect narrower than `MIN_W` plus the splitter shrinks the bar to
-    /// what is left, so nothing lands on the view beside it.
     #[test]
     fn a_rect_narrower_than_min_w_shrinks_the_bar_to_fit() {
         let r = Rect::new(20, 83, 60, 300);
@@ -327,8 +283,6 @@ mod tests {
         assert_eq!(hit(&lay, lay.close.x, lay.close.y + 1), Hit::Nothing);
     }
 
-    /// Squeezed below the X's own width, the bar keeps every pixel inside
-    /// its rect.
     #[test]
     fn a_squeezed_bar_draws_nothing_outside_its_rect() {
         crate::pins::fonts();
@@ -446,12 +400,6 @@ mod tests {
         assert!((85..105).all(|y| c.get(TITLE_X - 1, y) == face));
     }
 
-    /// The bar's edges, client-local for a 200 px bar from y 83: an
-    /// etched ring round it (shadow then hilight on the left and top,
-    /// shadow at x 198 and hilight at x 199, shadow then hilight on its
-    /// last two rows), down the header's sides too; under the header a
-    /// shadow row from x 2 into the right shadow column and a hilight row
-    /// from x 1 to x 197.
     #[test]
     fn the_bar_wears_an_etched_ring_and_a_line_under_its_header() {
         const LEFT: [i32; 2] = [0, 1];
@@ -498,8 +446,6 @@ mod tests {
         );
     }
 
-    /// A stub bar (Explorer's Search) writes its title in grey; the X
-    /// and the frame are unchanged.
     #[test]
     fn a_greyed_bar_writes_its_title_in_gray_text() {
         crate::pins::fonts();
@@ -516,7 +462,6 @@ mod tests {
         assert!((85..105).all(|y| c.get(TITLE_X, y) != cs.button_text.argb()));
     }
 
-    /// At text 200 the close box and its Classic mark are twice their 100% size, in every look.
     #[test]
     fn the_close_box_doubles_at_text_200() {
         use crate::interface::Interface;
@@ -568,8 +513,6 @@ mod tests {
         crate::pins::check("explorerbar/close_text_200", &got);
     }
 
-    /// At every text size the close box is as much larger as the text, takes a press over all of
-    /// it, stays inside the strip and holds its mark in the middle, in every look.
     #[test]
     fn the_close_box_grows_with_the_text_and_is_hit_all_over() {
         use crate::interface::Interface;
@@ -648,8 +591,6 @@ mod tests {
         );
     }
 
-    /// Under Glass the divider is the look's 1 px line between the window colour on both sides;
-    /// without a pane look it is the face colour.
     #[test]
     fn the_nav_splitter_wears_the_looks_line() {
         use crate::interface::Interface;
@@ -693,7 +634,6 @@ mod tests {
         assert_eq!(c.get(lay.splitter.x, 200), theme.colors.button_face.argb());
     }
 
-    /// Writes target/explorerbar-blue-{blue,olive,silver}-preview.png.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_explorerbar_blue() {
@@ -722,7 +662,6 @@ mod tests {
         }
     }
 
-    /// Writes target/explorerbar-preview.png.
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_explorerbar() {

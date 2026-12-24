@@ -16,8 +16,7 @@ fn full() -> TaskbarCounts {
     }
 }
 
-/// `theme`'s bar `length` px long, `rows` deep on a Bottom or Top `edge`, its clock as wide as
-/// that of a 12-hour locale.
+/// The clock is as wide as that of a 12-hour locale.
 fn bar(
     theme: &Theme,
     (edge, rows): (Edge, i32),
@@ -49,7 +48,6 @@ fn bar(
     TaskbarLayout::compute_on(&theme.metrics, &shape, span, locked, c, clock, bands)
 }
 
-/// Every part `l` draws with what a press on it hits.
 fn parts(l: &TaskbarLayout) -> Vec<(TaskbarHit, Rect)> {
     let mut v = vec![(TaskbarHit::Start, l.start)];
     let mut all = |rects: &[Rect], hit: fn(usize) -> TaskbarHit| {
@@ -299,8 +297,6 @@ fn a_part_left_off_a_short_bar_takes_no_press_and_has_no_node() {
     }
 }
 
-/// `theme`'s 200 px bar on `edge` at scale `s`, with two open windows, two desktops, Quick Launch
-/// and four tray items.
 fn drawn(theme: &Theme, edge: Edge, s: i32) -> crate::raster::Canvas {
     let c = TaskbarCounts {
         quick: 2,
@@ -349,7 +345,6 @@ fn a_200_px_bar_pins_in_every_interface_along_the_bottom_and_down_the_side() {
     crate::pins::check("taskbar/narrow", &got);
 }
 
-/// Start's pixels on a side bar `width` px wide, with the layout and state it was drawn from.
 fn side_start(theme: &Theme, width: i32) -> (crate::raster::Canvas, TaskbarLayout) {
     let text = crate::text::TextRenderer::load(&theme.fonts);
     let start = crate::text::TextRenderer::load(

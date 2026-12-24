@@ -1,5 +1,5 @@
-//! Classic's trackbar paint, over the model and layout in [`crate::trackbar`]. A layout grown with
-//! the text draws each pixel of the 100% pattern as a [`Layout::grow`] square.
+//! Classic's trackbar painter. A layout grown with the text draws each pixel of the 100% pattern as
+//! a [`Layout::grow`] square.
 
 use crate::paint::Paint;
 use crate::raster::{Canvas, EdgeStyle, Rect};
@@ -108,7 +108,7 @@ pub(crate) fn draw_thumb(c: &mut Canvas, cs: &ColorScheme, t: Rect, enabled: boo
             } else if enabled {
                 cs.button_face
             } else if y == 1 || x == 1 || (x + y) % 2 == 0 {
-                // The top row and left column stay face, so the dither never touches the hilight edge.
+                // The dither never touches the hilight edge.
                 cs.button_face
             } else {
                 cs.button_hilight

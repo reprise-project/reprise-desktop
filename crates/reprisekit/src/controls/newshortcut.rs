@@ -1,11 +1,6 @@
-//! New > Shortcut's wizard: what the shortcut opens (a typed location, command line or web
-//! address, a file Browse... picked, or a program from the list), then its name. Typing clears the
-//! list's pick and a pick clears the field, so Next reads whichever came last.
-//!
-//! The host lists the programs, answers Browse... ([`Outcome::Browse`]) with
-//! [`NewShortcut::set_location`], reads the target on Next ([`Outcome::Next`]) and moves on with
-//! [`NewShortcut::named`] (or says why not with [`NewShortcut::refuse`]), may offer a better name
-//! it found later ([`NewShortcut::offer_name`]), and writes the launcher on Finish.
+//! New > Shortcut's wizard: what the shortcut opens (typed, a file Browse... picked, or a program
+//! from the list), then its name. Typing clears the list's pick and a pick clears the field, so
+//! Next reads whichever came last. The host answers each [`Outcome`].
 
 use crate::access::{ROOT, Tree};
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
@@ -19,8 +14,7 @@ use crate::theme::Theme;
 use std::rc::Rc;
 
 pub const CLIENT: (i32, i32) = wizard::CLIENT;
-/// The longest name a shortcut takes, in bytes: its file adds `.desktop` and a number up to
-/// ` (1000)`, under the 255-byte file name limit.
+/// The file adds `.desktop` and a number up to ` (1000)`, under the 255-byte file name limit.
 pub const NAME_MAX_BYTES: usize = 255 - ".desktop".len() - " (1000)".len();
 pub fn title() -> String {
     tr!("newshortcut-title")
@@ -47,12 +41,11 @@ pub enum Page {
     Name,
 }
 
-/// What the first page points the shortcut at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picked<'a> {
-    /// Row `i` of the programs the wizard was given.
+    /// The program's row.
     Program(usize),
-    /// The location field's text, trimmed.
+    /// Trimmed.
     Typed(&'a str),
 }
 
@@ -217,7 +210,6 @@ impl NewShortcut {
         self.gate();
     }
 
-    /// Next and Finish live only with something to point at and a usable name.
     fn gate(&mut self) {
         let on = match self.page {
             Page::Target => self.picked().is_some(),
@@ -226,7 +218,7 @@ impl NewShortcut {
         self.wizard.set_next_enabled(on);
     }
 
-    /// What the first page points at; None while both the field and the list are empty.
+    /// None while both the field and the list are empty.
     pub fn picked(&self) -> Option<Picked<'_>> {
         match self.program {
             Some(i) => Some(Picked::Program(i)),
@@ -236,7 +228,7 @@ impl NewShortcut {
         }
     }
 
-    /// The location field set to Browse...'s pick, which clears the list's.
+    /// For Browse...'s pick; clears the list's.
     pub fn set_location(&mut self, path: &str) {
         self.location = path.to_string();
         self.program = None;
@@ -292,7 +284,7 @@ impl NewShortcut {
         }
     }
 
-    /// Lay the page out again when `forms`' text size is not the one it was built for.
+    /// Lays out again when the text size changed.
     pub fn follow(&mut self, forms: &Theme) {
         if self.wizard.form.units() != forms.text {
             self.go(self.page, forms);
@@ -344,7 +336,7 @@ impl NewShortcut {
         }
     }
 
-    /// The page's `access` part; the focused node becomes the tree's focus.
+    /// The focused node becomes the tree's focus.
     pub fn access(&self, tree: &mut Tree, text: &TextRenderer, px: u32) {
         if let Some(f) = self.wizard.access(tree, ROOT, text, px) {
             tree.set_focus(f);
@@ -352,13 +344,11 @@ impl NewShortcut {
     }
 }
 
-/// A name a launcher file can take: something past the blanks, and no `/`.
 fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name_problem(name).is_empty()
 }
 
-/// Why the name page greys Finish for `name`, shown under the field; empty for a usable name
-/// or a blank one, which the field's label already asks to fill.
+/// Empty for a usable name and for a blank one, which the field's label already asks to fill.
 fn name_problem(name: &str) -> String {
     match name.trim() {
         n if n.contains('/') => tr!("newshortcut-name-has-a-slash"),

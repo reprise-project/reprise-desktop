@@ -1,10 +1,7 @@
-//! The time field: "11:41:24 PM" (or 24-hour, or without seconds) in a sunken
-//! field with a spinner's two buttons: in Classic one pixel to its right and two
-//! shorter than the field, in a look with `buddy_spin_inside` inside its frame.
-//! One part (hour, minute, second, AM/PM) is current: Up / Down and the buttons
-//! step it, wrapping; Left / Right pick the part; digits type it; A and P pick
-//! the half of the day. A part whose digits are complete hands over to the next,
-//! as do ":" and a space, so "15:30" and "0930" both type half past three.
+//! The time field. One part (hour, minute, second, AM/PM) is current: Up / Down and the buttons
+//! step it, wrapping; Left / Right pick the part; digits type it; A and P pick the half of the day.
+//! A part whose digits are complete hands over to the next, as do ":" and a space, so "15:30" and
+//! "1530" both type half past three in 24-hour time.
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::Arrow;
@@ -24,7 +21,7 @@ pub struct TimeField {
     pub s: u32,
     pub twelve: bool,
     pub seconds: bool,
-    /// The current part, counted along the shown ones.
+    /// Counted along the shown parts.
     pub part: usize,
     pub enabled: bool,
     typed: String,
@@ -67,7 +64,7 @@ impl TimeField {
         if k >= 2 && !self.seconds { k + 1 } else { k }
     }
 
-    /// Drops a half-typed part, so typing after the focus leaves or arrives starts afresh.
+    /// Typing starts afresh after the focus leaves or arrives.
     pub fn forget_typing(&mut self) {
         self.typed.clear();
         self.advanced = false;
@@ -86,8 +83,7 @@ impl TimeField {
         self.select(k as usize)
     }
 
-    /// Step the current part by `delta`, wrapping. In 12-hour time the
-    /// hour wraps inside its half of the day.
+    /// In 12-hour time the hour wraps inside its half of the day.
     pub fn step(&mut self, delta: i32) -> bool {
         self.forget_typing();
         let before = (self.h, self.m, self.s);
@@ -106,10 +102,8 @@ impl TimeField {
         before != (self.h, self.m, self.s)
     }
 
-    /// A typed character: a digit into a number part (two at most, a
-    /// second one that makes no valid value starting over), A or P from
-    /// any part to the half of the day, selecting the AM/PM part, ":" or a
-    /// space to the next part. Returns whether the time changed.
+    /// A digit that makes no valid value with the one before starts over; A and P pick the half of
+    /// the day from any part; ":" and a space go to the next part. True when the time changed.
     pub fn char(&mut self, ch: char) -> bool {
         let before = (self.h, self.m, self.s);
         let kind = self.kind(self.part);
@@ -174,7 +168,7 @@ impl TimeField {
         before != (self.h, self.m, self.s)
     }
 
-    /// The shown text and each part's byte range in it.
+    /// With each part's byte range.
     pub fn text(&self) -> (String, Vec<std::ops::Range<usize>>) {
         let (hour, am_pm) = if self.twelve {
             let h12 = if self.h.is_multiple_of(12) {
@@ -213,9 +207,8 @@ pub struct Layout {
     pub down: Rect,
 }
 
-/// The field and buttons filling `r`, the buttons' column `cm.buddy_spin` wide.
-/// Beside the field it stands one pixel right, 2 px shorter; inside, the field is
-/// all of `r` and the column stands inside its 2 px frame at the right.
+/// The buttons' column stands one pixel right of the field and 2 px shorter, or inside the frame of
+/// a look with `buddy_spin_inside`.
 pub fn layout(r: Rect, cm: &ControlMetrics) -> Layout {
     if cm.buddy_spin_inside {
         let up_down = updown::buddy_layout(r, cm);
@@ -304,8 +297,7 @@ pub fn hit(
     }
     let (shown, ranges) = tf.text();
     let dx = x - text_x(lay);
-    // The part whose right edge is past the pointer; past the last one,
-    // the last one.
+    // Past the last part, the last one.
     let k = runs(&shown, &ranges, text, px, 1)
         .iter()
         .filter_map(|r| {
@@ -374,8 +366,7 @@ pub fn draw(
     draw_spin_buttons(c, p, lay.up, lay.down, tf.enabled, spin);
 }
 
-/// Where the access tree places the time's text: to the field's right edge, or
-/// to the buttons when they stand inside it, as `draw` clips it.
+/// As `draw` clips the text: to the field's right edge, or to the buttons inside it.
 fn access_text_rect(lay: &Layout) -> Rect {
     let x = text_x(lay);
     let right = lay.field.right().min(lay.up.x);
@@ -556,11 +547,7 @@ mod tests {
         );
     }
 
-    /// Blue's time field at the Date and Time sheet's 103x20: the field
-    /// is the whole rect, and the 15 px buttons stand inside its line, one
-    /// row apart: the field is 20 tall, one row short of the year spin's
-    /// 21, so the up button gives up its spare row to the gap, 7 px over
-    /// 8.
+    /// The field is one row shorter than the year spin, so the up button gives up its spare row.
     #[test]
     fn a_blue_time_field_puts_its_buttons_inside_the_field() {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Blue);
@@ -689,7 +676,7 @@ mod tests {
         assert_eq!(c.get(249, 198), cs.button_shadow.argb());
         assert_eq!(c.get(334, 217), cs.button_hilight.argb());
         assert_eq!(c.get(335, 205), cs.button_face.argb(), "the gap");
-        // Up arrow tip (343, 202); down arrow base on row 210, tip (343, 211).
+        // The up arrow, then the down arrow.
         assert_eq!(c.get(343, 202), cs.button_text.argb());
         assert_eq!(c.get(342, 203), cs.button_text.argb());
         assert_eq!(c.get(342, 210), cs.button_text.argb());

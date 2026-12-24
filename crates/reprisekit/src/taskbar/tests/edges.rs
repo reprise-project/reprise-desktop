@@ -160,10 +160,8 @@ fn a_top_glass_bar_hangs_its_orb_below_the_bar() {
         ),
         "the orb's own buffer: the rows below, held with Start's 30 rows too"
     );
-    // The art is upright and lowered by 5 rows, so each row below the
-    // bar is the disc's row 5 rows higher over a Bottom bar: 26 px of
-    // Start against the bar, 14 in the art's last row. The box's 36th
-    // row, which runs off a Bottom bar's foot, has no art and no Start.
+    // The art is upright and lowered by 5 rows: 26 px of Start against the bar, 14 in the art's
+    // last row. The box's 36th row, which runs off a Bottom bar's foot, has no art and no Start.
     let across = |y: i32| {
         (0..54)
             .filter(|&x| l.hit(x, y) == TaskbarHit::Start)

@@ -1,13 +1,8 @@
-//! Reprise Glass's Onyx taskbar ([`super::Style::Onyx`]): near-black glass under a dark top line and a
-//! light one, glossy over its top half, with no shade under the notification area, and labelled
-//! task buttons framed by a light rim, an outline and a gloss of their own. The bar keeps its
-//! colour whatever `[glass] color`, intensity, material and mode say; with transparency off it
-//! lies over black.
+//! Reprise Glass's Onyx taskbar ([`super::Style::Onyx`]). It keeps its colour whatever `[glass]
+//! color`, intensity, material and mode say; with transparency off it lies over black.
 //!
-//! Parts are drawn for the bar's design height (30 px, or 40 without small icons); the nine-grid
-//! keeps edge rows fixed on other heights. At `d` pixels per design pixel, lines and rings are
-//! `d` px wide, corners are cut by coverage and gradients are evaluated at pixel centres
-//! ([`centre`]).
+//! Parts are drawn for the bar's design height, and the nine-grid keeps edge rows fixed on other
+//! heights.
 
 use super::{BAR_HEIGHT, ICON_BUTTON, SMALL_ICON_BUTTON, SMALL_TASKBAR_HEIGHT, Settings};
 use crate::raster::{Canvas, Insets};
@@ -18,17 +13,16 @@ use crate::theme::Color;
 
 const TOP_LINE: (Color, u8) = (Color::rgb(0x54, 0x56, 0x59), 222);
 const LIGHT_LINE: (Color, u8) = (Color::rgb(0xB7, 0xBA, 0xBC), 223);
-/// The gloss from the row under the light line to the middle of the bar.
+/// From the row under the light line to the middle of the bar.
 const GLOSS_TOP: (Color, u8) = (Color::rgb(0x90, 0x94, 0x98), 212);
 const GLOSS_FOOT: (Color, u8) = (Color::rgb(0x46, 0x4C, 0x52), 194);
-/// The body from the middle of the bar to the row over its foot line.
+/// From the middle of the bar to the row over its foot line.
 const BODY_TOP: (Color, u8) = (Color::rgb(0x08, 0x11, 0x18), 168);
 const BODY_FOOT: (Color, u8) = (Color::rgb(0x12, 0x1A, 0x22), 187);
 const FOOT_LINE: (Color, u8) = (Color::rgb(0x02, 0x03, 0x04), 246);
 
-/// The frame's corner radius at its outer rim, 1 px tighter per ring inward.
+/// At the outer rim, 1 px tighter per ring inward.
 const BUTTON_RADIUS: f64 = 4.0;
-/// A labelled button's spacing, icon and label; its width is [`LABELLED_WIDTH`].
 const LABELLED: LabelledButton = LabelledButton {
     gap: 2,
     icon_x: 12,
@@ -41,30 +35,27 @@ const LABELLED_WIDTH: i32 = 158;
 const BUTTON_INSET: i32 = 1;
 const BUTTON_SIZING: Insets = Insets::new(5, 4, 5, 4);
 
-/// White shares: the rim round every frame, the light ring inside a resting frame's outline
-/// (its top row brighter than its sides and foot) and the gloss over its top half.
+/// White shares.
 const RIM: f64 = 0.28;
 const RIM_HELD: f64 = 0.30;
 const INNER_TOP: f64 = 0.48;
 const INNER_SIDE: f64 = 0.15;
 const REST_GLOSS: (f64, f64) = (0.34, 0.10);
 
-/// Black shares: a resting frame's outline, a held one's, and a held frame's inner top row and
-/// fill, its top half lighter than its foot.
+/// Black shares. `HELD_FILL` holds the upper half's top and foot, then the lower half.
 const OUTLINE: f64 = 0.37;
 const OUTLINE_HELD: f64 = 1.0;
 const HELD_INNER_TOP: f64 = 0.66;
 const HELD_FILL: (f64, f64, f64) = (0.50, 0.43, 0.58);
 
-/// The light rising from a hot frame's foot: clear above [`HOT_FROM`] of the frame's height,
-/// [`HOT_PEAK`] at its inner foot, and a cyan line along the inner ring's foot.
+/// The light rising from a hot frame's foot, clear above [`HOT_FROM`] of the frame's height.
 const HOT_GLOW: Color = Color::rgb(0x3C, 0xA8, 0xEC);
 const HOT_FROM: f64 = 0.3;
 const HOT_PEAK: f64 = 0.62;
 const HOT_LINE: Color = Color::rgb(0x4F, 0xD9, 0xE2);
 const HOT_LINE_SHARE: f64 = 0.8;
 
-/// A flashing frame: amber over its whole fill, denser at the foot.
+/// A flashing frame's amber, and its share at the top and at the foot.
 const FLASH: Color = Color::rgb(0xFF, 0xA2, 0x2A);
 const FLASH_SHARE: (f64, f64) = (0.35, 0.75);
 
@@ -84,7 +75,7 @@ fn share_alpha(share: f64) -> u8 {
     (share.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
-/// The bar's glass at row `y` ([`centre`]) of an `h` px bar.
+/// `y` is a row ([`centre`]) of an `h` px bar.
 fn bar_row(y: f64, h: i32) -> Px {
     let (mid, foot) = (f64::from(h / 2), f64::from(h - 1));
     if y < 0.5 {
@@ -102,7 +93,7 @@ fn bar_row(y: f64, h: i32) -> Px {
     }
 }
 
-/// The bar, `h` px tall and 1 px wide, stretched across; opaque over black with transparency off.
+/// 1 px wide, stretched across.
 pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
     let mut c = Canvas::new(d as u32, (h * d) as u32);
     for y in 0..h * d {
@@ -120,7 +111,7 @@ pub fn taskbar(s: &Settings, h: i32, d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// The notification area: no shade of its own.
+/// Clear: Onyx has no shade under the notification area.
 pub fn tray_area(h: i32, d: i32) -> PartImage {
     PartImage::new(
         Canvas::new(d as u32, (h * d) as u32),
@@ -146,8 +137,7 @@ const BUTTON_STATES: [State; 6] = [
     State::Attention,
 ];
 
-/// The face `state` takes and whether it is lit from the foot. Active and held frames share the
-/// held face.
+/// The face `state` takes, and whether it is lit from the foot.
 fn look_of(state: State) -> (Face, bool) {
     match state {
         State::Hot => (Face::Rest, true),
@@ -158,8 +148,8 @@ fn look_of(state: State) -> (Face, bool) {
     }
 }
 
-/// Ring `ring` (0 the rim, 1 the outline, 2 the inner ring, 3 the fill) of a `bh` px tall frame
-/// at row `y` inside it, in `face`, lit or not.
+/// `ring` counts inward: 0 the rim, 1 the outline, 2 the inner ring, 3 the fill. `y` is a row
+/// inside the frame.
 fn frame_px(face: Face, lit: bool, ring: usize, y: f64, bh: i32) -> Px {
     let half = f64::from(bh) / 2.0;
     let top_row = y < 2.5;
@@ -202,8 +192,6 @@ fn frame_px(face: Face, lit: bool, ring: usize, y: f64, bh: i32) -> Px {
     }
 }
 
-/// Task buttons `size` in each of [`BUTTON_STATES`], as a nine-grid: a frame 1 px inside the
-/// bar's top and foot, its rim, outline and inner ring round a fill.
 pub fn buttons((w, h): (i32, i32), d: i32) -> PartImage {
     let bh = h - 2 * BUTTON_INSET;
     let count = BUTTON_STATES.len() as i32;
@@ -224,9 +212,6 @@ pub fn buttons((w, h): (i32, i32), d: i32) -> PartImage {
         .at_scale(d)
 }
 
-/// `st` with Onyx's bar, notification area and task buttons for a bar `small_bar` or not, its
-/// shell window parts ([`super::onyxshell`]) and program parts ([`super::onyxparts`]), drawn at
-/// `d`. Labelled buttons draw the task button frame; nothing glows in an icon's colour.
 pub(super) fn restyle(
     st: crate::style::Style,
     s: &Settings,

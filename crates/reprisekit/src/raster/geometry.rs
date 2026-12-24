@@ -15,7 +15,7 @@ impl Rect {
             height,
         }
     }
-    /// Saturates at `i32::MAX` and `i32::MIN`, so a client's rect near the limits clips to nothing.
+    /// Saturates, so a client's rect near `i32::MAX` clips to nothing.
     pub fn right(&self) -> i32 {
         self.x.saturating_add(self.width)
     }
@@ -33,7 +33,6 @@ impl Rect {
             (self.height - 2 * n).max(0),
         )
     }
-    /// The two share at least one pixel.
     pub fn intersects(self, o: Rect) -> bool {
         self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
     }
@@ -60,7 +59,7 @@ impl Rect {
         )
     }
 
-    /// [`Rect::union`] where either may be empty: the smallest rect holding both.
+    /// [`Rect::union`] where either may be empty.
     pub fn join(&self, o: &Rect) -> Rect {
         match (self.is_empty(), o.is_empty()) {
             (true, _) => *o,
@@ -69,8 +68,8 @@ impl Rect {
         }
     }
 
-    /// The parts outside `hole`: above and below it at full width, then left and right of it. They
-    /// do not overlap; a side `hole` reaches is empty.
+    /// The parts outside `hole`, not overlapping: above and below it at full width, then left and
+    /// right.
     pub fn around(&self, hole: &Rect) -> [Rect; 4] {
         let h = self.intersect(hole);
         if h.is_empty() {
@@ -84,8 +83,8 @@ impl Rect {
         ]
     }
 
-    /// Moved by the least that puts it inside `area`; along a side longer than `area`'s it
-    /// starts at `area`'s left or top.
+    /// Moved by the least that puts it inside `area`; longer than `area`, it starts at `area`'s
+    /// left or top.
     pub fn kept_in(&self, area: Rect) -> Rect {
         let x = self.x.min(area.right() - self.width).max(area.x);
         let y = self.y.min(area.bottom() - self.height).max(area.y);
@@ -95,22 +94,21 @@ impl Rect {
     pub fn is_empty(&self) -> bool {
         self.width <= 0 || self.height <= 0
     }
-    /// All four fields multiplied by `n` (`n <= 0` counts as 1).
+    /// `n <= 0` counts as 1.
     pub fn scaled(&self, n: i32) -> Rect {
         let n = n.max(1);
         Rect::new(self.x * n, self.y * n, self.width * n, self.height * n)
     }
 
-    /// The device rect at `f` device px per logical px, origin and size each rounded, as the
-    /// compositor places and sizes a subsurface at a fractional scale.
+    /// Origin and size each rounded, as the compositor places a subsurface at a fractional scale.
     pub fn scaled_by(&self, f: f64) -> Rect {
         let at = |v: i32| (v as f64 * f).round() as i32;
         Rect::new(at(self.x), at(self.y), at(self.width), at(self.height))
     }
 }
 
-/// The fixed border of a nine-grid, in pixels from each side: the corners
-/// keep their size, the edges stretch along one axis, the centre along both.
+/// A nine-grid's fixed border: corners keep their size, edges stretch along one axis, the centre
+/// along both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Insets {
     pub left: i32,
@@ -142,11 +140,10 @@ pub enum Fill {
     #[default]
     Stretch,
     Tile,
-    /// Stretched, each target pixel taking the source pixel under its
-    /// centre, so a sharp edge lands where it scales to.
+    /// Stretched, each target px taking the source px under its centre, so a sharp edge lands where
+    /// it scales to.
     StretchCentred,
-    /// Tiled across and stretched down: a texture that repeats along a
-    /// row while its rows fade from top to bottom.
+    /// Tiled across, stretched down.
     TileAcross,
 }
 
@@ -159,8 +156,7 @@ impl Fill {
     }
 }
 
-/// The two margins of one axis fitted into `len`: as given when they fit,
-/// else shrunk in proportion so they fill it exactly.
+/// One axis's margins, shrunk in proportion when `len` is too short for both.
 fn fit_margins(a: i32, b: i32, len: i32) -> (i32, i32) {
     if a + b <= len || a + b == 0 {
         return (a, b);
@@ -169,11 +165,9 @@ fn fit_margins(a: i32, b: i32, len: i32) -> (i32, i32) {
     (a2, len - a2)
 }
 
-/// The source coordinate on one axis for target offset `d`: corners map
-/// straight or in proportion, the middle stretches or tiles. `src0`,
-/// `src_len`, `a`, `b` and the result are in a `k`-times magnified atlas;
-/// for a `len` that is a multiple of `k` the result is the scale-1 grid
-/// with every pixel repeated `k` times.
+/// The source coordinate for target offset `d` on one axis. `src0`, `src_len`, `a`, `b` and the
+/// result are in an atlas magnified `k` times; for a `len` that is a multiple of `k` this is the
+/// scale-1 grid with every px repeated.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn nine_axis(
     d: i32,
@@ -218,8 +212,7 @@ pub(super) fn nine_axis(
         } else {
             let (q, ml) = (off / k, ((mid_len + k - 1) / k).max(1));
             match fill {
-                // `TileAcross` is split by `Fill::axes` before it gets
-                // here; as one axis it stretches.
+                // `Fill::axes` splits `TileAcross` before it gets here; as one axis it stretches.
                 Fill::Stretch | Fill::TileAcross => k * (q * mid_src / (k * ml)),
                 Fill::Tile => off % mid_src,
                 Fill::StretchCentred => k * ((2 * q + 1) * mid_src / (2 * k * ml)),
@@ -229,10 +222,9 @@ pub(super) fn nine_axis(
     }
 }
 
-/// The atlas pixel a nine-grid of `from` drawn into `to` shows at target
-/// pixel (`x`, `y`), or None outside `to` or in a skipped centre. `from`
-/// and `m` are in the atlas magnified `k` times; the result is in atlas
-/// pixels.
+/// The atlas px that a nine-grid of `from` drawn into `to` shows at (`x`, `y`), None outside `to`
+/// or in a skipped centre. `from` and `m` are in the atlas magnified `k` times, the result in its
+/// own px.
 #[allow(clippy::too_many_arguments)]
 pub fn nine_source(
     from: Rect,
@@ -274,8 +266,7 @@ pub fn nine_source(
     Some((sx.div_euclid(k), sy.div_euclid(k)))
 }
 
-/// A `w` x `h` picture's size fitted inside `max`, keeping its aspect; one that fits already
-/// stays as it is.
+/// Fitted inside `max` keeping the aspect; one that fits stays as it is.
 pub fn fit_size(w: u32, h: u32, max: (u32, u32)) -> (u32, u32) {
     let (mw, mh) = max;
     if w == 0 || h == 0 || (w <= mw && h <= mh) {
@@ -288,7 +279,7 @@ pub fn fit_size(w: u32, h: u32, max: (u32, u32)) -> (u32, u32) {
     )
 }
 
-/// A rectangle by its edges in fractional pixels, such as the source area a resample reads.
+/// By its edges, in fractional px.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RectF {
     pub left: f64,

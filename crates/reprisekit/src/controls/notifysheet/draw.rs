@@ -15,7 +15,7 @@ use super::SheetLayout;
 use super::glass::SheetGlass;
 use super::layout::{BADGE_ICON_IN, PILL_PAD};
 
-/// The app icon, the notification's own picture and each pill's action icon, device px.
+/// Device px.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SheetIcons<'a> {
     pub app: Option<&'a Canvas>,
@@ -58,7 +58,7 @@ fn fitted(src: &Canvas, w: i32, h: i32, grow: bool) -> Canvas {
     src.resample_box(nw.clamp(1, w.max(1)) as u32, nh.clamp(1, h.max(1)) as u32)
 }
 
-/// `pic` fitted whole into a `w` x `h` slot and centred, the slot's rest clear.
+/// Fitted whole and centred, the slot's rest clear.
 fn letterboxed(pic: &Canvas, w: i32, h: i32) -> Canvas {
     let fit = fitted(pic, w, h, true);
     if (fit.width as i32, fit.height as i32) == (w, h) {
@@ -241,7 +241,6 @@ pub(super) fn draw_parts(
     }
 }
 
-/// A pill's label, or with none the icon of action `i`.
 fn face<'a>(label: &'a Option<Cut>, icons: &'a [Option<Canvas>], i: usize) -> Face<'a> {
     match label {
         Some(l) => Face::Label(l),
