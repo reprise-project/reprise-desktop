@@ -210,7 +210,9 @@ impl Parsed {
             if was_quoted {
                 continue;
             }
-            let Some((key, choice, value)) = choice_line(line) else {
+            // An old PPD's texts may be Latin-1.
+            let line = String::from_utf8_lossy(line);
+            let Some((key, choice, value)) = choice_line(&line) else {
                 continue;
             };
             if key == "PaperDimension" {
@@ -443,15 +445,16 @@ fn presets(ppd: &[u8]) -> Presets {
 }
 
 /// A `*Option Choice/Text: value` line as option, choice and value.
-fn choice_line(line: &[u8]) -> Option<(&str, &str, &str)> {
-    let line = std::str::from_utf8(line.strip_prefix(b"*")?).ok()?;
-    let (head, value) = line.split_once(':')?;
+fn choice_line(line: &str) -> Option<(&str, &str, &str)> {
+    let (head, value) = line.strip_prefix('*')?.split_once(':')?;
     let (key, spec) = head.split_once(char::is_whitespace)?;
     if key.is_empty() || key.starts_with(['%', '?']) || key.starts_with("Default") {
         return None;
     }
     let choice = spec.split('/').next()?.trim();
-    (!choice.is_empty()).then_some((key, choice, value.trim()))
+    // A choice's keyword goes back into the PPD, so it has to be read whole.
+    let whole = !choice.is_empty() && !choice.contains(char::REPLACEMENT_CHARACTER);
+    whole.then_some((key, choice, value.trim()))
 }
 
 /// The dimensions in points of a PWG size part: "8.5x11in", "210x297mm".
@@ -633,6 +636,33 @@ two\"\r
                 "{keyword} moves all four page size defaults"
             );
         }
+    }
+
+    #[test]
+    fn a_ppd_with_latin_1_texts_takes_its_defaults_and_keeps_its_bytes() {
+        let latin1 = |s: String| -> Vec<u8> { s.chars().map(|c| c as u8).collect() };
+        let ppd = |media: &str, sides: &str| {
+            let moved = LASER
+                .replace("/Long-Edge binding", "/Côté long")
+                .replace("*PaperDimension A4/A4", "*PaperDimension A4/A4 à 90°")
+                .replace("*DefaultDuplex: None", &format!("*DefaultDuplex: {sides}"));
+            let sized = ["PageSize", "PageRegion", "ImageableArea", "PaperDimension"]
+                .iter()
+                .fold(moved, |s, k| {
+                    s.replace(
+                        &format!("*Default{k}: Letter"),
+                        &format!("*Default{k}: {media}"),
+                    )
+                });
+            latin1(sized)
+        };
+        let defaults = [
+            ("media".to_string(), "iso_a4_210x297mm".to_string()),
+            ("sides".to_string(), "two-sided-long-edge".to_string()),
+        ];
+        let (out, applied) = with_defaults(&ppd("Letter", "None"), &defaults);
+        assert_eq!(applied, ["media", "sides"]);
+        assert!(out == ppd("A4", "DuplexNoTumble"));
     }
 
     #[test]

@@ -679,6 +679,13 @@ impl State {
                     change: change.clone(),
                     ok: r.is_ok(),
                 });
+                // cups::modify may have settled on another quality or colour, or stopped halfway.
+                if !change.defaults.is_empty() {
+                    match cups::options(c, printer) {
+                        Ok(o) => self.poster.post(Msg::Options(printer.clone(), Ok(o))),
+                        Err(e) => log::warn!("reading {printer}'s new defaults: {e:?}"),
+                    }
+                }
                 r
             }
             Cmd::TestPage(p) => cups::test_page(c, p).map(|_| {
@@ -1566,6 +1573,40 @@ mod tests {
                 adds,
                 "{listed}"
             );
+        }
+    }
+
+    #[test]
+    fn changed_defaults_are_read_back_and_a_failed_read_leaves_the_sheet_as_it_is() {
+        use crate::cups::tests::{FakeCupsd, ok, refused};
+        use crate::ipp::Value;
+        const GET_PRINTER_ATTRIBUTES: u16 = 0x000b;
+        const MODIFY: u16 = 0x4003;
+        for (taken, readable) in [(true, true), (true, false), (false, true)] {
+            let cupsd = FakeCupsd::start(move |r| match r.status {
+                GET_PRINTER_ATTRIBUTES if !readable => refused(0x0500),
+                MODIFY if !taken => refused(0x0400),
+                _ => ok(),
+            });
+            let (mut st, rx) = state(cupsd.client());
+            st.handle(Cmd::Modify {
+                printer: "Office".into(),
+                change: Change {
+                    defaults: vec![("print-quality-default".into(), Value::Enum(5))],
+                    ..Change::default()
+                },
+            });
+            let posted: Vec<Msg> = rx.try_iter().collect();
+            match posted.as_slice() {
+                [Msg::Modified { ok: true, .. }, Msg::Options(_, Ok(_))] if taken && readable => {}
+                [Msg::Modified { ok: true, .. }] if !readable => {}
+                [
+                    Msg::Modified { ok: false, .. },
+                    Msg::Options(_, Ok(_)),
+                    Msg::Failed { .. },
+                ] if !taken => {}
+                other => panic!("taken {taken}, readable {readable}: {other:?}"),
+            }
         }
     }
 
