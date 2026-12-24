@@ -1,6 +1,23 @@
 //! When frames reach the file, in ms from the movie's start: on a grid of `hz` slots a second
 //! from the first frame. Each slot codes at most one picture at its own time, a change inside a
-//! coded slot is held for the next, and a fixed grid repeats the last picture on a still screen.
+//! coded slot is held for the next. On a still screen the last picture is repeated, by a fixed
+//! grid in every slot, else at [`STILL_HZ`] until the file has it.
+
+/// The most times a second a still screen's picture is repeated: x264 gives out a picture once it has
+/// 19 more, so it gives out the last change within 2.5 s. On the grid of a frame rate cap under
+/// 16 it can be as few as 4.5, or the cap when that is less.
+const STILL_HZ: u32 = 8;
+
+/// What the pacer's next slot is wanted for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Want {
+    /// A frame is held for it.
+    Held,
+    /// The last picture again, as the file does not have it yet.
+    Repeat,
+    /// Nothing: only a fixed grid fills it.
+    Nothing,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pace {
@@ -45,20 +62,18 @@ impl Pacer {
         }
     }
 
-    /// When the loop next wakes, in ms: the next slot while a frame is `held` or in fixed mode.
-    pub fn wake(&self, held: bool) -> Option<i64> {
+    /// When the loop next wakes, in ms.
+    pub fn wake(&self, want: Want) -> Option<i64> {
         let (_, slot) = self.last?;
-        (self.fixed || held).then(|| self.at(slot + 1))
+        Some(self.at(slot + self.step(want)?))
     }
 
-    /// The pts to code the `held` frame at by `now_ms`, or in fixed mode the last picture again;
-    /// None when nothing is due. The grid skips the slots a slow loop missed.
-    pub fn tick(&mut self, now_ms: i64, held: bool) -> Option<i64> {
+    /// The pts to code the held frame, or the last picture again, at by `now_ms`; None when
+    /// nothing is due. The grid skips the slots a slow loop missed.
+    pub fn tick(&mut self, now_ms: i64, want: Want) -> Option<i64> {
         let (_, slot) = self.last?;
-        if !(self.fixed || held) {
-            return None;
-        }
-        let due = self.due(now_ms, slot)?;
+        let step = self.step(want)?;
+        let due = self.due(now_ms, slot).filter(|due| *due >= slot + step)?;
         let pts = self.at(due);
         self.last = Some((pts, due));
         Some(pts)
@@ -79,6 +94,16 @@ impl Pacer {
             None => now_ms,
             Some((last, _)) if self.fixed => last,
             Some((_, slot)) => now_ms.max(self.at(slot + 1)),
+        }
+    }
+
+    /// Slots from the last one coded to the one coded for `want`.
+    fn step(&self, want: Want) -> Option<u64> {
+        match want {
+            _ if self.fixed => Some(1),
+            Want::Held => Some(1),
+            Want::Repeat => Some(u64::from(self.hz.div_ceil(STILL_HZ))),
+            Want::Nothing => None,
         }
     }
 
@@ -125,7 +150,7 @@ mod tests {
         let mut p = Pacer::new(30, false);
         assert_eq!(p.frame(0), Pace::Code(0));
         assert_eq!(p.frame(10), Pace::Hold);
-        assert_eq!(p.wake(true), Some(33));
+        assert_eq!(p.wake(Want::Held), Some(33));
     }
 
     #[test]
@@ -133,13 +158,13 @@ mod tests {
         let mut p = Pacer::new(30, false);
         p.frame(0);
         p.frame(10);
-        assert_eq!(p.tick(32, true), None);
+        assert_eq!(p.tick(32, Want::Held), None);
         assert_eq!(
-            p.tick(33, true),
+            p.tick(33, Want::Held),
             Some(33),
             "the last change of a burst reaches the file"
         );
-        assert_eq!(p.wake(false), None, "a still screen adds nothing");
+        assert_eq!(p.wake(Want::Nothing), None, "nothing more to code");
         assert_eq!(p.frame(66), Pace::Hold, "slot 1 is coded");
         assert_eq!(p.frame(70), Pace::Code(67), "at slot 2's time");
     }
@@ -147,7 +172,7 @@ mod tests {
     #[test]
     fn a_cap_under_the_refresh_codes_one_picture_a_slot() {
         let mut p = Pacer::new(144, false);
-        let (mut coded, mut held) = (Vec::new(), false);
+        let (mut coded, mut held) = (Vec::new(), Want::Nothing);
         for i in 0..330 {
             let t = (i * 1000 + 82) / 165;
             if let Some(due) = p.wake(held).filter(|&w| w <= t)
@@ -158,9 +183,9 @@ mod tests {
             held = match p.frame(t) {
                 Pace::Code(pts) => {
                     coded.push(pts);
-                    false
+                    Want::Nothing
                 }
-                Pace::Hold => true,
+                Pace::Hold => Want::Held,
             };
         }
         let first_second = coded.iter().filter(|&&pts| pts < 1000).count();
@@ -169,15 +194,39 @@ mod tests {
     }
 
     #[test]
+    fn a_still_screen_repeats_its_picture_and_a_change_right_after_takes_the_next_slot() {
+        let mut p = Pacer::new(60, false);
+        assert_eq!(p.wake(Want::Repeat), None, "nothing to repeat yet");
+        p.frame(0);
+        assert_eq!(p.tick(132, Want::Repeat), None);
+        assert_eq!(p.tick(133, Want::Repeat), Some(133));
+        assert_eq!(p.wake(Want::Repeat), Some(267));
+        assert_eq!(p.frame(134), Pace::Hold, "the slot has its picture");
+        assert_eq!(p.wake(Want::Held), Some(150));
+        assert_eq!(p.tick(150, Want::Held), Some(150));
+        assert_eq!(
+            p.tick(1000, Want::Repeat),
+            Some(1000),
+            "missed repeats are skipped"
+        );
+        for hz in [1, 5] {
+            let mut capped = Pacer::new(hz, false);
+            capped.frame(0);
+            let slot = 1000 / i64::from(hz);
+            assert_eq!(capped.wake(Want::Repeat), Some(slot), "never above the cap");
+        }
+    }
+
+    #[test]
     fn the_fixed_rate_repeats_the_last_picture_on_a_still_screen() {
         let mut p = Pacer::new(30, true);
         assert_eq!(p.frame(0), Pace::Code(0));
         let repeats: Vec<i64> = [33, 67, 100]
             .iter()
-            .filter_map(|&t| p.tick(t, false))
+            .filter_map(|&t| p.tick(t, Want::Nothing))
             .collect();
         assert_eq!(repeats, [33, 67, 100]);
-        assert_eq!(p.wake(false), Some(133));
+        assert_eq!(p.wake(Want::Nothing), Some(133));
     }
 
     #[test]
@@ -185,13 +234,17 @@ mod tests {
         let mut p = Pacer::new(30, true);
         p.frame(0);
         assert_eq!(p.frame(20), Pace::Hold);
-        assert_eq!(p.tick(32, true), None);
-        assert_eq!(p.tick(33, true), Some(33));
-        assert_eq!(p.tick(40, false), None, "slot 1 is coded");
+        assert_eq!(p.tick(32, Want::Held), None);
+        assert_eq!(p.tick(33, Want::Held), Some(33));
+        assert_eq!(p.tick(40, Want::Nothing), None, "slot 1 is coded");
         assert_eq!(p.frame(70), Pace::Code(67), "on slot 2");
-        assert_eq!(p.tick(70, false), None);
-        assert_eq!(p.tick(240, false), Some(233), "missed slots are skipped");
-        assert_eq!(p.wake(false), Some(267));
+        assert_eq!(p.tick(70, Want::Nothing), None);
+        assert_eq!(
+            p.tick(240, Want::Nothing),
+            Some(233),
+            "missed slots are skipped"
+        );
+        assert_eq!(p.wake(Want::Nothing), Some(267));
     }
 
     #[test]
@@ -204,7 +257,7 @@ mod tests {
         assert_eq!(p.end(500), 500);
         let mut fixed = Pacer::new(10, true);
         fixed.frame(0);
-        fixed.tick(100, false);
+        fixed.tick(100, Want::Nothing);
         assert_eq!(fixed.end(150), 100, "the last slot");
         assert_eq!(fixed.flush(), Some(200));
     }
@@ -215,6 +268,6 @@ mod tests {
         p.frame(0);
         p.restart();
         assert_eq!(p.frame(0), Pace::Code(0));
-        assert_eq!(p.wake(false), Some(33));
+        assert_eq!(p.wake(Want::Nothing), Some(33));
     }
 }
