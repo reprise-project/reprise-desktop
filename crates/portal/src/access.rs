@@ -10,7 +10,7 @@ use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
 use reprisekit::controls::form::{Control, Form, Item};
 use reprisekit::metrics::ControlMetrics;
 use reprisekit::raster::{Canvas, Rect};
-use reprisekit::text::{Cut, Lang, TextRenderer};
+use reprisekit::text::TextRenderer;
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
 use std::collections::HashMap;
@@ -187,18 +187,12 @@ pub fn build_form(
     let mut bottom: Option<i32> = None;
     let next_y = |bottom: Option<i32>| bottom.map_or(FIRST_Y, |b| b + LINE_H);
     let lines = |id, s: &str, max, items: &mut Vec<Item>, bottom: &mut Option<i32>| {
-        let (lines, lang) = capped(
-            text,
-            reprisekit::text::wrap(text, s, wrap_w, px),
-            max,
-            wrap_w,
-            px,
-        );
-        if lines.is_empty() {
+        let lines = reprisekit::text::wrap_capped(text, s, wrap_w, px, false, max);
+        let Some(lang) = lines.first().map(|l| l.lang) else {
             return;
-        }
+        };
         let y = next_y(*bottom);
-        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let refs: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
         let h = LINE_H * refs.len() as i32;
         items.push(Item::lines(id, Rect::new(TEXT_X, y, col, h), &refs).lang(lang));
         *bottom = Some(y + h);
@@ -336,25 +330,6 @@ fn launcher_rows(l: &Launcher, y: i32, col: i32, items: &mut Vec<Item>) -> i32 {
 
 const LAUNCHER_NAME: &str = "launcher_name";
 
-/// `lines` cut to `max`, the last kept one ending in "..." when lines were dropped, with the
-/// language of the text they were wrapped from.
-fn capped(
-    text: &TextRenderer,
-    lines: Vec<Cut<'static>>,
-    max: usize,
-    col: i32,
-    px: u32,
-) -> (Vec<String>, Option<Lang>) {
-    let lang = lines.first().and_then(|l| l.lang);
-    let cut = lines.len() > max;
-    let mut lines: Vec<String> = lines.into_iter().take(max).map(String::from).collect();
-    if cut && let Some(last) = lines.last_mut() {
-        let dotted = format!("{}...", last.trim_end());
-        *last = text.pinned(lang).ellipsize(&dotted, col, false, px).into();
-    }
-    (lines, lang)
-}
-
 impl Input {
     fn from_call(
         parent: Option<String>,
@@ -423,7 +398,7 @@ pub fn run_dialog() {
     let Some(mut input) = dialog::read_input::<Input>() else {
         return;
     };
-    let text = TextRenderer::load(&reprisekit::theme::Theme::default().fonts);
+    let text = repriseapp::start_text();
     let forms = dialog::start_forms();
     let cm = forms.look.controls_at_100();
     let mut picture = input.person.as_mut().and_then(|p| {
