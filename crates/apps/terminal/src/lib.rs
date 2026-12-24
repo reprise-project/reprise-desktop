@@ -847,6 +847,7 @@ impl Terminal {
         if self.w.asks.iter().any(|(_, k)| *k == what) {
             return;
         }
+        let pastes = matches!(what, Asking::Paste { .. });
         let fields = Fields {
             text: text.text,
             lists: text.lists,
@@ -856,10 +857,10 @@ impl Terminal {
             max_w: repriseapp::dialog_max_w(),
             ..Default::default()
         };
-        (self.w.asks).ask(
-            MsgBox::new(tr!("title"), fields).sounding(repriseapp::sound::Event::Warning),
-            what,
-        );
+        let b = MsgBox::new(tr!("title"), fields).sounding(repriseapp::sound::Event::Warning);
+        // Enter often follows a paste at once, and must not answer for it unread.
+        let b = if pastes { b.armed() } else { b };
+        self.w.asks.ask(b, what);
     }
 
     /// The error box for a tab or a window that did not start, over the window at hand.
@@ -1365,7 +1366,7 @@ impl App for Terminal {
         let launch = match cmd {
             Some(_) => Launch {
                 argv: cmd,
-                name: None,
+                ..Launch::default()
             },
             None => newtab::launch(&Choice::Shell, &self.settings),
         };

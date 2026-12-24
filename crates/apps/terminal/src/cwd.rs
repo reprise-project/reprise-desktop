@@ -13,12 +13,67 @@ pub fn cwd_of(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
-pub fn fg_pgrp(pid: u32) -> Option<u32> {
+/// Field `n` of `/proc/PID/stat` after the name, which may hold spaces.
+fn stat(pid: u32, n: usize) -> Option<u32> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The name in parentheses may hold spaces; tpgid is the sixth field after it.
     let rest = &stat[stat.rfind(')')? + 1..];
-    let tpgid: i64 = rest.split_whitespace().nth(5)?.parse().ok()?;
-    u32::try_from(tpgid).ok().filter(|&g| g > 0)
+    let field: i64 = rest.split_whitespace().nth(n)?.parse().ok()?;
+    u32::try_from(field).ok().filter(|&v| v > 0)
+}
+
+fn parent(pid: u32) -> Option<u32> {
+    stat(pid, 1)
+}
+
+/// None on a kernel built without the list, too.
+fn child(pid: u32) -> Option<u32> {
+    let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).ok()?;
+    children.split_whitespace().next()?.parse().ok()
+}
+
+/// The process group in the foreground of `pid`'s terminal.
+fn fg_pgrp(pid: u32) -> Option<u32> {
+    stat(pid, 5)
+}
+
+/// The process a tab started, and so its terminal's session leader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Leader {
+    pub pid: u32,
+    /// It is a wrapper, and what it runs counts as the tab's shell ([`crate::newtab::Launch`]).
+    pub wrapped: bool,
+}
+
+impl Leader {
+    /// The tab's shell while group `fg` holds the foreground. A wrapper's program that shares its
+    /// group, as any but a shell does, counts as the wrapper.
+    fn shell_under(self, fg: u32) -> u32 {
+        let mut at = fg;
+        while self.wrapped && at != self.pid {
+            match parent(at) {
+                Some(p) if p == self.pid => return at,
+                Some(p) => at = p,
+                // The group's own leader has ended.
+                None => break,
+            }
+        }
+        self.pid
+    }
+
+    /// The process whose folder is the tab's: its shell, or the program a wrapper runs in its own
+    /// group.
+    pub fn at_work(self) -> u32 {
+        let shell = fg_pgrp(self.pid).map_or(self.pid, |fg| self.shell_under(fg));
+        match self.wrapped && shell == self.pid {
+            true => child(shell).unwrap_or(shell),
+            false => shell,
+        }
+    }
+
+    /// The group in the foreground while it is not the shell's; None once the process is gone.
+    pub fn front(self) -> Option<u32> {
+        fg_pgrp(self.pid).filter(|&fg| fg != self.shell_under(fg))
+    }
 }
 
 pub fn comm(pid: u32) -> Option<String> {
@@ -56,10 +111,6 @@ pub fn command(comm: &str, args: &[String]) -> String {
         Some(word) => format!("{comm} {word}"),
         None => comm.to_owned(),
     }
-}
-
-pub fn needs_confirm(fg_pgrp: Option<u32>, shell_pid: u32) -> bool {
-    fg_pgrp.is_some_and(|g| g != shell_pid)
 }
 
 /// The directory a `file://host/path` URI names, when `host` is empty, `localhost` or `local`.
@@ -141,8 +192,8 @@ fn within<T: Send + 'static>(wait: Duration, f: impl FnOnce() -> T + Send + 'sta
 /// keys, so it touches no file system.
 pub struct Reader {
     file: File,
-    /// The tab's shell: an OSC 7 counts only while it holds the foreground.
-    shell: u32,
+    /// An OSC 7 counts only while the tab's shell holds the foreground.
+    leader: Leader,
     filter: escapes::Filter,
     /// What the filter passed on; `out[sent..]` did not fit the caller's buffer yet.
     out: Vec<u8>,
@@ -152,10 +203,10 @@ pub struct Reader {
 }
 
 impl Reader {
-    pub fn new(file: File, shell: u32, host: String, cwd: Arc<Mutex<Option<PathBuf>>>) -> Self {
+    pub fn new(file: File, leader: Leader, host: String, cwd: Arc<Mutex<Option<PathBuf>>>) -> Self {
         Reader {
             file,
-            shell,
+            leader,
             filter: Default::default(),
             out: Vec::new(),
             sent: 0,
@@ -171,7 +222,7 @@ impl Reader {
     fn shell_in_front(&self) -> bool {
         // SAFETY: tcgetpgrp only reads the foreground group of the open PTY master `file` holds.
         let pgrp = unsafe { libc::tcgetpgrp(self.file.as_raw_fd()) };
-        u32::try_from(pgrp).is_ok_and(|g| g == self.shell)
+        u32::try_from(pgrp).is_ok_and(|g| g == self.leader.shell_under(g))
     }
 }
 
@@ -276,15 +327,35 @@ mod tests {
     }
 
     #[test]
-    fn needs_confirm_only_when_another_group_holds_the_foreground() {
-        assert!(!needs_confirm(Some(100), 100), "the shell itself");
-        assert!(needs_confirm(Some(200), 100), "a program the shell started");
-        assert!(!needs_confirm(None, 100), "the shell is gone");
+    fn a_wrappers_child_is_the_shell_of_what_runs_under_it() {
+        let me = std::process::id();
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let above = parent(me).unwrap();
+        let shell = |pid, wrapped, fg| Leader { pid, wrapped }.shell_under(fg);
+        assert_eq!(shell(me, true, me), me);
+        assert_eq!(shell(me, true, child.id()), child.id());
+        assert_eq!(
+            shell(above, true, child.id()),
+            me,
+            "a program the shell started"
+        );
+        assert_eq!(shell(me, false, child.id()), me, "no wrapper");
+        assert_eq!(shell(child.id(), true, me), child.id(), "not under it");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(shell(me, true, child.id()), me, "its leader has ended");
     }
 
     fn reader(rx: std::os::unix::net::UnixStream) -> Reader {
         let file = File::from(std::os::fd::OwnedFd::from(rx));
-        Reader::new(file, 0, String::new(), Default::default())
+        let leader = Leader {
+            pid: 0,
+            wrapped: false,
+        };
+        Reader::new(file, leader, String::new(), Default::default())
     }
 
     #[test]
@@ -352,7 +423,11 @@ mod tests {
         let pty = tty::new(&options, size, 0).unwrap();
         let cwd = Arc::new(Mutex::new(None));
         let file = pty.file().try_clone().unwrap();
-        let mut r = Reader::new(file, pty.child().id(), String::new(), cwd.clone());
+        let leader = Leader {
+            pid: pty.child().id(),
+            wrapped: false,
+        };
+        let mut r = Reader::new(file, leader, String::new(), cwd.clone());
         let mut buf = [0u8; 256];
         for _ in 0..500 {
             if cwd.lock().unwrap().is_some() {
