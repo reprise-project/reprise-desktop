@@ -1325,15 +1325,8 @@ mod tests {
     /// output holds the text before it. Returns the output once it ends.
     fn typed_into(argv: Vec<OsString>, typed: &[(&str, &[u8])]) -> String {
         use std::io::{Read, Write};
-        use std::os::fd::{FromRawFd, OwnedFd};
         use std::os::unix::process::CommandExt;
-        let (mut ours, mut theirs) = (-1, -1);
-        let null = std::ptr::null_mut();
-        // SAFETY: both fds are written on success, and nothing else is asked for.
-        let opened = unsafe { libc::openpty(&mut ours, &mut theirs, null, null as _, null as _) };
-        assert_eq!(opened, 0);
-        // SAFETY: openpty made both, and each has this one owner.
-        let (ours, theirs) = unsafe { (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+        let (ours, theirs) = crate::pty::open_pty(None).unwrap();
         let mut c = command(argv);
         c.stdin(theirs.try_clone().unwrap());
         c.stdout(theirs.try_clone().unwrap());
