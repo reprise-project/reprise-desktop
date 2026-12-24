@@ -6842,3 +6842,76 @@ fn the_look_at_what_a_merge_back_left_steps_at_each_entry() {
     assert_eq!((left.named.len(), stirs.len()), (20, 21));
     assert!(crate::testfs::slow::each_stirred(&stirs), "{stirs:?}");
 }
+
+#[test]
+fn a_copy_out_of_a_folder_staged_beside_it_moves_the_bytes() {
+    use std::os::unix::fs::MetadataExt;
+    let t = tempfile::tempdir().unwrap();
+    let dest = t.path().join("dest");
+    fs::create_dir_all(dest.join("docs")).unwrap();
+    for taken in ["taken.txt", "docs/taken.txt"] {
+        fs::write(dest.join(taken), "old").unwrap();
+    }
+    let stage = super::make_stage(&dest).unwrap();
+    let names = [
+        "a.txt",
+        "taken.txt",
+        "pics/deep/a.png",
+        "docs/a.txt",
+        "docs/taken.txt",
+    ];
+    let inode = |path: &Path| fs::metadata(path).unwrap().ino();
+    let staged = names.map(|name| {
+        let at = stage.join(name);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(&at, "new").unwrap();
+        inode(&at)
+    });
+
+    let part = dest.join("part");
+    let given_up = super::parts::Part::making(part.clone()).unwrap();
+    super::copy_new(&stage.join("a.txt"), super::Top::Follow, &given_up).unwrap();
+    assert!(part.exists());
+    given_up.give_up();
+    assert!(!part.exists());
+    assert_eq!(
+        inode(&stage.join("a.txt")),
+        staged[0],
+        "back for another try"
+    );
+
+    for name in ["a.txt", "taken.txt", "pics", "docs"] {
+        let (src, at) = (stage.join(name), dest.join(name));
+        let over = Seen::of(&at).map(|seen| Replacing {
+            seen,
+            files: (super::merge_clashes(&src, &at, false).into_iter()).collect(),
+            ..Default::default()
+        });
+        let none = |_: &str| None;
+        put_in_with(
+            &src,
+            name,
+            false,
+            &dest,
+            DropOp::Copy,
+            &[],
+            &none,
+            over.as_ref(),
+        )
+        .unwrap();
+    }
+    for (name, was) in names.into_iter().zip(staged) {
+        assert_eq!(
+            fs::read_to_string(dest.join(name)).unwrap(),
+            "new",
+            "{name}"
+        );
+        assert_eq!(inode(&dest.join(name)), was, "{name}");
+    }
+    stage.give_up();
+    let mut left: Vec<_> = (fs::read_dir(&dest).unwrap().flatten())
+        .map(|e| e.file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["a.txt", "docs", "pics", "taken.txt"]);
+}

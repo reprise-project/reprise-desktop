@@ -112,7 +112,9 @@ fn a_zip_opened_from_inside_a_zip_shows_its_place_in_it_and_up_goes_back_there()
 #[test]
 fn a_zips_copy_that_names_no_holder_has_no_parent() {
     test_env();
-    let copy = (reprisefs::archive::scratch().expect("a scratch folder")).join("a.zip");
+    let copy = (reprisefs::archive::scratch(&reprisefs::archive::Store::Cache)
+        .expect("a scratch folder"))
+    .join("a.zip");
     assert_eq!(Place::Archive(copy, PathBuf::new()).parent(), None);
 }
 
@@ -826,6 +828,97 @@ fn copy_in_a_compressed_folder_puts_copies_of_the_picked_entries_on_the_clipboar
         "inside"
     );
     assert_eq!(std::fs::read_to_string(top).expect("copied"), "top");
+}
+
+#[test]
+fn what_comes_out_of_a_zip_off_an_encrypted_drive_stays_out_of_the_cache_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    // A zip out of a zip on an encrypted drive lies in memory too, and counts as on that drive.
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").expect("a test session");
+    let memory = Path::new(&runtime).join("reprise-archives");
+    std::fs::create_dir_all(memory.join("outer")).expect("mkdir");
+    let (_dir, packed) = pack();
+    let zip = memory.join("outer/pack.zip");
+    std::fs::copy(&packed, &zip).expect("copy");
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Archive(zip.clone(), PathBuf::new()), &mut ctx);
+    ex.app_index = opener_index();
+    ex.select_paths(&[zip.join("top.txt")]);
+    let reply = ex.open_selected(&mut ctx);
+    let opened = (reply.spawn.iter().flatten())
+        .map(PathBuf::from)
+        .find(|p| p.file_name() == Some("top.txt".as_ref()))
+        .expect("the opener gets the copy");
+    ex.select_paths(&[zip.join("docs"), zip.join("top.txt")]);
+    ex.run(Command::Copy, &mut ctx);
+    let clip = finish_copies(&mut ex, &mut ctx).copy_files;
+    let copied = clip.expect("the copy goes on the clipboard").paths;
+    let top = (copied.iter())
+        .find(|p| p.ends_with("top.txt"))
+        .expect("copied");
+    for copy in [&opened, top] {
+        assert!(copy.starts_with(&memory), "{}", copy.display());
+        assert!(reprisefs::archive::is_copy(copy));
+        assert_eq!(std::fs::read_to_string(copy).expect("copied"), "top");
+        let meta = std::fs::metadata(copy).expect("stat");
+        let cache = scratch().join("cache/thumbnails");
+        assert!(!reprisefs::thumbnails::may_keep(copy, &meta, &cache));
+        for path in [copy.as_path(), copy.parent().expect("a folder")] {
+            let mode = std::fs::metadata(path).expect("stat").permissions().mode();
+            assert_eq!(mode & 0o222, 0, "no program saves there");
+        }
+    }
+    let to = tempfile::tempdir().expect("a temp dir");
+    let paste = |src: &Path| crate::fileops::plan_paste(false, false, src, to.path());
+    ex.put_all(&copied, to.path(), &paste, false, &mut ctx);
+    ex.finish_puts(&mut ctx);
+    let docs = std::fs::metadata(to.path().join("docs")).expect("pasted");
+    assert_eq!(docs.permissions().mode() & 0o700, 0o700);
+    for pasted in ["top.txt", "docs/a.txt"] {
+        std::fs::write(to.path().join(pasted), "mine").expect("what was pasted takes writes");
+    }
+
+    let picks = ex.archive_picks(&[zip.join("top.txt")]).expect("picked");
+    let dest = to.path().join("dest");
+    std::fs::create_dir(&dest).expect("mkdir");
+    ex.copy_out(picks, crate::extracting::Then::Into(dest.clone()), &mut ctx);
+    let staged = copying_into(&ex);
+    assert_eq!(staged.parent(), Some(&*dest), "memory may be too small");
+    finish_copies(&mut ex, &mut ctx);
+    wake_until(&mut ex, &mut ctx, |ex| {
+        ex.undo.is_some() && dest.join("top.txt").exists() && !staged.exists()
+    });
+    assert_eq!(
+        ex.undo,
+        Some(reprisefs::undo::Label::Copy),
+        "Undo takes it away, not back"
+    );
+    assert_eq!(std::fs::read_dir(&dest).expect("list").count(), 1);
+}
+
+#[test]
+fn a_window_lets_go_of_the_copies_on_the_clipboard_once_their_drive_went() {
+    use reprisefs::archive::{Scratch, Store};
+    let mut ctx = test_ctx();
+    let mut ex = test_explorer(Place::Computer, &mut ctx);
+    for (store, held) in [
+        (Store::Memory(None), true),
+        (
+            Store::Memory(Some(b"1 0 /run/media/u/VAULT".to_vec())),
+            false,
+        ),
+    ] {
+        ex.clip_scratch.0 = Some(Scratch::new(&store).expect("a scratch folder"));
+        ex.wake(&mut ctx);
+        assert!(
+            ex.clip_scratch.0.is_some(),
+            "the mount table did not change"
+        );
+        ex.mounts_moved
+            .store(true, std::sync::atomic::Ordering::Release);
+        ex.wake(&mut ctx);
+        assert_eq!(ex.clip_scratch.0.is_some(), held, "{store:?}");
+    }
 }
 
 #[test]

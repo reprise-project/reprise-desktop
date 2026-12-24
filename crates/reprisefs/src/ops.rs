@@ -50,6 +50,7 @@ pub use mounts::{
 };
 pub(crate) use mounts::{crosses_mounts, mount_points};
 pub(crate) use parts::{Part, collect_left, settle_left};
+pub(crate) use put::make_stage;
 pub(crate) use put::refused_there;
 #[cfg(test)]
 pub(crate) use put::{AFTER_BINNING, AFTER_SWAP, FLUSHES, FS_TYPE, IN_FLUSH, NO_EXCHANGE};

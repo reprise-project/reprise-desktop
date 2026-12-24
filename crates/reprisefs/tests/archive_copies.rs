@@ -20,7 +20,9 @@ fn home() -> PathBuf {
 
 /// A read-only copy named `name` in a fresh scratch folder, as Explorer leaves one.
 fn copy(name: &str, bytes: &[u8]) -> PathBuf {
-    let copy = archive::scratch().expect("a scratch folder").join(name);
+    let copy = archive::scratch(&archive::Store::Cache)
+        .expect("a scratch folder")
+        .join(name);
     std::fs::write(&copy, bytes).expect("write the copy");
     std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o400)).expect("chmod");
     copy

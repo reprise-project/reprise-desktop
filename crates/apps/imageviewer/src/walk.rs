@@ -3,7 +3,7 @@
 //! its copy, made when it shows into a private folder ([`Scratch`]) that goes when the next one
 //! shows. The copy the viewer was opened on is Explorer's, and stays for its sweep.
 
-use reprisefs::archive::{self, Entry, Kind, Scratch};
+use reprisefs::archive::{self, Entry, Kind, Scratch, Store};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -153,7 +153,7 @@ pub fn copy_out(zip: &Path, entry: &Entry, most: u64) -> Result<Copied, String> 
     if entry.size > most {
         return Err(crate::load::too_large());
     }
-    let held = Scratch::new().map_err(|e| e.to_string())?;
+    let held = Scratch::new(&Store::of(zip)).map_err(|e| e.to_string())?;
     let path = archive::copy_out((zip, None), entry, held.path())?;
     if let Err(e) = reprisefs::archivecopy::set_origin(&path, zip, &entry.path) {
         log::debug!(
@@ -162,5 +162,6 @@ pub fn copy_out(zip: &Path, entry: &Entry, most: u64) -> Result<Copied, String> 
             zip.display()
         );
     }
+    archive::seal(held.path());
     Ok(Copied { path, held })
 }

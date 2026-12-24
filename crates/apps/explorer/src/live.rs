@@ -377,6 +377,13 @@ impl Explorer {
         let removed = self.poll_removal(ctx);
         let extracted = self.poll_extract(ctx);
         self.release_put_holds();
+        if self
+            .mounts_moved
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            // Letting go of copies whose drive went erases them.
+            drop(self.clip_scratch.0.take_if(|copies| copies.drive_went()));
+        }
         self.show_progress_dialogs();
         let job = self.poll_jobs(ctx);
         let shared = self.poll_shares(ctx);

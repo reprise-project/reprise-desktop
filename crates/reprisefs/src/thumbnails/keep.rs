@@ -27,8 +27,8 @@ const STACK_MAX: usize = 8;
 const HELD_MAX: usize = 256;
 
 /// Whether a cache in `cache_root` may hold something made of the file at `path`, which `meta`
-/// describes. Not when the file, or the link `path` is, lies on an encrypted drive, unless the
-/// cache does too; and not when the file at `path` is another one by now or its mount is gone.
+/// describes. Not when the file, or the link `path` is, lies on an encrypted drive or came out of
+/// an archive on one, unless the cache is on one too; and not when the file at `path` is another one by now or its mount is gone.
 pub fn may_keep(path: &Path, meta: &Metadata, cache_root: &Path) -> bool {
     let same = |now: Metadata| (now.dev(), now.ino()) == (meta.dev(), meta.ino());
     if !std::fs::metadata(path).is_ok_and(same) {
@@ -40,7 +40,11 @@ pub fn may_keep(path: &Path, meta: &Metadata, cache_root: &Path) -> bool {
     ) else {
         return false;
     };
-    keeps([encrypted(link), encrypted(file)], || {
+    let of = |mount| match crate::archive::off_locked_drive(path) {
+        true => Some(true),
+        false => encrypted(mount),
+    };
+    keeps([of(link), of(file)], || {
         // The cache's folder may not be made yet.
         let on = |dir| crate::ops::mount_of(dir, true);
         let cache = cache_root.ancestors().find_map(on)?;

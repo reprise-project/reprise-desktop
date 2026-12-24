@@ -16,7 +16,12 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use zeroize::Zeroizing;
 
+mod store;
 mod wrote;
+
+pub use store::Store;
+pub(crate) use store::{make_room, off_locked_drive, sealed_source};
+pub(crate) use wrote::rewriting;
 
 /// Folders under the scratch folder older than this are removed when another file is opened.
 const SCRATCH_KEEP_SECS: u64 = 24 * 60 * 60;
@@ -1245,6 +1250,9 @@ struct ListingsInner {
     beside: VecDeque<(PathBuf, Stamp, Listed)>,
     /// The links each archive last listed holds, oldest first ([`Listings::links_in`]).
     links: VecDeque<(PathBuf, Vec<PathBuf>)>,
+    /// Where the entries of each archive the view last showed may be copied, oldest first
+    /// ([`Listings::store`]).
+    stores: VecDeque<(PathBuf, Store)>,
     /// The listings beside under way, one per archive, which its other readers and the view join.
     flights: Vec<(PathBuf, Stamp, Arc<Flight>)>,
     /// Cancelled by [`Listings::close_beside`]: no listing beside starts again, and readers
@@ -1449,9 +1457,15 @@ impl Listings {
             Some(s) => s,
             None => return Some(Err(tr!("archive-missing"))),
         };
+        let store = Store::of(archive);
         let flight = Arc::new(Flight::default());
         let beside = {
             let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            inner.stores.retain(|(p, _)| p != archive);
+            if inner.stores.len() >= 2 * KEPT_LISTINGS {
+                inner.stores.pop_front();
+            }
+            inner.stores.push_back((archive.to_path_buf(), store));
             if let Some((_, _, listed)) =
                 (inner.listed.iter()).find(|(p, s, _)| p == archive && *s == stamp)
             {
@@ -1512,6 +1526,14 @@ impl Listings {
         }
         inner.links.push_back((archive.to_path_buf(), links));
         Ok(Arc::new(entries))
+    }
+
+    /// Where the entries of `archive`, as the view last listed it, may be copied ([`Store::of`]):
+    /// without asking its mount, so for a program's loop. One not listed goes to memory.
+    pub fn store(&self, archive: &Path) -> Store {
+        let inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let known = inner.stores.iter().find(|(p, _)| p == archive);
+        known.map_or(Store::Memory(None), |(_, store)| store.clone())
     }
 
     /// The links directly in the folder `inner` of `archive` as last listed, which its entries
@@ -1791,15 +1813,55 @@ pub fn children(entries: &[Entry], inner: &Path) -> Vec<Child> {
     kids.into_values().collect()
 }
 
-/// A fresh folder only this user can enter, under `$XDG_CACHE_HOME/reprise/archives`, to copy a
-/// file to. Copies an earlier open left there over a day ago are removed first.
-pub fn scratch() -> std::io::Result<PathBuf> {
-    let base = scratch_base().ok_or_else(|| std::io::Error::other(tr!("archive-no-cache")))?;
-    scratch_in(&base, SCRATCH_KEEP_SECS)
+/// A fresh folder in `store` that only this user can enter, to copy a file to. Copies an earlier
+/// open left there over a day ago are removed first. [`seal`] it before a program gets the copy.
+pub fn scratch(store: &Store) -> std::io::Result<PathBuf> {
+    scratch_in(&store.base()?, SCRATCH_KEEP_SECS, store)
 }
 
-fn scratch_base() -> Option<PathBuf> {
-    Some(reprisexdg::cache_home()?.join("reprise/archives"))
+/// Closes the finished scratch folder `dir` to saves when it is in memory ([`Store::Memory`]).
+pub fn seal(dir: &Path) {
+    if store::in_memory(dir) {
+        wrote::seal(dir);
+    }
+}
+
+/// Removes the scratch folder `dir`, whose copy no program was told of.
+pub fn discard(dir: &Path) {
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_file(wrote::record_of(dir));
+}
+
+/// Removes what came out of archives on encrypted drives that are gone by now, and says whether
+/// some of that is left: an open or changed copy, or one still held ([`Scratch`]).
+fn sweep_locked() -> bool {
+    let Some(base) = store::memory_base().filter(|b| b.is_dir()) else {
+        return false;
+    };
+    if let Err(e) = sweep_scratch(&base, SCRATCH_KEEP_SECS) {
+        log::debug!("archive: cannot sweep {}: {e}", base.display());
+    }
+    store::left_behind(&base)
+}
+
+/// Runs [`sweep_locked`] and `then` at each change of the mount table, on a thread that lives as
+/// long as the program. Any unmount shows there, also one UDisks2 knows nothing of.
+pub fn sweep_at_unmounts(then: impl Fn() + Send + 'static) {
+    let sweep = move || {
+        let left = sweep_locked();
+        then();
+        left
+    };
+    let swept = std::thread::Builder::new()
+        .name("archive-sweep".into())
+        .spawn(|| {
+            if let Err(e) = store::at_each_unmount(sweep) {
+                log::warn!("archive: copies off a locked drive stay until the next one: {e}");
+            }
+        });
+    if let Err(e) = swept {
+        log::warn!("archive: no sweep of copies off locked drives: {e}");
+    }
 }
 
 /// Whether `path` is a copy [`copy_out`] made in a [`scratch`] folder, which Recent files skips.
@@ -1817,17 +1879,21 @@ pub fn is_copy(path: &Path) -> bool {
             c => clean.push(c),
         }
     }
-    scratch_base().is_some_and(|base| clean.starts_with(base))
+    store::bases().any(|base| clean.starts_with(base))
 }
 
-fn scratch_in(base: &Path, keep_secs: u64) -> std::io::Result<PathBuf> {
+fn scratch_in(base: &Path, keep_secs: u64, store: &Store) -> std::io::Result<PathBuf> {
     sweep_scratch(base, keep_secs)?;
-    make_scratch(base, "XXXXXX")
+    make_scratch(base, "XXXXXX", store)
 }
 
-/// A fresh scratch folder in `base`, marked unfinished ([`wrote::begin`]).
-fn make_scratch(base: &Path, template: &str) -> std::io::Result<PathBuf> {
+/// A fresh scratch folder in `base`, which is `store`'s, marked unfinished ([`wrote::begin`]).
+fn make_scratch(base: &Path, template: &str, store: &Store) -> std::io::Result<PathBuf> {
     let dir = make_temp(base, template)?;
+    if let Err(e) = store.note(&dir) {
+        let _ = std::fs::remove_dir(&dir);
+        return Err(e);
+    }
     wrote::begin(&dir);
     Ok(dir)
 }
@@ -1854,8 +1920,7 @@ fn make_base(base: &Path) -> std::io::Result<()> {
         .create(base)
 }
 
-/// Makes the private scratch folder `base` and sweeps the folders in it nothing holds: the ones
-/// older than `keep_secs`, and the ones a [`Scratch`] let go of or whose holders all died. An
+/// Makes the private scratch folder `base` and sweeps the folders in it nothing holds. An
 /// unfinished one goes whole; another loses what [`wrote::settle`] takes.
 fn sweep_scratch(base: &Path, keep_secs: u64) -> std::io::Result<()> {
     sweep_at(base, keep_secs, std::time::SystemTime::now())
@@ -1864,6 +1929,7 @@ fn sweep_scratch(base: &Path, keep_secs: u64) -> std::io::Result<()> {
 fn sweep_at(base: &Path, keep_secs: u64, now: std::time::SystemTime) -> std::io::Result<()> {
     make_base(base)?;
     let until = std::time::Instant::now() + wrote::CLOSING;
+    let mounts = store::mounts();
     for e in std::fs::read_dir(base)?.flatten() {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
@@ -1880,7 +1946,9 @@ fn sweep_at(base: &Path, keep_secs: u64, now: std::time::SystemTime) -> std::io:
             && !meta.as_ref().is_some_and(handed_over);
         // A folder of that name with neither mark is one the person put back: its day counts.
         let ours = || wrote::unfinished(&path) || wrote::recorded(&path);
-        let sweep = age > keep_secs || ((gone || (held && age > ORPHAN_SECS)) && ours());
+        let locked = || (mounts.as_deref()).is_some_and(|info| store::drive_went(&path, info));
+        let sweep =
+            age > keep_secs || ((gone || (held && age > ORPHAN_SECS)) && ours()) || locked();
         if !sweep {
             continue;
         }
@@ -1909,6 +1977,12 @@ const ORPHAN_SECS: u64 = 60;
 /// The mode of a scratch folder handed over ([`Scratch::hand_over`]): its sticky bit says so.
 const HANDED_OVER: u32 = 0o1700;
 
+/// [`HANDED_OVER`] for the scratch folder `dir`, which stays closed to saves in memory.
+fn handed_mode(dir: &Path) -> std::fs::Permissions {
+    let shut = if store::in_memory(dir) { 0o222 } else { 0 };
+    std::os::unix::fs::PermissionsExt::from_mode(HANDED_OVER & !shut)
+}
+
 /// Whether a scratch folder's metadata `m` marks it handed over.
 fn handed_over(m: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -1932,34 +2006,73 @@ pub struct Scratch(Arc<Held>);
 struct Held {
     path: PathBuf,
     dir: Option<Locked>,
+    /// The folder itself for one [`Scratch::beside`] made, which has no lock and goes whole.
+    stage: Mutex<Option<crate::ops::Part>>,
+}
+
+/// How many threads are emptying a folder nothing holds any more ([`erasing`]).
+static ERASING: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+
+/// Runs `erase` on a thread that [`wait_erased`] waits for.
+fn erasing(erase: impl FnOnce() + Send + 'static) {
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            *ERASING.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+            ERASING.1.notify_all();
+        }
+    }
+    *ERASING.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    let done = Done;
+    std::thread::spawn(move || {
+        let _done = done;
+        erase();
+    });
+}
+
+/// Waits up to `most` for the copies let go of to be erased, before the program ends.
+pub fn wait_erased(most: std::time::Duration) {
+    let going = ERASING.0.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = ERASING.1.wait_timeout_while(going, most, |n| *n > 0);
 }
 
 impl Scratch {
-    /// A fresh, empty, held folder under `$XDG_CACHE_HOME/reprise/archives`. Folders left there by
-    /// crashes are swept on a thread.
-    pub fn new() -> std::io::Result<Scratch> {
-        let base = scratch_base().ok_or_else(|| std::io::Error::other(tr!("archive-no-cache")))?;
+    /// A fresh, empty, held folder in `store`. Folders left there by crashes are swept on a thread.
+    pub fn new(store: &Store) -> std::io::Result<Scratch> {
+        let base = store.base()?;
         let swept = base.clone();
         std::thread::spawn(move || sweep_scratch(&swept, SCRATCH_KEEP_SECS));
-        Self::new_in(&base)
+        Self::new_in(&base, store)
     }
 
     /// [`Scratch::new`] without its sweep, so a test's own sweep is the only one in `base`.
-    fn new_in(base: &Path) -> std::io::Result<Scratch> {
+    fn new_in(base: &Path, store: &Store) -> std::io::Result<Scratch> {
         make_base(base)?;
-        let path = make_scratch(base, &format!("{HELD_PREFIX}XXXXXX"))?;
+        let path = make_scratch(base, &format!("{HELD_PREFIX}XXXXXX"), store)?;
         let dir = open_dir(&path).ok_or_else(std::io::Error::last_os_error)?;
         let dir = Locked::try_new(dir, libc::LOCK_SH)?;
         Ok(Scratch(Arc::new(Held {
             path,
             dir: Some(dir),
+            stage: Mutex::new(None),
+        })))
+    }
+
+    /// A held folder in `dest` for copies a put takes on into it, gone whole with its last holder,
+    /// or after a crash with the next put there. Asks `dest`'s mount, which may not answer.
+    pub fn beside(dest: &Path) -> std::io::Result<Scratch> {
+        let stage = crate::ops::make_stage(dest)?;
+        Ok(Scratch(Arc::new(Held {
+            path: stage.to_path_buf(),
+            dir: None,
+            stage: Mutex::new(Some(stage)),
         })))
     }
 
     /// Holds the [`Scratch`] folder `path` lies in, for as long as the value lives. None when
     /// `path` is in none, or it is gone or going.
     pub fn hold(path: &Path) -> Option<Scratch> {
-        Self::hold_in(&scratch_base()?, path)
+        store::bases().find_map(|base| Self::hold_in(&base, path))
     }
 
     fn hold_in(base: &Path, path: &Path) -> Option<Scratch> {
@@ -1976,15 +2089,14 @@ impl Scratch {
         Some(Scratch(Arc::new(Held {
             path,
             dir: Some(dir),
+            stage: Mutex::new(None),
         })))
     }
 
-    /// Lets go of the folder without removing it, for a program that may read it at any later
-    /// time (the target of a drop): no holder removes it from then on, and it goes with the
-    /// sweep [`SCRATCH_KEEP_SECS`] after the hand-over.
+    /// Lets go of the folder for a program that may read it at any later time: it goes with the
+    /// sweep [`SCRATCH_KEEP_SECS`] after the hand-over, or once its encrypted drive goes.
     pub fn hand_over(self) {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::Permissions::from_mode(HANDED_OVER);
+        let mode = handed_mode(self.path());
         // The sweep ages a folder by its mtime, which the chmod leaves alone.
         let touched =
             (self.0.dir.as_ref()).map_or(Ok(()), |d| d.set_modified(std::time::SystemTime::now()));
@@ -1996,19 +2108,31 @@ impl Scratch {
     pub fn path(&self) -> &Path {
         &self.0.path
     }
+
+    /// Whether the copies came off an encrypted drive that is locked or taken out by now.
+    pub fn drive_went(&self) -> bool {
+        store::drive_is_gone(self.path())
+    }
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
+        let stage = self.stage.get_mut().unwrap_or_else(|e| e.into_inner());
+        if let Some(stage) = stage.take() {
+            return erasing(move || stage.give_up());
+        }
         let Some(dir) = self.dir.take() else {
             return;
         };
-        if !dir.try_exclusive() || dir.metadata().is_ok_and(|m| handed_over(&m)) {
+        if !dir.try_exclusive() {
+            return;
+        }
+        if dir.metadata().is_ok_and(|m| handed_over(&m)) && !store::drive_is_gone(&self.path) {
             return;
         }
         if !wrote::unfinished(&self.path) {
             let path = std::mem::take(&mut self.path);
-            std::thread::spawn(move || {
+            erasing(move || {
                 let keep = std::time::Duration::from_secs(SCRATCH_KEEP_SECS);
                 let until = std::time::Instant::now() + wrote::CLOSING;
                 wrote::settle(&path, std::time::SystemTime::now() - keep, until);
@@ -2024,7 +2148,7 @@ impl Drop for Held {
             return;
         }
         // The lock stays until the folder is gone, so no sweep removes it twice.
-        std::thread::spawn(move || {
+        erasing(move || {
             let _ = std::fs::remove_dir_all(&gone);
             drop(dir);
         });
@@ -2085,6 +2209,7 @@ pub fn copy_job(
         // A folder that could not be told finished would be erased whole, edits and all.
         let copied = match copied {
             Ok(copies) if !m.cancelled() => (wrote::finish(into))
+                .map(|()| seal(into))
                 .map(|()| copies)
                 .map_err(|e| e.to_string()),
             other => other,
@@ -2117,17 +2242,14 @@ pub fn copy_job(
     })
 }
 
-/// Copies the file `entry` of `archive` into the empty folder `into` under its own name and
-/// date, read-only: what the program opening it sees. Refused when it would fill more than
-/// [`extract::FREE_SHARE_PERCENT`] of the free space, or when bsdtar writes other than the
-/// size the listing gave. `into` is a [`scratch`] or [`Scratch`] folder, finished with it.
-/// `key` opens an encrypted zip.
+/// Copies the file `entry` of `archive` read-only into the empty [`scratch`] or [`Scratch`] folder
+/// `into`, finished with it. Refused past [`make_room`], or when its size is not the listed one.
 pub fn copy_out(
     archive: (&Path, Option<&Key>),
     entry: &Entry,
     into: &Path,
 ) -> Result<PathBuf, String> {
-    let copy = copy_out_within(archive, entry, into, extract::Limits::of(into).bytes)?;
+    let copy = copy_out_within(archive, entry, into, make_room(into, entry.size, archive.0))?;
     wrote::finish(into).map_err(|e| e.to_string())?;
     Ok(copy)
 }
@@ -2192,14 +2314,12 @@ fn copy_out_within(
         .file_name()
         .ok_or_else(|| tr!("archive-unread"))?;
     if entry.size > room {
-        return Err(tr!(
-            "archive-no-room",
-            size = crate::props::short_size(entry.size)
-        ));
+        return Err(store::no_room(into, entry.size, room));
     }
     let to = into.join(name);
     write_entries(
         archive,
+        into,
         &[(entry, to.clone())],
         |_| 0o400,
         &Meter::default(),
@@ -2208,19 +2328,18 @@ fn copy_out_within(
     Ok(to)
 }
 
-/// Writes the files `files` of `archive`, in archive order, to their new paths, never through a
-/// link, each made with its `mode` under the umask and given its listed date once its listed size
-/// is in, then passed to `landed` by index. None of them is left when bsdtar fails or writes
-/// other than their listed sizes in all, or `m` is cancelled; bsdtar is stopped while `m` is
-/// paused. `key` opens an encrypted zip.
+/// Writes `files`, in archive order, to their new paths in the scratch folder `into`, passing each
+/// to `landed` once whole. None is left when their sizes are not the listed ones or `m` stops it.
 fn write_entries(
     (archive, key): (&Path, Option<&Key>),
+    into: &Path,
     files: &[(&Entry, PathBuf)],
     mode: fn(&Entry) -> u32,
     m: &Meter,
     mut landed: impl FnMut(usize),
 ) -> Result<(), String> {
     let mut to = Landing {
+        memory: store::in_memory(into).then_some(into),
         files,
         mode,
         made: 0,
@@ -2298,6 +2417,8 @@ fn write_entries(
 
 /// The files [`write_entries`] fills from one stream, each taking its listed size in turn.
 struct Landing<'a> {
+    /// The scratch folder when it is in memory, which others fill at the same time.
+    memory: Option<&'a Path>,
     files: &'a [(&'a Entry, PathBuf)],
     mode: fn(&Entry) -> u32,
     /// How many of `files` were made.
@@ -2345,6 +2466,14 @@ impl Landing<'_> {
             let n = chunk
                 .len()
                 .min(usize::try_from(self.left).unwrap_or(usize::MAX));
+            if let Some(into) = self.memory
+                && let Some(most) = store::room(into)
+                    .map(|(room, _)| room)
+                    .filter(|&room| room < n as u64)
+            {
+                let bytes = self.files.iter().map(|(e, _)| e.size).sum();
+                return Err(store::no_room(into, bytes, most));
+            }
             file.write_all(&chunk[..n]).map_err(|e| e.to_string())?;
             self.left -= n as u64;
             chunk = &chunk[n..];
@@ -2507,7 +2636,7 @@ fn same_device(a: &Path, b: &Path) -> bool {
 /// and a name listed twice alone, then the folders' dates. Refused past
 /// [`extract::FREE_SHARE_PERCENT`] of the free space, [`MAX_ENTRIES`] or a path longer than the
 /// system takes. When the copies then go on to the folder `dest`, they must fit there too: twice
-/// over when it shares `into`'s file system. Cancelling `m` stops it, part way through a file
+/// over when it shares `into`'s file system, unless a put moves them on ([`Scratch::beside`]). Cancelling `m` stops it, part way through a file
 /// too. Returns each picked entry's copy.
 pub fn copy_tree_out(
     archive: &Path,
@@ -2532,7 +2661,7 @@ fn copy_tree_within(
     use crate::progress::{Phase, Totals};
     use std::os::unix::fs::DirBuilderExt;
     let room = (libc::PATH_MAX as usize).saturating_sub(into.as_os_str().len() + 2);
-    let limits = extract::Limits::of(into);
+    let limits = store::limits(into);
     let TreePlan { nodes, bytes } = tree_plan(entries, picked, room, limits.entries, m)?;
     if let Some(most) = drag_most.filter(|&most| bytes > most) {
         return Err(tr!(
@@ -2542,14 +2671,20 @@ fn copy_tree_within(
         ));
     }
     let items = (nodes.len() - 1) as u64;
-    let twice = dest.is_some_and(|d| same_device(into, d));
+    // A put moves what comes out in a folder of `dest` itself ([`Scratch::beside`]).
+    let beside = dest.is_some() && into.parent() == dest;
+    let twice = !beside && dest.is_some_and(|d| same_device(into, d));
     let fits_dest = || dest.is_none_or(|d| twice || bytes <= extract::Limits::of(d).bytes);
     let need = if twice {
         bytes.saturating_mul(2)
     } else {
         bytes
     };
-    if need > limits.bytes || !fits_dest() {
+    let most = make_room(into, need, archive.0);
+    if need > most {
+        return Err(store::no_room(into, bytes, most));
+    }
+    if !fits_dest() {
         return Err(tr!(
             "archive-no-room",
             size = crate::props::short_size(bytes)
@@ -2617,7 +2752,7 @@ fn copy_tree_within(
             .count()
             .max(1);
         let (batch, after) = rest.split_at(take);
-        write_entries(archive, batch, copied_mode, m, |k| {
+        write_entries(archive, into, batch, copied_mode, m, |k| {
             let (e, path) = &batch[k];
             m.set_current(path.strip_prefix(into).unwrap_or(path).as_os_str());
             done.items += 1;
@@ -3488,13 +3623,13 @@ pub(crate) mod tests {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("archives");
-        let one = scratch_in(&base, 3600).unwrap();
+        let one = scratch_in(&base, 3600, &Store::Cache).unwrap();
         assert!(one.starts_with(&base));
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&one), 0o700);
         assert_eq!(mode(&base), 0o700);
         std::fs::write(one.join("f"), "x").unwrap();
-        let two = scratch_in(&base, 3600).unwrap();
+        let two = scratch_in(&base, 3600, &Store::Cache).unwrap();
         assert_ne!(one, two);
         assert!(one.exists(), "a folder opened within the hour stays");
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
@@ -3502,7 +3637,7 @@ pub(crate) mod tests {
             .unwrap()
             .set_modified(old)
             .unwrap();
-        scratch_in(&base, 3600).unwrap();
+        scratch_in(&base, 3600, &Store::Cache).unwrap();
         assert!(!one.exists(), "an older folder goes");
         assert!(two.exists());
     }
@@ -4682,7 +4817,7 @@ pub(crate) mod tests {
         let archive = pack(t.path());
         let entries = Arc::new(listed(&archive));
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
-        let scratch = Scratch::new_in(&base).unwrap();
+        let scratch = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = scratch.path().to_path_buf();
         let (wake, woke) = waker();
         let job = copy_job(
@@ -4712,7 +4847,7 @@ pub(crate) mod tests {
         assert_eq!((mode(&dir), mode(&base)), (0o700, 0o700));
         assert_eq!(std::fs::read_to_string(docs.join("a.txt")).unwrap(), "a");
 
-        let failed = Scratch::new_in(&base).unwrap();
+        let failed = Scratch::new_in(&base, &Store::Cache).unwrap();
         let (wake, woke) = waker();
         let gone = vec![PathBuf::from("gone")];
         let job = copy_job((archive, None), entries, gone, (failed, None), None, wake);
@@ -4771,7 +4906,7 @@ pub(crate) mod tests {
         let t = tempfile::tempdir().unwrap();
         let archive = big_pack(t.path(), 64 << 20);
         let entries = Arc::new(listed(&archive));
-        let scratch = Scratch::new_in(&t.path().join("archives")).unwrap();
+        let scratch = Scratch::new_in(&t.path().join("archives"), &Store::Cache).unwrap();
         let dir = scratch.path().to_path_buf();
         let picked = vec![PathBuf::from("big")];
         let (wake, woke) = waker();
@@ -4804,7 +4939,7 @@ pub(crate) mod tests {
     fn a_scratch_folder_stays_while_any_holder_holds_it_and_goes_with_the_last() {
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("archives");
-        let owner = Scratch::new_in(&base).unwrap();
+        let owner = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = owner.path().to_path_buf();
         assert!(dir.file_name().unwrap().as_bytes().starts_with(b"copy-"));
         std::fs::create_dir(dir.join("docs")).unwrap();
@@ -4832,7 +4967,7 @@ pub(crate) mod tests {
     fn a_handed_over_scratch_folder_outlives_its_holders_and_goes_with_the_day_old_sweep() {
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("archives");
-        let owner = Scratch::new_in(&base).unwrap();
+        let owner = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = owner.path().to_path_buf();
         std::fs::write(dir.join("a.txt"), "a").unwrap();
         wrote::finish(&dir).unwrap();
@@ -4875,9 +5010,9 @@ pub(crate) mod tests {
         let top = (entries.iter())
             .find(|e| e.path == Path::new("top.txt"))
             .unwrap();
-        let opened = scratch_in(&base, 3600).unwrap();
+        let opened = scratch_in(&base, 3600, &Store::Cache).unwrap();
         copy_out((&archive, None), top, &opened).unwrap();
-        let dragged = Scratch::new_in(&base).unwrap();
+        let dragged = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = dragged.path().to_path_buf();
         let picked = ["top.txt", "docs"].map(PathBuf::from).to_vec();
         let (wake, woke) = waker();
@@ -4902,17 +5037,17 @@ pub(crate) mod tests {
     fn only_a_held_scratch_folder_is_held_and_a_sweep_leaves_held_folders() {
         let t = tempfile::tempdir().unwrap();
         let base = t.path().join("archives");
-        let opened = scratch_in(&base, 3600).unwrap();
+        let opened = scratch_in(&base, 3600, &Store::Cache).unwrap();
         assert!(
             Scratch::hold_in(&base, &opened.join("f")).is_none(),
             "a file opened in a program is no held copy"
         );
         assert!(Scratch::hold_in(&base, t.path()).is_none());
-        let held = Scratch::new_in(&base).unwrap();
+        let held = Scratch::new_in(&base, &Store::Cache).unwrap();
         let dir = held.path().to_path_buf();
-        let crashed = make_scratch(&base, "copy-XXXXXX").unwrap();
-        let fresh = make_scratch(&base, "copy-XXXXXX").unwrap();
-        let removing = make_scratch(&base, "copy-XXXXXX").unwrap();
+        let crashed = make_scratch(&base, "copy-XXXXXX", &Store::Cache).unwrap();
+        let fresh = make_scratch(&base, "copy-XXXXXX", &Store::Cache).unwrap();
+        let removing = make_scratch(&base, "copy-XXXXXX", &Store::Cache).unwrap();
         let left = PathBuf::from(format!("{}.gone", removing.display()));
         std::fs::rename(&removing, &left).unwrap();
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
@@ -5035,5 +5170,13 @@ pub(crate) mod tests {
         );
         let twice = copy_tree_out(&archive, &sized, &picked, &into, Some(&dest), &m);
         assert!(twice.unwrap_err().starts_with("it takes "), "refused unrun");
+        let beside = dest.join("staged");
+        std::fs::create_dir(&beside).unwrap();
+        runs();
+        let once = copy_tree_out(&archive, &sized, &picked, &beside, Some(&dest), &m);
+        assert!(
+            once.is_err() && !runs().is_empty(),
+            "a put moves it on, so once fits"
+        );
     }
 }

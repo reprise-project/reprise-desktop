@@ -448,7 +448,7 @@ fn drops_escapes() -> bool {
     static DROPS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *DROPS.get_or_init(|| {
         let probe = || -> Option<bool> {
-            let dir = archive::Scratch::new().ok()?;
+            let dir = archive::Scratch::new(&archive::Store::Cache).ok()?;
             std::fs::write(dir.path().join("x"), b"").ok()?;
             let out = std::process::Command::new("bsdtar")
                 .args(["-c", "-n", "-v", "-f", "/dev/null", "-s", ",^x$,\\~,", "-C"])

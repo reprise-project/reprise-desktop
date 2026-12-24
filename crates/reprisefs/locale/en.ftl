@@ -95,12 +95,15 @@ archive-unread = bsdtar could not read it.
 archive-unknown = it is not an archive that can be opened here, or it is damaged.
 archive-too-many = it holds more than { NUMBER($most, useGrouping: "false") } items.
 archive-no-room = it takes { $size }, and there is not that much room here.
+# What came off an encrypted drive goes into memory; $most is how much still goes there.
+archive-no-room-in-memory = it takes { $size }, and what comes out of a compressed folder on an encrypted drive is held in memory, which has room for { $most }. Use Copy To Folder... or Extract All... instead.
 archive-more-than-listed = it holds more than its listing says.
 archive-other-size = it holds less than its listing says.
 archive-drag-too-large = the items picked take { $size }, more than a drag copies out of a compressed folder ({ $most }). Use Copy To Folder... or Extract All... instead.
 archive-too-long = it took too long to read. Extract it to get at its files.
 archive-missing = the file cannot be found or read.
 archive-no-cache = there is no cache folder to copy it to.
+archive-no-runtime = it is on an encrypted drive, and there is no runtime folder to copy it to.
 background-no-data-dir = there is no data folder to keep the picture in.
 background-no-name = the picture has no file name.
 archive-locked = it is password-protected.

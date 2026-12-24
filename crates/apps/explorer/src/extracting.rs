@@ -9,7 +9,7 @@ use crate::Explorer;
 use crate::copydlg::Progress;
 use crate::place::Place;
 use repriseapp::{Ctx, Reply};
-use reprisefs::archive::{self, Scratch};
+use reprisefs::archive::{self, Scratch, Store};
 use reprisefs::compress::{self, Compress};
 use reprisefs::extract::{self, Archive, ArchiveEvent, ArchiveJob, Ask, ForUndo};
 use reprisefs::listing::Item;
@@ -293,10 +293,32 @@ impl Explorer {
         })
     }
 
-    /// The entries `picks` come out on a job, after the one running, into a fresh scratch
-    /// folder, and go where `then` says.
+    /// The entries `picks` come out on a job, after the one running, and go where `then` says. What
+    /// may not lie in the cache folder comes out in the target, as memory may be too small.
     pub(crate) fn copy_out(&mut self, picks: Picks, then: Then, ctx: &mut Ctx) -> Reply {
-        let scratch = match Scratch::new() {
+        let store = self.archives.store(&picks.archive);
+        let dest = match &then {
+            Then::Into(dest) if store != Store::Cache => dest.clone(),
+            _ => return self.copy_out_in(Scratch::new(&store), picks, then, ctx),
+        };
+        // A folder that takes none, like a zip, says why in the put, or takes the copies.
+        let make = move |_: &reprisefs::deadline::Gate| {
+            Scratch::beside(&dest).or_else(|_| Scratch::new(&store))
+        };
+        let action = crate::acting::Action::changes(tr!("archive-copy-failed-title"));
+        self.act(ctx, action, make, move |ex, scratch, ctx| {
+            ex.copy_out_in(scratch, picks, then, ctx)
+        })
+    }
+
+    fn copy_out_in(
+        &mut self,
+        scratch: std::io::Result<Scratch>,
+        picks: Picks,
+        then: Then,
+        ctx: &mut Ctx,
+    ) -> Reply {
+        let scratch = match scratch {
             Ok(s) => s,
             Err(e) => return self.copy_out_failed(&picks.archive, e.to_string(), ctx),
         };
@@ -707,7 +729,10 @@ impl Explorer {
                     reply
                 }
                 // The put holds the copies until it has read them.
-                Then::Into(dir) => self.put_all(&landed, &dir, &|_| Some(DropOp::Copy), true, ctx),
+                Then::Into(dir) => {
+                    self.put_holds.extend(ex.scratch);
+                    self.put_all(&landed, &dir, &|_| Some(DropOp::Copy), true, ctx)
+                }
             };
             return Some(match boxed {
                 Some(b) => reply.and(b),

@@ -150,15 +150,17 @@ pub fn rewrite_copy(copy: &Path, bytes: &[u8]) -> io::Result<()> {
     if !is_copy(copy) {
         return Err(io::Error::other("not an archive copy"));
     }
-    let mode = std::fs::Permissions::from_mode(0o444);
-    let (mut f, tmp) = crate::ops::create_temp_beside(copy, Some(mode))?;
-    let written = f
-        .write_all(bytes)
-        .and_then(|()| std::fs::rename(&tmp, copy));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
+    crate::archive::rewriting(copy, || {
+        let mode = std::fs::Permissions::from_mode(0o444);
+        let (mut f, tmp) = crate::ops::create_temp_beside(copy, Some(mode))?;
+        let written = f
+            .write_all(bytes)
+            .and_then(|()| std::fs::rename(&tmp, copy));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
+    })
 }
 
 /// The folder a file dialog starts in for the document at `path`: its own, or for an archive
