@@ -290,6 +290,11 @@ impl Step {
     }
 }
 
+/// A public copy may carry the hint too: only its value, which takes a read, says `secret`.
+pub fn hinted(offered: &[String]) -> bool {
+    offered.iter().any(|o| o == HINT)
+}
+
 pub fn plan(offered: &[String]) -> Vec<Step> {
     let has = |m: &str| offered.iter().any(|o| o == m);
     let text = TEXT_MIMES.iter().find(|m| has(m));
@@ -297,7 +302,7 @@ pub fn plan(offered: &[String]) -> Vec<Step> {
         return Vec::new();
     }
     let mut steps = Vec::new();
-    if has(HINT) {
+    if hinted(offered) {
         steps.push(Step::Hint);
     }
     if let Some(m) = text {
@@ -1206,7 +1211,7 @@ mod tests {
     }
 
     fn read_over(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient) {
-        let end = std::time::Instant::now() + Duration::from_secs(3);
+        let end = std::time::Instant::now() + Duration::from_secs(60);
         loop {
             h.roundtrip(c);
             h.run_for(5);

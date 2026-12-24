@@ -574,3 +574,17 @@ pub fn x_once<T: Send>(
         asking.join().expect("the X reply")
     })
 }
+
+/// What `pick` takes from the next event it knows, for an `ask` of [`x_once`].
+pub fn await_x<T>(c: &RustConnection, pick: impl Fn(&x11rb::protocol::Event) -> Option<T>) -> T {
+    let end = std::time::Instant::now() + super::CEILING;
+    loop {
+        while let Some(e) = c.poll_for_event().expect("an X event") {
+            if let Some(t) = pick(&e) {
+                return t;
+            }
+        }
+        assert!(std::time::Instant::now() < end, "the X event comes");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
