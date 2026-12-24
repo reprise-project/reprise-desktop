@@ -278,6 +278,7 @@ fn properties_of_several_paths_shows_the_combined_sheet() {
 
 #[test]
 fn bin_properties_shows_recycle_bin_properties_alone_and_ends_with_it() {
+    let _guard = reprisebus::mutex::lock(&TRASH_ENV);
     let start = parse_args([std::ffi::OsString::from("--bin-properties")]);
     assert_eq!(start.alone, Some(Alone::BinProperties));
     assert_eq!(start.place, Place::RecycleBin);

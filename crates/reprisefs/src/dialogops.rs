@@ -48,7 +48,9 @@ fn mode_in(bins: Option<&trash::Bins>, paths: &[PathBuf], shift: bool) -> bincap
         .map(|p| bins.map_or(bincap::Fate::NoBin, |b| b.fate(p)))
         .collect();
     let confirm = bins.map_or(bincap::Policy::default().confirm, |b| b.policy.confirm);
-    bincap::delete_mode(confirm, &fates, shift)
+    let mut mode = bincap::delete_mode(confirm, &fates, shift);
+    mode.unread = bins.and_then(|b| b.untold(&fates));
+    mode
 }
 
 /// Plans a Delete of `paths`, measuring each one `erase` does not mark against its bin's cap. That
@@ -290,6 +292,31 @@ mod tests {
         let none = mode_in(None, &item, false);
         assert!(none.erases_all() && none.ask, "{none:?}");
         assert_eq!(none.no_bin, bincap::BinLack::All);
+    }
+
+    #[test]
+    fn a_delete_under_settings_that_cannot_be_read_asks_and_says_why_once() {
+        let t = tempfile::tempdir().unwrap();
+        let _bin = trash::TempBin::at(t.path());
+        let config = t.path().join("config.toml");
+        let item = t.path().join("a.txt");
+        std::fs::write(&item, "").unwrap();
+        let mode = |path: &Path| delete_mode(&[path.to_path_buf()], false);
+        let harsh = "[recycle_bin]\nconfirm = false\nremove_immediately = true\n";
+        std::fs::write(&config, harsh).unwrap();
+        assert!(!mode(&item).ask && mode(&item).erases());
+        std::fs::write(&config, "[recycle_bin]\nremove_immediately = tru\n").unwrap();
+
+        let in_bin = mode(&t.path().join("Trash/files/b.txt"));
+        assert_eq!(in_bin.unread, None, "erased whatever the settings say");
+        let first = mode(&item);
+        assert!(first.ask && !first.erases(), "{first:?}");
+        let text = first.lead("Sure?".into());
+        assert!(text.contains("line 2 is not valid"), "{text}");
+        assert!(text.ends_with(" Sure?"), "{text}");
+        let again = mode(&item);
+        assert!(again.ask && !again.erases(), "{again:?}");
+        assert_eq!(again.lead("Sure?".into()), "Sure?");
     }
 
     #[test]

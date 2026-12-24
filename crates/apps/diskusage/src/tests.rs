@@ -405,6 +405,14 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
         b.fields.text,
         "Are you sure you want to send 'notes.txt' to the Recycle Bin?"
     );
+
+    let removes = "[recycle_bin]\nremove_immediately = true\n";
+    fs::write(t.path().join("config.toml"), removes).unwrap();
+    let mut d = counted(&r);
+    d.ask_trash(r.join("notes.txt"));
+    wake_until(&mut d, "the bin refuses", |d| d.note.is_shown());
+    assert!(d.confirm.is_empty(), "asked nothing");
+    assert!(r.join("notes.txt").exists());
     reprisefs::configfile::set_path(None);
     reprisefs::trash::set_home_trash(None);
     reprisefs::trash::set_mount_table(None);
@@ -452,28 +460,36 @@ fn a_folder_whose_name_is_not_utf8_opens_and_goes_to_the_recycle_bin() {
 }
 
 #[test]
-fn move_to_recycle_bin_of_someone_elses_file_asks_and_says_whose_it_is() {
+fn the_question_before_the_recycle_bin_is_led_by_why_it_comes() {
     let t = tempfile::tempdir().unwrap();
     files(t.path());
-    let mut d = counted(t.path());
-    let others = Others {
+    let anna = Others {
         people: vec!["Anna".into()],
         files: 1,
         ..Default::default()
     };
-    let looked = Trashed::Looked {
-        path: t.path().join("notes.txt"),
-        kind: ConfirmKind::File,
-        confirm: false,
-        others,
-    };
-    d.trashed.as_ref().unwrap().0.post(looked);
-    d.wake();
-    let (b, _) = d.confirm.up().expect("it asks with the confirmation off");
-    assert_eq!(
-        b.fields.text,
-        "This file belongs to Anna. Are you sure you want to send 'notes.txt' to the Recycle Bin?"
-    );
+    let unread = "The settings cannot be read.";
+    for (confirm, unread, others, lead) in [
+        (false, None, anna, "This file belongs to Anna."),
+        (true, Some(unread), Others::default(), unread),
+    ] {
+        let mut d = counted(t.path());
+        let mut mode = bincap::delete_mode(confirm, &[bincap::Fate::Recycle], false);
+        mode.unread = unread.map(String::from);
+        let looked = Trashed::Looked {
+            path: t.path().join("notes.txt"),
+            kind: ConfirmKind::File,
+            mode,
+            others,
+        };
+        d.trashed.as_ref().unwrap().0.post(looked);
+        d.wake();
+        let (b, _) = d.confirm.up().expect("it asks");
+        assert_eq!(
+            b.fields.text,
+            format!("{lead} Are you sure you want to send 'notes.txt' to the Recycle Bin?")
+        );
+    }
 }
 
 fn cleanup_places(root: &Path) -> Places {

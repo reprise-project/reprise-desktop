@@ -11,7 +11,7 @@ use repriseapp::iconjobs::IconWaits;
 use repriseapp::openwith::ChooserInput;
 use repriseapp::{Ctx, CutId, CutMoved, FileClip, Reply};
 use reprisefs::apps::{self, Launch};
-use reprisefs::bincap::BinLack;
+use reprisefs::bincap::{BinLack, DeleteMode};
 use reprisefs::deadline::Gate;
 use reprisefs::jobs::{PutEvent, PutItem, PutJob, With};
 use reprisefs::names;
@@ -516,29 +516,13 @@ pub(crate) fn delete_title() -> String {
     tr!("fileops-delete-title-error-deleting-file-or-folder")
 }
 
-/// What a Delete's question is put together from.
-struct Fates {
-    /// Each path's fate in the session's Recycle Bins.
-    fates: Vec<reprisefs::bincap::Fate>,
-    /// Whether a delete asks first: it does when files of others go with it.
-    confirm: bool,
-    others: reprisefs::owners::Others,
-}
-
-/// Reads the paths, everything in them and their mounts, so it runs off the loop.
-fn read_fates(paths: &[PathBuf]) -> Fates {
-    use reprisefs::bincap::Fate;
+/// Reads the paths, everything in them and their mounts, so it runs off the loop. A delete asks
+/// first when files of others go with it.
+fn read_mode(paths: &[PathBuf], erase: bool) -> (DeleteMode, reprisefs::owners::Others) {
     let others = reprisefs::owners::others(paths);
-    let bins = reprisefs::trash::Bins::system();
-    let fates = (paths.iter())
-        .map(|p| bins.as_ref().map_or(Fate::NoBin, |b| b.fate(p)))
-        .collect();
-    let confirm = bins.as_ref().is_none_or(|b| b.policy.confirm) || others.ask();
-    Fates {
-        fates,
-        confirm,
-        others,
-    }
+    let mut mode = reprisefs::dialogops::delete_mode(paths, erase);
+    mode.ask |= others.ask();
+    (mode, others)
 }
 
 /// A Delete's work on its job: each path trashed into `bins` or erased, stopping at the first
@@ -2453,7 +2437,6 @@ impl Explorer {
     /// no Recycle Bin, or already in one, are erased (the latter always asked about). Each item's
     /// fate is read on a listing thread: it stats the item and its mount.
     pub fn confirm_delete(&mut self, erase: bool, ctx: &mut Ctx) -> Reply {
-        use reprisefs::bincap::delete_mode;
         if self.zip_view().is_some() {
             return self.confirm_zip_delete(ctx);
         }
@@ -2499,11 +2482,10 @@ impl Explorer {
                 (it, now)
             };
             let bin = picked.map(|items| items.into_iter().map(asked).collect());
-            (read_fates(&read), bin)
+            (read_mode(&read, erase), bin)
         };
         let action = Action::reads(delete_title());
-        self.act(ctx, action, work, move |ex, (read, bin), ctx| {
-            let mode = delete_mode(read.confirm, &read.fates, erase);
+        self.act(ctx, action, work, move |ex, ((mode, others), bin), ctx| {
             if !in_bin && !mode.ask {
                 return ex.delete_now(&paths, &mode.erase, ctx);
             }
@@ -2513,7 +2495,7 @@ impl Explorer {
             let names: Vec<&str> = own.into_iter().chain(TRASH_ICON.iter().copied()).collect();
             let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
             let mut c = ex.delete_question(kind, &name, paths, erase, no_bin, icon, None, bin);
-            c.text = read.others.lead(kind, c.text);
+            c.text = mode.lead(others.lead(kind, c.text));
             if !in_bin {
                 c.erase_each = mode.erase;
             }
@@ -2533,16 +2515,15 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Reply {
         let read = vec![path.clone()];
-        let work = move |_: &Gate| read_fates(&read);
+        let work = move |_: &Gate| read_mode(&read, erase);
         let action = Action::reads(delete_title());
-        self.act(ctx, action, work, move |ex, read, ctx| {
-            let mode = reprisefs::bincap::delete_mode(read.confirm, &read.fates, erase);
+        self.act(ctx, action, work, move |ex, (mode, others), ctx| {
             let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
             let erase = mode.erases();
             let (kind, no_bin) = (ConfirmKind::Folder, mode.no_bin);
             let paths = vec![path];
             let mut c = ex.delete_question(kind, &name, paths, erase, no_bin, icon, None, None);
-            c.text = read.others.lead(kind, c.text);
+            c.text = mode.lead(others.lead(kind, c.text));
             ex.raise(Dialog::Confirm(c))
         })
     }
@@ -2708,15 +2689,13 @@ impl Explorer {
                 }
                 _ => None,
             };
-            (read_fates(&read), one)
+            (read_mode(&read, erase), one)
         };
         self.act(
             ctx,
             Action::reads(delete_title()),
             work,
-            move |ex, read, ctx| {
-                let (read, one) = read;
-                let mode = reprisefs::bincap::delete_mode(read.confirm, &read.fates, erase);
+            move |ex, ((mode, others), one), ctx| {
                 match (mode.ask, undo) {
                     (false, Some(entry)) => {
                         return ex.reverse_entry(entry, mode.erases(), false, ctx);
@@ -2753,7 +2732,7 @@ impl Explorer {
                 if let Some(text) = shortcuts {
                     c.text = text;
                 }
-                c.text = read.others.lead(kind, c.text);
+                c.text = mode.lead(others.lead(kind, c.text));
                 c.erase_each = mode.erase;
                 c.undo = undo.map(|entry| (entry, erase));
                 ex.raise(Dialog::Confirm(c))

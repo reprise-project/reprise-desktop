@@ -1,7 +1,6 @@
 //! `[recycle_bin] older_than_days`: items deleted longer ago than that are erased from every
 //! Recycle Bin, on a thread of their own, at session start and then daily ([`start`]).
 
-use crate::bincap::Policy;
 use crate::bindir::{Arrival, BinDir};
 use crate::trash::{self, Bins};
 use reprisebus::mutex::lock;
@@ -179,15 +178,12 @@ impl Schedule {
 /// The pass, if one is due, and how long to sleep after it (None: until the settings change).
 /// Settings that can't be read are tried again after [`CHECK`], since nothing tells when they can.
 fn wake(schedule: &mut Schedule, now: i64) -> Option<Duration> {
-    let policy = Policy::read()
-        .map_err(|e| log::warn!("recycle bin: the settings can't be read: {e}"))
-        .ok();
-    let (Some(bins), Some(policy)) = (Bins::system(), policy) else {
+    let Some(bins) = Bins::system().filter(|b| b.unread.is_none()) else {
         return Some(CHECK);
     };
-    let days = policy.older_than_days;
+    let days = bins.policy.older_than_days;
     if schedule.wake(now, days) {
-        let n = purge(&Bins { policy, ..bins }, now);
+        let n = purge(&bins, now);
         if n > 0 {
             log::info!("recycle bin: erased {n} items older than {days} days");
         }
@@ -264,6 +260,8 @@ mod tests {
         fs::create_dir(&config).unwrap();
         assert_eq!(wake(&mut s, NOW), Some(CHECK), "a file that can't be read");
         fs::remove_dir(&config).unwrap();
+        fs::write(&config, "[recycle_bin\n").unwrap();
+        assert_eq!(wake(&mut s, NOW), Some(CHECK), "a file with a typo");
         fs::write(&config, "[recycle_bin]\nolder_than_days = 30\n").unwrap();
         aged(&dir.path().join("Trash"), "old", 31);
         assert_eq!(wake(&mut s, NOW), Some(CHECK));

@@ -4574,6 +4574,22 @@ fn held(ctrl: bool, shift: bool, alt: bool) -> Mods {
 }
 
 #[test]
+fn a_delete_under_settings_that_cannot_be_read_says_so_in_its_question() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("a.bmp"), bmp(4, 4)).unwrap();
+    std::fs::write(root.path().join("config.toml"), "[recycle_bin\n").unwrap();
+    let _bin = reprisefs::trash::TempBin::at(root.path());
+    let mut v = opened(root.path().join("a.bmp"));
+    press(&mut v, keysym::DELETE, &mut test_ctx());
+    let (b, _) = v.delete.up().expect("it asks");
+    let text = &b.fields.text;
+    assert!(
+        text.starts_with("The Recycle Bin settings in config.toml cannot be read: line 1"),
+        "{text}"
+    );
+}
+
+#[test]
 fn delete_with_ctrl_or_alt_held_asks_nothing() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("a.bmp"), bmp(4, 4)).unwrap();

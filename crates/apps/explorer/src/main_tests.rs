@@ -86,7 +86,7 @@ pub(crate) fn test_env() {
         std::fs::set_permissions(&term, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         stand_in_xdg_open(&state.join("bin"));
         let config = state.join("config.toml");
-        write_config(&config, "");
+        write_config(&config, "# None set.\n");
         reprisefs::configfile::set_path(Some(config));
     });
 }

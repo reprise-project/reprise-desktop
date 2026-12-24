@@ -595,6 +595,11 @@ delete-kept-some =
     }
 # Two sentences of a lead, one after the other.
 delete-lead-join = { $first } { $then }
+# Leads a Delete's box, or stands in a box of its own, while [recycle_bin] in config.toml cannot be read. $why is a reason of io-why in reprisekit or one of the three below.
+bin-settings-unread = The Recycle Bin settings in config.toml cannot be read: { $why }. Until they can be read, Delete always asks, and nothing in the Recycle Bin is erased to make room.
+bin-settings-empty = the file is empty
+bin-settings-bad-line = line { NUMBER($line, useGrouping: "false") } is not valid
+bin-settings-bad-value = the value of { $key } is not valid
 # Leads a Delete's box when it takes files of other people of this computer. $people is delete-others-people; $least is yes when there may be more than were counted.
 delete-others-file = This file belongs to { $people }.
 delete-others-folder = This folder belongs to { $people }.

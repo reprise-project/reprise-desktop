@@ -79,13 +79,17 @@ impl Explorer {
             let bins = Bins::system()?;
             let home = home_drive(&bins);
             let full = (bins.files_dirs().iter()).any(|f| !reprisefs::places::trash_empty(f));
-            Some((bins, home, full))
+            Some((bins, Policy::file_is_blank(), home, full))
         };
         self.act(ctx, Action::reads(title()), work, |ex, read, ctx| {
             // A second Properties pressed while the first read was out leaves the sheet up.
-            let Some((bins, home, full)) = read.filter(|_| ex.bin_props.is_none()) else {
+            let Some((bins, blank, home, full)) = read.filter(|_| ex.bin_props.is_none()) else {
                 return Reply::none();
             };
+            // OK would write what the sheet shows over the person's own settings.
+            if let Some(unread) = bins.unread.as_ref().filter(|_| !blank) {
+                return ex.message_box(&title(), unread.as_str(), ctx);
+            }
             let mut sheet =
                 BinSheet::new(settings_of(&bins.policy), home.iter().cloned().collect());
             sheet.sheet.fit_tabs(&ctx.text, ctx.forms().fonts.size_px);
@@ -344,7 +348,7 @@ fn fs_size(path: &Path) -> Option<u64> {
 mod tests {
     use super::*;
     use crate::place::Place;
-    use crate::tests::{test_ctx, test_explorer, wake_until};
+    use crate::tests::{TRASH_ENV, test_ctx, test_explorer, wake_until};
     use reprisekit::textedit::keysym;
 
     fn key(sym: u32) -> Event {
@@ -359,6 +363,7 @@ mod tests {
 
     /// An Explorer in the Recycle Bin with its Properties up, writing to `config`.
     fn sheet_up(config: &Path, ctx: &mut Ctx) -> Explorer {
+        let _guard = reprisebus::mutex::lock(&TRASH_ENV);
         let mut ex = test_explorer(Place::RecycleBin, ctx);
         ex.properties(ctx);
         wake_until(&mut ex, ctx, |ex| ex.bin_props.is_some());
@@ -395,7 +400,8 @@ mod tests {
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         let text = std::fs::read_to_string(&config).expect("read");
         assert!(text.starts_with(mine), "{text}");
-        assert!(Policy::parse(&text).global.remove_immediately, "{text}");
+        let written = Policy::parse(&text).unwrap();
+        assert!(written.global.remove_immediately, "{text}");
         assert!(ex.dialog().is_none());
     }
 
@@ -460,6 +466,7 @@ mod tests {
         ex.save_bin_settings(&settings_of(&Policy::default()), false, &mut ctx);
         ex.held = None;
         ex.bin_props_event(Event::CloseRequest, &mut ctx);
+        let _guard = reprisebus::mutex::lock(&TRASH_ENV);
         ex.properties(&mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.bin_props.is_some());
         drop(writing);
@@ -486,13 +493,15 @@ mod tests {
         drop(writing);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         let text = std::fs::read_to_string(&config).expect("OK wrote");
-        assert!(!Policy::parse(&text).global.remove_immediately, "{text}");
+        let written = Policy::parse(&text).unwrap();
+        assert!(!written.global.remove_immediately, "{text}");
         assert!(ex.dialog().is_none());
     }
 
     #[test]
     fn a_second_opening_landing_while_the_sheet_is_up_leaves_it() {
         use std::sync::{Arc, RwLock};
+        let _guard = reprisebus::mutex::lock(&TRASH_ENV);
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::RecycleBin, &mut ctx);
         let (first, second) = (Arc::new(RwLock::new(())), Arc::new(RwLock::new(())));

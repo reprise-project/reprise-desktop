@@ -109,7 +109,7 @@ impl DataHome {
             unsafe { std::env::set_var(name, value) };
         }
         let config = dir.join("config/reprise/config.toml");
-        crate::tests::write_config(&config, "");
+        crate::tests::write_config(&config, "# None set.\n");
         reprisefs::configfile::set_path(Some(config));
         Self(was)
     }

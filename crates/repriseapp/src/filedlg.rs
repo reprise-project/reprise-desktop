@@ -2039,7 +2039,7 @@ impl Host {
                 let erases = mode.erases();
                 let (title, text) =
                     bincap::delete_prompt(kind, &name, paths.len(), erases, mode.no_bin);
-                let text = others.lead(kind, text);
+                let text = mode.lead(others.lead(kind, text));
                 let template = match kind {
                     ConfirmKind::Multiple => Template::MultiDelete,
                     ConfirmKind::File | ConfirmKind::Folder => Template::MessageBox,

@@ -6,7 +6,6 @@ use repriseapp::Poster;
 use repriseapp::decode::{
     Budget, Decoders, Unread, animated, dpi, frames, profile, profile_lost, read_capped_from,
 };
-use reprisefs::bincap::Fate;
 use reprisefs::icc::Embedded;
 use reprisefs::owners::Others;
 use reprisefs::phototext::PhotoText;
@@ -310,10 +309,9 @@ pub(crate) fn picture(bytes: &[u8], budget: Budget) -> Result<Picture, String> {
 }
 
 fn fate(path: &std::path::Path, erase: bool, others: &Others) -> reprisefs::bincap::DeleteMode {
-    let bins = reprisefs::trash::Bins::system();
-    let f = bins.as_ref().map_or(Fate::NoBin, |b| b.fate(path));
-    let confirm = bins.as_ref().is_none_or(|b| b.policy.confirm) || others.ask();
-    reprisefs::bincap::delete_mode(confirm, &[f], erase)
+    let mut mode = reprisefs::dialogops::delete_mode(&[path.to_path_buf()], erase);
+    mode.ask |= others.ask();
+    mode
 }
 
 /// `seen` stamped as the file at `path` is now, or `None` when that is another one. The same bytes
