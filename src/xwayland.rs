@@ -1648,6 +1648,15 @@ impl XwmHandler for State {
         }
     }
 
+    /// An X11 client took a selection, and may never list its targets: the copy before it is read
+    /// no more, and the history keeps no half of it.
+    fn selection_owner_changed(&mut self, xwm: XwmId, selection: SelectionTarget) {
+        self.xwayland.claims.gone(slot(selection));
+        if selection == SelectionTarget::Clipboard && self.x11_holds(xwm, selection) {
+            self.abandon_history_read();
+        }
+    }
+
     /// An X11 client took a selection and listed its targets: Wayland clients get it as the
     /// bridge rules.
     fn new_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
@@ -2798,6 +2807,16 @@ mod tests {
         bytes: Vec<u8>,
         done: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> std::thread::JoinHandle<()> {
+        x11_owner_silent_on(h, None, bytes, done)
+    }
+
+    /// [`x11_owner`] that also offers the type named `silent` and never answers a read of it.
+    fn x11_owner_silent_on(
+        h: &mut crate::harness::Harness,
+        silent: Option<&'static [u8]>,
+        bytes: Vec<u8>,
+        done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> std::thread::JoinHandle<()> {
         use x11rb::connection::{Connection as _, RequestConnection as _};
         use x11rb::protocol::Event;
         use x11rb::protocol::xproto::{
@@ -2822,6 +2841,7 @@ mod tests {
                 atom(&conn, b"UTF8_STRING"),
                 atom(&conn, b"TARGETS"),
             );
+            let silent = silent.map(|name| atom(&conn, name));
             let window = conn.generate_id().expect("an X id");
             conn.create_window(
                 x11rb::COPY_DEPTH_FROM_PARENT,
@@ -2849,13 +2869,18 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
+                if silent == Some(r.target) {
+                    continue;
+                }
                 let answered = if r.target == targets {
+                    let mut offered = vec![targets, utf8];
+                    offered.extend(silent.filter(|s| !offered.contains(s)));
                     conn.change_property32(
                         PropMode::REPLACE,
                         r.requestor,
                         r.property,
                         AtomEnum::ATOM,
-                        &[targets, utf8],
+                        &offered,
                     )
                     .is_ok()
                 } else if r.target == utf8 {
@@ -2923,6 +2948,129 @@ mod tests {
         done.store(true, std::sync::atomic::Ordering::Release);
         first.join().expect("the first X11 owner");
         second.join().expect("the second X11 owner");
+    }
+
+    #[test]
+    fn an_offer_of_an_x11_copy_reads_nothing_once_another_owner_took_the_clipboard() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let window = h.map_x11(&x, "test.owner", 300, 200);
+        h.state.focus_window(window);
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let first = x11_owner(&mut h, b"first".to_vec(), done.clone());
+        let mut app = h.connect_in_flatpak("org.example.App");
+        app.data_device();
+        h.until("the first copy is on the seat", |s| {
+            current_data_device_selection_userdata(&s.seat)
+                .is_some_and(|o| matches!(*o, Owner::X11(..)))
+        });
+        h.map_toplevel(&mut app, "org.example.App", 300, 200);
+        h.roundtrip(&mut app);
+        assert_eq!(h.paste(&mut app, HELD_AS), b"first");
+
+        h.state.focus_window(window);
+        h.roundtrip(&mut app);
+        let second =
+            x11_owner_silent_on(&mut h, Some(b"TARGETS"), b"second".to_vec(), done.clone());
+        h.x11_handled(&x, window, "taken");
+        assert_eq!(h.paste(&mut app, HELD_AS), b"");
+
+        done.store(true, std::sync::atomic::Ordering::Release);
+        first.join().expect("the first X11 owner");
+        second.join().expect("the second X11 owner");
+    }
+
+    #[test]
+    fn a_read_the_owner_has_not_answered_ends_as_another_takes_the_clipboard() {
+        use std::io::Read as _;
+        use std::os::fd::AsFd as _;
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let window = h.map_x11(&x, "test.owner", 300, 200);
+        h.state.focus_window(window);
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mute = Some(&b"UTF8_STRING"[..]);
+        let first = x11_owner_silent_on(&mut h, mute, b"first".to_vec(), done.clone());
+        let (mut read, write) = std::io::pipe().expect("pipe");
+        h.state.x11_send_selection(
+            SelectionTarget::Clipboard,
+            HELD_AS.into(),
+            write.as_fd().try_clone_to_owned().expect("dup"),
+        );
+        drop(write);
+        let flags = smithay::reexports::rustix::fs::OFlags::NONBLOCK;
+        smithay::reexports::rustix::fs::fcntl_setfl(&read, flags).expect("fcntl");
+        h.x11_handled(&x, window, "asked");
+        let waits = read.read(&mut [0; 8]).map_err(|e| e.kind());
+        assert_eq!(waits, Err(std::io::ErrorKind::WouldBlock));
+
+        let second = x11_owner(&mut h, b"second".to_vec(), done.clone());
+        h.x11_handled(&x, window, "taken");
+        assert_eq!(read.read(&mut [0; 8]).map_err(|e| e.kind()), Ok(0));
+
+        done.store(true, std::sync::atomic::Ordering::Release);
+        first.join().expect("the first X11 owner");
+        second.join().expect("the second X11 owner");
+    }
+
+    #[test]
+    fn the_history_keeps_no_half_of_an_x11_copy_another_owner_replaced() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let window = h.map_x11(&x, "test.owner", 300, 200);
+        h.state.focus_window(window);
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let html = Some(&b"text/html"[..]);
+        let first = x11_owner_silent_on(&mut h, html, b"first".to_vec(), done.clone());
+        h.until("the text is read and the HTML asked for", |s| {
+            s.panels.history.reading() == Some("text/html")
+        });
+
+        let targets = Some(&b"TARGETS"[..]);
+        let second = x11_owner_silent_on(&mut h, targets, b"second".to_vec(), done.clone());
+        h.x11_handled(&x, window, "taken");
+        h.wait_out(50);
+        assert_eq!(h.state.panels.history.reading(), None);
+        assert_eq!(h.state.clip_live_entry(), None);
+
+        done.store(true, std::sync::atomic::Ordering::Release);
+        first.join().expect("the first X11 owner");
+        second.join().expect("the second X11 owner");
+    }
+
+    #[test]
+    fn an_x11_owner_leaves_the_history_read_of_a_wayland_copy_alone() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let window = h.map_x11(&x, "test.owner", 300, 200);
+        let mut app = h.connect();
+        h.map_toplevel(&mut app, "test.app", 300, 200);
+        app.copy(&[HELD_AS], b"from Wayland");
+        app.queue.flush().expect("client flush");
+        h.until("the history asks for the copy", |s| {
+            s.panels.history.reading() == Some(HELD_AS)
+        });
+
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let owner = x11_owner(&mut h, b"from X11".to_vec(), done.clone());
+        h.x11_handled(&x, window, "taken");
+        assert_eq!(h.state.panels.history.reading(), Some(HELD_AS));
+
+        done.store(true, std::sync::atomic::Ordering::Release);
+        owner.join().expect("the X11 owner");
     }
 
     /// An X11 program copies "second" while a Wayland window has the focus, or under the lock, with

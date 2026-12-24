@@ -81,7 +81,7 @@ impl Claims {
         (made, offered, files && !by_focus)
     }
 
-    /// The seat no longer holds an X11 claim of `slot`.
+    /// The X11 claim of `slot` ended; an offer of it the seat still holds reads nothing.
     pub fn gone(&mut self, slot: usize) {
         self.slots[slot] = None;
     }

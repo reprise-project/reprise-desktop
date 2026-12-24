@@ -410,6 +410,14 @@ pub struct Recorder {
     thumbs_in_flight_peak: usize,
 }
 
+#[cfg(test)]
+impl Recorder {
+    /// The type being read of a new selection.
+    pub fn reading(&self) -> Option<&str> {
+        Some(self.capture.as_ref()?.step.as_ref()?.mime())
+    }
+}
+
 /// A selection being read, one type at a time. The selection stays the
 /// seat's while it lives: any change abandons it first.
 struct Capture {
