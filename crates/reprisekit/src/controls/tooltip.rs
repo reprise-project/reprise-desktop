@@ -1224,7 +1224,7 @@ impl ReplyField {
         };
         let first = edit_first_visible(text, &self.edit, inner.width, px, 0);
         let at = field_index_at(text, self.edit.text(), first, x - inner.x, px);
-        self.edit.set_selection(at, at);
+        self.edit.place(at, false);
     }
 }
 
