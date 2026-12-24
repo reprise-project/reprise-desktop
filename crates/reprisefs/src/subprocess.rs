@@ -191,8 +191,8 @@ pub fn run_streamed(
     failed.map_or(Ok(()), Err)
 }
 
-/// Passing `max` bytes sets `over` and closes the pipe. Sends empty text for no pipe and for text
-/// that is not UTF-8.
+/// Passing `max` bytes sets `over` and closes the pipe. What is not UTF-8 is replaced; no pipe is
+/// empty text.
 fn read(
     pipe: Option<impl Read + Send + 'static>,
     max: u64,
@@ -211,7 +211,7 @@ fn read(
                 if bytes.len() as u64 > max {
                     over.store(true, Ordering::Relaxed);
                 }
-                let _ = tx.send(String::from_utf8(bytes).unwrap_or_default());
+                let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
             });
         }
     }

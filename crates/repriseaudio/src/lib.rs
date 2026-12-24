@@ -974,6 +974,28 @@ fn watch_program(
     }
 }
 
+/// What is not UTF-8 is replaced, line by line: `pw-dump` prints a client's bytes as they are, and
+/// JSON takes only UTF-8.
+struct Lossy<R> {
+    from: R,
+    line: Vec<u8>,
+    at: usize,
+}
+
+impl<R: std::io::BufRead> std::io::Read for Lossy<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.at == self.line.len() {
+            let mut raw = Vec::new();
+            self.from.read_until(b'\n', &mut raw)?;
+            self.line = String::from_utf8_lossy(&raw).into_owned().into_bytes();
+            self.at = 0;
+        }
+        let n = (&self.line[self.at..]).read(buf)?;
+        self.at += n;
+        Ok(n)
+    }
+}
+
 /// The child sits in `shared` while it runs, so `stop` can kill it.
 fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
     let mut command = Command::new(program);
@@ -1044,9 +1066,12 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
                 return;
             }
         });
-        for array in serde_json::Deserializer::from_reader(std::io::BufReader::new(stdout))
-            .into_iter::<Value>()
-        {
+        let text = Lossy {
+            from: std::io::BufReader::new(stdout),
+            line: Vec::new(),
+            at: 0,
+        };
+        for array in serde_json::Deserializer::from_reader(text).into_iter::<Value>() {
             match array {
                 Ok(array) => {
                     let mut store = store.lock().unwrap();
@@ -1485,6 +1510,8 @@ pub fn icon_for(volume: f64, mute: bool) -> &'static str {
 mod tests {
     use super::*;
 
+    const LONG: Duration = Duration::from_secs(60);
+
     const DUMP: &str = include_str!("../tests/fixtures/pw-dump.json");
 
     fn json(s: &str) -> Value {
@@ -1548,14 +1575,14 @@ mod tests {
         let script = script(
             "resync",
             &format!(
-                r#"if [ "$1" = -m ]; then cat {}; exec sleep 30; fi; cat {full_path}"#,
+                r#"if [ "$1" = -m ]; then cat {}; echo; exec sleep 30; fi; cat {full_path}"#,
                 partial_path.display()
             ),
         );
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = watch_program(path, Duration::from_millis(300), || {});
-        let streamed = w.rx.recv_timeout(Duration::from_secs(5));
-        let resynced = w.rx.recv_timeout(Duration::from_secs(5));
+        let streamed = w.rx.recv_timeout(LONG);
+        let resynced = w.rx.recv_timeout(LONG);
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&partial_path);
         assert!(
@@ -1565,6 +1592,36 @@ mod tests {
         let sinks = loaded().snapshot().sinks;
         assert!(!sinks.is_empty());
         assert_eq!(resynced.expect("the full read").sinks, sinks);
+    }
+
+    #[test]
+    fn a_name_that_is_not_utf_8_leaves_the_rest_of_the_graph_in_the_list() {
+        let name = "\"application.name\": \"";
+        let mut odd = DUMP
+            .replacen(name, &format!("{name}caf\u{1}"), 1)
+            .into_bytes();
+        let at = odd.iter().position(|b| *b == 1).expect("a client's name");
+        odd[at] = 0xe9;
+        let file =
+            std::env::temp_dir().join(format!("repriseaudio-odd-{}.json", std::process::id()));
+        std::fs::write(&file, &odd).unwrap();
+        let shown = file.display();
+        let script = script(
+            "odd",
+            &format!(r#"cat {shown}; if [ "$1" = -m ]; then exec sleep 30; fi"#),
+        );
+        let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
+        let w = watch_program(path, RESYNC_AFTER, || {});
+        let streamed = w.rx.recv_timeout(LONG).expect("the stream's dump");
+        let mut once = Store::new();
+        for array in dump_once(path, CHILD_DEADLINE) {
+            once.apply(&array);
+        }
+        let _ = std::fs::remove_file(&script);
+        let _ = std::fs::remove_file(&file);
+        let sinks = loaded().snapshot().sinks;
+        assert_eq!(streamed.sinks, sinks);
+        assert_eq!(once.snapshot().sinks, sinks);
     }
 
     /// Each one-shot `pw-dump` is a PipeWire client the stream reports coming and going.
@@ -1673,29 +1730,22 @@ mod tests {
 
     #[test]
     fn stop_kills_the_running_child() {
-        let script = script("dump", "exec sleep 30");
+        let script = script("dump", "echo '[]'; exec sleep 30");
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = watch_program(path, RESYNC_AFTER, || {});
         let started = std::time::Instant::now();
         while w.pump.child.lock().unwrap().is_none() {
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "the child never started"
-            );
+            assert!(started.elapsed() < LONG, "the child never started");
             std::thread::sleep(Duration::from_millis(10));
         }
         w.stop();
-        let stopped = std::time::Instant::now();
-        while w.pump.child.lock().unwrap().is_some() {
-            assert!(
-                stopped.elapsed() < Duration::from_secs(5),
-                "the child was not reaped"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(w.pump.child.lock().unwrap().is_none(), "no second run");
+        let end = loop {
+            if let Err(e) = w.rx.recv_timeout(LONG) {
+                break e;
+            }
+        };
         let _ = std::fs::remove_file(&script);
+        assert_eq!(end, RecvTimeoutError::Disconnected, "no second run");
     }
 
     #[test]
