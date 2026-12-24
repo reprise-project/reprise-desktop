@@ -1,6 +1,7 @@
 use super::*;
 use crate::backend::Ask;
 use crate::harness::{Harness, LEFT, TestClient};
+use crate::menuview::MenuRoot;
 
 /// TEST-1 with TEST-2 on its left, a window on TEST-1 focused, a file on the desktop and two
 /// keyboard layouts (a tray cell). Menu and flyout shadows fall right and down, so none from
@@ -484,4 +485,102 @@ fn a_program_starts_no_resize_of_its_maximized_or_full_screen_window() {
     h.state.set_fullscreen(t.id, true);
     h.roundtrip(&mut c);
     assert_eq!(asks(&mut h, &mut c), Interaction::Idle, "full screen");
+}
+
+/// Asks for the window menu of `t` at surface point `at` on the last press `c` heard.
+fn ask_window_menu(h: &mut Harness, c: &mut TestClient, t: usize, serial: u32, at: (i32, i32)) {
+    let seat = c.seat().clone();
+    (c.side.shells[t].toplevel).show_window_menu(&seat, serial, at.0, at.1);
+    h.roundtrip(c);
+}
+
+/// The window whose menu is open.
+fn window_menu(h: &Harness) -> Option<WindowId> {
+    match h.state.menu_root() {
+        Some(MenuRoot::Window(w)) => Some(w),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_program_with_its_own_title_bar_gets_the_window_menu_at_its_right_click() {
+    let (mut h, mut c, t) = one_window();
+    // A shadow of 20 px around the window, drawn by the program.
+    c.side.shells[t.shell]
+        .xdg
+        .set_window_geometry(20, 20, 160, 160);
+    c.side.shells[t.shell].surface.commit();
+    h.roundtrip(&mut c);
+    h.dispatch();
+    let (sx, sy) = h.state.win(t.id).expect("the window").surface_origin();
+    let (x, y) = (sx + 60, sy + 40);
+    h.pointer_to(f64::from(x), f64::from(y));
+    h.button(BTN_RIGHT, true);
+    h.roundtrip(&mut c);
+    let serial = c.side.button_serial;
+    ask_window_menu(&mut h, &mut c, t.shell, serial, (60, 40));
+    assert_eq!(window_menu(&h), Some(t.id));
+    let m = &h.state.menus[0];
+    assert_eq!((m.x, m.y), (x, y), "the menu opens at the point");
+    h.button(BTN_RIGHT, false);
+    h.roundtrip(&mut c);
+    assert_eq!(
+        window_menu(&h),
+        Some(t.id),
+        "the held button's release leaves it open"
+    );
+    assert_eq!(h.state.windows.len(), 1);
+
+    h.state.close_menu();
+    ask_window_menu(&mut h, &mut c, t.shell, serial, (-500, i32::MAX));
+    let f = h.state.win(t.id).expect("the window").frame_rect();
+    let m = &h.state.menus[0];
+    assert_eq!(
+        (m.x, m.y),
+        (f.x, f.bottom() - 1),
+        "a point outside goes to the frame's edge"
+    );
+}
+
+#[test]
+fn a_program_gets_no_window_menu_on_an_old_press_or_under_a_prompt() {
+    let (mut h, mut c, t) = one_window();
+    let mut other = h.connect();
+    let front = h.map_toplevel(&mut other, "test.front", 100, 100);
+    h.state.move_to(front.id, 600, 400);
+    h.dispatch();
+    h.pointer_to(250.0, 250.0);
+    h.button(BTN_RIGHT, true);
+    h.button(BTN_RIGHT, false);
+    h.roundtrip(&mut c);
+    let serial = c.side.button_serial;
+    let (x, y) = h.state.win(front.id).expect("the window").client_origin();
+    h.click(f64::from(x + 50), f64::from(y + 50));
+    h.roundtrip(&mut other);
+    assert_eq!(h.state.focused, Some(front.id));
+    ask_window_menu(&mut h, &mut c, t.shell, serial, (10, 10));
+    assert_eq!(window_menu(&h), None, "another program was clicked since");
+
+    let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
+    let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
+    assert_eq!(h.state.focused, Some(prompt.id), "the prompt has it");
+    let serial = other.side.button_serial;
+    ask_window_menu(&mut h, &mut other, front.shell, serial, (10, 10));
+    assert_eq!(window_menu(&h), None, "a prompt keeps the keyboard");
+}
+
+#[test]
+fn a_window_under_its_modal_dialog_gets_the_dialog_in_place_of_its_menu() {
+    let (mut h, mut c, t) = one_window();
+    let dialog = h.map_modal_of(&mut c, "test.dialog", Some(t), (100, 60));
+    h.state.move_to(dialog.id, 600, 400);
+    h.dispatch();
+    h.pointer_to(250.0, 250.0);
+    h.button(BTN_RIGHT, true);
+    h.button(BTN_RIGHT, false);
+    h.roundtrip(&mut c);
+    let serial = c.side.button_serial;
+    ask_window_menu(&mut h, &mut c, t.shell, serial, (10, 10));
+    assert_eq!(window_menu(&h), None);
+    assert_eq!(h.state.focused, Some(dialog.id));
 }
