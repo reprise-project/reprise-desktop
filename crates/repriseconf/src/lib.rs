@@ -311,6 +311,34 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     reprisefs::ops::write_atomic(path, text.as_bytes())
 }
 
+/// Copies the settings file at `path` to `PATH.bad`, before a write over what did not read.
+/// An older copy stays, and the next is `PATH.bad-2`.
+pub fn keep_bad(path: &Path) -> std::io::Result<PathBuf> {
+    let bytes = std::fs::read(path)?;
+    let mut n = 1;
+    loop {
+        let mut copy = path.as_os_str().to_owned();
+        copy.push(match n {
+            1 => ".bad".to_owned(),
+            n => format!(".bad-{n}"),
+        });
+        let copy = PathBuf::from(copy);
+        match std::fs::read(&copy) {
+            Ok(kept) if kept == bytes => return Ok(copy),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                reprisefs::ops::write_private(&copy, &bytes)?;
+                return Ok(copy);
+            }
+            Ok(_) => n += 1,
+            // Only a copy that is there is passed over: on a drive that is gone each name fails.
+            Err(_) => {
+                std::fs::symlink_metadata(&copy)?;
+                n += 1;
+            }
+        }
+    }
+}
+
 /// Reads, edits and writes `path` atomically under a lock beside it.
 pub fn edit<E>(
     path: &Path,
@@ -643,6 +671,31 @@ pub mod system_icons {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_broken_version_of_a_file_is_kept_once() {
+        let dir = std::env::temp_dir().join(format!("repriseconf-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.toml");
+        std::fs::create_dir_all(dir.join("a.toml.bad-3")).unwrap();
+        for (text, copy) in [
+            ("x", "a.toml.bad"),
+            ("x", "a.toml.bad"),
+            ("y", "a.toml.bad-2"),
+            ("z", "a.toml.bad-4"),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(keep_bad(&path).unwrap(), dir.join(copy));
+        }
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.toml.bad")).unwrap(),
+            "x"
+        );
+        let long = dir.join("a".repeat(252));
+        std::fs::write(&long, "x").unwrap();
+        assert!(keep_bad(&long).is_err(), "no copy's name is taken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Each key programs read, set wrong or out of range beside one that reads.
     const BAD_VALUES: &str = r##"

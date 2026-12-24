@@ -130,6 +130,17 @@ fn box_win(t: &Terminal) -> WinId {
     question(t, MAIN).expect("a box is up").1
 }
 
+/// Applies what `edit` makes of the settings in force.
+fn apply(t: &mut Terminal, edit: impl FnOnce(&mut Settings)) {
+    let mut want = t.settings.clone();
+    edit(&mut want);
+    t.apply(Change::new(t.settings.clone(), want));
+}
+
+fn mode(path: &Path, mode: u32) {
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+}
+
 /// Ends the wait in which the box over `root` takes no keys.
 fn settle(t: &mut Terminal, root: WinId) {
     let shown = std::time::Instant::now() - form::CONSENT_ARM;
@@ -870,7 +881,7 @@ fn the_font_box_opens_over_options_and_its_pick_sets_the_cells_in_points() {
     t.event(FONT, key(keysym::RETURN, false, false), &mut ctx);
     let s = t.options.as_ref().unwrap().settings();
     assert_eq!((s.font.as_str(), s.size), ("Test Mono", 14));
-    t.apply(s);
+    apply(&mut t, |live| *live = s);
     assert_eq!(t.px, 19, "14 pt is 19 px");
 }
 
@@ -1046,11 +1057,7 @@ fn apply_updates_open_tabs() {
         t.w.tabs.list.iter().all(|tab| tab.history() >= 100)
     });
 
-    t.apply(Settings {
-        scrollback: 20,
-        scheme: "light".into(),
-        ..Settings::default()
-    });
+    apply(&mut t, |s| (s.scrollback, s.scheme) = (20, "light".into()));
     let ctx = themed_ctx(Theme::default());
     let scheme = t.scheme(&ctx.theme);
     for tab in &t.w.tabs.list {
@@ -1199,10 +1206,7 @@ fn an_apply_before_the_start_read_lands_writes_only_its_fields_onto_the_file() {
     let cmd = Some(argv(&["sleep", "5"]));
     let mut t = Terminal::open(home, config.clone(), state, cmd, None);
     t.start(repriseapp::Waker::noop());
-    t.apply(Settings {
-        size: 15,
-        ..t.settings.clone()
-    });
+    apply(&mut t, |s| s.size = 15);
     assert_eq!(t.settings.size, 15);
     assert_eq!(
         settings::load(&config),
@@ -1231,7 +1235,7 @@ fn a_settings_read_that_lands_after_an_apply_leaves_the_applied_settings() {
         scrollback: 20,
         ..Settings::default()
     };
-    t.apply(applied.clone());
+    apply(&mut t, |s| *s = applied.clone());
     go.send(()).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while settings::load(&config) != applied {
@@ -1257,7 +1261,7 @@ fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_writt
         scrollback: 20,
         ..Settings::default()
     };
-    t.apply(applied.clone());
+    apply(&mut t, |s| *s = applied.clone());
     t.open_options();
     let reply = t.event(MAIN, Event::CloseRequest, &mut ctx);
     assert!(!reply.quit, "the settings are still out");
@@ -1277,6 +1281,27 @@ fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_writt
     assert_eq!(settings::load(&config), applied);
     let next = in_dir(dir.path(), Settings::default());
     assert_eq!(next.initial_size(), (900, 500), "the window's size is kept");
+}
+
+#[test]
+fn a_window_closed_before_its_settings_fail_to_save_comes_back_to_say_so() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = in_dir(dir.path(), Settings::default());
+    t.cmd = Some(argv(&["sleep", "5"]));
+    t.start(repriseapp::Waker::noop());
+    std::fs::create_dir(&t.config).unwrap();
+    let go = t.home.stop();
+    apply(&mut t, |s| s.scrollback = 20);
+    assert!(!t.event(MAIN, Event::CloseRequest, &mut ctx).quit);
+    assert!(repriseapp::Extended::hidden(&t));
+    go.send(()).unwrap();
+    wake_until(&mut t, "it never said so", |t| question(t, MAIN).is_some());
+    assert!(!repriseapp::Extended::hidden(&t), "the window is back");
+    let win = box_win(&t);
+    assert!(t.children().iter().any(|c| c.id == win));
+    let reply = t.event(win, key(keysym::RETURN, false, false), &mut ctx);
+    assert!(quits(&mut t, reply));
 }
 
 #[test]
@@ -1903,20 +1928,204 @@ fn a_covered_window_reports_the_held_button_released_and_offers_the_ended_sweep(
 }
 
 #[test]
+fn a_file_with_a_wrong_value_is_named_at_the_start_and_kept_by_the_next_change() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("terminal.toml");
+    let text = "size = 10.5\n[[profiles]]\nname = \"Top\"\ncommand = \"htop\"\n";
+    std::fs::write(&config, text).unwrap();
+    let cmd = Some(argv(&["cat"]));
+    let state = dir.path().join("state.toml");
+    let mut t = Terminal::open(home::Home::new(), config.clone(), state, cmd, None);
+    t.start(repriseapp::Waker::noop());
+    t.event(MAIN, Event::Focus(true), &mut ctx);
+    let said = box_text(&t);
+    assert!(
+        said.starts_with("The value of size in /") && said.contains("terminal.toml"),
+        "{said}"
+    );
+    t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
+    apply(&mut t, |s| s.scrollback = 300);
+    let bad = dir.path().join("terminal.toml.bad");
+    assert_eq!(std::fs::read_to_string(&bad).unwrap(), text);
+    let kept = settings::load(&config);
+    assert_eq!((kept.scrollback, kept.profiles.len()), (300, 1));
+
+    let said = |t: &Terminal| question(t, MAIN).is_some();
+    type Row = (bool, &'static str, fn(&mut Settings));
+    let rows: [Row; 2] = [
+        (false, "size = [", |s| s.blink = false),
+        (true, "scheme = \"light\"\n", |s| s.opacity = 50),
+    ];
+    for (late, text, edit) in rows {
+        std::fs::write(&config, text).unwrap();
+        mode(dir.path(), 0o500);
+        let held = late.then(|| t.home.stop());
+        apply(&mut t, edit);
+        t.event(MAIN, Event::Wake, &mut ctx);
+        assert_eq!(said(&t), !late);
+        drop(held);
+        wake_until(&mut t, "a failed write is never told", said);
+        assert!(box_text(&t).starts_with("Terminal cannot save the settings in /"));
+        t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
+        mode(dir.path(), 0o700);
+        let left = std::fs::read_to_string(&config).unwrap();
+        assert_eq!(left, text, "nothing is written without a copy");
+    }
+
+    let mut want = Settings {
+        scheme: "light".into(),
+        blink: false,
+        opacity: 50,
+        ..Settings::default()
+    };
+    t.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(t.settings, want, "what was not written stays in force");
+    apply(&mut t, |s| s.scrollback = 301);
+    want.scrollback = 301;
+    assert_eq!(settings::load(&config), want, "and is written later");
+}
+
+#[test]
+fn a_change_that_was_not_written_gives_way_to_what_came_after_it() {
+    let mut ctx = test_ctx();
+    let dir = tempfile::tempdir().unwrap();
+    let mut t = in_dir(dir.path(), Settings::default());
+    t.cmd = Some(argv(&["cat"]));
+    t.start(repriseapp::Waker::noop());
+    let config = t.config.clone();
+    settings::save(&config, &Settings::default()).unwrap();
+
+    let first = t.home.stop();
+    apply(&mut t, |s| s.opacity = 50);
+    let second = t.home.stop();
+    apply(&mut t, |s| s.opacity = 80);
+    mode(dir.path(), 0o500);
+    drop(first);
+    wake_until(&mut t, "the first write never failed", |t| {
+        question(t, MAIN).is_some()
+    });
+    mode(dir.path(), 0o700);
+    drop(second);
+    until("the second write lands", || t.home.idle());
+    t.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(t.settings.opacity, 80, "the later change stands");
+
+    mode(dir.path(), 0o500);
+    apply(&mut t, |s| s.opacity = 50);
+    mode(dir.path(), 0o700);
+    std::fs::write(&config, "opacity = 60\n").unwrap();
+    t.loaded = None;
+    t.event(MAIN, Event::Focus(true), &mut ctx);
+    assert_eq!(t.settings.opacity, 60, "a later edit of the file stands");
+
+    let held = t.home.stop();
+    apply(&mut t, |s| s.blink = false);
+    mode(dir.path(), 0o500);
+    drop(held);
+    until("the write fails", || t.home.idle());
+    mode(dir.path(), 0o700);
+    apply(&mut t, |s| s.scrollback = 300);
+    let want = Settings {
+        opacity: 60,
+        blink: false,
+        scrollback: 300,
+        ..Settings::default()
+    };
+    assert_eq!(settings::load(&config), want, "it goes out with the next");
+}
+
+#[test]
+fn a_file_that_was_shut_at_the_start_keeps_its_settings_when_one_is_changed() {
+    let mut ctx = test_ctx();
+    let top = settings::Profile {
+        name: "Top".into(),
+        command: "htop".into(),
+    };
+    let kept = Settings {
+        shell: "/bin/sh".into(),
+        scheme: "light".into(),
+        profiles: vec![top],
+        ..Settings::default()
+    };
+    type Row = (&'static str, bool, fn(&mut Settings), bool);
+    let rows: [Row; 3] = [
+        ("terminal.toml", false, |s| s.blink = false, false),
+        ("", true, |s| s.blink = false, false),
+        ("terminal.toml", true, |s| s.profiles.clear(), true),
+    ];
+    for (shut, back, edit, copied) in rows {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("reprise");
+        let config = folder.join("terminal.toml");
+        settings::save(&config, &kept).unwrap();
+        let text = std::fs::read_to_string(&config).unwrap();
+        mode(&folder.join(shut), 0);
+        let state = dir.path().join("state.toml");
+        let cmd = Some(argv(&["cat"]));
+        let mut t = Terminal::open(home::Home::new(), config.clone(), state, cmd, None);
+        t.start(repriseapp::Waker::noop());
+        t.event(MAIN, Event::Focus(true), &mut ctx);
+        let said = box_text(&t);
+        assert!(said.contains("terminal.toml cannot be read"), "{said}");
+        assert_eq!(t.settings, Settings::default());
+
+        // The sheet goes on showing the defaults it opened on.
+        let mut shown = Settings::default();
+        shown.profiles.push(settings::Profile::default());
+        let mut want = shown.clone();
+        edit(&mut want);
+        mode(&folder.join(shut), 0o700);
+        if back {
+            t.event(MAIN, Event::Focus(true), &mut ctx);
+            assert_eq!(t.settings, kept, "taken once it reads");
+        }
+        t.apply(Change::new(shown, want));
+        let mut now = kept.clone();
+        edit(&mut now);
+        assert_eq!(settings::load(&config), now);
+        assert_eq!(t.settings, now);
+        // The file holds what the sheet showed of this one, so it needs no copy.
+        apply(&mut t, |s| s.scheme = "dark".into());
+        now.scheme = "dark".into();
+        assert_eq!(settings::load(&config), now);
+        let copy = std::fs::read_to_string(folder.join("terminal.toml.bad")).ok();
+        assert_eq!(copy, copied.then_some(text));
+        assert!(!folder.join("terminal.toml.bad-2").exists());
+    }
+}
+
+#[test]
 fn a_broken_file_keeps_the_live_settings() {
     let dir = tempfile::tempdir().unwrap();
     let live = Settings {
         scrollback: 300,
+        profiles: vec![settings::Profile {
+            name: "Top".into(),
+            command: "htop".into(),
+        }],
         ..Settings::default()
     };
     let mut t = in_dir(dir.path(), live.clone());
     let mut ctx = themed_ctx(Theme::default());
-    std::fs::write(dir.path().join("config.toml"), "scrollback = 500\nsize = [").unwrap();
-    t.event(MAIN, Event::Focus(true), &mut ctx);
-    assert_eq!(
-        t.settings, live,
-        "a file that does not parse changes nothing"
-    );
+    for text in [
+        "scrollback = 500\nsize = [",
+        "scrollback = 500\nsize = 10.5",
+        "scrollback = 500\n[[profiles]]\nname = \"Top\"\ncommand = 5",
+    ] {
+        std::fs::write(dir.path().join("config.toml"), text).unwrap();
+        t.loaded = None;
+        t.event(MAIN, Event::Focus(true), &mut ctx);
+        assert_eq!(t.settings, live, "{text}");
+    }
+    apply(&mut t, |s| s.blink = false);
+    let want = Settings {
+        scrollback: 500,
+        blink: false,
+        ..live
+    };
+    assert_eq!(settings::load(&t.config), want, "the live profiles stay");
+    assert_eq!(t.settings, want);
 }
 
 #[test]

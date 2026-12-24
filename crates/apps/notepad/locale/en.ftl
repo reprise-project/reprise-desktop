@@ -138,6 +138,9 @@ cannot-hold =
     { $name } has characters that { $encoding } cannot hold.
     Do you want to save it as UTF-8 instead?
 not-saved = { $name } was not saved.
+# After a change of the font, a view or the page setup. $file is the settings file's path, $why one of
+# io-why's reasons, such as "Access is denied".
+settings-not-saved = Notepad cannot save its settings in { $file }: { $why }. They hold until this window closes.
 # $name is the document's name, or recovered-untitled. The counter's no-break spaces keep it on one line.
 recovered =
     { $count ->

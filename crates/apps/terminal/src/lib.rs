@@ -60,7 +60,7 @@ use crate::keys::Shortcut;
 use crate::newtab::{Choice, Launch};
 use crate::options::{Options, Outcome};
 use crate::schemes::Scheme;
-use crate::settings::{Settings, State, TabPosition};
+use crate::settings::{Change, Settings, State, TabPosition};
 use crate::tab::Tab;
 use crate::tabs::Tabs;
 
@@ -90,15 +90,15 @@ enum Asking {
     },
     /// Find's search found nothing.
     NotFound,
-    /// A tab or a new window did not start.
-    StartFailed,
+    /// What failed, with OK alone.
+    Told,
 }
 
 impl Asking {
     fn pid(&self) -> Option<u32> {
         match *self {
             Asking::Tab(pid) | Asking::Paste { pid, .. } => Some(pid),
-            Asking::Window(_) | Asking::NotFound | Asking::StartFailed => None,
+            Asking::Window(_) | Asking::NotFound | Asking::Told => None,
         }
     }
 }
@@ -197,7 +197,9 @@ struct Terminal {
     home: home::Home,
     /// While the start's settings read has not landed: what Apply changed since, written onto
     /// the file's settings once it does.
-    unread: Option<Held>,
+    unread: Option<Change>,
+    /// What could not be written: it stays in force and is written with the next change.
+    unsaved: Change,
     state_path: PathBuf,
     /// The state file did not answer at start, so quit leaves it as it is.
     state_unread: bool,
@@ -214,8 +216,8 @@ struct Terminal {
     dark_theme: fn() -> Option<Theme>,
     /// File links clicked open, each waiting for the token its reply asked for.
     files: std::collections::VecDeque<PathBuf>,
-    /// Why the first tab did not start as asked, told with the first event.
-    failed: Option<String>,
+    /// What failed where no box can go up, told after the next event.
+    tells: Vec<String>,
 }
 
 /// The arguments after `-e`, the program to run instead of the login shell.
@@ -295,15 +297,6 @@ fn in_range(s: Settings) -> Settings {
     }
 }
 
-/// What Apply changed before the start's settings read landed.
-#[derive(Default)]
-struct Held {
-    /// The settings file's keys Apply changed.
-    keys: std::collections::BTreeSet<String>,
-    /// The settings last applied.
-    want: Settings,
-}
-
 impl Terminal {
     /// The terminal at start, on the settings file as read within [`home::WAIT`]; past it on the
     /// defaults, taking the file's once the read lands.
@@ -322,30 +315,23 @@ impl Terminal {
     ) -> Terminal {
         let read = home.read_settings(&config, None);
         let loaded = read.as_ref().and_then(|r| r.mtime);
-        let settings = match &read {
-            Some(home::Read {
-                settings: Some(Err(e)),
-                ..
-            }) => {
-                log::warn!("{}: {e}; running on the defaults", config.display());
-                Settings::default()
-            }
-            Some(r) => r.settings.clone().and_then(Result::ok).unwrap_or_default(),
-            None => {
-                log::warn!(
-                    "{} does not answer; running on the defaults until it does",
-                    config.display()
-                );
-                Settings::default()
-            }
-        };
+        if read.is_none() {
+            log::warn!(
+                "{} does not answer; running on the defaults until it does",
+                config.display()
+            );
+        }
+        let file = read.as_ref().and_then(|r| r.settings.clone());
+        let told = file.as_ref().and_then(|f| settings::told(&config, f));
+        let settings = file.and_then(Result::ok).unwrap_or_default().settings;
         let text_size = repriseapp::start_text_size();
         let mut t = Terminal::with_home(home, settings, cmd, state, text_size);
+        t.tells.extend(told);
         t.dir = dir;
         t.config = config;
         t.loaded = loaded;
         if read.is_none() {
-            t.unread = Some(Held::default());
+            t.unread = Some(Change::default());
         }
         t
     }
@@ -398,6 +384,7 @@ impl Terminal {
             window: kept.as_ref().and_then(|s| s.window),
             home,
             unread: None,
+            unsaved: Change::default(),
             state_path,
             state_unread: kept.is_none(),
             closing: false,
@@ -405,7 +392,7 @@ impl Terminal {
             primary: None,
             dark_theme: repriseapp::dark_theme,
             files: Default::default(),
-            failed: None,
+            tells: Vec::new(),
         }
     }
 
@@ -419,10 +406,19 @@ impl Terminal {
             self.home.save_state(&self.state_path, state);
         }
         if self.home.idle() {
-            return Reply {
-                quit: true,
-                ..Default::default()
-            };
+            self.take_failed();
+            if self.tells.is_empty() {
+                return Reply {
+                    quit: true,
+                    ..Default::default()
+                };
+            }
+            // The window stays, or comes back, under the box that tells.
+            self.closing = false;
+            self.order = vec![self.cur];
+            (self.find, self.options) = (None, None);
+            self.w.tabs.list.clear();
+            return Reply::redraw_all();
         }
         if !std::mem::replace(&mut self.closing, true) {
             log::warn!("home does not answer; Terminal ends once its files are written");
@@ -477,17 +473,57 @@ impl Terminal {
         }
     }
 
-    /// Take `s` for every open tab and the window, and keep it in the settings file. Before the
-    /// start's read lands nothing is written: the fields `s` changed are written onto the file's
-    /// settings once it does, or onto the defaults when the file does not load.
-    fn apply(&mut self, s: Settings) {
-        if let Some(held) = &mut self.unread {
-            held.keys.extend(settings::differing(&self.settings, &s));
-            held.want = s.clone();
-        } else {
-            self.loaded = (self.home).write_settings(self.config.clone(), s.clone());
+    /// Take `change` for every open tab and the window, and keep it in the settings file. Before
+    /// the start's read lands it is held back, and written once it does.
+    fn apply(&mut self, change: Change) {
+        let live = change.onto(&self.settings);
+        match &mut self.unread {
+            Some(held) => {
+                held.add(change);
+                self.take(live);
+            }
+            None => self.write(change, live),
         }
-        self.take(s);
+    }
+
+    /// Puts `live` in force and writes `change`. A file that came to hold other settings
+    /// meanwhile has them taken with it.
+    fn write(&mut self, change: Change, live: Settings) {
+        self.take_failed();
+        let mut all = std::mem::take(&mut self.unsaved);
+        all.add(change);
+        match (self.home).write_settings(self.config.clone(), all, live.clone()) {
+            home::Write::Done(settings, mtime) => {
+                self.loaded = mtime;
+                self.take(settings);
+            }
+            home::Write::Failed => self.take(live),
+            home::Write::Late => {
+                self.loaded = None;
+                self.take(live);
+            }
+        }
+    }
+
+    /// Whether there was anything to tell.
+    fn tell_all(&mut self, ctx: &mut Ctx) -> bool {
+        let tells = std::mem::take(&mut self.tells);
+        let told = !tells.is_empty();
+        for text in tells {
+            self.tell(tr!("title"), text, ctx);
+        }
+        told
+    }
+
+    /// Tells why settings were not written, and keeps them for the next write.
+    fn take_failed(&mut self) {
+        for (mut change, why) in self.home.failed() {
+            // A later change of the same key may have been written meanwhile.
+            change.want = self.settings.clone();
+            self.unsaved.add(change);
+            let file = settings::shown(&self.config);
+            (self.tells).push(tr!("settings-not-saved", file = file, why = why));
+        }
     }
 
     /// Another process may have saved the settings: take the file's when its mtime moved and it
@@ -501,6 +537,7 @@ impl Terminal {
 
     /// Takes the settings `read` found; true when settings were taken.
     fn reloaded(&mut self, read: home::Read) -> bool {
+        self.take_failed();
         if let Some(held) = self.unread.take() {
             return self.first_read(read, held);
         }
@@ -512,14 +549,16 @@ impl Terminal {
         }
         self.loaded = read.mtime;
         match settings {
-            Ok(s) => {
-                self.take(s);
+            Ok(l) if l.dropped.is_empty() => {
+                self.unsaved.yield_to(&l.settings);
+                self.take(self.unsaved.onto(&l.settings));
                 true
             }
-            Err(e) => {
+            unread => {
                 log::warn!(
-                    "{}: {e}; keeping the settings in force",
-                    self.config.display()
+                    "{}: not read whole: {:?}; keeping the settings in force",
+                    self.config.display(),
+                    unread.map(|l| l.dropped)
                 );
                 false
             }
@@ -528,23 +567,18 @@ impl Terminal {
 
     /// The start's settings read landed: the file's settings, with what Apply changed since
     /// written onto them.
-    fn first_read(&mut self, read: home::Read, held: Held) -> bool {
+    fn first_read(&mut self, read: home::Read, held: Change) -> bool {
         self.loaded = read.mtime;
-        let file = match read.settings {
-            Some(Ok(s)) => Some(s),
-            Some(Err(e)) => {
-                log::warn!("{}: {e}", self.config.display());
-                None
+        let told = (read.settings.as_ref()).and_then(|r| settings::told(&self.config, r));
+        self.tells.extend(told);
+        let file = read.settings.and_then(Result::ok).map(|l| l.settings);
+        match file {
+            file if !held.is_empty() => {
+                let live = held.onto(&file.unwrap_or_default());
+                self.write(held, live);
             }
-            None => Some(Settings::default()),
-        };
-        match (file, held.keys.is_empty()) {
-            (Some(s), true) => self.take(s),
-            (None, true) => return false,
-            (file, false) => {
-                let onto = file.unwrap_or_default();
-                self.apply(settings::overlay(&onto, &held.want, &held.keys));
-            }
+            Some(s) => self.take(s),
+            None => return false,
         }
         true
     }
@@ -639,7 +673,7 @@ impl Terminal {
             if *choice == Choice::Shell && launch.argv.is_some() {
                 said.push(tr!("start-shell-setting"));
             }
-            self.start_failed(tr!("title"), said.join("\n\n"), ctx)
+            self.tell(tr!("title"), said.join("\n\n"), ctx)
         })
     }
 
@@ -741,11 +775,11 @@ impl Terminal {
         false
     }
 
-    /// Whether the window at hand has nothing left to show: no tab, and no box that says why none
-    /// started.
+    /// Whether the window at hand has nothing left to show: no tab, and no box that says what
+    /// failed.
     fn ended(&self) -> bool {
-        let told = |(_, k): (&MsgBox, &Asking)| *k == Asking::StartFailed;
-        self.w.tabs.list.is_empty() && !self.w.asks.iter().any(told)
+        let told = |(_, k): (&MsgBox, &Asking)| *k == Asking::Told;
+        self.w.tabs.list.is_empty() && self.tells.is_empty() && !self.w.asks.iter().any(told)
     }
 
     /// Close the window at hand, the program with its last.
@@ -863,8 +897,8 @@ impl Terminal {
         self.w.asks.ask(b, what);
     }
 
-    /// The error box for a tab or a window that did not start, over the window at hand.
-    fn start_failed(&mut self, title: String, text: String, ctx: &mut Ctx) -> Reply {
+    /// The error box `text`, over the window at hand.
+    fn tell(&mut self, title: String, text: String, ctx: &mut Ctx) -> Reply {
         let fields = Fields {
             text,
             icon: Some(ctx.box_icon(repriseapp::ERROR_ICON)),
@@ -874,7 +908,7 @@ impl Terminal {
             ..Default::default()
         };
         let shown = MsgBox::new(title, fields).sounding(repriseapp::sound::Event::Error);
-        (self.w.asks).ask(shown, Asking::StartFailed);
+        (self.w.asks).ask(shown, Asking::Told);
         Reply::redraw()
     }
 
@@ -920,7 +954,7 @@ impl Terminal {
                             None => Reply::none(),
                         }
                     }
-                    (_, Asking::StartFailed) if self.ended() => self.close_pane(),
+                    (_, Asking::Told) if self.ended() => self.close_pane(),
                     _ => Reply::none(),
                 };
                 reply.and(Reply::redraw_all())
@@ -1376,31 +1410,30 @@ impl App for Terminal {
             if from_settings && self.spawn_tab(&Launch::default(), dir).is_ok() {
                 said.extend([tr!("start-login-shell"), tr!("start-shell-setting")]);
             }
-            self.failed = Some(said.join("\n\n"));
+            self.tells.push(said.join("\n\n"));
         }
         repriseapp::Start::Continue
     }
 
     fn event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         if self.closing {
-            return match ev {
+            let reply = match ev {
                 Event::Wake => self.quit(),
                 _ => Reply::none(),
             };
+            self.tell_all(ctx);
+            return reply;
         }
         let reloaded = match ev {
             Event::Focus(true) => self.reload(),
             Event::Wake => (self.home.take_late()).is_some_and(|read| self.reloaded(read)),
             _ => false,
         };
-        let told = self.failed.take();
-        let tells = told.is_some();
-        if let Some(text) = told {
-            self.start_failed(tr!("title"), text, ctx);
-        }
         let mut reply = self.route(win, ev, ctx);
         reply.copy_primary = reply.copy_primary.or(self.primary.take());
-        match reloaded || tells {
+        self.take_failed();
+        let told = self.tell_all(ctx);
+        match reloaded || told {
             true => reply.and(Reply::redraw_all()),
             false => reply,
         }
@@ -1599,7 +1632,7 @@ impl Terminal {
             Event::Blink if self.w.focused && self.settings.blink => Reply::redraw(),
             Event::Tick => self.bar_tick().and(self.tip_tick()).and(self.fg_tick()),
             Event::CloseRequest => self.close_window(ctx),
-            Event::StartFailed { title, text } => self.start_failed(title, text, ctx),
+            Event::StartFailed { title, text } => self.tell(title, text, ctx),
             Event::Resized => {
                 if !ctx.maximized && !ctx.at_pick {
                     self.window = Some(ctx.size);
@@ -1670,12 +1703,12 @@ impl Terminal {
             match input.map(|e| o.event(e)) {
                 None | Some(Outcome::None) => Reply::none(),
                 Some(Outcome::Redraw) => Reply::redraw_all(),
-                Some(Outcome::Apply(s)) => {
-                    self.apply(s);
+                Some(Outcome::Apply(change)) => {
+                    self.apply(change);
                     Reply::redraw_all()
                 }
-                Some(Outcome::ApplyAndClose(s)) => {
-                    self.apply(s);
+                Some(Outcome::ApplyAndClose(change)) => {
+                    self.apply(change);
                     self.options = None;
                     Reply::redraw_all()
                 }

@@ -71,7 +71,7 @@ use reprisekit::tr;
 use settings::Settings;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use window::{EditFont, edit_font};
 
 const GOTO: WinId = WinId::named("goto");
@@ -96,6 +96,9 @@ struct Notepad {
     settings: Settings,
     /// What the file was last read or written as ([`settings::save`]).
     saved_settings: Arc<Mutex<Settings>>,
+    /// Why they were first not written.
+    unsaved_settings: Arc<OnceLock<String>>,
+    told_unsaved_settings: bool,
     /// None keeps `settings` for this run only.
     settings_path: Option<PathBuf>,
     bar: Bar,
@@ -163,7 +166,7 @@ struct Notepad {
     /// Runs the jobs on the settings file and the recovery dir in order, off the loop.
     home: Option<reprisexdg::worker::Worker>,
     /// The waker `home`, `saves` and an open's job wake the loop with once the loop starts.
-    home_wake: std::sync::Arc<std::sync::OnceLock<Waker>>,
+    home_wake: Arc<OnceLock<Waker>>,
     /// Declined recovery files still on their way to the Recycle Bin: a refusal is told on a wake.
     recycling: Vec<(String, reprisexdg::worker::Answer<std::io::Result<()>>)>,
     /// A recovery file answered Yes, opened on the wake its read lands on.
@@ -277,6 +280,8 @@ impl Notepad {
             mono,
             settings,
             saved_settings: Arc::default(),
+            unsaved_settings: Arc::default(),
+            told_unsaved_settings: false,
             settings_path: None,
             bar,
             stamp: None,
@@ -574,8 +579,9 @@ impl App for Notepad {
         let printed = win == MAIN && matches!(ev, Event::Wake) && self.printing.wake();
         let woke = win == MAIN && matches!(ev, Event::Wake);
         let recycled = woke && self.take_recycled();
+        let unsaved = woke && self.tell_unsaved_settings();
         let listed = woke && self.recent.wake();
-        if recycled {
+        if recycled || unsaved {
             self.closing = None;
         }
         if woke
@@ -625,7 +631,12 @@ impl App for Notepad {
             Woke::Ended(ended) => reply.and(self.zip_saved(ended)),
         };
         let reply = Reply {
-            redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled || listed,
+            redraw_all: reply.redraw_all
+                || find_focus.is_some()
+                || printed
+                || recycled
+                || unsaved
+                || listed,
             ..reply
         };
         let mut reply = [recovered, opened, written]

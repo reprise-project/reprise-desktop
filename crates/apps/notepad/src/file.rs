@@ -444,12 +444,31 @@ impl Notepad {
     pub(crate) fn save_settings(&mut self) {
         if let Some(path) = self.settings_path.clone() {
             let (s, saved) = (self.settings.clone(), self.saved_settings.clone());
+            let unsaved = self.unsaved_settings.clone();
             let write = move || {
                 let mut saved = saved.lock().unwrap_or_else(|e| e.into_inner());
-                settings::save(&path, &mut saved, &s);
+                if let Err(e) = settings::save(&path, &mut saved, &s) {
+                    log::warn!("{}: not written: {e}", path.display());
+                    let _ = unsaved.set(reprisekit::ioerr::why(&e));
+                }
             };
             self.writes = Some(self.home().send(write));
         }
+    }
+
+    /// Tells the run's first failed write of the settings; whether it did.
+    pub(crate) fn tell_unsaved_settings(&mut self) -> bool {
+        let (Some(why), Some(path)) = (self.unsaved_settings.get(), &self.settings_path) else {
+            return false;
+        };
+        if self.told_unsaved_settings {
+            return false;
+        }
+        let file = reprisefs::names::shown_line(&path.to_string_lossy(), usize::MAX);
+        let text = tr!("settings-not-saved", file = file, why = why.clone());
+        self.told_unsaved_settings = true;
+        self.fail(&text);
+        true
     }
 
     /// Whether a write queued on [`Notepad::home`] has not landed.
