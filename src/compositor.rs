@@ -285,6 +285,12 @@ pub struct State {
     /// The window a close answer gave the keyboard: lifted over on-top windows while it has it.
     pub close_answered: Option<WindowId>,
     pub keyring_grant: crate::mapfocus::KeyringGrant,
+    /// The client whose password box last heard the person, and when
+    /// ([`State::note_password_input`]).
+    pub password_typed: Option<(
+        smithay::reexports::wayland_server::backend::ClientId,
+        std::time::Instant,
+    )>,
     /// The window whose caption button is lit (`State::frame_hover`).
     pub hot_frame: Option<WindowId>,
     /// Windows whose caption buttons are still fading (`hoverfade`).
@@ -871,6 +877,7 @@ impl State {
             close_answers: Vec::new(),
             close_answered: None,
             keyring_grant: Default::default(),
+            password_typed: None,
             hot_frame: None,
             fading_frames: Vec::new(),
             shadows: Default::default(),

@@ -253,6 +253,12 @@ pub fn tablet_pads() -> zbus::Result<Vec<Pad>> {
     Ok(list.into_iter().map(Pad::from_wire).collect())
 }
 
+/// Whether the person typed or pressed in a password box of process `pid` a moment ago. Refused to
+/// any program but reprise-polkit.
+pub fn typed_password_into(pid: u32) -> zbus::Result<bool> {
+    call("TypedPasswordInto", &(pid,))?.body().deserialize()
+}
+
 /// The programs that sent notifications this session, as (key, name): the key is what
 /// `[notifications] no_balloons` and `no_sounds` list.
 pub fn notification_programs() -> zbus::Result<Vec<(String, String)>> {

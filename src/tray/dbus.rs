@@ -479,6 +479,21 @@ impl Shell {
         Ok(answer.recv().await.unwrap_or_default())
     }
 
+    /// [`crate::State::typed_password_into`]. Only the installed reprise-polkit may ask.
+    async fn typed_password_into(
+        &self,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+        pid: u32,
+    ) -> zbus::fdo::Result<bool> {
+        self.host_only.check(conn, &hdr).await?;
+        installed_caller(conn, &hdr, &["reprise-polkit"], "not the password agent").await?;
+        let (reply, answer) = async_channel::bounded(1);
+        let ev = TrayEvent::TypedPasswordInto { pid, reply };
+        emit(&self.events, self.eventfd, ev);
+        Ok(answer.recv().await.unwrap_or(false))
+    }
+
     /// As Reprise starts its own ([`crate::State::start_asked`]), answered once it started. Only
     /// the installed [`STARTS_FOR_CALLERS`] may ask.
     #[allow(clippy::too_many_arguments)]

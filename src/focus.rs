@@ -274,6 +274,7 @@ impl State {
         }
         self.turns.pressed();
         self.turns.input_to(client);
+        self.note_password_input(client);
         crate::sessionend::used(self, client);
         self.pressed_for_inhibitors();
     }

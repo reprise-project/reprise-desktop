@@ -199,6 +199,13 @@ pub(crate) fn root_cmdline(proc: &Path, pid: u32) -> Option<Vec<u8>> {
     read_at(&dir, c"cmdline")
 }
 
+/// The parent of process `pid` under `proc` while it runs with euid 0: whom pkexec checks.
+pub(crate) fn root_parent(proc: &Path, pid: u32) -> Option<u32> {
+    let dir = File::open(proc.join(pid.to_string())).ok()?;
+    let status = text(read_at(&dir, c"status")?);
+    (effective_uid(&status)? == 0).then(|| status_field(&status, "PPid:", 0))?
+}
+
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
@@ -573,6 +580,16 @@ mod tests {
         std::fs::write(caller.join("status"), status).unwrap();
         std::fs::write(caller.join("cmdline"), cmdline).unwrap();
         root
+    }
+
+    #[test]
+    fn only_a_process_that_runs_as_root_tells_its_parent() {
+        for (status, parent) in [(ROOT_STATUS, Some(41)), (USER_STATUS, None)] {
+            let status = format!("PPid:\t41\n{status}");
+            let root = fixture("parent", &status, b"");
+            assert_eq!(root_parent(&root, CALLER), parent, "{status}");
+            std::fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]
