@@ -1663,12 +1663,130 @@ fn typing_with_the_list_on_a_popup_draws_the_field_alone() {
     typing(glass_in(reprisekit::glass::Style::Glass, false), 200, true);
 }
 
-/// Only a whole frame asks for the thumbnails of what scrolled into view.
-#[test]
-fn a_hover_right_after_a_scroll_leaves_the_frame_whole() {
+/// The wheel, a hover between two of its turns and a drag of the bar's thumb, each frame compared
+/// with a whole one ([`repriseapp::FrameCheck`]). The frames that moved what they keep.
+fn scroll_through(
+    ctx: &mut Ctx,
+    mode: reprisekit::controls::shellview::Mode,
+    tasks: bool,
+    target: reprisekit::raster::Target,
+) -> usize {
     use repriseapp::{Frame, FrameCheck, PointerInput};
+    use reprisekit::controls::shellview::Mode;
     let dir = tempfile::tempdir().expect("a temp dir");
-    for i in 0..60 {
+    for i in 0..150 {
+        std::fs::write(dir.path().join(format!("Report {i} gj.txt")), "x").expect("write");
+    }
+    let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), ctx);
+    ex.settings.folders = !tasks;
+    assert_eq!(ex.layout(ctx).tasks.is_some(), tasks);
+    ex.sv.set_mode(mode);
+    let mut app = window(ex);
+    let _ = app.event(MAIN, Event::Resized, ctx);
+    let _ = app.event(MAIN, Event::Focus(true), ctx);
+    let lay_of = |app: &Lazy, ctx: &Ctx| {
+        let ex = app.inner.as_ref().expect("the window");
+        ex.view_layout(ex.layout(ctx).view, ctx)
+    };
+    let sl = lay_of(&app, ctx);
+    let (x, y) = (sl.body.x + 60, sl.body.y + 90);
+    let point = |p| Event::Pointer(p);
+    let turn = |notches: i32| {
+        let (v120, rows) = ((0, 120 * notches), 3 * notches);
+        let (lines, mods) = ((0, rows), Default::default());
+        let wheel = PointerInput::Wheel {
+            x,
+            y,
+            v120,
+            lines,
+            mods,
+        };
+        (point(wheel), point(PointerInput::Scroll { x, y, rows }))
+    };
+    let mut frames = FrameCheck::new(&mut app, MAIN, target, ctx);
+    let mut moved = 0;
+    let mut show = |app: &mut Lazy, before: &[Event], ev: Event, ctx: &mut Ctx| {
+        for ev in before {
+            frames.hear(app, ev.clone(), ctx);
+        }
+        moved += usize::from(matches!(frames.event(app, ev, ctx), Frame::Scrolled(..)));
+    };
+    show(&mut app, &[], point(PointerInput::Motion { x, y }), ctx);
+    for notches in [1, 1, 2, -1] {
+        let (wheel, scroll) = turn(notches);
+        show(&mut app, &[wheel], scroll, ctx);
+    }
+    let ((wheel, scroll), (again, back)) = (turn(1), turn(-2));
+    let hover = point(PointerInput::Motion {
+        x: x + 9,
+        y: y + 40,
+    });
+    show(&mut app, &[wheel, scroll, hover, again], back, ctx);
+    let (wheel, home) = turn(-2);
+    show(&mut app, &[wheel], home, ctx);
+
+    let sl = lay_of(&app, ctx);
+    let (bar, along) = match mode {
+        Mode::List => (sl.hscroll.expect("the columns overflow"), (1, 0)),
+        _ => (sl.vscroll.expect("the rows overflow"), (0, 1)),
+    };
+    let (bx, by) = (
+        bar.x + bar.width.min(bar.height) / 2,
+        bar.y + bar.width.min(bar.height) / 2,
+    );
+    // Past the arrow, on the thumb's first px.
+    let at = |n: i32| (bx + along.0 * n, by + along.1 * n);
+    let (gx, gy) = at(16);
+    let press = PointerInput::Press {
+        x: gx,
+        y: gy,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Default::default(),
+    };
+    show(
+        &mut app,
+        &[],
+        point(PointerInput::Motion { x: gx, y: gy }),
+        ctx,
+    );
+    show(&mut app, &[], point(press), ctx);
+    for n in [17, 19, 22, 60, 20] {
+        let (x, y) = at(n);
+        show(&mut app, &[], point(PointerInput::Motion { x, y }), ctx);
+    }
+    moved
+}
+
+#[test]
+fn a_scrolled_view_moves_its_rows_and_draws_the_rest_as_a_whole_frame_does() {
+    use reprisekit::controls::shellview::Mode;
+    use reprisekit::glass::Style;
+    use reprisekit::raster::{Order, Subpixel, Target, Turn};
+    // The task pane, or the folders in its place, stands beside the view.
+    for (look, mut ctx, tasks) in [
+        ("Classic", plain(Interface::Classic), false),
+        ("Blue", plain(Interface::Blue), true),
+        ("Glass", glass_in(Style::Glass, false), false),
+        ("Onyx", glass_in(Style::Onyx, true), false),
+    ] {
+        ctx.size = (620, 430);
+        for mode in [Mode::Details, Mode::List, Mode::Icons] {
+            // 1.25 and 2 draw as 1.5 does.
+            for fraction in [1.0, 1.5] {
+                let target = Target::client(Subpixel::Rgb, Order::Rgb, Turn::Normal, fraction);
+                let moved = scroll_through(&mut ctx, mode, tasks, target);
+                assert!(moved >= 6, "{look}, {mode:?} at {fraction}: {moved} frames");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_scroll_asks_for_the_thumbnails_of_what_came_near() {
+    use repriseapp::PointerInput;
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for i in 0..90 {
         std::fs::write(dir.path().join(format!("{i}.png")), "x").expect("write");
     }
     let mut ctx = glass_in(reprisekit::glass::Style::Glass, false);
@@ -1680,15 +1798,20 @@ fn a_hover_right_after_a_scroll_leaves_the_frame_whole() {
     let _ = app.event(MAIN, Event::Focus(true), &mut ctx);
     let view = app.inner.as_ref().expect("the window").layout(&ctx).view;
     let (x, y) = (view.x + 60, view.y + 60);
-    let over = |x: i32| Event::Pointer(PointerInput::Motion { x, y });
-    let target = reprisekit::raster::Target::plain(1);
-    let mut frames = FrameCheck::new(&mut app, MAIN, target, &mut ctx);
-    let _ = frames.event(&mut app, over(x), &mut ctx);
-    let hover = frames.event(&mut app, over(x + 130), &mut ctx);
-    assert!(matches!(hover, Frame::Parts(..)), "{hover:?}");
-    let scroll = PointerInput::Scroll { x, y, rows: 3 };
-    frames.hear(&mut app, Event::Pointer(scroll), &mut ctx);
-    assert_eq!(frames.event(&mut app, over(x), &mut ctx), Frame::Whole);
+    let mut c = reprisekit::raster::Canvas::new(620, 430);
+    app.draw(MAIN, &mut c, &ctx);
+    let far = dir.path().join("50.png");
+    let asked = |app: &Lazy, path: &std::path::Path| {
+        let ex = app.inner.as_ref().expect("the window");
+        ex.thumbs.asked(path, 1)
+    };
+    assert!(!asked(&app, &far));
+    for _ in 0..12 {
+        let scroll = PointerInput::Scroll { x, y, rows: 3 };
+        let _ = app.event(MAIN, Event::Pointer(scroll), &mut ctx);
+    }
+    c.with_clip(Rect::new(0, 0, 1, 1), |c| app.draw(MAIN, c, &ctx));
+    assert!(asked(&app, &far), "a frame for part of the window asks");
 }
 
 #[test]
