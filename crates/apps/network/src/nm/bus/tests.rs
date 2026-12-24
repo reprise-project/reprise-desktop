@@ -2362,6 +2362,8 @@ fn on_bus<T>(
             .p2p()
             .serve_at(SETTINGS_PATH, FakeSettings)
             .serve_at(MANAGER_PATH, FakeNm(recorded.clone()))
+            .serve_at("/ap/wpa2", FakeAp(0x100))
+            .serve_at("/ap/both", FakeAp(0x500))
             .serve_at("/a/1", FakeActive(recorded.clone()))
             .serve_at("/a/2", FakeActive(recorded.clone()))
             .serve_at(HOME, FakeProfile::new(recorded.clone(), HOME, profile))
@@ -2635,6 +2637,60 @@ impl FakeActive {
     fn state(&self) -> u32 {
         self.0.lock().unwrap().push(("followed", false));
         4
+    }
+}
+
+/// An access point's `RsnFlags`; its `WpaFlags` are 0.
+struct FakeAp(u32);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.AccessPoint")]
+impl FakeAp {
+    #[zbus(property)]
+    fn wpa_flags(&self) -> u32 {
+        0
+    }
+
+    #[zbus(property)]
+    fn rsn_flags(&self) -> u32 {
+        self.0
+    }
+}
+
+#[test]
+fn a_network_saved_as_wpa3_is_not_joined_once_it_offers_only_wpa2() {
+    let sae = || {
+        let mut s = home_psk(0);
+        let mgmt = Variant::from("sae").try_to_owned().unwrap();
+        (s.get_mut("802-11-wireless-security").unwrap()).insert("key-mgmt".into(), mgmt);
+        s
+    };
+    let gone = "The security of Home changed from WPA3 to WPA2 since it was saved. If you expected \
+                that, forget the network and connect again.";
+    let wpa2 = || home_psk(0);
+    let (psk_only, both) = ("/ap/wpa2", "/ap/both");
+    for (profile, ap, key, refused) in [
+        (sae as fn() -> _, psk_only, None, true),
+        (sae, psk_only, Some(psk("hunter22")), true),
+        (sae, both, None, false),
+        (wpa2, psk_only, None, false),
+    ] {
+        let cmd = Cmd::Connect {
+            device: DEV.into(),
+            ap: ap.into(),
+            ssid: "Home".into(),
+            key,
+            hidden: false,
+            unsaved: false,
+        };
+        let (joined, calls) = on_bus(profile, async |c, _| join_wifi(c, &cmd).await);
+        let calls = calls.lock().unwrap();
+        if refused {
+            assert_eq!(joined, Err(Failure::Text(gone.into())), "{cmd:?}");
+            assert!(calls.is_empty(), "nothing written or activated: {calls:?}");
+        } else {
+            assert!(joined.is_ok(), "{joined:?}");
+            assert_eq!(*calls, [("ActivateConnection", true)]);
+        }
     }
 }
 

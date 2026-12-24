@@ -7,7 +7,7 @@ use super::snapshot::{get_all, object, saved};
 use super::wifi::{
     ap_flags, connection_for, connections_for, forgets, kept_wep_keys, key_flags, login_name,
     new_flags, new_key_mgmt, new_owner, new_uuid, other_wep_keys, radio_of, rekey, retyped_flags,
-    uuid_of, wifi_settings, with_props, with_wep_keys,
+    uuid_of, wifi_settings, with_props, with_wep_keys, wpa3_gone,
 };
 use super::*;
 use reprisekit::tr;
@@ -154,16 +154,29 @@ pub(super) async fn join_wifi(
         unreachable!("`command` joins only a Connect");
     };
     let known = connection_for(conn, device, ssid).await;
+    let saved = match &known {
+        Some(connection) => settings_of(conn, connection).await.ok(),
+        None => None,
+    };
+    let sae = (saved.as_ref())
+        .and_then(|s| s.get("802-11-wireless-security"))
+        .is_some_and(|security| text(security, "key-mgmt") == "sae");
+    if sae
+        && let Some(offers) = ap_flags(conn, ap).await
+        && wpa3_gone(offers)
+    {
+        return Err(tr!("nm-wpa3-gone", name = ssid.to_string()).into());
+    }
     match connect_plan(known.as_deref(), key.as_ref()) {
         ConnectPlan::Activate(connection) => {
             let mut asked = Asked::Nothing;
-            if let Ok(s) = settings_of(conn, &connection).await {
+            if let Some(s) = &saved {
                 if s.get("802-11-wireless-security").is_some_and(agent_key) {
                     asked = Asked::Key;
                 } else if s.get("802-1x").is_some_and(agent_login) {
                     asked = Asked::Password;
                 }
-                expect(&uuid_of(&s), asked).await?;
+                expect(&uuid_of(s), asked).await?;
             }
             let active = activate(conn, &connection, device, ap).await?;
             Ok((active, asked != Asked::Nothing, None))
@@ -173,8 +186,8 @@ pub(super) async fn join_wifi(
             let keyring = !*unsaved && agent_keeps().await;
             // The agent's store after the update may show the keyring's prompt for an expected
             // connection only.
-            if keyring && let Ok(s) = settings_of(conn, &conn_path).await {
-                expect(&uuid_of(&s), Asked::Nothing).await?;
+            if keyring && let Some(s) = &saved {
+                expect(&uuid_of(s), Asked::Nothing).await?;
             }
             let since = now();
             let (uuid, held, moved, wep_index) =

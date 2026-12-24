@@ -808,13 +808,17 @@ fn auth_page(cfg: &ovpn::Config) -> Form {
         &cfg.static_key,
     ));
     items.push(static_label("direction_l", 1, &tr!("ovpn-direction")));
+    let none = tr!("ovpn-direction-none");
+    let directions: Vec<&str> = std::iter::once(none.as_str())
+        .chain(ovpn::DIRECTIONS)
+        .collect();
     items.push(Item::combo(
         "direction",
         FIELD_X,
         STATIC_ROW_Y + PITCH,
         70,
-        &ovpn::DIRECTIONS,
-        ovpn::DIRECTIONS.len(),
+        &directions,
+        directions.len(),
     ));
     items.push(static_label("local_l", 2, &tr!("ovpn-local-ip")));
     items.push(edit(

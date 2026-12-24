@@ -84,7 +84,10 @@ impl WifiProps {
         let name = rules::network_name(&ssid, &profile.id);
         let keyed = matches!(profile.key_mgmt.as_str(), "wpa-psk" | "sae" | "none");
         let label = |id, y, text: &str| Item::label_at(id, MARGIN, y, LABEL_W, text);
-        let value = |id, y, text: &str| Item::label_at(id, FIELD_X, y, FIELD_W, text);
+        let value = |id, y, text: &str| {
+            let text = reprisekit::text::escape_mnemonic(text);
+            Item::label_at(id, FIELD_X, y, FIELD_W, &text)
+        };
         let mut items = vec![
             label("name_l", NAME_Y, &tr!("wifiprops-name")),
             value("name", NAME_Y, &ssid),
@@ -476,6 +479,20 @@ mod tests {
                 remember: true,
                 key: Some(Key::Psk(Psk::new("hunter22")))
             }
+        );
+    }
+
+    #[test]
+    fn an_ampersand_in_the_networks_name_shows_and_is_no_access_key() {
+        let mut named = row(vec![profile("AT&T Home", "wpa-psk", true)]);
+        named.ssid = "AT&T Home".into();
+        let p = WifiProps::new("/dev/2", &named).unwrap();
+        let Control::Label { text: name, .. } = &p.form.item("name").unwrap().control else {
+            panic!("the name is a label");
+        };
+        assert_eq!(
+            reprisekit::text::split_mnemonic(name),
+            ("AT&T Home".into(), None)
         );
     }
 
