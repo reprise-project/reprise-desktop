@@ -270,7 +270,7 @@ pub(super) fn putting_back(
     if !lock.metadata().is_ok_and(|m| m.is_file()) {
         return Err(changed());
     }
-    let Ok(lock) = Locked::try_new(lock, libc::LOCK_SH) else {
+    let Ok(lock) = Locked::try_or_unheld(lock, libc::LOCK_SH) else {
         return Err(changed());
     };
     if !archive::zip_stored(&kept.copy).is_some_and(|s| holds(&s, &kept.entries)) {
@@ -483,7 +483,7 @@ impl KeptFile {
         (std::fs::DirBuilder::new().recursive(true).mode(0o700)).create(dir)?;
         let mode = std::fs::Permissions::from_mode(0o600);
         let (file, path) = crate::ops::create_temp_ending(&dir.join(KEPT_NAME), Some(mode), "zip")?;
-        let file = match Locked::try_new(file, libc::LOCK_EX) {
+        let file = match Locked::try_or_unheld(file, libc::LOCK_EX) {
             Ok(file) => file,
             Err(e) => {
                 let _ = std::fs::remove_file(&path);

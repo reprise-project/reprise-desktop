@@ -480,7 +480,9 @@ impl SharedUndo {
                 _ => {}
             }
             if let Some(dir) = &self.kept {
-                remove_idle_copies(dir);
+                let up = std::fs::read_to_string("/proc/uptime").ok();
+                let up = up.and_then(|up| crate::sysinfo::uptime_secs(&up));
+                remove_idle_copies(dir, up.map(Duration::from_secs));
             }
             Ok(())
         });
@@ -1175,8 +1177,11 @@ fn remove_copy(copy: &Path) {
     }
 }
 
-/// Removes the copies nothing holds locked, then `dir` once it is empty.
-fn remove_idle_copies(dir: &Path) {
+/// Removes the copies nothing holds locked, then `dir` once it is empty. A program that outlived
+/// its session may use one unheld where locks are refused: there one goes if older than this boot.
+fn remove_idle_copies(dir: &Path, up: Option<Duration>) {
+    // For a clock set right since, or a file server's own.
+    const CLOCK_OFF: Duration = Duration::from_secs(24 * 3600);
     let Ok(kids) = std::fs::read_dir(dir) else {
         return;
     };
@@ -1185,15 +1190,25 @@ fn remove_idle_copies(dir: &Path) {
             continue;
         }
         let path = kid.path();
-        let probe = OpenOptions::new()
+        // NFS gives an exclusive lock only on a file open for writing.
+        let Ok(copy) = OpenOptions::new()
             .read(true)
+            .write(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(&path)
-            .and_then(|f| Locked::try_new(f, libc::LOCK_EX));
+        else {
+            continue;
+        };
+        let made = copy.metadata().and_then(|m| m.modified()).ok();
+        let age = made.and_then(|t| t.elapsed().ok());
+        let before_boot = (age.zip(up)).is_some_and(|(age, up)| age > up + CLOCK_OFF);
         // Held till the copy is gone, so no Undo takes it up meanwhile.
-        if let Ok(_idle) = probe {
-            remove_copy(&path);
-        }
+        let _idle = match Locked::try_new(copy, libc::LOCK_EX) {
+            Ok(held) => Some(held),
+            Err(e) if before_boot && crate::flock::refuses_locks(&e) => None,
+            Err(_) => continue,
+        };
+        remove_copy(&path);
     }
     let _ = std::fs::remove_dir(dir);
 }
@@ -3175,6 +3190,27 @@ mod tests {
         assert!(!named.exists(), "the copies go with the history");
         assert!(held.exists(), "a copy an undo holds stays");
         assert!(other.exists() && theirs.exists(), "nothing else goes");
+    }
+
+    #[test]
+    fn on_a_home_without_locks_only_a_copy_from_before_this_boot_goes() {
+        const DAY: Duration = Duration::from_secs(24 * 3600);
+        for (refused, days, stays) in [
+            (Some(libc::ENOLCK), 0, true),
+            (Some(libc::ENOLCK), 9, true),
+            (Some(libc::ENOLCK), 12, false),
+            (Some(libc::EIO), 12, true),
+            // NFS with a lock manager.
+            (None, 0, false),
+        ] {
+            let (t, a, _) = two_windows();
+            let (_, copy) = deleted_in(&a, &t.path().join("a.zip"), 1);
+            let made = std::time::SystemTime::now() - DAY * days;
+            File::open(&copy).unwrap().set_modified(made).unwrap();
+            let _refused = crate::flock::tests::refuse(copy.parent().unwrap(), refused);
+            remove_idle_copies(copy.parent().unwrap(), Some(DAY * 10));
+            assert_eq!(copy.exists(), stays, "{refused:?}, {days} days old");
+        }
     }
 
     #[test]
