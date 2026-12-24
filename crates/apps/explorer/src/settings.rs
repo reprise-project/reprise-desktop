@@ -3,11 +3,12 @@
 
 use crate::commands::mode_from_name;
 use crate::pane::Plays;
+use repriseconf::statefile::{keys_as_table, table_keys};
 use reprisekit::controls::shellview::{self, Field, Mode};
 use reprisekit::controls::{explorerbar, listview, navrow, searchfield};
 use reprisekit::theme::TextUnits;
 use reprisekit::tr;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
 /// The width Glass's navigation pane opens at, its divider left out.
@@ -76,10 +77,10 @@ pub struct Settings {
     #[serde(deserialize_with = "keys_or_none")]
     pub order: Vec<String>,
     /// By [`Field::key`], sorted. Saved as a table, so windows that hide different columns merge.
-    #[serde(serialize_with = "keys_as_table", deserialize_with = "hidden_keys")]
+    #[serde(serialize_with = "keys_as_table", deserialize_with = "table_keys")]
     pub hidden: Vec<String>,
     /// The [`UNSHOWN_FIELDS`] shown, kept as [`Settings::hidden`] is.
-    #[serde(serialize_with = "keys_as_table", deserialize_with = "hidden_keys")]
+    #[serde(serialize_with = "keys_as_table", deserialize_with = "table_keys")]
     pub shown: Vec<String>,
     /// What the folder on view plays, for the [`Settings::song_fields`] its Details offer.
     #[serde(skip)]
@@ -456,29 +457,6 @@ fn keys_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error
     }
     Ok(match Keys::deserialize(d)? {
         Keys::Keys(keys) => keys,
-        Keys::Other(_) => Vec::new(),
-    })
-}
-
-fn keys_as_table<S: Serializer>(keys: &[String], s: S) -> Result<S::Ok, S::Error> {
-    s.collect_map(keys.iter().map(|k| (k, true)))
-}
-
-/// [`keys_as_table`]'s table, or an older file's list of keys; empty for any other value.
-fn hidden_keys<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Keys {
-        Table(BTreeMap<String, bool>),
-        Listed(Vec<String>),
-        Other(serde::de::IgnoredAny),
-    }
-    Ok(match Keys::deserialize(d)? {
-        Keys::Table(keys) => keys
-            .into_iter()
-            .filter_map(|(k, on)| on.then_some(k))
-            .collect(),
-        Keys::Listed(keys) => keys,
         Keys::Other(_) => Vec::new(),
     })
 }

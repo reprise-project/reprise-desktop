@@ -135,6 +135,8 @@ struct Volume {
     refused: Receiver<()>,
     refused_tx: Sender<()>,
     state_path: Option<PathBuf>,
+    /// What the file held when it was last read or written.
+    saved: State,
     room: Option<i32>,
     /// Client size at the last event; a dialog's OK re-lays the columns out in it.
     main_size: (i32, i32),
@@ -160,6 +162,7 @@ struct Volume {
 
 impl Volume {
     fn new(view: View, snapshot: Snapshot, state: State) -> Volume {
+        let saved = state.clone();
         let opts = Options {
             hidden: state.hidden,
             advanced: state.advanced,
@@ -190,6 +193,7 @@ impl Volume {
             refused,
             refused_tx,
             state_path: None,
+            saved,
             room: None,
             main_size,
             asked: main_size,
@@ -319,9 +323,14 @@ impl Volume {
         }
     }
 
-    fn save(&self) {
-        if let Some(path) = &self.state_path {
-            repriseconf::statefile::save(path, &self.kept());
+    /// Only what this window changed: another one may have written the rest.
+    fn save(&mut self) {
+        let now = self.kept();
+        if let Some(path) = &self.state_path
+            && self.saved != now
+            && repriseconf::statefile::save_changes(path, &self.saved, &now)
+        {
+            self.saved = now;
         }
     }
 
@@ -1230,7 +1239,7 @@ mod tests {
     }
 
     #[test]
-    fn the_kept_columns_and_advanced_controls_come_back() {
+    fn what_two_windows_changed_comes_back_from_both() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("volume.toml");
         let snap = Snapshot {
@@ -1249,18 +1258,26 @@ mod tests {
             }],
             ..Snapshot::default()
         };
-        let mut v = Volume::new(
-            View::Playback,
-            snap.clone(),
-            repriseconf::statefile::load(&path),
-        );
-        v.state_path = Some(path.clone());
+        let open = || {
+            let state = repriseconf::statefile::load(&path);
+            let mut v = Volume::new(View::Playback, snap.clone(), state);
+            v.state_path = Some(path.clone());
+            v
+        };
+        // As an earlier version wrote it.
+        std::fs::write(&path, "hidden = [\"source:mic\"]\n").unwrap();
+        let (mut v, mut other) = (open(), open());
         let mut o = v.opts.clone();
-        o.hidden.insert(view::app_key("mpv"));
+        o.hidden = [view::app_key("mpv")].into();
         v.set_options(o, &test_ctx());
-        v.command(title::OPTIONS, row::ADVANCED, &test_ctx());
+        let mut o = other.opts.clone();
+        o.hidden.insert(view::app_key("firefox"));
+        other.set_options(o, &test_ctx());
+        other.command(title::OPTIONS, row::ADVANCED, &test_ctx());
 
-        let back = Volume::new(View::Playback, snap, repriseconf::statefile::load(&path));
+        let back = open();
+        let hidden = [view::app_key("firefox"), view::app_key("mpv")];
+        assert_eq!(back.opts.hidden, hidden.into(), "the microphone is back");
         assert!(back.opts.advanced, "Advanced Controls stays on");
         let keys: Vec<&str> = back.mixer.columns.iter().map(|c| c.key.as_str()).collect();
         assert_eq!(keys, [view::MASTER], "mpv's column stays hidden");

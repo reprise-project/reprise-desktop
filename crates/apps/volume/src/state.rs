@@ -1,11 +1,14 @@
 //! Volume Control state in `$XDG_STATE_HOME/reprise/volume.toml`.
 
+use repriseconf::statefile::{keys_as_table, table_keys};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
+    /// Saved as a table, so windows that hide different columns merge.
+    #[serde(serialize_with = "keys_as_table", deserialize_with = "table_keys")]
     pub hidden: BTreeSet<String>,
     pub advanced: bool,
 }
