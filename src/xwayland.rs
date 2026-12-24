@@ -1791,6 +1791,37 @@ mod tests {
         assert!(on_desktop(&h), "once moved");
     }
 
+    #[test]
+    fn the_session_outlives_a_window_manager_cut_off_as_the_primary_output_changes() {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::{randr::ConnectionExt as _, xproto::ConnectionExt as _};
+
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        for toggles in 1..=20 {
+            let Some(x) = h.connect_x11() else {
+                return;
+            };
+            let root = x.root();
+            crate::harness::x11::x_once(&mut h, &x, |c| {
+                let wm = x.wm_window();
+                let screen = c.randr_get_screen_resources_current(root).unwrap();
+                let output = screen.reply().unwrap().outputs[0];
+                for i in 0..toggles * 2 + 1 {
+                    let primary = if i % 2 == 0 { x11rb::NONE } else { output };
+                    let set = c.randr_set_output_primary(root, primary).unwrap();
+                    set.check().unwrap();
+                }
+                // The kill closes this connection's server too, so nothing is asked of it after.
+                c.kill_client(wm).unwrap();
+                c.flush().unwrap();
+            });
+            h.until("the window manager is cut off", |s| {
+                s.xwayland.wm_id().is_none()
+            });
+        }
+    }
+
     const TOKEN_PROPERTY: bool = false;
     const TOKEN_MESSAGE: bool = true;
 
