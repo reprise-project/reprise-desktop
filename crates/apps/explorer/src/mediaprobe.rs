@@ -674,12 +674,26 @@ impl Explorer {
     }
 }
 
-/// Keeps on `cache`'s disk what `ffprobe` read of `wants`, for as long as [`named_read`] waits.
+/// Keeps on `cache`'s disk what `ffprobe` read of `wants`, but for files it may not hold anything of
+/// ([`MediaCache::may_keep`]), for as long as [`named_read`] waits.
 fn keep(cache: Arc<MediaCache>, wants: &[Want], got: &[Probe]) {
-    let read: Vec<(PathBuf, Stamp, Media)> = (wants.iter().zip(got))
-        .filter_map(|(w, probe)| match probe {
-            Probe::Read(media) => Some((w.path.clone(), w.stamp, media.clone())),
-            _ => None,
+    let mut folders: HashMap<&Path, Vec<(PathBuf, Stamp, Media)>> = HashMap::new();
+    for (w, probe) in wants.iter().zip(got) {
+        if let (Probe::Read(media), Some(folder)) = (probe, w.path.parent()) {
+            let songs = folders.entry(folder).or_default();
+            songs.push((w.path.clone(), w.stamp, media.clone()));
+        }
+    }
+    // Asked under the songs' own mount, so that one which does not answer blocks no read of the
+    // cache's.
+    let read: Vec<(PathBuf, Stamp, Media)> = (folders.into_iter())
+        .flat_map(|(folder, mut songs)| {
+            let cache = cache.clone();
+            let kept = named_read(folder, move || {
+                songs.retain(|(path, ..)| cache.may_keep(path));
+                Ok(songs)
+            });
+            kept.unwrap_or_default()
         })
         .collect();
     if read.is_empty() {
@@ -822,6 +836,31 @@ mod tests {
         Arc::new(move |files: &[(&Path, bool)], _: &AtomicBool| {
             files.iter().map(|(p, a)| f(p, *a)).collect()
         })
+    }
+
+    #[test]
+    fn a_song_that_may_not_be_kept_leaves_nothing_in_the_cache_folder() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let cache = Arc::new(MediaCache::at(dir.path().join("cache")));
+        // A file that is gone may be on a drive that was locked.
+        let (gone, here) = (dir.path().join("gone.mp3"), dir.path().join("here.mp3"));
+        std::fs::write(&here, "x").expect("write");
+        let want = |path: &Path| Want {
+            path: path.to_path_buf(),
+            kind: As::Sound,
+            stamp: (1, Some(1), None),
+        };
+        keep(cache.clone(), &[want(&gone)], &[Probe::Read(song())]);
+        assert!(!cache.root().exists());
+        let wants = [want(&gone), want(&here)];
+        keep(
+            cache.clone(),
+            &wants,
+            &[Probe::Read(song()), Probe::Read(song())],
+        );
+        let kept = cache.load(dir.path());
+        let names: Vec<_> = kept.keys().collect();
+        assert_eq!(names, ["here.mp3"]);
     }
 
     /// An Explorer showing the task pane in a folder of `names`, whose probes answer [`song`] at once after a short

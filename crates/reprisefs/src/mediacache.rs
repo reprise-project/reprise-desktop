@@ -150,8 +150,16 @@ impl MediaCache {
             .collect()
     }
 
-    /// Keeps `answers`, each for the file at its path as it stood at its stamp. One without a date is
-    /// left out: its size alone tells no change.
+    /// Whether an answer for the file at `path` may be kept: not one of an encrypted drive
+    /// ([`may_keep`](crate::thumbnails::may_keep)). Asks the file's own mount, which may not answer.
+    pub fn may_keep(&self, path: &Path) -> bool {
+        let meta = std::fs::metadata(path);
+        meta.is_ok_and(|meta| crate::thumbnails::may_keep(path, &meta, &self.root))
+    }
+
+    /// Keeps `answers`, each for the file at its path as it stood at its stamp, for which
+    /// [`MediaCache::may_keep`] said yes. One without a date is left out: its size alone tells no
+    /// change.
     pub fn keep(&self, answers: &[(&Path, Stamp, &Media)]) -> io::Result<()> {
         let mut folders: HashMap<&Path, Vec<Line>> = HashMap::new();
         for (path, stamp, media) in answers.iter().filter(|(_, stamp, _)| stamp.1.is_some()) {

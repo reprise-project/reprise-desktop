@@ -404,6 +404,8 @@ struct Make<'a> {
     /// The program run with [`DECODE_FLAG`].
     helper: PathBuf,
     installed: Option<Box<dyn Fn() -> Arc<Thumbnailers> + Send>>,
+    /// Whether a thumbnail of the file at the path may lie in the cache folder.
+    may_keep: fn(&std::path::Path, &std::fs::Metadata, &std::path::Path) -> bool,
 }
 
 impl<'a> Make<'a> {
@@ -415,6 +417,7 @@ impl<'a> Make<'a> {
             helper: thumbpipe::PROGRAM.into(),
             installed: external
                 .then(|| Box::new(reprisefs::thumbnailers::installed) as Box<dyn Fn() -> _ + Send>),
+            may_keep: reprisefs::thumbnails::may_keep,
         }
     }
 
@@ -572,7 +575,8 @@ struct Made {
 /// name's MIME type, or an unknown type) goes to the decoders first; anything else, or a picture
 /// they cannot decode, goes to its thumbnailer; a JPEG XL or AVIF goes to [`DECODE_FLAG`]. A file
 /// changed since the stat ahead of its read is not kept: its old date may come back with other
-/// pixels (a turn taken back). Anything but a regular file
+/// pixels (a turn taken back). Nor is one of an encrypted drive, or that it failed, unless the
+/// cache is encrypted too ([`reprisefs::thumbnails::may_keep`]). Anything but a regular file
 /// (a named pipe, a device) is never opened, since the open or the read may never return. A file
 /// whose open or read `fs` gives up on, or that waits out every thumbnailer slot, is not marked
 /// failed in the cache, so it is tried again later; nor is a type nothing here can make.
@@ -622,11 +626,15 @@ fn thumbnail(
             return None;
         }
     }
-    let unchanged = || {
-        let p = path.to_path_buf();
+    let may_keep = make.may_keep;
+    let kept_in = |cache: &&mut Thumbnails| {
+        let (p, meta, root) = (path.to_path_buf(), meta.clone(), cache.root().to_path_buf());
         let stamp = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
-        fs.run(path, move || std::fs::metadata(p))
-            .is_ok_and(|now| stamp(&now) == stamp(&meta))
+        fs.run(path, move || {
+            let now = std::fs::metadata(&p)?;
+            Ok(stamp(&now) == stamp(&meta) && may_keep(&p, &now, &root))
+        })
+        .is_ok_and(|kept| kept)
     };
     let mut helper = None;
     let decoded = if picture {
@@ -651,7 +659,7 @@ fn thumbnail(
     };
     if let Some(img) = decoded {
         let dims = (img.width, img.height);
-        if let Some(cache) = cache.filter(|_| unchanged()) {
+        if let Some(cache) = cache.filter(kept_in) {
             let (width, height) = img.canvas.device_size();
             let pixels = straight_rgba(&img.canvas);
             let thumb = Rgba {
@@ -686,7 +694,7 @@ fn thumbnail(
         },
         _ => None,
     };
-    if let Some(cache) = cache.filter(|_| unchanged()) {
+    if let Some(cache) = cache.filter(kept_in) {
         match &made {
             Some(m) => {
                 let (width, height) = m.thumb.device_size();
@@ -751,10 +759,7 @@ fn held_thumbnail(make: &Make, edge: u32, held: Held, fs: &Deadlines) -> Option<
         });
     }
     let (runner, decoder) = (make.runner.as_ref()?, make.decoder()?);
-    let scratch = reprisefs::archive::Scratch::new().ok()?;
-    let copy = scratch.path().join("picture");
-    std::fs::write(&copy, &bytes).ok()?;
-    match runner.run(&decoder, &copy, edge) {
+    match runner.run_bytes(&decoder, &bytes, edge) {
         Ok(png) => made_from(&png, edge),
         Err(e) => {
             log::debug!("thumbnail {}: {e:?}", held.entry.display());
@@ -1593,6 +1598,7 @@ mod tests {
             )),
             helper: dir.join("no-helper"),
             installed: Some(Box::new(move || list.clone())),
+            may_keep: reprisefs::thumbnails::may_keep,
         }
     }
 
@@ -1699,6 +1705,33 @@ mod tests {
         let key = Key::new(zeroize::Zeroizing::new("pw".into())).unwrap();
         listings.keep(listings.check_key(&private, key).unwrap().expect("opens"));
         assert!(of(&private, size).is_some());
+    }
+
+    #[test]
+    fn a_file_that_may_not_be_kept_leaves_nothing_in_the_cache_folder() {
+        let (dir, src, decoders, _, mut cache) = counted(b"FAKE picture");
+        let doc = dir.path().join("report.pdf");
+        std::fs::write(&doc, b"%PDF").unwrap();
+        let broken = dir.path().join("broken.pdf");
+        std::fs::write(&broken, b"%PDF").unwrap();
+        let png_of = dir.path().join("page.png");
+        std::fs::write(&png_of, png(300, 150)).unwrap();
+        let body = format!(
+            "case \"$1\" in *broken*) exit 1;; esac\ncp '{}' \"$2\"",
+            png_of.display()
+        );
+        let mut make = with_thumbnailer(&decoders, dir.path(), &body);
+        make.may_keep = |_, _, _| false;
+        let ask = |make: &mut Make, cache: &mut Thumbnails, path: &PathBuf| {
+            thumbnail(make, 128, Some(cache), path, &fs()).is_some()
+        };
+        assert!(ask(&mut make, &mut cache, &src), "a picture shows");
+        assert!(ask(&mut make, &mut cache, &doc), "a document shows");
+        assert!(!ask(&mut make, &mut cache, &broken));
+        assert!(!dir.path().join("cache").exists());
+        make.may_keep = |_, _, _| true;
+        assert!(ask(&mut make, &mut cache, &src));
+        assert!(dir.path().join("cache").exists());
     }
 
     #[test]

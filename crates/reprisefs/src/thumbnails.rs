@@ -8,6 +8,11 @@
 //!
 //! The size directories and the program's failures are held under a cap: past it, the least recently used entries go (a hit touches its file's mtime), whichever program wrote them. Other programs write there too, so the size is re-measured before a trim and every [`REMEASURE`] between writes.
 
+mod keep;
+
+pub(crate) use keep::MountOf;
+pub use keep::may_keep;
+
 use std::fs::Metadata;
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -90,6 +95,10 @@ impl Thumbnails {
 
     pub fn default_dir() -> Option<PathBuf> {
         Some(reprisexdg::cache_home()?.join("thumbnails"))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     fn named(&self, dir: &Path, path: &Path) -> Option<PathBuf> {
