@@ -558,9 +558,34 @@ fn costly(path: &Path) -> bool {
         && std::fs::metadata(path).is_ok_and(|m| m.len() > COSTLY_PNG_BYTES)
 }
 
+/// Whether a deferring loop leaves `path` alone: home may be on a mount that does not answer, where
+/// even a stat waits.
+fn left_alone(path: &Path, defer: bool) -> bool {
+    defer && reprisexdg::under_home(path)
+}
+
+/// Whether a load of `name` at `px` may read a file under home. Reads none.
+pub fn reads_home(theme: &IconTheme, name: &str, px: i32, scale: i32) -> bool {
+    let bare = bare_name(name);
+    let mut names = Vec::new();
+    names.extend(Badged::of(bare).iter().flat_map(|b| b.base_names()));
+    if let Some(sharp) = Sharp::of(bare) {
+        names.extend(sharp.names);
+    }
+    if let Some(own) = Own::of(bare) {
+        names.extend(own.aliases);
+    }
+    let home = |p: PathBuf| reprisexdg::under_home(&p).then_some(());
+    (std::iter::once(bare).chain(names)).any(|n| {
+        theme
+            .find_with_extra(n, px * scale.max(1), 1, &[], home)
+            .is_some()
+    })
+}
+
 /// A failed decode gives way to the next file, unless the SVG decoder could not draw meanwhile.
 fn take(path: &Path, dpx: i32, defer: bool) -> Option<Found> {
-    if defer && costly(path) {
+    if left_alone(path, defer) || defer && costly(path) {
         return Some(Found::Costly);
     }
     let held = held_count();
@@ -645,9 +670,17 @@ fn load_with_extra(
                     };
                     theme.find_named(n, dpx, 1, extra, true, &mut collect, &|_| false);
                 }
-                let mut distinct = |p: PathBuf| match bases.iter().any(|b| own::same_file(b, &p)) {
-                    true => None,
-                    false => take(&p, dpx, defer),
+                let mut distinct = |p: PathBuf| {
+                    if std::iter::once(&p)
+                        .chain(&bases)
+                        .any(|p| left_alone(p, defer))
+                    {
+                        return Some(Found::Costly);
+                    }
+                    match bases.iter().any(|b| own::same_file(b, &p)) {
+                        true => None,
+                        false => take(&p, dpx, defer),
+                    }
                 };
                 let glyph = glyph(bare, colour_first);
                 let theirs = theme.find_named(bare, dpx, 1, extra, true, &mut distinct, &glyph);
@@ -664,10 +697,11 @@ fn load_with_extra(
             }
             (_, Some(sharp)) => {
                 // `Some(None)`: the best file is too small, so the search stops.
-                let mut theirs = |p: PathBuf| match own::too_small(&p, dpx) {
-                    true => Some(None),
-                    false => take(&p, dpx, defer).map(Some),
-                };
+                let mut theirs =
+                    |p: PathBuf| match !left_alone(&p, defer) && own::too_small(&p, dpx) {
+                        true => Some(None),
+                        false => take(&p, dpx, defer).map(Some),
+                    };
                 let found = (sharp.names.iter()).find_map(|n| {
                     let glyph = glyph(n, colour_first);
                     let glyph = |f: &Option<Found>| f.as_ref().is_some_and(&glyph);
@@ -680,10 +714,11 @@ fn load_with_extra(
                 })
             }
             (Some(own), None) => {
-                let mut not_generic = |p: PathBuf| match own.is_generic(&p) {
-                    true => None,
-                    false => take(&p, dpx, defer),
-                };
+                let mut not_generic =
+                    |p: PathBuf| match !left_alone(&p, defer) && own.is_generic(&p) {
+                        true => None,
+                        false => take(&p, dpx, defer),
+                    };
                 let mut names = std::iter::once(bare).chain(own.aliases.iter().copied());
                 let theirs = names.find_map(|n| {
                     theme.find_named(
