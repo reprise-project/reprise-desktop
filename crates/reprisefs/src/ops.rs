@@ -30,6 +30,7 @@ pub(crate) use erase::{
 };
 #[cfg(test)]
 pub(crate) use fileio::AFTER_STAT;
+pub(crate) use fileio::mount_of;
 pub use fileio::{
     LinkRefused, copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with,
     open_regular, open_regular_nofollow, read_regular, read_regular_nofollow, real_path, umask,

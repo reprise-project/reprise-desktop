@@ -1369,7 +1369,44 @@ pub(super) fn path_mount_id(path: &Path) -> Option<u64> {
     statx_mount_id(libc::AT_FDCWD, &path, libc::AT_SYMLINK_NOFOLLOW)
 }
 
+/// The mount `path` is on, or its target's when it is a link and `follow`.
+pub(crate) fn mount_of(path: &Path, follow: bool) -> Option<crate::thumbnails::MountOf> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let flags = match follow {
+        true => 0,
+        false => libc::AT_SYMLINK_NOFOLLOW,
+    };
+    let st = statx(libc::AT_FDCWD, &path, flags, libc::STATX_MNT_ID)?;
+    Some(crate::thumbnails::MountOf {
+        id: (st.stx_mask & libc::STATX_MNT_ID != 0).then_some(st.stx_mnt_id)?,
+        unique: statx_mount(libc::AT_FDCWD, &path, flags, libc::STATX_MNT_ID_UNIQUE),
+        encrypted: st.stx_attributes & libc::STATX_ATTR_ENCRYPTED as u64 != 0,
+    })
+}
+
 fn statx_mount_id(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -> Option<u64> {
+    statx_mount(dir, path, flags, libc::STATX_MNT_ID)
+}
+
+/// The mount id `which` ([`libc::STATX_MNT_ID`] or [`libc::STATX_MNT_ID_UNIQUE`]) asks for; None
+/// from a kernel without it.
+fn statx_mount(
+    dir: libc::c_int,
+    path: &std::ffi::CStr,
+    flags: libc::c_int,
+    which: libc::c_uint,
+) -> Option<u64> {
+    let st = statx(dir, path, flags, which)?;
+    (st.stx_mask & which != 0).then_some(st.stx_mnt_id)
+}
+
+fn statx(
+    dir: libc::c_int,
+    path: &std::ffi::CStr,
+    flags: libc::c_int,
+    which: libc::c_uint,
+) -> Option<libc::statx> {
     // SAFETY: an all-zero statx is a valid value for the call to fill.
     let mut st: libc::statx = unsafe { std::mem::zeroed() };
     // SAFETY: `dir` is open or AT_FDCWD for the call, `path` is NUL-terminated and `st` outlives
@@ -1379,11 +1416,11 @@ fn statx_mount_id(dir: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int) -
             dir,
             path.as_ptr(),
             flags | libc::AT_STATX_DONT_SYNC,
-            libc::STATX_MNT_ID,
+            which,
             &mut st,
         )
     };
-    (rc == 0 && st.stx_mask & libc::STATX_MNT_ID != 0).then_some(st.stx_mnt_id)
+    (rc == 0).then_some(st)
 }
 
 /// The mount table [`MOUNTS`] holds, read again when it does not list mount `id`.

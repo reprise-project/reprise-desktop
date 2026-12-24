@@ -567,6 +567,15 @@ impl Runner {
         Ok(png)
     }
 
+    /// [`Runner::run`] on a picture held in memory: `bytes` go into a private folder beside the
+    /// run's for as long as it lasts, never onto the user's drive.
+    pub fn run_bytes(&self, t: &Thumbnailer, bytes: &[u8], size: u32) -> Result<Vec<u8>, RunError> {
+        let held = Scratch::new(&self.scratch).map_err(|e| fail("no scratch folder", e))?;
+        let input = held.0.join("picture");
+        std::fs::write(&input, bytes).map_err(|e| fail("no copy of the picture", e))?;
+        self.run(t, &input, size)
+    }
+
     /// What `argv` writes to stdout run for each of `inputs`, the input its last argument: one slot
     /// and one scope for the batch, [`Runner::lanes`] runs at a time, and for each input a fresh
     /// jail of its own, with the deadline and [`STDOUT_MAX`] bytes to itself. The answers stand at

@@ -642,8 +642,23 @@ pub(crate) fn mount_by_id(mountinfo: &[u8], id: u64) -> Option<(u64, PathBuf)> {
     })
 }
 
+/// The id of the mount that the mount with id `id` is mounted on, per `mountinfo`.
+pub(crate) fn mount_parent_by_id(mountinfo: &[u8], id: u64) -> Option<u64> {
+    let want = id.to_string();
+    mountinfo.split(|&b| b == b'\n').find_map(|line| {
+        let mut fields = line.split(|&b| b == b' ');
+        let parent = (fields.next()? == want.as_bytes()).then(|| fields.next())??;
+        std::str::from_utf8(parent).ok()?.parse().ok()
+    })
+}
+
 /// What the mount with id `id` has mounted, per `mountinfo`: a device, or a share by its address.
 pub(crate) fn mount_source_by_id(mountinfo: &[u8], id: u64) -> Option<String> {
+    Some(mount_type_by_id(mountinfo, id)?.1)
+}
+
+/// [`mount_source_by_id`] with the file system's type before it.
+pub(crate) fn mount_type_by_id(mountinfo: &[u8], id: u64) -> Option<(String, String)> {
     let want = id.to_string();
     mountinfo.split(|&b| b == b'\n').find_map(|line| {
         let mut fields = line.split(|&b| b == b' ');
@@ -652,8 +667,9 @@ pub(crate) fn mount_source_by_id(mountinfo: &[u8], id: u64) -> Option<String> {
         }
         // The optional fields before the dash vary in number.
         fields.find(|f| *f == b"-")?;
-        let source = mount_path(fields.nth(1)?);
-        Some(source.to_string_lossy().into_owned())
+        let fs = String::from_utf8_lossy(fields.next()?).into_owned();
+        let source = mount_path(fields.next()?);
+        Some((fs, source.to_string_lossy().into_owned()))
     })
 }
 
