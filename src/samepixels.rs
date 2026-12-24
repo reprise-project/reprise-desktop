@@ -23,8 +23,8 @@ use smithay::reexports::wayland_server::{Resource, backend::ObjectId};
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::alpha_modifier::AlphaModifierSurfaceCachedState;
 use smithay::wayland::compositor::{
-    BufferAssignment, Damage, SubsurfaceCachedState, SurfaceAttributes, TraversalAction,
-    get_children, with_states, with_surface_tree_downward,
+    BufferAssignment, Damage, RectangleKind, SubsurfaceCachedState, SurfaceAttributes,
+    TraversalAction, get_children, with_states, with_surface_tree_downward,
 };
 use std::cell::RefCell;
 
@@ -250,6 +250,8 @@ struct Watch {
     tree: Option<Tree>,
     /// None at full opacity, whether or not the surface has an alpha modifier.
     multiplier: Option<u32>,
+    /// The input region's rects, each added or taken away; None for the whole surface.
+    input: Option<Vec<(bool, Rectangle<i32, Logical>)>>,
 }
 
 /// Where a surface sits in its parent (if a subsurface) and where its subsurfaces sit in it, in stacking order.
@@ -268,9 +270,9 @@ fn location(surface: &WlSurface) -> Point<i32, Logical> {
     })
 }
 
-/// Read `surface`'s just-applied state before the buffer handler takes its buffer: what its new buffer
-/// and alpha multiplier did to its pixels (kept), and whether its subsurfaces, or it in its parent, stayed put.
-pub fn check(surface: &WlSurface) -> (Pixels, bool) {
+/// Runs before the buffer handler takes `surface`'s new buffer: its pixels, then whether it and its
+/// subsurfaces kept their places, then whether it takes input where it did.
+pub fn check(surface: &WlSurface) -> (Pixels, bool, bool) {
     let tree = Tree {
         at: location(surface),
         children: get_children(surface)
@@ -284,6 +286,13 @@ pub fn check(surface: &WlSurface) -> (Pixels, bool) {
             .get_or_insert(|| RefCell::new(Watch::default()));
         let mut watch = watch.borrow_mut();
         let mut attrs = states.cached_state.get::<SurfaceAttributes>();
+        let input = attrs.current().input_region.as_ref().map(|r| {
+            (r.rects.iter())
+                .map(|(kind, r)| (matches!(kind, RectangleKind::Add), *r))
+                .collect()
+        });
+        let input_kept = watch.input == input;
+        watch.input = input;
         let plan = plan(attrs.current(), &watch.kept);
         let mut pixels = plan.pixels();
         watch.kept.apply(plan);
@@ -297,7 +306,7 @@ pub fn check(surface: &WlSurface) -> (Pixels, bool) {
         }
         let tree_kept = watch.tree.as_ref() == Some(&tree);
         watch.tree = Some(tree);
-        (pixels, tree_kept)
+        (pixels, tree_kept, input_kept)
     })
 }
 

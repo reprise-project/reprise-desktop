@@ -128,6 +128,18 @@ pub enum Hit {
     },
 }
 
+impl Hit {
+    /// The client surface it lies on, with its origin.
+    pub(crate) fn client(&self) -> Option<(WlSurface, Point<f64, Logical>)> {
+        match self {
+            Hit::Surface {
+                surface, origin, ..
+            } => Some((surface.clone(), *origin)),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MoveStart {
     pub rect: Rect,
@@ -576,6 +588,7 @@ impl State {
             return;
         }
         self.settle_pointer();
+        self.look_under_pointer();
         self.key_input.ctrl_tap.spoil();
         if self.host == crate::compositor::Host::Greeter
             && self.dialogs.views.is_empty()
@@ -661,6 +674,8 @@ mod button;
 mod clicktests;
 mod move_resize;
 mod pointer;
+#[cfg(test)]
+mod resttests;
 #[cfg(test)]
 pub(crate) mod tests;
 

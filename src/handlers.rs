@@ -92,13 +92,14 @@ impl CompositorHandler for State {
     fn subsurface_destroyed(&mut self, _surface: &WlSurface, parent: &WlSurface) {
         // It covers nothing from here on, and no commit tells.
         self.scene.surface_gone();
+        self.pointers.looked_at = None;
         self.redraw_surface(&crate::constraint::root_of(parent), None);
     }
 
     fn commit(&mut self, surface: &WlSurface) {
         self.closing_commit(surface);
         // Before the buffer handler takes the new buffer.
-        let (pixels, tree_kept) = crate::samepixels::check(surface);
+        let (pixels, tree_kept, input_kept) = crate::samepixels::check(surface);
         let view = crate::samepixels::view(surface);
         on_commit_buffer_handler::<Self>(surface);
         if let Some(b) = self.backend.as_mut() {
@@ -151,6 +152,9 @@ impl CompositorHandler for State {
         crate::layer::commit(self, surface);
         crate::sessionlock::commit(self, surface);
         self.ime_commit(surface);
+        if !commit.in_place() || !input_kept {
+            self.pointers.looked_at = None;
+        }
         let damage = crate::samepixels::damage(&top);
         if commit.shows_nothing_new() {
             crate::backend::answer_frames(self);
@@ -162,6 +166,7 @@ impl CompositorHandler for State {
     fn destroyed(&mut self, surface: &WlSurface) {
         self.closing_destroy(surface);
         self.scene.surface_gone();
+        self.pointers.looked_at = None;
         if let Some(b) = self.backend.as_mut() {
             b.shm_textures.surface_gone(&mut b.renderer, &surface.id());
         }

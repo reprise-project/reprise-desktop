@@ -20,7 +20,8 @@ use crate::promptnotice::{self, At};
 use crate::window::WindowId;
 
 impl State {
-    fn app_input(&self) -> bool {
+    /// An app's RemoteDesktop session makes the input being handled.
+    pub(crate) fn app_input(&self) -> bool {
         self.inputproto.source == InputSource::App
     }
 
@@ -283,7 +284,8 @@ impl State {
                 window: Some(w), ..
             } => {
                 let unseen = || waits || crate::wake::window_unseen(self, w);
-                keyring_shut(w) || self.prompt_window(w) && unseen()
+                keyring_shut(w)
+                    || self.prompt_window(w) && (unseen() || self.slid_under(At::Window(w)))
             }
             Hit::Dialog { index, .. } => {
                 let view = self.dialogs.views.get(index);
@@ -292,7 +294,10 @@ impl State {
                     .filter(|f| f.is_consent());
                 // A press that gives the prompt the keyboard is a focus gain, refused as one.
                 let gains = view.map(|v| v.id) != self.active_dialog_id();
-                let unseen = || crate::wake::unseen(self, view.map(|v| v.tree.into()));
+                let unseen = || {
+                    crate::wake::unseen(self, view.map(|v| v.tree.into()))
+                        || view.is_some_and(|v| self.slid_under(At::Dialog(v.id)))
+                };
                 form.is_some_and(|f| gains || waits || unseen() || !f.consent_press(Instant::now()))
             }
             _ => false,
@@ -351,8 +356,11 @@ impl State {
     /// Whether the press being handled is the second of a double click, wherever the first went:
     /// that one may have closed what covered the prompt.
     fn second_press(&self) -> bool {
-        let ms = self.config.theme.metrics.double_click_ms.max(0) as u64;
-        (self.turns).press_follows(std::time::Duration::from_millis(ms), Instant::now())
+        (self.turns).press_follows(self.double_click(), Instant::now())
+    }
+
+    fn double_click(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.config.theme.metrics.double_click_ms.max(0) as u64)
     }
 
     /// Whether the press being handled on `w` may have been aimed at what was there before it.
@@ -360,6 +368,19 @@ impl State {
         let up = self.win(w).and_then(|x| x.mapped_at);
         self.second_press()
             || up.is_some_and(|at| at.elapsed() < reprisekit::controls::form::CONSENT_ARM)
+            || self.slid_under(At::Window(w))
+    }
+
+    /// Whether `what` came or moved under the resting pointer so lately that the press being
+    /// handled may have been aimed at what was there before.
+    fn slid_under(&self, what: At) -> bool {
+        let arm = reprisekit::controls::form::CONSENT_ARM;
+        let within = if self.second_press() {
+            arm.max(self.double_click())
+        } else {
+            arm
+        };
+        (self.pointers.slid).is_some_and(|(w, at)| w == what && at.elapsed() < within)
     }
 
     /// [`State::consent_refuses_down`] for button `button` going down or up at `pos`; a refused
@@ -561,6 +582,125 @@ pub(crate) mod tests {
             h.roundtrip(&mut p);
             assert_eq!(h.state.focused, Some(prompt.id), "{what}");
             assert_eq!(p.side.buttons.len(), heard, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_click_aimed_at_what_lay_over_an_open_prompt_answers_nothing() {
+        for (what, clicked, waits, heard) in [
+            ("at once", false, false, 0),
+            ("the second of a slow double click", true, true, 0),
+            ("half a second later", false, true, 2),
+        ] {
+            let mut h = Harness::new();
+            h.state.config.theme.metrics.double_click_ms = 900;
+            let ((mut p, prompt), (mut c, _)) = prompt_and_window(&mut h);
+            h.state.move_to(prompt.id, 250, 200);
+            let cover = h.map_flyout(&mut c);
+            h.pointer_to(400.0, 300.0);
+            crate::harness::clock::advance(CONSENT_ARM);
+            if clicked {
+                h.button(LEFT, true);
+                h.button(LEFT, false);
+            }
+            cover.destroy();
+            h.roundtrip(&mut c);
+            if waits {
+                crate::harness::clock::advance(CONSENT_ARM);
+            }
+            assert_eq!(h.state.focused, Some(prompt.id), "{what}");
+            h.button(LEFT, true);
+            h.button(LEFT, false);
+            h.roundtrip(&mut p);
+            assert_eq!(p.side.buttons.len(), heard, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_click_right_after_the_location_prompt_moved_under_the_pointer_answers_nothing() {
+        type Row = (&'static str, usize, fn(&mut Harness, (i32, i32)));
+        fn corner(h: &Harness) -> (i32, i32) {
+            let v = &h.state.dialogs.views[0];
+            (v.x, v.y)
+        }
+        let rows: [Row; 4] = [
+            ("in the turn of the click", 1, |h, to| {
+                h.state.move_dialog(0, to.0, to.1);
+            }),
+            ("a turn before it", 1, |h, to| {
+                h.state.move_dialog(0, to.0, to.1);
+                h.dispatch();
+            }),
+            ("and the pointer jittered", 1, |h, to| {
+                h.state.move_dialog(0, to.0, to.1);
+                h.pointer_to(401.0, 300.0);
+            }),
+            ("as the person dragged it there", 0, |h, to| {
+                let from = corner(h);
+                h.pointer_to(f64::from(from.0 + 40), f64::from(from.1 + 10));
+                h.button(LEFT, true);
+                h.pointer_to(f64::from(to.0 + 40), f64::from(to.1 + 10));
+                h.button(LEFT, false);
+                assert_eq!(corner(h), to, "it follows the drag");
+                crate::harness::clock::advance(CONSENT_ARM / 5);
+                h.pointer_to(400.0, 300.0);
+            }),
+        ];
+        for (what, left, moves) in rows {
+            let mut h = Harness::new();
+            h.state.config.theme.metrics.double_click_ms = 1;
+            location_prompt(&mut h);
+            h.pointer_to(400.0, 300.0);
+            h.state.move_dialog(0, 0, 0);
+            h.dispatch();
+            crate::harness::clock::advance(CONSENT_ARM);
+            let close = h.state.dialogs.views[0].layout.close.expect("a close box");
+            let to = (
+                400 - close.x - close.width / 2,
+                300 - close.y - close.height / 2,
+            );
+            moves(&mut h, to);
+            h.button(LEFT, true);
+            h.button(LEFT, false);
+            assert_eq!(h.state.dialogs.views.len(), left, "{what}");
+            crate::harness::clock::advance(CONSENT_ARM);
+            h.button(LEFT, true);
+            h.button(LEFT, false);
+            assert!(h.state.dialogs.views.is_empty(), "{what}, a while later");
+        }
+    }
+
+    #[test]
+    fn a_click_right_after_the_person_dragged_or_sized_a_prompt_reaches_it() {
+        for size in [false, true] {
+            let mut h = Harness::new();
+            let ((mut p, prompt), _app) = prompt_and_window(&mut h);
+            let f = h.state.win(prompt.id).unwrap().frame_rect();
+            let (x, y) = if size {
+                (f.right() - 1, f.y + f.height / 2)
+            } else {
+                (f.x + f.width / 2, f.y + 10)
+            };
+            h.pointer_to(f64::from(x), f64::from(y));
+            crate::harness::clock::advance(CONSENT_ARM);
+            h.button(LEFT, true);
+            h.pointer_to(f64::from(x + 40), f64::from(y + 1));
+            h.button(LEFT, false);
+            if size {
+                h.resize_self(&mut p, prompt, 340, 150);
+            }
+            let now = h.state.win(prompt.id).unwrap().frame_rect();
+            assert_ne!(now, f, "sized: {size}");
+            let r = h.state.win(prompt.id).unwrap().geom.client;
+            let at = (now.x + r.x + r.width / 2, now.y + r.y + r.height / 2);
+            h.state.config.theme.metrics.double_click_ms = 1;
+            crate::harness::clock::advance(CONSENT_ARM / 5);
+            h.pointer_to(f64::from(at.0), f64::from(at.1));
+            p.side.buttons.clear();
+            h.button(LEFT, true);
+            h.button(LEFT, false);
+            h.roundtrip(&mut p);
+            assert_eq!(p.side.buttons.len(), 2, "sized: {size}");
         }
     }
 

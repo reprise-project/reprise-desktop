@@ -2272,10 +2272,14 @@ impl TestClient {
 
     /// Lets every press through `p`, as a tooltip does.
     pub fn take_no_input(&self, p: &Popup) {
+        self.take_no_input_on(&p.surface);
+    }
+
+    pub fn take_no_input_on(&self, surface: &WlSurface) {
         let compositor = self.side.compositor.as_ref().expect("wl_compositor");
         let nowhere = compositor.create_region(&self.qh(), ());
-        p.surface.set_input_region(Some(&nowhere));
-        p.surface.commit();
+        surface.set_input_region(Some(&nowhere));
+        surface.commit();
     }
 
     /// Destroy toplevel `t`'s role objects, as a client closing it does.
@@ -2487,6 +2491,7 @@ pub struct ClientSide {
     pub buttons: Vec<(u32, bool)>,
     /// How many `wl_pointer.motion`s the pointer heard.
     pub motions: usize,
+    pub pointer_enters: usize,
     /// The surface-local point the last `wl_pointer.enter` or `motion` carried.
     pub pointer_at: (f64, f64),
     /// The serial of the last button event the pointer heard, for a drag it starts.
@@ -2830,7 +2835,10 @@ impl wc::Dispatch<wl_pointer::WlPointer, ()> for ClientSide {
                 surface_x,
                 surface_y,
                 ..
-            } => st.pointer_at = (surface_x, surface_y),
+            } => {
+                st.pointer_enters += 1;
+                st.pointer_at = (surface_x, surface_y);
+            }
             _ => {}
         }
         if let wl_pointer::Event::Button {

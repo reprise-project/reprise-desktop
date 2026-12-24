@@ -1187,6 +1187,7 @@ impl State {
         // A font reload redraws within its turn. A surface it leaves alone reads a face it lacks
         // from home again on its next draw.
         self.unclaimed_fonts.drawn(false);
+        self.look_under_pointer();
         if let Err(e) = self.dh.flush_clients() {
             log::warn!("flush: {e}");
         }
