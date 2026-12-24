@@ -96,6 +96,16 @@ pub struct Item {
     pub locked: bool,
 }
 
+/// What [`Secrets::drop_others`] leaves under the attributes it was given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    Nothing,
+    /// The secret it was given alone.
+    Same,
+    /// Maybe another secret: a locked item, one that could not be read or deleted, or no answer.
+    Other,
+}
+
 /// A session with the Secret Service. The secret travels in the clear over the session bus
 /// (the spec's `plain` algorithm), which only this user's processes can reach.
 pub struct Secrets {
@@ -319,7 +329,11 @@ impl Secrets {
     /// Deletes `item`. [`Error::Locked`] when the service wants its prompt for that, which is
     /// dismissed unshown.
     pub async fn delete(&self, item: &Item) -> Result<(), Error> {
-        let reply = self.call(item.path.as_str(), ITEM, "Delete", &()).await?;
+        self.delete_at(&item.path).await
+    }
+
+    async fn delete_at(&self, item: &OwnedObjectPath) -> Result<(), Error> {
+        let reply = self.call(item.as_str(), ITEM, "Delete", &()).await?;
         let shown: OwnedObjectPath = reply.body().deserialize()?;
         if shown.as_str() == "/" {
             return Ok(());
@@ -435,6 +449,37 @@ impl Secrets {
                 log::info!("no secret of {} ({e})", item.as_str());
                 false
             }
+        }
+    }
+
+    /// Deletes each unlocked item with `attributes` whose secret was read and is not `secret`.
+    pub async fn drop_others(&self, attributes: &HashMap<&str, &str>, secret: &str) -> Left {
+        let (unlocked, locked) = match self.paths(attributes).await {
+            Ok(found) => found,
+            Err(e) => {
+                log::info!("no search of the keyring ({e})");
+                return Left::Other;
+            }
+        };
+        let (mut kept, mut other) = (false, !locked.is_empty());
+        for item in &unlocked {
+            let gone = match self.secret_at(item).await {
+                Ok(held) if same(&held, secret) => {
+                    kept = true;
+                    continue;
+                }
+                Ok(_) => self.delete_at(item).await,
+                Err(e) => Err(e),
+            };
+            if let Err(e) = gone {
+                log::warn!("{} stays: {e}", item.as_str());
+                other = true;
+            }
+        }
+        match (other, kept) {
+            (true, _) => Left::Other,
+            (false, true) => Left::Same,
+            (false, false) => Left::Nothing,
         }
     }
 
@@ -854,8 +899,11 @@ mod tests {
         }
     }
 
+    /// An item `modified` then; `Delete` answers with `prompt`, "/" for none.
     struct Stored {
         modified: u64,
+        prompt: &'static str,
+        deletes: mpsc::Sender<()>,
     }
 
     #[zbus::interface(name = "org.freedesktop.Secret.Item")]
@@ -863,6 +911,11 @@ mod tests {
         #[zbus(property)]
         fn modified(&self) -> u64 {
             self.modified
+        }
+
+        fn delete(&self) -> OwnedObjectPath {
+            self.deletes.send(()).unwrap();
+            OwnedObjectPath::try_from(self.prompt).unwrap()
         }
     }
 
@@ -907,7 +960,12 @@ mod tests {
             };
             let search = Search::new(from, locked, secret);
             let reads = search.reads.clone();
-            let (_service, secrets) = holding(&bus, search, Stored { modified });
+            let item = Stored {
+                modified,
+                prompt: "/",
+                deletes: mpsc::channel().0,
+            };
+            let (_service, secrets) = holding(&bus, search, item);
             let attributes = HashMap::from([("connection-uuid", "u-1")]);
             // A miss waits out its whole wait; a find returns at once, however slow the searches.
             let wait = match want {
@@ -921,6 +979,45 @@ mod tests {
             );
             let reads = reads.load(Ordering::Relaxed);
             assert!(reads <= 2, "{what}: read {reads} times");
+        }
+    }
+
+    #[test]
+    fn only_an_item_read_and_found_to_hold_another_secret_is_dropped() {
+        for (from, locked, secret, prompt, deleted, left) in [
+            (None, false, None, "/", false, Left::Nothing),
+            (Some(1), false, Some("old key"), "/", true, Left::Nothing),
+            (Some(1), false, Some("new key"), "/", false, Left::Same),
+            (Some(1), true, Some("old key"), "/", false, Left::Other),
+            (Some(1), false, None, "/", false, Left::Other),
+            (
+                Some(1),
+                false,
+                Some("old key"),
+                PROMPT_PATH,
+                true,
+                Left::Other,
+            ),
+        ] {
+            let what = format!("{secret:?}, locked {locked}, {prompt}");
+            let Some(bus) = crate::testbus::bus_with_no_services() else {
+                return;
+            };
+            let search = Search::new(from, locked, secret);
+            let (deletes, seen) = mpsc::channel();
+            let item = Stored {
+                modified: 0,
+                prompt,
+                deletes,
+            };
+            let (_service, secrets) = holding(&bus, search, item);
+            let attributes = HashMap::from([("connection-uuid", "u-1")]);
+            assert_eq!(
+                crate::wait(secrets.drop_others(&attributes, "new key")),
+                left,
+                "{what}"
+            );
+            assert_eq!(seen.try_recv().is_ok(), deleted, "{what}");
         }
     }
 

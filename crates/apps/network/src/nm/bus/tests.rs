@@ -10,6 +10,7 @@ use super::wifi::{
 };
 use super::*;
 use crate::rules::{AGENT_OWNED, NOT_REQUIRED, NOT_SAVED};
+use reprisebus::secrets::Left;
 use zbus::Variant;
 
 fn props(entries: Vec<(&str, Variant<'static>)>) -> Props {
@@ -2749,7 +2750,7 @@ fn a_join_whose_key_is_kept_nowhere_says_so_and_goes_on_connecting() {
         super::act::KEYRING.set(Some((true, false)));
         let (results, made) = joins_as(bus, home_of_alice, vec![(ssid, Some(psk("hunter22")))]);
         super::act::KEYRING.set(None);
-        let why = Failure::Text(reprisekit::tr!("nm-key-in-memory"));
+        let why = Failure::Text(reprisekit::tr!("nm-key-unkept", old = "gone"));
         assert!(
             matches!(&results[0], Ok((active, true, Some(w))) if active == connecting && *w == why),
             "{ssid}: {results:?}"
@@ -2912,12 +2913,14 @@ fn a_rename_rewrites_the_profile_with_the_password_prompt_allowed() {
     assert_eq!(*calls.lock().unwrap(), vec![("Update", true)]);
 }
 
+type Answer = Result<Option<NmMsg>, Failure>;
+
 /// logind names the user alice, and the keyring answers `keyring` ([`super::act::KEYRING`]).
 fn saves_vpn(
     profile: fn() -> HashMap<String, Props>,
     cmd: &Cmd,
     keyring: (bool, bool),
-) -> (Result<Option<NmMsg>, Failure>, Calls) {
+) -> (Answer, Calls) {
     saves_to(
         FakeProfile::new(Calls::default(), HOME, profile),
         cmd,
@@ -2926,11 +2929,7 @@ fn saves_vpn(
 }
 
 /// `served` records into its own calls.
-fn saves_to(
-    served: FakeProfile,
-    cmd: &Cmd,
-    keyring: (bool, bool),
-) -> (Result<Option<NmMsg>, Failure>, Calls) {
+fn saves_to(served: FakeProfile, cmd: &Cmd, keyring: (bool, bool)) -> (Answer, Calls) {
     let calls = served.calls.clone();
     let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
     super::act::KEYRING.set(Some(keyring));
@@ -2990,18 +2989,24 @@ fn wifi_typed() -> Cmd {
 }
 
 /// Each save that types a secret for the keyring of [`psk_of_alice`], its first write and its
-/// answer when that secret is only in NetworkManager's memory.
-fn saves_in_memory() -> [(Cmd, &'static str, Option<NmMsg>); 3] {
-    let vpn = |name| vpn_saved(name, Some(reprisekit::tr!("nm-vpn-secret-in-memory")));
+/// answer when that secret is kept nowhere and the keyring is `left` so.
+fn saves_unkept(left: Left) -> [(Cmd, &'static str, Answer); 3] {
+    let old = match left {
+        Left::Nothing => Some("gone"),
+        Left::Same => None,
+        Left::Other => Some("stays"),
+    };
+    let vpn = old.map(|old| reprisekit::tr!("nm-vpn-secret-unkept", old = old));
+    let private = Failure::Text(reprisekit::tr!("nm-private-key-unkept"));
     let wifi = NmMsg::WifiSaved {
         conn_path: HOME.into(),
         why: None,
-        note: Some(reprisekit::tr!("nm-wifi-key-in-memory")),
+        note: old.map(|old| reprisekit::tr!("nm-wifi-key-unkept", old = old)),
     };
     [
-        (wireguard_typed(), "Update", vpn("Away")),
-        (plugin_typed(), "Update", vpn("Office")),
-        (wifi_typed(), "Update2", Some(wifi)),
+        (wireguard_typed(), "Update", Err(private)),
+        (plugin_typed(), "Update", Ok(vpn_saved("Office", vpn))),
+        (wifi_typed(), "Update2", Ok(Some(wifi))),
     ]
 }
 
@@ -3070,7 +3075,8 @@ fn a_key_retyped_in_properties_that_did_not_replace_the_keyrings_is_reported() {
     );
 
     let (note, calls) = saved(shared, false);
-    assert_eq!(note, Ok(Some(reprisekit::tr!("nm-wifi-key-in-memory"))));
+    let unkept = reprisekit::tr!("nm-wifi-key-unkept", old = "gone");
+    assert_eq!(note, Ok(Some(unkept)));
     let written: Vec<_> = calls.written().iter().map(key).collect();
     assert_eq!(
         written,
@@ -3153,48 +3159,36 @@ fn a_vpn_secret_the_keyring_did_not_keep_goes_back_to_the_users_own_profile() {
 
 #[test]
 fn a_vpn_secret_the_keyring_did_not_keep_stays_out_of_a_shared_profile() {
-    for (cmd, name) in [(wireguard_typed(), "Away"), (plugin_typed(), "Office")] {
+    for (cmd, _, answer) in saves_unkept(Left::Nothing).into_iter().take(2) {
         let (result, calls) = saves_vpn(home, &cmd, (true, false));
-        assert_eq!(
-            result,
-            Ok(vpn_saved(
-                name,
-                Some(reprisekit::tr!("nm-vpn-secret-in-memory"))
-            )),
-            "{cmd:?}"
-        );
+        assert_eq!(result, answer, "{cmd:?}");
         assert_eq!(*calls.lock().unwrap(), vec![("Update", true)], "{cmd:?}");
     }
 }
 
 #[test]
-fn a_secret_the_keyring_did_not_keep_stays_out_of_a_profile_shared_since_the_save() {
-    for (cmd, write, answer) in saves_in_memory() {
-        let served = FakeProfile {
-            later: Some(|| home_psk(AGENT_OWNED)),
-            ..FakeProfile::new(Calls::default(), HOME, psk_of_alice)
-        };
-        let (result, calls) = saves_to(served, &cmd, (true, false));
-        assert_eq!(result, Ok(answer), "{cmd:?}");
-        assert_eq!(*calls.lock().unwrap(), vec![(write, true)], "{cmd:?}");
-    }
-}
-
-#[test]
-fn a_secret_that_cannot_go_back_to_the_profile_is_saved_in_memory() {
-    for (cmd, write, answer) in saves_in_memory() {
-        let served = FakeProfile {
-            then_stale: u32::MAX,
-            ..FakeProfile::new(Calls::default(), HOME, psk_of_alice)
-        };
-        let (result, calls) = saves_to(served, &cmd, (true, false));
-        assert_eq!(result, Ok(answer), "{cmd:?}");
-        assert_eq!(calls.lock().unwrap()[0], (write, true), "{cmd:?}");
-        assert_eq!(
-            calls.lock().unwrap().len(),
-            5,
-            "two writes back, each read again once"
-        );
+fn a_secret_that_goes_neither_to_the_keyring_nor_the_profile_is_told_with_what_is_used_next() {
+    // The second and later cases write back twice, each read again once.
+    for (shared_since, left, writes) in [
+        (true, Left::Nothing, 1),
+        (false, Left::Nothing, 5),
+        (false, Left::Other, 5),
+        (false, Left::Same, 5),
+    ] {
+        for (cmd, write, answer) in saves_unkept(left) {
+            let served = FakeProfile {
+                later: shared_since.then_some(|| home_psk(AGENT_OWNED)),
+                then_stale: if shared_since { 0 } else { u32::MAX },
+                ..FakeProfile::new(Calls::default(), HOME, psk_of_alice)
+            };
+            super::act::LEFT.set(left);
+            let (result, calls) = saves_to(served, &cmd, (true, false));
+            super::act::LEFT.set(Left::Nothing);
+            assert_eq!(result, answer, "{cmd:?}, {left:?}");
+            let calls = calls.lock().unwrap();
+            assert_eq!(calls[0], (write, true), "{cmd:?}");
+            assert_eq!(calls.len(), writes, "shared since {shared_since}: {cmd:?}");
+        }
     }
 }
 

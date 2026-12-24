@@ -11,7 +11,7 @@ use super::wifi::{
 };
 use super::*;
 use crate::rules::{KEYRING_KEY, KEYRING_SETTING, KEYRING_UUID};
-use reprisebus::secrets::Secrets;
+use reprisebus::secrets::{Left, Secrets};
 use reprisekit::tr;
 use zbus::Variant;
 
@@ -310,6 +310,8 @@ thread_local! {
     /// A test's answers for [`agent_keeps`] and [`kept_by_agent`].
     pub(super) static KEYRING: std::cell::Cell<Option<(bool, bool)>> =
         const { std::cell::Cell::new(None) };
+    /// What [`drop_old`] leaves of each secret then.
+    pub(super) static LEFT: std::cell::Cell<Left> = const { std::cell::Cell::new(Left::Nothing) };
 }
 
 /// Whether the agent asks the missing secret: one it keeps (`asked`), or any it may box (`boxes`)
@@ -512,7 +514,7 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
     if let Some(key) = key.as_ref().filter(|_| to_agent) {
         let slot = key.secret_slot(wep_index);
         let kept = keyring_or_keyfile(conn, conn_path, &uuid, slot, since).await;
-        note = kept.note(|| tr!("nm-wifi-key-in-memory"));
+        note = kept.note(|old| tr!("nm-wifi-key-unkept", old = old));
     }
     Ok(note)
 }
@@ -966,22 +968,26 @@ async fn kept_by_agent(uuid: &str, sent: Sent<'_>, since: u64) -> bool {
 enum Kept {
     Keyring,
     Keyfile,
-    /// NetworkManager's, until it restarts.
-    Memory,
+    /// The next connect asks for it.
+    Nowhere,
+    /// Nowhere, and the next connect may use the one the keyring held before.
+    Old,
 }
 
 impl Kept {
-    /// What a save says of it; None for the keyring.
-    fn note(self, in_memory: impl FnOnce() -> String) -> Option<String> {
+    /// What a save says of it; None for the keyring. `unkept` takes the message's `$old`.
+    fn note(self, unkept: impl FnOnce(&'static str) -> String) -> Option<String> {
         match self {
             Kept::Keyring => None,
             Kept::Keyfile => Some(tr!("nm-key-in-keyfile")),
-            Kept::Memory => Some(in_memory()),
+            Kept::Nowhere => Some(unkept("gone")),
+            Kept::Old => Some(unkept("stays")),
         }
     }
 
     fn unsaved_key(self) -> Option<Failure> {
-        (self == Kept::Memory).then(|| tr!("nm-key-in-memory").into())
+        let why = self.note(|old| tr!("nm-key-unkept", old = old))?;
+        (self != Kept::Keyfile).then(|| why.into())
     }
 }
 
@@ -990,6 +996,7 @@ impl Kept {
 async fn into_keyfile(
     conn: &Connection,
     path: &str,
+    uuid: &str,
     unkept: &[Sent<'_>],
     fresh: impl Fn(HashMap<String, Props>) -> crate::wg::Settings,
 ) -> Kept {
@@ -1003,11 +1010,11 @@ async fn into_keyfile(
             let (version, current) = read_versioned(conn, path).await?;
             if !own_profile(conn, &current).await {
                 log::warn!("{path} isn't this user's alone; it keeps {what} at flags 1");
-                return Ok(Kept::Memory);
+                return Ok(false);
             }
             update_at(conn, path, fresh(current), version)
                 .await
-                .map(|()| Kept::Keyfile)
+                .map(|()| true)
         })
     };
     let written = match write().await {
@@ -1017,13 +1024,55 @@ async fn into_keyfile(
         }
         written => written,
     };
-    written.unwrap_or_else(|e| {
-        log::error!(
-            "{path} keeps {what} at flags 1 with no keyring item: \
-             the key is only in NetworkManager's memory ({e:?})"
-        );
-        Kept::Memory
-    })
+    match written {
+        Ok(true) => Kept::Keyfile,
+        Ok(false) => drop_old(uuid, unkept).await,
+        Err(e) => {
+            log::error!("{path} keeps {what} at flags 1 with no keyring item ({e:?})");
+            drop_old(uuid, unkept).await
+        }
+    }
+}
+
+/// Deletes what the keyring holds in the place of the `unkept` secrets: NetworkManager takes one at
+/// flags 1 from the agent at each connect, so an old one would go on being used.
+async fn drop_old(uuid: &str, unkept: &[Sent<'_>]) -> Kept {
+    let left = left_of(uuid, unkept).await;
+    log::info!("{uuid}: the keyring is left with {left:?}");
+    if left.contains(&Left::Other) {
+        Kept::Old
+    } else if left.contains(&Left::Nothing) {
+        Kept::Nowhere
+    } else {
+        Kept::Keyring
+    }
+}
+
+/// The old private key of a WireGuard connection is not touched: the new one is only on the sheet,
+/// as dots, and without both the peers have to be set up again.
+async fn left_of(uuid: &str, unkept: &[Sent<'_>]) -> Vec<Left> {
+    let (private, others): (Vec<Sent<'_>>, Vec<_>) = unkept.iter().copied().partition(private_key);
+    let mut left = vec![Left::Other; private.len()];
+    #[cfg(test)]
+    if KEYRING.get().is_some() {
+        left.resize(unkept.len(), LEFT.get());
+        return left;
+    }
+    if others.is_empty() {
+        return left;
+    }
+    let Some(secrets) = keyring().await else {
+        return vec![Left::Other];
+    };
+    let drops = (others.iter())
+        .map(|sent| async { secrets.drop_others(&item_of(uuid, *sent), sent.2).await });
+    left.extend(futures_util::future::join_all(drops).await);
+    secrets.close().await;
+    left
+}
+
+fn private_key((setting, key, _): &Sent<'_>) -> bool {
+    (*setting, *key) == ("wireguard", "private-key")
 }
 
 /// With the secret's flags at 0 ([`into_keyfile`]).
@@ -1050,7 +1099,7 @@ async fn keyring_or_keyfile(
     if kept_by_agent(uuid, sent, since).await {
         return Kept::Keyring;
     }
-    into_keyfile(conn, path, &[sent], |c| back_in_profile(c, sent)).await
+    into_keyfile(conn, path, uuid, &[sent], |c| back_in_profile(c, sent)).await
 }
 
 /// Those of `sent` that go to the `agent` and are not in the keyring ([`kept_by_agent`]).
@@ -1122,8 +1171,12 @@ pub(super) async fn save_wireguard(
     }
     let names: Vec<String> = unkept.iter().map(|(_, k, _)| k.to_string()).collect();
     let back = crate::wg::in_profile(cfg.clone(), &names);
-    let kept = into_keyfile(conn, path, &unkept, |c| fresh(c, &back)).await;
-    Ok(kept.note(|| tr!("nm-vpn-secret-in-memory")))
+    let kept = into_keyfile(conn, path, &uuid, &unkept, |c| fresh(c, &back)).await;
+    // An error keeps the sheet, and the new key on it.
+    if kept == Kept::Old && unkept.iter().any(private_key) {
+        return Err(tr!("nm-private-key-unkept").into());
+    }
+    Ok(kept.note(|old| tr!("nm-vpn-secret-unkept", old = old)))
 }
 
 /// Its secrets and its note follow [`save_wireguard`].
@@ -1174,8 +1227,8 @@ pub(super) async fn save_plugin_vpn(
     }
     let names: Vec<&str> = unkept.iter().map(|(_, k, _)| *k).collect();
     let data = crate::nm::vpn_in_profile(data, &names);
-    let kept = into_keyfile(conn, conn_path, &unkept, |c| fresh(c, &data)).await;
-    Ok(kept.note(|| tr!("nm-vpn-secret-in-memory")))
+    let kept = into_keyfile(conn, conn_path, &uuid, &unkept, |c| fresh(c, &data)).await;
+    Ok(kept.note(|old| tr!("nm-vpn-secret-unkept", old = old)))
 }
 
 async fn add_connection(conn: &Connection, settings: crate::wg::Settings) -> Result<(), Failure> {

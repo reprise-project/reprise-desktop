@@ -563,9 +563,20 @@ nm-not-active = That connection is not active.
 nm-key-not-kept = The key was not changed: the keyring is locked or no secret agent is running, and only the keyring may keep this network's key.
 nm-vpn-secret-not-kept = The connection was not saved: the keyring is locked or no secret agent is running, and only the keyring may keep the password or key typed for it.
 nm-key-in-keyfile = The keyring is locked or no secret agent is running, so the key is kept in the network's settings file under /etc/NetworkManager, which only administrators can read.
-nm-vpn-secret-in-memory = The connection was saved, but the keyring did not keep the password or key typed for it. It is used until a restart, and asked again after that.
-nm-wifi-key-in-memory = The settings were saved, but the keyring did not keep the key typed for this network. It is used until a restart, and asked again after that.
-nm-key-in-memory = The key was not saved: the keyring did not keep it, and it could not be written to the network's settings file. The network connects now, and its key is asked again after a restart.
+# $old, here and in the messages below, is "stays" when the keyring may still hold the password or key used before, else "gone".
+nm-vpn-secret-unkept = { $old ->
+    [stays] The connection was saved, but the keyring did not keep the password or key typed for it. It may still hold the old one, which the next connect would use. With the keyring unlocked, type the new one again.
+   *[gone] The connection was saved, but the keyring did not keep the password or key typed for it. The next connect asks for it.
+}
+nm-private-key-unkept = The connection was saved, but the keyring did not keep its private key and may still hold the old one, which the next connect would use. Only the connection's Properties have the new key: with the keyring unlocked, press OK there again before you close them.
+nm-wifi-key-unkept = { $old ->
+    [stays] The settings were saved, but the keyring did not keep the key typed for this network. It may still hold the old one, which the next connect would use. With the keyring unlocked, type the new one again.
+   *[gone] The settings were saved, but the keyring did not keep the key typed for this network. The next connect asks for it.
+}
+nm-key-unkept = { $old ->
+    [stays] The key was not saved: the keyring did not keep it, and it could not be written to the network's settings file. The keyring may still hold the old key, which the network would use as it connects. With the keyring unlocked, type the new one again.
+   *[gone] The key was not saved: the keyring did not keep it, and it could not be written to the network's settings file. The network asks for it as it connects.
+}
 nm-save-no-bus = The settings were not saved: NetworkManager is not running.
 nm-settings-changed = The network's settings changed meanwhile. Try again.
 nm-key-not-forgotten = Remember was not changed: no secret agent is running to remove the key from the keyring.
