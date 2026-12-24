@@ -67,6 +67,19 @@ impl X11Client {
             .atom
     }
 
+    /// The window manager's own window, as `_NET_SUPPORTING_WM_CHECK` names it.
+    pub fn wm_window(&self) -> u32 {
+        let check = self.atom("_NET_SUPPORTING_WM_CHECK");
+        (self.conn)
+            .get_property(false, self.root, check, AtomEnum::WINDOW, 0, 1)
+            .expect("get_property")
+            .reply()
+            .expect("the property")
+            .value32()
+            .and_then(|mut v| v.next())
+            .expect("the window manager's window")
+    }
+
     /// WM_HINTS on X window `xid` that refuse input.
     pub fn refuse_input(&self, xid: u32) {
         let hints = WmHints {
