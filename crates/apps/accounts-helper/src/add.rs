@@ -215,22 +215,28 @@ impl Add {
         crate::remove_prints(sys.prints, login).map_err(nothing)?;
         let uid = (sys.number)().map_err(nothing)?;
         let number = uid.to_string();
+        // adduser takes a name in a word of its own that starts with a dash as an option.
+        let comment = format!("--comment={}", self.full_name);
         let (program, args) = match sys.debian {
             true => (
                 ADDUSER,
                 vec![
                     "--quiet",
-                    "--disabled-login",
+                    // --disabled-login would make the shell nologin.
+                    "--disabled-password",
                     "--uid",
                     &number,
                     "--home",
                     &home,
-                    "--gecos",
+                    &comment,
                 ],
             ),
-            false => (USERADD, vec!["-m", "-u", &number, "-d", &home, "-c"]),
+            false => (
+                USERADD,
+                vec!["-m", "-u", &number, "-d", &home, "-c", &self.full_name],
+            ),
         };
-        let args = [&args[..], &[self.full_name.as_str(), "--", login]].concat();
+        let args = [&args[..], &["--", login]].concat();
         let ran = (sys.run)(program, &args, None);
         // useradd writes the account first and may fail on its home after that.
         let is_there =
@@ -482,9 +488,27 @@ mod tests {
         assert_eq!(done, Ok(()));
         assert_eq!(
             line(&ran[0]),
-            "/usr/sbin/adduser --quiet --disabled-login --uid 1007 --home \
-             /no-such-folder-of-homes/mia --gecos Mia Long -- mia"
+            "/usr/sbin/adduser --quiet --disabled-password --uid 1007 --home \
+             /no-such-folder-of-homes/mia --comment=Mia Long -- mia"
         );
+    }
+
+    #[test]
+    fn a_full_name_is_never_an_option_of_debian_s_program() {
+        for name in ["--ingroup=sudo", "-x", "--", ""] {
+            let add = Add {
+                full_name: name.into(),
+                ..mia(false, false)
+            };
+            let (done, ran) = run(&add, HASH, (false, true), "");
+            assert_eq!(done, Ok(()));
+            let words = &ran[0].1;
+            let own = format!("--comment={name}");
+            assert_eq!(words.iter().filter(|w| **w == own).count(), 1, "{words:?}");
+            assert_eq!(words[words.len() - 2..], ["--", "mia"]);
+            let alone = words[..words.len() - 2].iter().any(|w| w == name);
+            assert!(!alone, "{words:?}");
+        }
     }
 
     #[test]

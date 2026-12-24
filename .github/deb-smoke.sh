@@ -1,9 +1,23 @@
 #!/bin/bash
-# Starts the installed compositor headless on a session bus of its own, opens Notepad on it and
+# Adds an account through the installed accounts helper; fails when it gets no shell to log on with.
+# Then starts the installed compositor headless on a session bus of its own, opens Notepad on it and
 # ends it with SIGTERM. Fails when the session never comes up, Notepad never maps, the compositor
 # or a program it started panics (a crash restart keeps the session up), or it exits other than
 # cleanly. Runs as root in the nightly's Ubuntu container.
 set -euo pipefail
+
+apt-get install -y -qq adduser
+if [ ! -f /etc/adduser.conf ]; then
+  echo "::error::no /etc/adduser.conf, so the helper would not run adduser"
+  exit 1
+fi
+perl -e 'print crypt("mia", q($6$deb.smoke$)), "\n"' |
+  /usr/lib/reprise/reprise-accounts-helper --add mia standard keep 'Mia Long'
+shell=$(getent passwd mia | cut -d: -f7)
+if [ -z "$shell" ] || [ "${shell##*/}" = nologin ] || ! grep -qxF -- "$shell" /etc/shells; then
+  echo "::error::the account mia got the shell \"$shell\""
+  exit 1
+fi
 
 XDG_RUNTIME_DIR=$(mktemp -d)
 export XDG_RUNTIME_DIR
