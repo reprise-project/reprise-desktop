@@ -159,7 +159,7 @@ fn plugged() -> Vec<Device> {
         return Vec::new();
     };
     (MONITORS.iter())
-        .filter_map(|m| zbus::block_on(read(&conn, m)))
+        .filter_map(|m| zbus::block_on(read(&conn, m)).ok())
         .flatten()
         .collect()
 }
@@ -204,6 +204,7 @@ type Volume = (
 /// A drive's 17 fields, read only to reach the volumes after them.
 #[allow(dead_code)]
 #[derive(Deserialize, Type)]
+#[cfg_attr(test, derive(serde::Serialize))]
 struct Drive(
     String,
     String,
@@ -256,8 +257,8 @@ fn devices(mut volumes: Vec<Volume>) -> Vec<Device> {
         .collect()
 }
 
-/// Posts the plugged-in devices at once and after each burst of plugs and unplugs, from its own
-/// thread. Asking starts a monitor gvfs installed but has not run yet.
+/// Posts the plugged-in devices once each monitor answered or is not installed, then after a burst
+/// of plugs and unplugs, from its own thread. Asking starts an installed monitor that has not run.
 pub fn follow(post: impl FnMut(Vec<Device>) + Send + 'static) {
     if let Err(e) = std::thread::Builder::new()
         .name("gvfs-devices".into())
@@ -268,18 +269,17 @@ pub fn follow(post: impl FnMut(Vec<Device>) + Send + 'static) {
 }
 
 async fn run(mut post: impl FnMut(Vec<Device>)) {
-    use futures_util::FutureExt;
-    use futures_util::stream::{SelectAll, StreamExt};
-
-    let conn = match reprisebus::session() {
-        Ok(c) => c,
+    match reprisebus::session() {
+        Ok(conn) => run_on(&conn, post).await,
         Err(e) => {
             log::info!("no session bus ({e}); no phones or cameras to follow");
             post(Vec::new());
-            return;
         }
-    };
-    let mut signals = SelectAll::new();
+    }
+}
+
+async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Vec<Device>)) {
+    let mut signals = futures_util::stream::SelectAll::new();
     for name in MONITORS {
         let mut rules = Vec::new();
         for member in ["VolumeAdded", "VolumeRemoved", "VolumeChanged"] {
@@ -294,23 +294,43 @@ async fn run(mut post: impl FnMut(Vec<Device>)) {
                 Err(e) => log::warn!("no match rule for {name} {member}: {e}"),
             }
         }
-        signals.push(reprisebus::signals(&conn, name, rules).await);
+        signals.push(reprisebus::signals(conn, name, rules).await);
     }
-    let mut lists: [Vec<Device>; MONITORS.len()] = Default::default();
+    let mut reading = reprisebus::Reading::default();
+    // None for a monitor that has not answered: its devices would read as plugged in later.
+    let mut lists: [Option<Vec<Device>>; MONITORS.len()] = Default::default();
     loop {
-        for (name, list) in MONITORS.iter().zip(&mut lists) {
-            if let Some(read) = read(&conn, name).await {
-                *list = read;
+        let read = async {
+            let mut failed = false;
+            for (name, list) in MONITORS.iter().zip(&mut lists) {
+                match read(conn, name).await {
+                    Ok(read) => *list = Some(read),
+                    // One that is not installed is not asked again: one that comes takes its
+                    // name, which is a signal. One with devices may only have failed to start.
+                    Err(e)
+                        if reprisebus::error::no_service(&e)
+                            && list.as_ref().is_none_or(Vec::is_empty) =>
+                    {
+                        *list = Some(Vec::new());
+                    }
+                    Err(_) => failed = true,
+                }
             }
+            failed
+        };
+        let Some((failed, again)) = reprisebus::while_reading(&mut signals, read, |_| true).await
+        else {
+            break;
+        };
+        if let Some(all) = lists.iter().cloned().collect::<Option<Vec<_>>>() {
+            post(all.concat());
         }
-        post(lists.concat());
-        if signals.next().await.is_none() {
-            log::warn!("the gvfs volume monitor streams all ended");
-            return;
+        if !again && !reading.due(&mut signals, failed).await {
+            break;
         }
-        async_io::Timer::after(SETTLE).await;
-        while let Some(Some(_)) = signals.next().now_or_never() {}
+        reprisebus::draining(&mut signals, async_io::Timer::after(SETTLE), |_| {}).await;
     }
+    log::warn!("the gvfs volume monitor streams all ended");
 }
 
 /// None without a session bus or gvfs-gphoto2's monitor. Waits on the bus.
@@ -321,27 +341,21 @@ pub fn cameras() -> Vec<Device> {
     zbus::block_on(read(&conn, MONITORS[1])).unwrap_or_default()
 }
 
-/// The devices monitor `name` lists; None when it does not answer (restarting, or not
-/// installed), so a monitor's last list stands and its devices do not read as plugged in again.
-async fn read(conn: &zbus::Connection, name: &str) -> Option<Vec<Device>> {
+/// The devices monitor `name` lists. On an error (restarting, or not installed) its last list
+/// stands, so that its devices do not read as plugged in again.
+async fn read(conn: &zbus::Connection, name: &str) -> zbus::Result<Vec<Device>> {
     let reply = conn
         .call_method(Some(name), MONITOR_PATH, Some(MONITOR), "List", &())
-        .await;
-    match reply.and_then(|m| {
-        m.body()
-            .deserialize::<(Vec<Drive>, Vec<Volume>, Vec<Mount>)>()
-    }) {
-        Ok((_, volumes, _)) => Some(devices(volumes)),
-        Err(e) => {
-            log::debug!("no volumes from {name} ({e})");
-            None
-        }
-    }
+        .await
+        .inspect_err(|e| log::debug!("no volumes from {name} ({e})"))?;
+    let (_, volumes, _): (Vec<Drive>, Vec<Volume>, Vec<Mount>) = reply.body().deserialize()?;
+    Ok(devices(volumes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn a_device_already_mounted_opens_its_folder() {
@@ -375,6 +389,43 @@ mod tests {
             sort.into(),
             HashMap::new(),
         )
+    }
+
+    /// Refuses its first listing.
+    #[derive(Default)]
+    struct Busy(AtomicBool);
+
+    #[zbus::interface(name = "org.gtk.Private.RemoteVolumeMonitor")]
+    impl Busy {
+        fn list(&self) -> zbus::fdo::Result<(Vec<Drive>, Vec<Volume>, Vec<Mount>)> {
+            match self.0.swap(true, Ordering::SeqCst) {
+                false => Err(zbus::fdo::Error::Failed("busy".into())),
+                true => Ok((
+                    Vec::new(),
+                    vec![volume("Pixel 8", "phone", "mtp://Pixel_8/", "")],
+                    Vec::new(),
+                )),
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_is_posted_until_a_monitor_that_did_not_answer_is_asked_again() {
+        use reprisebus::testbus;
+        let Some(bus) = testbus::bus_with_no_services() else {
+            return;
+        };
+        let (conn, _monitor) = zbus::block_on(async {
+            let monitor = testbus::connect(&bus.1).await;
+            testbus::serve(&monitor, MONITOR_PATH, Busy::default()).await;
+            monitor.request_name(MONITORS[0]).await.unwrap();
+            (testbus::connect(&bus.1).await, monitor)
+        });
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            zbus::block_on(run_on(&conn, |d| _ = tx.send(d.len())));
+        });
+        assert_eq!(rx.recv_timeout(testbus::CEILING), Ok(1));
     }
 
     fn share(name: &str, backend: &str, host: &str, path: &str) -> Share {

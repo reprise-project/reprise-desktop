@@ -303,6 +303,30 @@ pub async fn draining<S: Stream + Unpin, T>(
     }
 }
 
+/// When a follower of a service's list reads it again: at the next signal, and after a read that
+/// failed also once a [`reconnect_pause`] is over, as no signal may be left to come.
+#[derive(Default)]
+pub struct Reading {
+    pause: Duration,
+}
+
+impl Reading {
+    /// Waits until the next read is due; `failed` tells of the last one. False once `signals` ended.
+    pub async fn due<S: Stream + Unpin>(&mut self, signals: &mut S, failed: bool) -> bool {
+        let signal = async { signals.next().await.is_some() };
+        if !failed {
+            self.pause = Duration::ZERO;
+            return signal.await;
+        }
+        self.pause = reconnect_pause(self.pause, Duration::ZERO);
+        let over = async {
+            async_io::Timer::after(self.pause).await;
+            true
+        };
+        futures_lite::future::or(signal, over).await
+    }
+}
+
 /// The signal `item` gives with `owner` the name's owner so far, following the owner through
 /// the bus's announcements; None for a signal another peer sent.
 fn accept(owner: &mut Option<String>, item: Item, name: &str, addressed: bool) -> Option<Signal> {

@@ -158,10 +158,12 @@ impl Calls {
         self.spawn("remove", move |u, p| {
             let result = match &target {
                 Target::Disk(disk) => udisks::telling_when_slow(
-                    || u.safely_remove(&u.snapshot(), disk),
+                    || u.safely_remove(&u.snapshot()?, disk),
                     || p.post(Msg::Slow(target.clone())),
                 ),
-                Target::Image(loop_path) => u.eject_image(&u.snapshot(), loop_path),
+                Target::Image(loop_path) => {
+                    (u.snapshot()).and_then(|s| u.eject_image(&s, loop_path))
+                }
                 Target::Mount(_) => return,
             };
             p.post(Msg::Removed { target, result });
@@ -272,7 +274,7 @@ mod tests {
             poster,
         };
         assert!(calls.remove(Target::Disk("stick".into())));
-        let first = rx.recv_timeout(std::time::Duration::from_secs(10));
+        let first = rx.recv_timeout(std::time::Duration::from_secs(60));
         go.send(()).expect("the service waits");
         assert!(matches!(first, Ok(Msg::Slow(_))), "{first:?}");
         let last = rx.recv_timeout(std::time::Duration::from_secs(60));

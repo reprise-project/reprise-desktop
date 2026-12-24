@@ -755,9 +755,8 @@ const SIGNALS: &[&str] = &["InterfacesAdded", "InterfacesRemoved", "PropertiesCh
 /// device; a burst of signals costs one read after this pause.
 const SETTLE: Duration = Duration::from_millis(150);
 
-/// Follow UDisks2 on a thread of its own: `post` gets a whole [`Snapshot`]
-/// at once and again after every burst of changes. Without a system bus it
-/// gets one empty snapshot.
+/// `post` gets a whole [`Snapshot`] at once and after every burst of changes, nothing for a read
+/// that failed, which is tried again, and one empty snapshot without a system bus.
 pub fn follow(post: impl FnMut(Snapshot) + Send + 'static) {
     if let Err(e) = std::thread::Builder::new()
         .name("udisks".into())
@@ -768,17 +767,17 @@ pub fn follow(post: impl FnMut(Snapshot) + Send + 'static) {
 }
 
 async fn run(mut post: impl FnMut(Snapshot)) {
-    use futures_util::FutureExt;
-    use futures_util::stream::StreamExt;
-
-    let conn = match zbus::Connection::system().await {
-        Ok(c) => c,
+    let bus = zbus::connection::Builder::system().method_timeout(reprisebus::METHOD_TIMEOUT);
+    match reprisebus::connect(bus) {
+        Ok(conn) => run_on(&conn, post).await,
         Err(e) => {
             log::info!("no system bus ({e}); no drives to follow");
             post(Snapshot::default());
-            return;
         }
-    };
+    }
+}
+
+async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Snapshot)) {
     let mut rules = Vec::new();
     for member in SIGNALS {
         match zbus::MatchRule::builder()
@@ -792,19 +791,34 @@ async fn run(mut post: impl FnMut(Snapshot)) {
         }
     }
     // Subscribed before the first read, so no change slips between.
-    let mut signals = reprisebus::signals(&conn, NAME, rules).await;
-    loop {
-        post(read(&conn).await);
-        if signals.next().await.is_none() {
-            log::warn!("the UDisks2 signal streams all ended");
-            return;
+    let mut signals = reprisebus::signals(conn, NAME, rules).await;
+    let mut reading = reprisebus::Reading::default();
+    let mut listed = false;
+    while let Some((read, again)) =
+        reprisebus::while_reading(&mut signals, read(conn), |_| true).await
+    {
+        let failed = match read {
+            Ok(snapshot) => {
+                post(snapshot);
+                listed = true;
+                false
+            }
+            Err(e) => {
+                log::info!("no UDisks2 objects ({e})");
+                // One that is not installed is not asked again: one that comes takes its name,
+                // which is a signal. One that listed before may only have failed to start.
+                listed || !reprisebus::error::no_service(&e)
+            }
+        };
+        if !again && !reading.due(&mut signals, failed).await {
+            break;
         }
-        async_io::Timer::after(SETTLE).await;
-        while let Some(Some(_)) = signals.next().now_or_never() {}
+        reprisebus::draining(&mut signals, async_io::Timer::after(SETTLE), |_| {}).await;
     }
+    log::warn!("the UDisks2 signal streams all ended");
 }
 
-async fn read(conn: &zbus::Connection) -> Snapshot {
+async fn read(conn: &zbus::Connection) -> zbus::Result<Snapshot> {
     let reply = conn
         .call_method(
             Some(NAME),
@@ -813,14 +827,8 @@ async fn read(conn: &zbus::Connection) -> Snapshot {
             "GetManagedObjects",
             &(),
         )
-        .await;
-    match reply.and_then(|m| m.body().deserialize::<Objects>()) {
-        Ok(objects) => fold(&objects),
-        Err(e) => {
-            log::info!("no UDisks2 objects ({e})");
-            Snapshot::default()
-        }
-    }
+        .await?;
+    Ok(fold(&reply.body().deserialize::<Objects>()?))
 }
 
 #[derive(Clone)]
@@ -863,15 +871,7 @@ impl Udisks {
         &self.conn
     }
 
-    /// Every drive and volume. Empty when UDisks2 cannot be reached.
-    pub fn snapshot(&self) -> Snapshot {
-        self.try_snapshot().unwrap_or_else(|e| {
-            log::debug!("no UDisks2 objects ({e})");
-            Snapshot::default()
-        })
-    }
-
-    fn try_snapshot(&self) -> zbus::Result<Snapshot> {
+    pub fn snapshot(&self) -> Result<Snapshot, Error> {
         let reply = reprisebus::wait(self.conn.call_method(
             Some(NAME),
             ROOT,
@@ -954,7 +954,7 @@ impl Udisks {
             Err(e) if can_obtain(&e) => e,
             done => return Ok(done?),
         };
-        let disk = self.try_snapshot()?.disk_of(picked).cloned();
+        let disk = self.snapshot()?.disk_of(picked).cloned();
         let own = reprisebus::logind::own_user_record();
         let action = modify_action(picked, on_user_seat(disk.as_ref(), &own));
         // A password polkit does not keep leaves no gap between the prompt and the write to check
@@ -988,7 +988,7 @@ impl Udisks {
 
     /// Whether a fresh snapshot still shows `picked` ([`ErrorKind::Changed`] when it does not).
     fn still(&self, picked: &Volume) -> Result<(), Error> {
-        let snap = self.try_snapshot()?;
+        let snap = self.snapshot()?;
         match (snap.volume(&picked.path)).is_some_and(|v| v.same_as(picked)) {
             true => Ok(()),
             false => Err(bare(ErrorKind::Changed)),
@@ -1005,11 +1005,11 @@ impl Udisks {
     /// by this user is reused. With nothing mountable on it the loop device is removed again.
     pub fn mount_image(&self, file: &Path) -> Result<PathBuf, Error> {
         let file = std::fs::canonicalize(file).map_err(io_error)?;
-        let loop_path = match self.snapshot().image_of(&file) {
+        let loop_path = match self.snapshot()?.image_of(&file) {
             Some(l) => l.to_string(),
             None => self.loop_setup(&file)?,
         };
-        let volumes = self.probed(&loop_path);
+        let volumes = self.probed(&loop_path)?;
         let mut first: Option<Result<PathBuf, Error>> = None;
         for v in &volumes {
             let at = match v.mounts.first() {
@@ -1056,16 +1056,19 @@ impl Udisks {
 
     /// The file systems on a new loop device once probed: UDisks2 announces its partitions and
     /// their file systems a moment after the setup returns.
-    fn probed(&self, loop_path: &str) -> Vec<Volume> {
+    fn probed(&self, loop_path: &str) -> Result<Vec<Volume>, Error> {
         let end = std::time::Instant::now() + PROBE_WAIT;
         loop {
-            let found = !self.snapshot().image_volumes(loop_path).is_empty();
+            let listed = |s: Snapshot| !s.image_volumes(loop_path).is_empty();
+            let found = self.snapshot().is_ok_and(listed);
             if found || std::time::Instant::now() >= end {
                 if found {
                     std::thread::sleep(SETTLE);
                 }
-                let snap = self.snapshot();
-                return snap.image_volumes(loop_path).into_iter().cloned().collect();
+                let snap = self.snapshot()?;
+                return Ok((snap.image_volumes(loop_path).into_iter())
+                    .cloned()
+                    .collect());
             }
             std::thread::sleep(PROBE_POLL);
         }
@@ -1406,6 +1409,8 @@ fn already_off(names: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn only_a_removal_that_takes_a_while_is_told_of_and_before_it_ends() {
@@ -1667,6 +1672,104 @@ pub(crate) mod tests {
         ));
         assert_eq!(e.kind, ErrorKind::Other);
         assert_eq!(e.message, "No such interface on object");
+    }
+
+    /// Lists `drives` drives, or fails while there are none, each time behind `burst` signals.
+    struct Bursty {
+        drives: Arc<AtomicUsize>,
+        burst: Arc<AtomicUsize>,
+        reads: Arc<AtomicUsize>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
+    impl Bursty {
+        async fn get_managed_objects(
+            &self,
+            #[zbus(connection)] conn: &zbus::Connection,
+        ) -> zbus::fdo::Result<Objects> {
+            for _ in 0..self.burst.swap(0, Ordering::SeqCst) {
+                interface_added(conn).await;
+            }
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            match self.drives.load(Ordering::SeqCst) {
+                0 => Err(zbus::fdo::Error::Failed("out of memory".into())),
+                n => Ok((0..n)
+                    .map(|i| {
+                        let path = format!("/org/freedesktop/UDisks2/drives/d{i}");
+                        let path = OwnedObjectPath::try_from(path).unwrap();
+                        (path, drive("Kingston", "DataTraveler", true, "usb"))
+                    })
+                    .collect()),
+            }
+        }
+    }
+
+    async fn interface_added(conn: &zbus::Connection) {
+        let path = OwnedObjectPath::try_from(format!("{ROOT}/drives/new")).unwrap();
+        let added = (path, HashMap::<String, Props>::new());
+        conn.emit_signal(
+            None::<&str>,
+            ROOT,
+            OBJECT_MANAGER,
+            "InterfacesAdded",
+            &added,
+        )
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn the_follower_reads_on_after_a_failed_read_and_through_a_flood_of_signals() {
+        use reprisebus::testbus;
+        let Some(bus) = testbus::bus_with_no_services() else {
+            return;
+        };
+        let [drives, burst, reads] = [1, 0, 0].map(|n| Arc::new(AtomicUsize::new(n)));
+        let manager = Bursty {
+            drives: drives.clone(),
+            burst: burst.clone(),
+            reads: reads.clone(),
+        };
+        let service = zbus::block_on(async {
+            let c = testbus::connect(&bus.1).await;
+            testbus::serve(&c, ROOT, manager).await;
+            c.request_name(NAME).await.unwrap();
+            c
+        });
+        let changed = || zbus::block_on(interface_added(&service));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let address = bus.1.clone();
+        std::thread::spawn(move || {
+            zbus::block_on(async {
+                let conn = testbus::connect(&address).await;
+                let post = |s: Snapshot| {
+                    let _ = tx.send(s.disks.len());
+                };
+                run_on(&conn, post).await;
+            })
+        });
+        let next = || rx.recv_timeout(testbus::CEILING).expect("a list");
+        assert_eq!(next(), 1);
+
+        drives.store(0, Ordering::SeqCst);
+        let before = reads.load(Ordering::SeqCst);
+        changed();
+        testbus::until("the failed read", || reads.load(Ordering::SeqCst) > before);
+        drives.store(2, Ordering::SeqCst);
+        burst.store(200, Ordering::SeqCst);
+        changed();
+        assert_eq!(next(), 2, "nothing for the failed read");
+        testbus::until("the flood", || burst.load(Ordering::SeqCst) == 0);
+        drives.store(3, Ordering::SeqCst);
+        changed();
+        while next() != 3 {}
+
+        drives.store(0, Ordering::SeqCst);
+        let before = reads.load(Ordering::SeqCst);
+        changed();
+        testbus::until("a failed read", || reads.load(Ordering::SeqCst) > before);
+        drives.store(4, Ordering::SeqCst);
+        while next() != 4 {}
     }
 
     #[test]
@@ -2854,7 +2957,7 @@ pub(crate) mod tests {
         }
 
         fn loop0(f: &Fake) -> Volume {
-            let snap = f.udisks.snapshot();
+            let snap = f.udisks.snapshot().unwrap();
             snap.volume(&format!("{BD}/loop0")).cloned().expect("loop0")
         }
 
@@ -2865,7 +2968,7 @@ pub(crate) mod tests {
             };
             f.udisks.mount_image(&f.file).expect("mounted");
             f.state.lock().unwrap().calls.clear();
-            let snap = f.udisks.snapshot();
+            let snap = f.udisks.snapshot().unwrap();
             f.udisks
                 .eject_image(&snap, &format!("{BD}/loop0"))
                 .expect("ejected");
@@ -2883,7 +2986,7 @@ pub(crate) mod tests {
             f.udisks.mount_image(&f.file).expect("mounted");
             f.state.lock().unwrap().calls.clear();
             f.state.lock().unwrap().busy = Some("loop0p2");
-            let snap = f.udisks.snapshot();
+            let snap = f.udisks.snapshot().unwrap();
             let e = f
                 .udisks
                 .eject_image(&snap, &format!("{BD}/loop0"))
@@ -3167,7 +3270,7 @@ pub(crate) mod tests {
 
         impl Fake {
             fn remove(&self, disk: &str) -> Result<(), Error> {
-                let snap = self.udisks.snapshot();
+                let snap = self.udisks.snapshot().unwrap();
                 self.udisks.safely_remove(&snap, &format!("{DR}/{disk}"))
             }
 

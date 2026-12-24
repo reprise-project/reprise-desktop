@@ -564,8 +564,8 @@ pub fn unmount(path: &Path, force: bool) -> Result<(), Problem> {
     run_gio(args, GIO_WAIT).map(|_| ())
 }
 
-/// `post` gets every mounted share at once and again after each burst of mounts and unmounts, until
-/// it says false. Nothing is started when gvfs is not running.
+/// `post` gets every mounted share at once and after each burst of mounts and unmounts, until it
+/// says false; the last list again when gvfs does not answer. Never starts gvfs.
 pub fn follow(post: impl FnMut(Snapshot) -> bool + Send + 'static) {
     if let Err(e) = std::thread::Builder::new()
         .name("gvfs-mounts".into())
@@ -576,21 +576,20 @@ pub fn follow(post: impl FnMut(Snapshot) -> bool + Send + 'static) {
 }
 
 async fn run(mut post: impl FnMut(Snapshot) -> bool) {
-    use futures_util::FutureExt;
-    use futures_util::stream::StreamExt;
-
-    let gio = gio().is_some();
-    let conn = match reprisebus::session() {
-        Ok(c) => c,
+    match reprisebus::session() {
+        Ok(conn) => run_on(&conn, post).await,
         Err(e) => {
             log::info!("no session bus ({e}); no network shares to follow");
             post(Snapshot {
-                gio,
+                gio: gio().is_some(),
                 ..Snapshot::default()
             });
-            return;
         }
-    };
+    }
+}
+
+async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Snapshot) -> bool) {
+    let gio = gio().is_some();
     let mut rules = Vec::new();
     for member in ["Mounted", "Unmounted"] {
         match zbus::MatchRule::builder()
@@ -604,19 +603,26 @@ async fn run(mut post: impl FnMut(Snapshot) -> bool) {
             Err(e) => log::warn!("no match rule for {member}: {e}"),
         }
     }
-    let mut signals = reprisebus::signals(&conn, DAEMON, rules).await;
-    loop {
-        let shares = read(&conn).await;
-        if !post(Snapshot { gio, shares }) {
+    let mut signals = reprisebus::signals(conn, DAEMON, rules).await;
+    let mut reading = reprisebus::Reading::default();
+    let mut shares = Vec::new();
+    while let Some((read, again)) =
+        reprisebus::while_reading(&mut signals, read(conn), |_| true).await
+    {
+        let failed = read.is_none();
+        shares = read.unwrap_or(shares);
+        if !post(Snapshot {
+            gio,
+            shares: shares.clone(),
+        }) {
             return;
         }
-        if signals.next().await.is_none() {
-            log::warn!("the gvfs signal streams all ended");
-            return;
+        if !again && !reading.due(&mut signals, failed).await {
+            break;
         }
-        async_io::Timer::after(SETTLE).await;
-        while let Some(Some(_)) = signals.next().now_or_never() {}
+        reprisebus::draining(&mut signals, async_io::Timer::after(SETTLE), |_| {}).await;
     }
+    log::warn!("the gvfs signal streams all ended");
 }
 
 /// `(dbus_id, obj_path, display_name, stable_name, x_content_types, icon, symbolic_icon,
@@ -636,10 +642,26 @@ type Mount = (
     Vec<u8>,
 );
 
-/// Asked only of a daemon already running: listing mounts never starts gvfs.
-async fn read(conn: &zbus::Connection) -> Vec<Share> {
-    if reprisebus::name_owner(conn, DAEMON).await.is_none() {
-        return Vec::new();
+/// Asked only of a daemon already running: listing mounts never starts gvfs, and without it there
+/// are none. None when it does not answer.
+async fn read(conn: &zbus::Connection) -> Option<Vec<Share>> {
+    let bus = "org.freedesktop.DBus";
+    let owned = conn
+        .call_method(
+            Some(bus),
+            "/org/freedesktop/DBus",
+            Some(bus),
+            "NameHasOwner",
+            &(DAEMON,),
+        )
+        .await;
+    match owned.and_then(|m| m.body().deserialize::<bool>()) {
+        Ok(true) => {}
+        Ok(false) => return Some(Vec::new()),
+        Err(e) => {
+            log::info!("the bus does not tell of gvfs ({e})");
+            return None;
+        }
     }
     let reply = conn
         .call_method(
@@ -651,10 +673,10 @@ async fn read(conn: &zbus::Connection) -> Vec<Share> {
         )
         .await;
     match reply.and_then(|m| m.body().deserialize::<Vec<Mount>>()) {
-        Ok(mounts) => shares(mounts),
+        Ok(mounts) => Some(shares(mounts)),
         Err(e) => {
             log::info!("no gvfs mounts ({e})");
-            Vec::new()
+            None
         }
     }
 }
@@ -706,9 +728,68 @@ pub(crate) fn themed_icon(icon: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
     fn at(text: &str) -> Address {
         Address::parse(text).expect(text)
+    }
+
+    fn mount(name: &str, visible: bool, fuse: &[u8]) -> Mount {
+        let spec = HashMap::from([
+            ("type".to_string(), bytes(b"smb-share\0")),
+            ("host".to_string(), bytes(b"nas\0")),
+        ]);
+        (
+            ":1.1".into(),
+            OwnedObjectPath::try_from("/org/gtk/vfs/mount/1").unwrap(),
+            name.into(),
+            String::new(),
+            String::new(),
+            ". GThemedIcon network-server network".into(),
+            String::new(),
+            String::new(),
+            visible,
+            fuse.to_vec(),
+            (Vec::new(), spec),
+            Vec::new(),
+        )
+    }
+
+    /// Refuses its first `.0` listings.
+    struct Busy(AtomicUsize);
+
+    #[zbus::interface(name = "org.gtk.vfs.MountTracker")]
+    impl Busy {
+        fn list_mounts2(&self, _user_visible: bool) -> zbus::fdo::Result<Vec<Mount>> {
+            let left = (self.0).try_update(SeqCst, SeqCst, |n| n.checked_sub(1));
+            match left {
+                Ok(_) => Err(zbus::fdo::Error::Failed("busy".into())),
+                Err(_) => Ok(vec![mount("public on nas", true, b"/run/gvfs/x\0")]),
+            }
+        }
+    }
+
+    #[test]
+    fn a_listing_that_failed_is_tried_again_and_is_told_from_a_gvfs_that_does_not_run() {
+        use reprisebus::testbus;
+        let Some(bus) = testbus::bus_with_no_services() else {
+            return;
+        };
+        let (conn, _service) = zbus::block_on(async {
+            let conn = testbus::connect(&bus.1).await;
+            assert_eq!(read(&conn).await, Some(Vec::new()));
+            let service = testbus::connect(&bus.1).await;
+            testbus::serve(&service, TRACKER_PATH, Busy(AtomicUsize::new(2))).await;
+            service.request_name(DAEMON).await.unwrap();
+            assert_eq!(read(&conn).await, None);
+            (conn, service)
+        });
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            zbus::block_on(run_on(&conn, |s| tx.send(s.shares.len()).is_ok()));
+        });
+        let posted = [0, 1].map(|_| rx.recv_timeout(testbus::CEILING));
+        assert_eq!(posted, [Ok(0), Ok(1)]);
     }
 
     #[test]
@@ -1035,26 +1116,6 @@ mod tests {
 
     #[test]
     fn mounts_list_as_visible_shares_with_their_fuse_folder_and_icon() {
-        let spec = HashMap::from([
-            ("type".to_string(), bytes(b"smb-share\0")),
-            ("host".to_string(), bytes(b"nas\0")),
-        ]);
-        let mount = |name: &str, visible: bool, fuse: &[u8]| -> Mount {
-            (
-                ":1.1".into(),
-                OwnedObjectPath::try_from("/org/gtk/vfs/mount/1").unwrap(),
-                name.into(),
-                String::new(),
-                String::new(),
-                ". GThemedIcon network-server network".into(),
-                String::new(),
-                String::new(),
-                visible,
-                fuse.to_vec(),
-                (Vec::new(), spec.clone()),
-                Vec::new(),
-            )
-        };
         let got = shares(vec![
             mount(
                 "public on nas",

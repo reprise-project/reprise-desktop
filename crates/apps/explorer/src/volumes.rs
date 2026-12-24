@@ -570,12 +570,12 @@ impl Explorer {
                 (Some((disk, name)), _) => {
                     let mut notice = None;
                     remove_telling(
-                        || udisks.safely_remove(&now(), &disk),
+                        || udisks.safely_remove(&now()?, &disk),
                         |told| tell_removal(&name, told, &mut notice),
                     )
                 }
                 (None, Some(image)) => {
-                    let removed = udisks.eject_image(&now(), &image.loop_path);
+                    let removed = now().and_then(|s| udisks.eject_image(&s, &image.loop_path));
                     if removed.is_ok() {
                         removed_balloon(udisks::image_balloon(&image.name()));
                     }
