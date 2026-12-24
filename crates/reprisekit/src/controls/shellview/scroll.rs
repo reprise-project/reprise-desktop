@@ -7,9 +7,8 @@ use crate::controls::shellgrid;
 use crate::pointer::{COLUMN_PX, WHEEL_ROWS};
 use crate::raster::Rect;
 
-/// Keep the focused cell inside `lay.body`, sliding by the minimum distance
-/// (`listview::ListView::follow`'s rule) on each mode's axis. `step` calls this
-/// on every move; `type_ahead` has no `Layout`, so a host calls `follow` after it.
+/// Scrolls the focused cell into view, for a host to call after a pick made without a `Layout`,
+/// as [`type_ahead`](super::type_ahead)'s.
 pub fn follow(sv: &mut ShellView, lay: &Layout) {
     if let Some(i) = sv.selection.focus {
         ensure_visible(sv, i, lay);
@@ -70,12 +69,30 @@ pub fn scroll(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
         Mode::Details => with_details(sv, lay, |lv, lv_lay| lv.scroll(by as i64, lv_lay)),
         _ => {
             let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text).cell.1;
-            let from = top_in(sv, lay);
-            let top =
-                (from as i64 + by as i64 * pitch as i64).clamp(0, lay.max_top as i64) as usize;
-            let changed = top != from;
-            sv.top = top;
-            changed
+            icons_by(sv, i64::from(by) * i64::from(pitch), lay)
+        }
+    }
+}
+
+/// Moves an icon mode's rows by `px`, held to what overflows. True when they moved.
+fn icons_by(sv: &mut ShellView, px: i64, lay: &Layout) -> bool {
+    let from = top_in(sv, lay);
+    sv.top = (from as i64 + px).clamp(0, lay.max_top as i64) as usize;
+    sv.top != from
+}
+
+/// The wheel turned by `rows`, [`WHEEL_ROWS`] a notch: a notch moves the icon modes by one row of
+/// cells, the others as [`scroll`] does.
+pub fn wheel(sv: &mut ShellView, rows: i32, lay: &Layout) -> bool {
+    match sv.mode {
+        Mode::List | Mode::Details => scroll(sv, rows, lay),
+        _ => {
+            let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text).cell.1;
+            icons_by(
+                sv,
+                i64::from(rows) * i64::from(pitch) / i64::from(WHEEL_ROWS),
+                lay,
+            )
         }
     }
 }

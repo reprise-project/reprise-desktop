@@ -359,6 +359,9 @@ pub(crate) fn draw_thumb(
     c.fill_rect(frame, cs.window);
     c.ring_t(frame, cs.button_face, cs.button_face, s);
     if let Some(img) = img {
+        let ground =
+            (e.thumb.is_none()).then(|| crate::icon::on_ground(img, cs.window, cs.window_text, s));
+        let img = ground.as_deref().unwrap_or(img);
         let ix = frame.x + (frame.width - img.width as i32) / 2;
         let iy = frame.y + (frame.height - img.height as i32) / 2;
         c.blit_over(ix, iy, img);
@@ -1573,10 +1576,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_dark_type_icon_reads_on_a_dark_thumbnail_and_a_picture_stays_as_it_is() {
+        use crate::controls::shellview::tests::rend;
+        use crate::icon::testing::{GLYPH_GREY, dark_glyph};
+        crate::pins::fonts();
+        let (text, px) = rend();
+        let mut got = Vec::new();
+        for (dark, s) in [(true, 1), (true, 2), (false, 1), (false, 2)] {
+            let mut theme = Theme::default();
+            if dark {
+                theme.colors.window = Color::rgb(0x20, 0x20, 0x20);
+                theme.colors.window_text = Color::rgb(0xF0, 0xF0, 0xF0);
+            }
+            let icon = std::rc::Rc::new(dark_glyph(48 * s, 1));
+            let mut sv = iconed(2, Mode::Thumbnails);
+            sv.entries[0].thumb_icon = Some(icon.clone());
+            sv.entries[1].thumb = Some(icon);
+            let r = Rect::new(0, 0, 300, 160);
+            let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+            let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
+            let p = Paint { s, ..theme.paint() };
+            draw_grid(&mut c, &text, &p, &sv, &lay, px * s as u32);
+            let middle = |i: usize| {
+                let f = thumb_frame(lay.cells[i], THUMB_FRAME);
+                c.get((f.x + f.width / 2) * s, (f.y + f.height / 2) * s)
+            };
+            let what = format!("{} @{s}", if dark { "dark" } else { "light" });
+            let ink = match dark {
+                true => theme.colors.window_text,
+                false => GLYPH_GREY,
+            };
+            assert_eq!(middle(0), ink.argb(), "{what}: the type's icon");
+            assert_eq!(middle(1), GLYPH_GREY.argb(), "{what}: the picture");
+            got.push((what, crate::pins::fnv(&c)));
+        }
+        crate::pins::check("controls/thumbnails_dark_icon", &got);
+    }
+
     /// Arrow keys, hits and the wheel follow the grown grid: at 200% a row holds half as many icons.
     #[test]
     fn arrow_keys_and_the_wheel_follow_the_grown_rows() {
-        use crate::controls::shellview::{Hit, cell_hit, scroll, step};
+        use crate::controls::shellview::{Hit, cell_hit, step, wheel};
         use crate::selection::Mods;
         // Room for 200%'s 32 px scrollbar past three grown columns.
         let r = Rect::new(0, 0, 3 * 150 + 2 * FIELD_PAD + 36, 200);
@@ -1606,8 +1647,8 @@ mod tests {
             );
             sv.top = 0;
             let lay = layout(&sv, r, &cm);
-            assert!(scroll(&mut sv, 1, &lay));
-            assert_eq!(sv.top, pitch, "{pct}%: a wheel step is one row");
+            assert!(wheel(&mut sv, crate::pointer::WHEEL_ROWS, &lay));
+            assert_eq!(sv.top, pitch, "{pct}%: a notch is one row");
         }
     }
 

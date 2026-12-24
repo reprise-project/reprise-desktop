@@ -83,6 +83,17 @@ fn a_double_click_appends_and_copy_puts_the_field_on_the_clipboard() {
 }
 
 #[test]
+fn the_wheel_moves_the_rows_the_event_counts() {
+    let (mut w, mut ctx) = (window(), test_ctx());
+    w.map = CharMap::new('!'..='\u{4ff}');
+    let lay = w.grid(&ctx).expect("the grid");
+    let (x, y) = (lay.frame.x + 20, lay.frame.y + 20);
+    let turn = Event::Pointer(PointerInput::Scroll { x, y, rows: 3 });
+    w.event(MAIN, turn, &mut ctx);
+    assert_eq!(w.map.top, 3);
+}
+
+#[test]
 fn tab_leaves_the_grid_for_the_form_and_comes_back() {
     let (mut w, mut ctx) = (window(), test_ctx());
     assert!(w.grid_focus);

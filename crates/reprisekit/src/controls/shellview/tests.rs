@@ -1327,6 +1327,51 @@ fn the_wheel_steps_list_mode_a_column_a_notch() {
 }
 
 #[test]
+fn a_notch_moves_an_icon_view_by_one_row_of_cells() {
+    // The file dialog's list is this high.
+    let r = Rect::new(0, 0, 500, 348);
+    for mode in ICON_MODES {
+        let mut sv = iconed(200, mode);
+        let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+        let row = lay.cells.iter().find(|c| c.y > lay.cells[0].y).unwrap();
+        let pitch = (row.y - lay.cells[0].y) as usize;
+        let shown = |lay: &Layout| -> Vec<usize> {
+            let on = |i: &usize| !lay.cells[*i].intersect(&lay.body).is_empty();
+            (0..lay.cells.len()).filter(on).collect()
+        };
+        let before = shown(&lay);
+        assert!(wheel(&mut sv, WHEEL_ROWS, &lay));
+        assert_eq!(sv.top, pitch, "{mode:?}");
+        let after = shown(&layout(&sv, r, &ControlMetrics::CLASSIC));
+        assert!(before.iter().any(|i| after.contains(i)), "{mode:?}");
+        assert!(wheel(&mut sv, -WHEEL_ROWS, &lay));
+        assert_eq!(sv.top, 0, "{mode:?}");
+        for _ in 0..WHEEL_ROWS {
+            wheel(&mut sv, 1, &lay);
+        }
+        assert!(
+            sv.top.abs_diff(pitch) <= 2,
+            "{mode:?}: {} of {pitch}",
+            sv.top
+        );
+    }
+}
+
+#[test]
+fn the_wheel_scrolls_details_by_its_rows_and_list_by_a_column_a_notch() {
+    let mut sv = view(60);
+    let r = Rect::new(0, 0, 300, 100);
+    sv.mode = Mode::Details;
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert!(wheel(&mut sv, 2, &lay));
+    assert_eq!(sv.top, 2);
+    sv.mode = Mode::List;
+    let lay = layout(&sv, r, &ControlMetrics::CLASSIC);
+    assert!(wheel(&mut sv, WHEEL_ROWS, &lay));
+    assert_eq!(sv.left, COL_W);
+}
+
+#[test]
 fn a_sideways_scroll_steps_list_a_column_a_notch_and_details_by_column_px() {
     let mut sv = view(60);
     sv.mode = Mode::List;
