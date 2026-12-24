@@ -6,8 +6,14 @@ use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: the drive knows no `RENAME_NOREPLACE`, as NTFS through FUSE and NFS do not.
+    pub(crate) static NO_NOREPLACE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// `renameat2(RENAME_NOREPLACE)`; without it a file is hard-linked then unlinked, and a folder
-/// (or a file where links fail) is checked then renamed.
+/// (or a file where links fail) is checked then renamed. A taken name is `EEXIST` either way.
 pub(crate) fn rename_free(
     from_dir: BorrowedFd,
     from: &CStr,
@@ -15,6 +21,10 @@ pub(crate) fn rename_free(
     to: &CStr,
 ) -> io::Result<()> {
     let rename = |flags| {
+        #[cfg(test)]
+        if NO_NOREPLACE.get() && flags == libc::RENAME_NOREPLACE {
+            return Err(io::Error::from_raw_os_error(libc::EINVAL));
+        }
         // SAFETY: both names are NUL-terminated and both folders are open.
         let rc = unsafe {
             libc::renameat2(
@@ -39,8 +49,9 @@ pub(crate) fn rename_free_by(
     (from_dir, from): (BorrowedFd, &CStr),
     (to_dir, to): (BorrowedFd, &CStr),
 ) -> io::Result<()> {
+    let taken = || io::Error::from_raw_os_error(libc::EEXIST);
     match rename(libc::RENAME_NOREPLACE) {
-        Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {
+        Err(e) if super::unsupported(&e) => {
             let file = stat_at(from_dir, from)?.st_mode & libc::S_IFMT != libc::S_IFDIR;
             // SAFETY: both names are NUL-terminated and both folders are open.
             let linked = file
@@ -62,10 +73,10 @@ pub(crate) fn rename_free_by(
             }
             let e = io::Error::last_os_error();
             if file && e.raw_os_error() == Some(libc::EEXIST) {
-                return Err(io::ErrorKind::AlreadyExists.into());
+                return Err(taken());
             }
             if stat_at(to_dir, to).is_ok() {
-                return Err(io::ErrorKind::AlreadyExists.into());
+                return Err(taken());
             }
             rename(0)
         }

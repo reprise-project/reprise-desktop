@@ -847,6 +847,10 @@ bin-holder-changed = the item holding its name changed as it went to the Recycle
 mount-root = { $path } is the root of a mounted drive
 # The same, for a folder $root with a drive mounted at $inner below it.
 holds-mount = { $root } contains a mounted drive at { $inner }
+# The same two for a folder made as a btrfs subvolume, which is on the drive like any other folder:
+# it can be renamed and moved within the drive.
+subvolume-root = { $path } is a btrfs subvolume, which Explorer cannot delete, merge or move to another drive
+holds-subvolume = { $root } contains the btrfs subvolume { $inner }, which Explorer cannot delete, merge or move to another drive
 # Why removing a folder failed, each ending a sentence after "Cannot delete NAME: " or the like.
 erase-holds-mount = a folder in it is a mounted drive
 erase-folder-replaced = a folder in it was replaced while it was removed

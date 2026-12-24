@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Whether a folder is the root of another file system than its parent's: a mount point or a btrfs
+/// Whether a folder is on another device than its parent: a mount point ([`mounted_at`]) or a btrfs
 /// subvolume. A move off its device would empty it and then fail to remove the root itself.
 pub fn mount_root(dev: u64, parent_dev: u64) -> bool {
     dev != parent_dev
@@ -19,6 +19,10 @@ pub fn is_mount_point(path: &Path) -> bool {
     if meta.is_symlink() {
         return false;
     }
+    #[cfg(test)]
+    if OWN_DEVICE.with_borrow(|p| p.as_deref() == Some(path)) {
+        return true;
+    }
     let parent = match path.parent() {
         None => return true,
         Some(p) if p.as_os_str().is_empty() => Path::new("."),
@@ -27,8 +31,35 @@ pub fn is_mount_point(path: &Path) -> bool {
     std::fs::metadata(parent).is_ok_and(|p| mount_root(meta.dev(), p.dev()))
 }
 
-/// The check every move, trash and erase makes before it touches the source: a mount point, or one
-/// in the mount table (a bind mount on its own drive).
+#[cfg(test)]
+thread_local! {
+    /// Tests: a folder that has a device number of its own though nothing is mounted there, as a
+    /// btrfs subvolume has.
+    pub(crate) static OWN_DEVICE: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Whether a drive is mounted at `path`, a bind mount of its own drive too.
+pub(crate) fn mounted_at(path: &Path) -> bool {
+    let at = lexical_canonical(path);
+    let id_of = |p: &Path| mount_of(p).ok()?.1;
+    mounted_in(&at, &mount_points(), &id_of).unwrap_or_else(|| is_mount_point(path))
+}
+
+/// `id_of` gives a path's mount id; None where it gives none.
+pub(super) fn mounted_in(
+    at: &Path,
+    mounts: &[PathBuf],
+    id_of: &dyn Fn(&Path) -> Option<u64>,
+) -> Option<bool> {
+    if mounts.iter().any(|m| m == at) {
+        return Some(true);
+    }
+    Some(id_of(at)? != id_of(at.parent()?)?)
+}
+
+/// The check every merge, trash and erase, and a move to another drive, makes before it touches the
+/// source: a mount point (a bind mount on its own drive too) or a btrfs subvolume.
 pub fn refuse_mount_point(path: &Path) -> io::Result<()> {
     if is_mount_point(path) || mount_points().contains(&lexical_canonical(path)) {
         return Err(mount_root_error(path));
@@ -36,13 +67,16 @@ pub fn refuse_mount_point(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The error naming `path` as a mounted drive's root, which a move or merge does not take.
+/// The error naming `path` as a mounted drive's root or a btrfs subvolume, which a move or merge
+/// does not take.
 pub(crate) fn mount_root_error(path: &Path) -> io::Error {
+    let subvolume = is_mount_point(path) && !mounted_at(path);
     let path = shown_path(path);
-    io::Error::new(
-        io::ErrorKind::ResourceBusy,
-        reprisekit::tr!("mount-root", path = path.as_str()),
-    )
+    let text = match subvolume {
+        true => reprisekit::tr!("subvolume-root", path = path.as_str()),
+        false => reprisekit::tr!("mount-root", path = path.as_str()),
+    };
+    io::Error::new(io::ErrorKind::ResourceBusy, text)
 }
 
 /// `Err` when a folder under `root` is a [`mount_root`] or in the mount table: the check before a
@@ -51,18 +85,23 @@ pub(crate) fn mount_root_error(path: &Path) -> io::Error {
 /// ([`crate::progress::walk`]), only the table is read.
 pub fn refuse_holding_mount(root: &Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
-    let dev_of = |p: &Path| std::fs::symlink_metadata(p).map(|m| m.dev());
+    let dev_of = |p: &Path| {
+        let dev = std::fs::symlink_metadata(p)?.dev();
+        #[cfg(test)]
+        if OWN_DEVICE.with_borrow(|own| own.as_deref() == Some(p)) {
+            return Ok(!dev);
+        }
+        Ok(dev)
+    };
     let walked = crate::progress::current().is_some_and(|m| m.walked_clear(root));
     let dev_of: Option<DevOf> = (!walked).then_some(&dev_of);
     if let Some(inner) = mount_under(root, dev_of, &mount_points())? {
-        return Err(io::Error::new(
-            io::ErrorKind::ResourceBusy,
-            reprisekit::tr!(
-                "holds-mount",
-                root = shown_path(root),
-                inner = shown_path(&inner)
-            ),
-        ));
+        let (root, at) = (shown_path(root), shown_path(&inner));
+        let text = match mounted_at(&inner) {
+            true => reprisekit::tr!("holds-mount", root = root, inner = at),
+            false => reprisekit::tr!("holds-subvolume", root = root, inner = at),
+        };
+        return Err(io::Error::new(io::ErrorKind::ResourceBusy, text));
     }
     Ok(())
 }

@@ -3534,6 +3534,57 @@ fn mount_root_is_a_device_change_from_the_parent() {
 }
 
 #[test]
+fn a_subvolume_is_renamed_and_named_as_one_where_it_cannot_go() {
+    use crate::trash::move_to_free;
+    let t = tempfile::tempdir().unwrap();
+    let (vms, moved) = (t.path().join("home/VMs"), t.path().join("home/Machines"));
+    fs::create_dir_all(&vms).unwrap();
+    let home = t.path().join("home");
+    super::mounts::OWN_DEVICE.set(Some(vms.clone()));
+    let refused = |r: io::Result<()>| r.unwrap_err().to_string();
+    let cannot = "which Explorer cannot delete, merge or move to another drive";
+    assert_eq!(
+        refused(refuse_mount_point(&vms)),
+        format!("{} is a btrfs subvolume, {cannot}", vms.display())
+    );
+    assert_eq!(
+        refused(refuse_holding_mount(&home)),
+        format!(
+            "{} contains the btrfs subvolume {}, {cannot}",
+            home.display(),
+            vms.display()
+        )
+    );
+    move_to_free(&vms, &moved).unwrap();
+    super::mounts::OWN_DEVICE.set(None);
+    assert!(moved.is_dir() && !vms.exists());
+
+    let proc = Path::new("/proc");
+    for refused in [
+        refused(refuse_mount_point(proc)),
+        refused(move_to_free(proc, &vms)),
+    ] {
+        assert_eq!(refused, "/proc is the root of a mounted drive");
+    }
+}
+
+#[test]
+fn a_drive_is_mounted_where_the_table_lists_it_or_the_mount_id_changes() {
+    let at = Path::new("/home/ann/VMs");
+    let ids = |own: Option<u64>| move |p: &Path| if p == at { own } else { Some(30) };
+    let listed = [at.to_path_buf()];
+    for (mounts, own, mounted) in [
+        (&listed[..], Some(30), Some(true)),
+        (&[], Some(31), Some(true)),
+        (&[], Some(30), Some(false)),
+        (&[], None, None),
+    ] {
+        let got = super::mounts::mounted_in(at, mounts, &ids(own));
+        assert_eq!(got, mounted, "{mounts:?} {own:?}");
+    }
+}
+
+#[test]
 fn is_mount_point_takes_the_root_and_not_a_plain_folder_or_a_link() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path().join("Plain");
@@ -5035,17 +5086,27 @@ fn a_file_system_without_noreplace_links_a_free_name_and_never_renames_over() {
     use super::at::{c_path, cwd, rename_free_by};
     let t = tempfile::tempdir().unwrap();
     let (from, taken, free) = (t.path().join("tmp"), t.path().join("a"), t.path().join("b"));
+    let folder = t.path().join("folder");
     fs::write(&from, "ours").unwrap();
     fs::write(&taken, "theirs").unwrap();
+    fs::create_dir(&folder).unwrap();
     let from_c = c_path(&from).unwrap();
-    let rename = |flags| match flags {
-        libc::RENAME_NOREPLACE => Err(io::Error::from_raw_os_error(libc::EINVAL)),
-        _ => panic!("a file is linked to its new name, never renamed"),
+    let renames = |errno| {
+        move |flags| match flags {
+            libc::RENAME_NOREPLACE => Err(io::Error::from_raw_os_error(errno)),
+            _ => panic!("a file is linked to its new name, never renamed"),
+        }
     };
     let to = c_path(&taken).unwrap();
-    let refused = rename_free_by(rename, (cwd(), &from_c), (cwd(), &to));
-    assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    for errno in [libc::EINVAL, libc::ENOSYS] {
+        for from in [&from, &folder] {
+            let from = c_path(from).unwrap();
+            let refused = rename_free_by(renames(errno), (cwd(), &from), (cwd(), &to));
+            assert_eq!(refused.unwrap_err().raw_os_error(), Some(libc::EEXIST));
+        }
+    }
     assert_eq!(fs::read(&taken).unwrap(), b"theirs");
+    let rename = renames(libc::EINVAL);
     let to = c_path(&free).unwrap();
     rename_free_by(rename, (cwd(), &from_c), (cwd(), &to)).unwrap();
     assert_eq!(fs::read(&free).unwrap(), b"ours");
