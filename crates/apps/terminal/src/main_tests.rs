@@ -172,8 +172,8 @@ fn pids(t: &Terminal) -> Vec<u32> {
 fn resize_reflows_all_tabs() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["yes"]);
-    t.spawn_tab(&launch(&["yes"]), None);
-    t.spawn_tab(&launch(&["cat"]), None);
+    t.spawn_tab(&launch(&["yes"]), None).unwrap();
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
     for size in [(800, 600), (300, 200), (1000, 700), (120, 90)] {
         ctx.size = size;
         t.event(MAIN, Event::Resized, &mut ctx);
@@ -209,6 +209,95 @@ fn exit_at_once_closes() {
     assert_eq!(reaped, [("false".to_string(), 1)]);
     let reply = t.event(MAIN, Event::Wake, &mut ctx);
     assert!(quits(&mut t, reply));
+}
+
+/// Its first tab as `reprise-terminal` with `cmd` after `-e` starts it.
+fn started(shell: &str, cmd: Option<&[&str]>) -> Terminal {
+    let settings = Settings {
+        shell: shell.into(),
+        ..Settings::default()
+    };
+    let nowhere = Path::new(NOWHERE);
+    let mut t = Terminal::with_state(settings, cmd.map(argv), nowhere.join("state.toml"), 100);
+    t.config = nowhere.join("terminal.toml");
+    t.start(repriseapp::Waker::noop());
+    t
+}
+
+fn box_text(t: &Terminal) -> String {
+    let (b, _) = t.asks(MAIN).and_then(|a| a.up()).expect("a box is up");
+    b.fields.text.clone()
+}
+
+#[test]
+fn a_first_tab_that_does_not_start_says_why() {
+    let mut ctx = test_ctx();
+    let missing = "/nonexistent is not installed, or its name is wrong.";
+    let mut t = started("/nonexistent", None);
+    assert_eq!(t.w.tabs.list.len(), 1, "the login shell runs instead");
+    assert!(!t.event(MAIN, Event::Focus(true), &mut ctx).quit);
+    let text = box_text(&t);
+    assert!(text.starts_with(missing), "{text}");
+    assert!(text.contains("login shell runs instead"), "{text}");
+    t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
+    assert_eq!((t.w.tabs.list.len(), question(&t, MAIN)), (1, None));
+
+    for close in [
+        |t: &Terminal| (box_win(t), key(keysym::RETURN, false, false)),
+        |_: &Terminal| (MAIN, Event::CloseRequest),
+    ] {
+        let mut t = started("/bin/sh", Some(&["/nonexistent", "x"]));
+        for ev in [Event::Wake, Event::Resized] {
+            assert!(!t.event(MAIN, ev, &mut ctx).quit, "the box is read first");
+        }
+        t.draw(MAIN, &mut Canvas::new(800, 600), &ctx);
+        assert!(t.w.tabs.list.is_empty(), "no shell stands in for a command");
+        assert_eq!(box_text(&t), missing);
+        let (win, ev) = close(&t);
+        let reply = t.event(win, ev, &mut ctx);
+        assert!(quits(&mut t, reply), "nothing is left to show");
+    }
+}
+
+#[test]
+fn a_new_tab_whose_shell_does_not_start_says_why_and_keeps_the_open_one() {
+    let mut ctx = test_ctx();
+    for mut t in [terminal(&["cat"]), captioned(&["cat"])] {
+        t.settings.shell = "/nonexistent".into();
+        t.event(MAIN, keys(NEW_TAB), &mut ctx);
+        assert_eq!((t.w.tabs.list.len(), t.order.as_slice()), (1, &[MAIN][..]));
+        let text = box_text(&t);
+        assert!(text.contains("open the General tab"), "{text}");
+    }
+}
+
+#[test]
+fn options_keeps_a_shell_that_names_no_program_until_it_does() {
+    let mut ctx = test_ctx();
+    let mut t = terminal(&["cat"]);
+    let fill = |t: &mut Terminal, shell| {
+        let sheet = &mut t.options.as_mut().unwrap().sheet;
+        sheet.pages[0].show_edit_text("shell", shell);
+        sheet.open_tab(2);
+    };
+    t.event(MAIN, key(u32::from(b'<'), true, true), &mut ctx);
+    fill(&mut t, "sh -l");
+    t.event(OPTIONS, key(keysym::RETURN, false, false), &mut ctx);
+    let o = t.options.as_ref().expect("the sheet stays open");
+    assert_eq!(
+        (o.settings().shell.as_str(), o.sheet.tabs.open),
+        ("sh -l", 0)
+    );
+    assert_eq!(t.settings.shell, "/bin/sh", "nothing is taken");
+    let told = o.told.win().expect("a box says why");
+    assert_eq!(t.parent(told), Some(OPTIONS));
+    assert_eq!(t.children().last().map(|c| c.id), Some(told));
+    t.event(told, key(keysym::RETURN, false, false), &mut ctx);
+
+    fill(&mut t, "sh");
+    t.event(OPTIONS, key(keysym::RETURN, false, false), &mut ctx);
+    assert!(t.options.is_none());
+    assert_eq!(t.settings.shell, "sh");
 }
 
 #[test]
@@ -291,7 +380,8 @@ fn new_tab_inherits_cwd() {
     std::os::unix::fs::symlink("/usr", &link).unwrap();
     let l = link.display();
     let osc7 = format!("cd {l} && printf '\\033]7;file://localhost{l}\\007'; exec cat");
-    t.spawn_tab(&launch(&["/bin/sh", "-c", &osc7]), None);
+    t.spawn_tab(&launch(&["/bin/sh", "-c", &osc7]), None)
+        .unwrap();
     until("the shell reports its directory by the link's name", || {
         t.w.tabs.list[2].cwd() == Some(link.clone())
     });
@@ -299,7 +389,7 @@ fn new_tab_inherits_cwd() {
         cwd::cwd_of(t.w.tabs.list[2].pid()).as_deref(),
         Some(Path::new("/usr"))
     );
-    t.new_tab(&Choice::Shell);
+    t.new_tab(&Choice::Shell, &mut ctx);
     until("the tab opened from it starts in /usr", || {
         t.w.tabs.list[3].cwd().as_deref() == Some(Path::new("/usr"))
     });
@@ -371,8 +461,8 @@ fn shortcuts_switch_close_and_zoom() {
 fn middle_click_closes_tab() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&launch(&["cat"]), None);
-    t.spawn_tab(&launch(&["cat"]), None);
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
     let keep = [pids(&t)[0], pids(&t)[2]];
     let (x, y) = centre(t.chrome_layout(&ctx).strip.tabs[1]);
     t.event(MAIN, press(x, y, 0x112), &mut ctx);
@@ -384,7 +474,7 @@ fn middle_click_closes_tab() {
 fn closing_a_busy_tab_asks_first() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&launch(&["/bin/sh", "-i"]), None);
+    t.spawn_tab(&launch(&["/bin/sh", "-i"]), None).unwrap();
     t.w.tabs.list[1].write(b"sleep 30\n".as_slice().into());
     until("sleep holds the foreground", || t.w.tabs.list[1].busy());
     assert!(!t.w.tabs.list[0].busy(), "cat is the tab's own program");
@@ -396,7 +486,7 @@ fn closing_a_busy_tab_asks_first() {
     assert_eq!(t.w.tabs.list.len(), 1, "Close closes the tab");
     assert!(t.children().is_empty());
 
-    t.spawn_tab(&launch(&["/bin/sh", "-i"]), None);
+    t.spawn_tab(&launch(&["/bin/sh", "-i"]), None).unwrap();
     t.w.tabs.list[1].write(b"sleep 30\n".as_slice().into());
     until("sleep holds the foreground", || t.w.tabs.list[1].busy());
     assert!(!t.event(MAIN, Event::CloseRequest, &mut ctx).quit);
@@ -410,7 +500,7 @@ fn closing_a_busy_tab_asks_first() {
 fn tab_drag_never_moves_window() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&launch(&["cat"]), None);
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
     let before = pids(&t);
     let lay = t.chrome_layout(&ctx);
     let (x0, y) = centre(lay.strip.tabs[0]);
@@ -508,8 +598,8 @@ fn the_new_tab_menu_has_menu_item_nodes_and_focus_follows_the_highlight() {
 fn closing_a_tab_mid_press_drops_the_press() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&launch(&["cat"]), None);
-    t.spawn_tab(&launch(&["cat"]), None);
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
     let before = pids(&t);
     let (x, y) = centre(t.chrome_layout(&ctx).strip.tabs[2]);
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
@@ -542,7 +632,7 @@ fn closing_a_tab_mid_press_drops_the_press() {
 fn a_second_close_request_keeps_the_first_question() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&launch(&["/bin/sh", "-i"]), None);
+    t.spawn_tab(&launch(&["/bin/sh", "-i"]), None).unwrap();
     t.w.tabs.list[1].write(b"sleep 30\n".as_slice().into());
     until("sleep holds the foreground", || t.w.tabs.list[1].busy());
     let pid = t.w.tabs.list[1].pid();
@@ -824,7 +914,8 @@ fn apply_updates_open_tabs() {
     let cmd = ["sh", "-c", "seq 1 200; sleep 5"].map(OsString::from);
     t.cmd = Some(cmd.to_vec());
     t.start(repriseapp::Waker::noop());
-    t.spawn_tab(&launch(&["sh", "-c", "seq 1 200; sleep 5"]), None);
+    t.spawn_tab(&launch(&["sh", "-c", "seq 1 200; sleep 5"]), None)
+        .unwrap();
     assert_eq!(t.w.tabs.list.len(), 2);
     until("the output reached every scrollback", || {
         t.w.tabs.list.iter().all(|tab| tab.history() >= 100)
@@ -1325,7 +1416,7 @@ fn the_bars_track_pages_its_arrow_steps_and_its_thumb_drags_through_the_scrollba
 fn a_toolbar_press_survives_a_closed_tab() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&launch(&["cat"]), None);
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
     t.follow_scale(MAIN, 1, &mut ctx);
     let (x, y) = centre(*t.chrome_layout(&ctx).fit.rects.last().unwrap());
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
@@ -1515,7 +1606,7 @@ fn a_miss_says_so() {
 fn switching_tabs_moves_the_search() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&launch(&["cat"]), None);
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
     t.w.tabs.strip.open = 0;
     t.w.tabs.current().unwrap().find("x", false, true);
     assert!(t.w.tabs.list[0].searching());
@@ -1531,7 +1622,8 @@ fn switching_tabs_moves_the_search() {
 fn a_held_selection_ends_with_its_tab() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 5"]);
-    t.spawn_tab(&launch(&["sh", "-c", "printf 'uvw xyz'; sleep 5"]), None);
+    t.spawn_tab(&launch(&["sh", "-c", "printf 'uvw xyz'; sleep 5"]), None)
+        .unwrap();
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the text shows", || row_text(&t, 0) == "uvw xyz");
     // Presses far apart in time, so none pairs into a double click.
@@ -1575,7 +1667,7 @@ fn a_held_selection_ends_with_its_tab() {
         "the open tab's selection stays"
     );
 
-    t.spawn_tab(&launch(&["cat"]), None);
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
     t.w.tabs.select(0);
     left(&mut t, &mut ctx, 1, true);
     let (x, y) = centre(t.chrome_layout(&ctx).strip.tabs[2]);
@@ -1769,7 +1861,7 @@ fn a_reload_from_a_child_window_redraws_the_main_one() {
 fn only_a_switch_ends_the_search() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&launch(&["cat"]), None);
+    t.spawn_tab(&launch(&["cat"]), None).unwrap();
     t.w.tabs.select(0);
     t.w.tabs.list[0].find("x", false, true);
     let (x, y) = centre(t.chrome_layout(&ctx).strip.tabs[0]);
@@ -1920,7 +2012,7 @@ fn a_store_from_a_background_tab_is_dropped() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["sh", "-c", STORE_THEN_DONE]);
     t.event(MAIN, Event::Focus(true), &mut ctx);
-    t.spawn_tab(&launch(&["sleep", "5"]), None);
+    t.spawn_tab(&launch(&["sleep", "5"]), None).unwrap();
     assert_eq!(t.w.tabs.strip.open, 1, "the new tab is open");
     assert_eq!(copied_until_done(&mut t, &mut ctx, 0), None);
 }

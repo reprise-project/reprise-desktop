@@ -19,6 +19,15 @@ pub fn fill<T: EventListener>(term: &Term<T>, scheme: &Scheme, out: &mut Snapsho
     fill_marked(term, scheme, &Marks::default(), None, out);
 }
 
+/// The cells of a window without a tab.
+pub fn blank((cols, rows): (usize, usize), scheme: &Scheme) -> Snapshot {
+    Snapshot {
+        cursor: (0, 0, CursorShape::Hidden),
+        accents: scheme.accents,
+        ..Snapshot::new(cols, rows, scheme.fg, scheme.bg)
+    }
+}
+
 /// Dirties each changed row (every row on a new size or default colours) and the row after one that
 /// soft wraps or did; [`move_cursor`] dirties the cursor's. Link `hover` is underlined over its
 /// dots.

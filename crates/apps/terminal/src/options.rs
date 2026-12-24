@@ -1,11 +1,12 @@
 //! The Options property sheet, its profile form and its Font box.
 
 use repriseapp::fontdlg::{Outcome as FontOutcome, Sample, outcome};
+use repriseapp::oneshot::NoticeBox;
 use reprisekit::controls::fontdlg;
 use reprisekit::controls::form::{self, Control, Form, Item};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::updown::UpDown;
-use reprisekit::raster::Rect;
+use reprisekit::raster::{Canvas, Rect};
 use reprisekit::trackbar::{self, TrackBar};
 use reprisekit::{kit_tr, tr};
 
@@ -49,6 +50,7 @@ pub struct Options {
     pub sheet: PropSheet,
     pub editing: Option<ProfileForm>,
     pub font_box: Option<FontBox>,
+    pub told: NoticeBox,
     applied: Settings,
     profiles: Vec<Profile>,
     /// The family as the settings name it; empty for [`Options::default_face`].
@@ -81,6 +83,7 @@ impl Options {
             sheet: PropSheet::new(&tabs().each_ref().map(String::as_str), pages, CLIENT),
             editing: None,
             font_box: None,
+            told: NoticeBox::new(crate::OPTIONS.named_in("told")).over(crate::OPTIONS),
             applied: s.clone(),
             profiles: s.profiles.clone(),
             font: s.font.clone(),
@@ -146,6 +149,13 @@ impl Options {
             propsheet::Event::Ok if self.dirty() => Outcome::ApplyAndClose(self.baseline()),
             propsheet::Event::Ok | propsheet::Event::Cancel => Outcome::Close,
         }
+    }
+
+    /// Shows the shell field under a box that says why it cannot be saved.
+    pub fn refuse_shell(&mut self, why: String, icon: Canvas) {
+        self.sheet.open_tab(GENERAL);
+        self.sheet.pages[GENERAL].focus_id("shell");
+        self.told.show(&tr!("options-title"), why, Some(icon));
     }
 
     /// The fields now are the saved settings: Apply greys until the next change.

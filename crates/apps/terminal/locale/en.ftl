@@ -44,11 +44,24 @@ paste-question =
 
     Paste it anyway?
 
+# Why a tab did not open. $program is what was to run in it, as its path or its name.
+start-missing = { $program } is not installed, or its name is wrong.
+# $why is one of io-why's reasons, such as "Access is denied".
+start-failed = { $program } did not start: { $why }.
+# After one of the two above, when the shell set in Terminal Options did not start.
+start-login-shell = Your login shell runs instead.
+start-shell-setting = To change the shell, click Settings and open the General tab.
+
 ## Options sheet
 tab-general = General
 tab-appearance = Appearance
 tab-profiles = Profiles
 shell-label = &Shell (empty runs your login shell):
+# The box over the sheet after OK or Apply. $program is what the shell field holds.
+shell-refused =
+    { $program } is not installed, or its name is wrong.
+
+    Type the shell's name or path without options, or empty the field for your login shell.
 cursor-group = Cursor
 cursor-block = &Block
 cursor-bar = Ba&r

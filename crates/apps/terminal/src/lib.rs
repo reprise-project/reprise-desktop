@@ -37,7 +37,7 @@ use alacritty_terminal::grid::Scroll;
 use alacritty_terminal::term::TermMode;
 use repriseapp::asks::{Answer, Asks};
 use repriseapp::keys::{form_clipboard, form_input, sheet_input};
-use repriseapp::oneshot::{self, MsgBox};
+use repriseapp::oneshot::{self, MsgBox, NoticeBox};
 use repriseapp::{App, Child, Ctx, Event, KeyInput, MAIN, Reply, WinId};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::classic::widgets::ScrollHit;
@@ -90,7 +90,7 @@ enum Asking {
     },
     /// Find's search found nothing.
     NotFound,
-    /// A new window did not start.
+    /// A tab or a new window did not start.
     StartFailed,
 }
 
@@ -214,6 +214,8 @@ struct Terminal {
     dark_theme: fn() -> Option<Theme>,
     /// File links clicked open, each waiting for the token its reply asked for.
     files: std::collections::VecDeque<PathBuf>,
+    /// Why the first tab did not start as asked, told with the first event.
+    failed: Option<String>,
 }
 
 /// The arguments after `-e`, the program to run instead of the login shell.
@@ -403,6 +405,7 @@ impl Terminal {
             primary: None,
             dark_theme: repriseapp::dark_theme,
             files: Default::default(),
+            failed: None,
         }
     }
 
@@ -439,11 +442,27 @@ impl Terminal {
         }
     }
 
+    /// Whether the Options sheet's shell field names no program, which leaves the sheet open on it
+    /// under a box that says so.
+    fn refuses_shell(&mut self, ctx: &mut Ctx) -> bool {
+        let Some(o) = self.options.as_mut().filter(|o| o.dirty()) else {
+            return false;
+        };
+        let shell = o.settings().shell;
+        if shell.is_empty() || self.home.has_program(&shell) {
+            return false;
+        }
+        let text = tr!("shell-refused", program = newtab::shown(&shell));
+        o.refuse_shell(text, ctx.box_icon(repriseapp::ERROR_ICON));
+        true
+    }
+
     /// Open the Options sheet on the settings in force; an open one, or the box open over it,
     /// is brought forward with the keyboard.
     fn open_options(&mut self) -> Reply {
         self.options_on = self.cur;
         let raise = match &self.options {
+            Some(o) if o.told.is_shown() => o.told.win(),
             None => {
                 self.options = Some(Options::new(&self.settings, &default_face()));
                 None
@@ -595,41 +614,38 @@ impl Terminal {
         }
     }
 
-    fn spawn_tab(&mut self, launch: &Launch, cwd: Option<PathBuf>) {
-        let Some(waker) = self.waker.clone() else {
-            return;
-        };
+    fn spawn_tab(&mut self, launch: &Launch, cwd: Option<PathBuf>) -> std::io::Result<()> {
+        let waker = self.waker.clone().ok_or(std::io::ErrorKind::NotConnected)?;
         let m = self.metrics.1;
         let open = (OPEN_CELLS.0 as usize, OPEN_CELLS.1 as usize);
         let (size, cell) = self.w.fitted.unwrap_or((open, (m.cell_w, m.cell_h)));
-        match Tab::spawn(launch, cwd, size, cell, waker) {
-            Ok(tab) => {
-                tab.configure(&self.settings);
-                let label = tab.label();
-                self.w.tabs.open(tab, label);
-            }
-            Err(e) => log::error!("cannot start {:?}: {e}", launch.argv),
-        }
+        let tab = Tab::spawn(launch, cwd, size, cell, waker)?;
+        tab.configure(&self.settings);
+        let label = tab.label();
+        self.w.tabs.open(tab, label);
+        Ok(())
     }
 
     /// A new tab running `choice`, in the open tab's directory.
-    fn new_tab(&mut self, choice: &Choice) -> Reply {
+    fn new_tab(&mut self, choice: &Choice, ctx: &mut Ctx) -> Reply {
         let launch = newtab::launch(choice, &self.settings);
         let cwd = self.w.tabs.current().and_then(Tab::cwd);
-        if self.w.caption {
-            return self.new_pane(&launch, cwd);
-        }
-        let before = self.w.tabs.list.len();
-        self.spawn_tab(&launch, cwd);
-        match self.w.tabs.list.len() == before {
-            true => Reply::none(),
-            false => self.switched(),
-        }
+        let opened = match self.w.caption {
+            true => self.new_pane(&launch, cwd),
+            false => self.spawn_tab(&launch, cwd).map(|()| self.switched()),
+        };
+        opened.unwrap_or_else(|e| {
+            let mut said = vec![launch.failed(&e)];
+            if *choice == Choice::Shell && launch.argv.is_some() {
+                said.push(tr!("start-shell-setting"));
+            }
+            self.start_failed(tr!("title"), said.join("\n\n"), ctx)
+        })
     }
 
     /// A window of its own running `launch`, joining this window's caption tab group right
     /// after it.
-    fn new_pane(&mut self, launch: &Launch, cwd: Option<PathBuf>) -> Reply {
+    fn new_pane(&mut self, launch: &Launch, cwd: Option<PathBuf>) -> std::io::Result<Reply> {
         let leader = self.cur;
         let id = (1..)
             .map(repriseapp::window_id)
@@ -645,13 +661,12 @@ impl Terminal {
             .map_or(0, |i| i + 1);
         self.order.insert(at, id);
         self.enter(id);
-        self.spawn_tab(launch, cwd);
-        if self.w.tabs.list.is_empty() {
+        if let Err(e) = self.spawn_tab(launch, cwd) {
             self.drop_pane();
             self.enter(leader);
-            return Reply::none();
+            return Err(e);
         }
-        Reply::redraw_all()
+        Ok(Reply::redraw_all())
     }
 
     /// Make `win`'s pane the one at hand; false when `win` is no terminal window.
@@ -724,6 +739,13 @@ impl Terminal {
             (self.find, self.find_on) = (None, next);
         }
         false
+    }
+
+    /// Whether the window at hand has nothing left to show: no tab, and no box that says why none
+    /// started.
+    fn ended(&self) -> bool {
+        let told = |(_, k): (&MsgBox, &Asking)| *k == Asking::StartFailed;
+        self.w.tabs.list.is_empty() && !self.w.asks.iter().any(told)
     }
 
     /// Close the window at hand, the program with its last.
@@ -840,7 +862,7 @@ impl Terminal {
         );
     }
 
-    /// The error box for a window that did not start, over the window at hand.
+    /// The error box for a tab or a window that did not start, over the window at hand.
     fn start_failed(&mut self, title: String, text: String, ctx: &mut Ctx) -> Reply {
         let fields = Fields {
             text,
@@ -897,6 +919,7 @@ impl Terminal {
                             None => Reply::none(),
                         }
                     }
+                    (_, Asking::StartFailed) if self.ended() => self.close_pane(),
                     _ => Reply::none(),
                 };
                 reply.and(Reply::redraw_all())
@@ -936,7 +959,7 @@ impl Terminal {
                     log::warn!("{program} exited with status {code}");
                 }
             }
-            if self.w.tabs.list.is_empty() {
+            if self.ended() {
                 if self.drop_pane() {
                     return self.quit();
                 }
@@ -1051,7 +1074,7 @@ impl Terminal {
 
     fn shortcut(&mut self, s: Shortcut, ctx: &mut Ctx) -> Reply {
         match s {
-            Shortcut::NewTab => self.new_tab(&Choice::Shell),
+            Shortcut::NewTab => self.new_tab(&Choice::Shell, ctx),
             Shortcut::CloseTab => self.ask_close(self.w.tabs.strip.open, ctx),
             Shortcut::NextTab | Shortcut::PrevTab if self.w.caption => Reply {
                 raise: self.sibling(s == Shortcut::PrevTab),
@@ -1160,8 +1183,9 @@ impl Terminal {
             self.draw_chrome(c, ctx, &lay);
         }
         let scheme = self.scheme(theme);
-        if let Some(tab) = self.w.tabs.current() {
-            tab.snapshot(&scheme, self.w.mouse.link.as_ref(), &mut self.w.snap);
+        match self.w.tabs.current() {
+            Some(tab) => tab.snapshot(&scheme, self.w.mouse.link.as_ref(), &mut self.w.snap),
+            None => self.w.snap = snapshot::blank(self.w.fitted.unwrap_or_default().0, &scheme),
         }
         if full {
             self.w.snap.dirty.fill(true);
@@ -1315,6 +1339,7 @@ impl App for Terminal {
             if o.font_box.is_some() {
                 out.push(repriseapp::fontdlg::child(FONT, *u));
             }
+            out.extend(o.told.child(text, forms));
         }
         if self.find.is_some() {
             out.push(Child {
@@ -1335,15 +1360,23 @@ impl App for Terminal {
         self.waker = Some(waker);
         self.tab_groups = repriseapp::tab_groups();
         self.w.caption = self.caption_mode();
-        let shell = Some(&self.settings.shell)
-            .filter(|s| !s.is_empty())
-            .map(|s| vec![s.into()]);
-        let launch = Launch {
-            argv: self.cmd.take().or(shell),
-            name: None,
+        let cmd = self.cmd.take();
+        let from_settings = cmd.is_none() && !self.settings.shell.is_empty();
+        let launch = match cmd {
+            Some(_) => Launch {
+                argv: cmd,
+                name: None,
+            },
+            None => newtab::launch(&Choice::Shell, &self.settings),
         };
         let dir = self.dir.take().and_then(cwd::folder);
-        self.spawn_tab(&launch, dir);
+        if let Err(e) = self.spawn_tab(&launch, dir.clone()) {
+            let mut said = vec![launch.failed(&e)];
+            if from_settings && self.spawn_tab(&Launch::default(), dir).is_ok() {
+                said.extend([tr!("start-login-shell"), tr!("start-shell-setting")]);
+            }
+            self.failed = Some(said.join("\n\n"));
+        }
         repriseapp::Start::Continue
     }
 
@@ -1359,9 +1392,14 @@ impl App for Terminal {
             Event::Wake => (self.home.take_late()).is_some_and(|read| self.reloaded(read)),
             _ => false,
         };
+        let told = self.failed.take();
+        let tells = told.is_some();
+        if let Some(text) = told {
+            self.start_failed(tr!("title"), text, ctx);
+        }
         let mut reply = self.route(win, ev, ctx);
         reply.copy_primary = reply.copy_primary.or(self.primary.take());
-        match reloaded {
+        match reloaded || tells {
             true => reply.and(Reply::redraw_all()),
             false => reply,
         }
@@ -1370,6 +1408,10 @@ impl App for Terminal {
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
         if matches!(win, OPTIONS | PROFILE | FONT) {
             self.draw_options(win, c, ctx);
+            return;
+        }
+        if let Some(told) = self.options_told(win) {
+            told.draw(c, &ctx.forms(), &ctx.text);
             return;
         }
         if let Some(a) = self.asker(win).and_then(|root| self.asks(root)) {
@@ -1403,6 +1445,7 @@ impl repriseapp::Extended for Terminal {
             FIND => Some(self.find_on),
             OPTIONS => Some(self.options_on),
             PROFILE | FONT => Some(OPTIONS),
+            _ if let Some(told) = self.options_told(win) => told.parent(win),
             _ if let Some(a) = self.asker(win).and_then(|root| self.asks(root)) => a.parent(win),
             _ if self.order.contains(&win) => None,
             _ => Some(MAIN),
@@ -1476,6 +1519,10 @@ impl repriseapp::Extended for Terminal {
             self.access_options(win, tree, ctx);
             return;
         }
+        if let Some(told) = self.options_told(win) {
+            told.access(tree, &ctx.text, &ctx.forms());
+            return;
+        }
         if let Some(a) = self.asker(win).and_then(|root| self.asks(root)) {
             a.access(tree, &ctx.text, &ctx.forms());
             return;
@@ -1516,6 +1563,9 @@ impl Terminal {
         if matches!(win, OPTIONS | PROFILE | FONT) {
             return self.options_event(win, ev, ctx);
         }
+        if let Some(o) = self.options.as_mut().filter(|o| o.told.owns(win)) {
+            return o.told.event(win, &ev, &ctx.text, &ctx.forms());
+        }
         if win == FIND {
             self.enter(self.find_on);
             return self.find_event(ev, ctx);
@@ -1526,7 +1576,7 @@ impl Terminal {
         if !self.enter(win) {
             return Reply::none();
         }
-        if self.w.tabs.list.is_empty() {
+        if self.ended() || self.w.tabs.list.is_empty() && ev == Event::CloseRequest {
             return self.close_pane();
         }
         match ev {
@@ -1558,6 +1608,14 @@ impl Terminal {
             }
             _ => Reply::none(),
         }
+    }
+
+    /// The box over the Options sheet, when `win` is its window.
+    fn options_told(&self, win: WinId) -> Option<&NoticeBox> {
+        self.options
+            .as_ref()
+            .map(|o| &o.told)
+            .filter(|told| told.owns(win))
     }
 
     fn options_event(&mut self, win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -1601,7 +1659,14 @@ impl Terminal {
             self.options = None;
             Reply::redraw_all()
         } else {
-            match sheet_input(&mut o.sheet, &ev, ctx).map(|e| o.event(e)) {
+            let input = sheet_input(&mut o.sheet, &ev, ctx);
+            if matches!(input, Some(propsheet::Event::Ok | propsheet::Event::Apply))
+                && self.refuses_shell(ctx)
+            {
+                return Reply::redraw_all();
+            }
+            let o = self.options.as_mut().expect("the sheet is open");
+            match input.map(|e| o.event(e)) {
                 None | Some(Outcome::None) => Reply::none(),
                 Some(Outcome::Redraw) => Reply::redraw_all(),
                 Some(Outcome::Apply(s)) => {
