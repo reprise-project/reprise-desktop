@@ -816,8 +816,9 @@ pub struct Udisks {
     conn: zbus::Connection,
     /// Where sysfs is: `/sys`, or a test's stand-in.
     sys: PathBuf,
-    /// How long a call waits, and what takes its prompt back then.
+    /// How long a call waits, the count it is in, and what takes its prompt back then.
     limit: Duration,
+    flight: &'static polkit::InFlight,
     withdraw: fn() -> Option<u32>,
 }
 
@@ -840,6 +841,7 @@ impl Udisks {
             conn,
             sys: PathBuf::from("/sys"),
             limit: CALL_TIMEOUT,
+            flight: &polkit::IN_FLIGHT,
             withdraw: polkit::withdraw,
         }
     }
@@ -882,6 +884,7 @@ impl Udisks {
         let call = (self.conn).call_method(Some(NAME), &path, Some(iface), method, body);
         Ok(reprisebus::wait(polkit::asking_by(
             self.limit,
+            self.flight,
             self.withdraw,
             call,
         ))?)
@@ -2344,6 +2347,9 @@ pub(crate) mod tests {
             let Some(mut f) = fake(Image::Iso, true) else {
                 return;
             };
+            // A call of another test under way in the process's own count leaves the prompt up.
+            static ALONE: polkit::InFlight = polkit::InFlight::new();
+            f.udisks.flight = &ALONE;
             f.udisks.limit = Duration::from_millis(20);
             f.udisks.withdraw = take_back;
             let unlock = |typed, up| {
