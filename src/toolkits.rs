@@ -158,9 +158,8 @@ fn writes_qt_palette(configured: &str, colors: &ColorScheme) -> bool {
         || (configured == TOOLKIT_AUTO && reprisekit::schemes::is_high_contrast(colors))
 }
 
-/// Write `palette` to `dir/colors/Reprise.conf` and `dir/<tool>.conf` pointing at it, unless that
-/// conf is the user's own (no marker). The conf is rewritten whenever the palette changed: the
-/// tools watch their directory, not `colors/`, so the rename makes a running program reread it.
+/// Leaves a conf without the marker, or one that cannot be read, alone. The tools watch `dir`, not
+/// `colors/`, so the conf is renamed into place again for each new palette.
 fn write_qt(
     dir: &Path,
     tool: &str,
@@ -169,18 +168,26 @@ fn write_qt(
     font: Option<&reprisekit::theme::FontConfig>,
 ) -> std::io::Result<()> {
     let conf = dir.join(format!("{tool}.conf"));
-    if let Ok(text) = std::fs::read_to_string(&conf)
-        && !text.starts_with(toolkit::QT_CONF_MARKER)
-    {
-        return Err(std::io::Error::other(format!(
-            "{} is not Reprise's; left as it is",
-            conf.display()
-        )));
-    }
+    let there = match std::fs::read_to_string(&conf) {
+        Ok(text) if text.starts_with(toolkit::QT_CONF_MARKER) => Some(text),
+        Ok(_) => {
+            return Err(std::io::Error::other(format!(
+                "{} is not Reprise's; left as it is",
+                conf.display()
+            )));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(std::io::Error::other(format!(
+                "{} cannot be read: {e}; left as it is",
+                conf.display()
+            )));
+        }
+    };
     let colors = dir.join("colors/Reprise.conf");
     let palette_changed = write_if_changed(&colors, palette)?;
     let text = toolkit::qt_conf(&colors.to_string_lossy(), icon_theme, font);
-    if palette_changed || std::fs::read_to_string(&conf).ok().as_deref() != Some(text.as_str()) {
+    if palette_changed || there.as_deref() != Some(text.as_str()) {
         repriseconf::write_atomic(&conf, &text)?;
     }
     Ok(())
@@ -315,6 +322,20 @@ mod tests {
                 .contains("min-width: 26px;"),
             "the check boxes double at 200%"
         );
+    }
+
+    #[test]
+    fn a_qt_conf_that_cannot_be_read_as_text_stays_as_it_is() {
+        let tmp = Scratch::new("qtunread");
+        let conf = tmp.path().join("qt6ct.conf");
+        std::fs::create_dir_all(tmp.path()).unwrap();
+        std::fs::write(&conf, b"\xff").unwrap();
+        assert!(write_qt(tmp.path(), "qt6ct", "p", "hicolor", None).is_err());
+        assert_eq!(std::fs::read(&conf).unwrap(), b"\xff");
+        std::fs::remove_file(&conf).unwrap();
+        write_qt(tmp.path(), "qt6ct", "p", "hicolor", None).unwrap();
+        let text = std::fs::read_to_string(&conf).unwrap();
+        assert!(text.starts_with(toolkit::QT_CONF_MARKER));
     }
 
     #[test]
