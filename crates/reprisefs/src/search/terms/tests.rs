@@ -183,7 +183,7 @@ fn a_kind_filter_keeps_only_hits_of_that_kind() {
             .map(|p| p.display().to_string())
             .collect();
         let mut cmd = std::process::Command::new("printf");
-        cmd.arg("%s\\n").args(lines);
+        cmd.arg("%s\\0").args(lines);
         super::super::collect(cmd, &q, &AtomicBool::new(false))
     };
     assert_eq!(found("kind:picture"), [pic.as_path()]);

@@ -17,7 +17,7 @@ fn fixture(ctx: &mut Ctx) -> (tempfile::TempDir, Explorer) {
     ex.run(Command::Refresh, ctx);
     ex.search_run = |q, cancel| {
         let mut find = std::process::Command::new("find");
-        find.arg(&q.root);
+        find.arg(&q.root).arg("-print0");
         Some(reprisefs::search::collect(find, q, cancel))
     };
     (dir, ex)

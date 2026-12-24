@@ -504,7 +504,7 @@ fn the_clear_button_empties_search_and_restores_the_folder() {
     let mut ex = test_explorer(place.clone(), &mut ctx);
     ex.search_run = |q, cancel| {
         let mut find = std::process::Command::new("find");
-        find.arg(&q.root);
+        find.arg(&q.root).arg("-print0");
         Some(reprisefs::search::collect(find, q, cancel))
     };
     let sl = shell(&ex, &ctx);

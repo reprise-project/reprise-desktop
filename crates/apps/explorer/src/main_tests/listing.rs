@@ -1296,7 +1296,7 @@ fn enter_after_a_narrowing_miss_finds_the_file_in_a_subfolder() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.search_run = |q, cancel| {
         let mut find = std::process::Command::new("find");
-        find.arg(&q.root);
+        find.arg(&q.root).arg("-print0");
         Some(reprisefs::search::collect(find, q, cancel))
     };
     narrow_to(&mut ex, "inner", &mut ctx);
