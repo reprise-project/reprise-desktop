@@ -1092,7 +1092,7 @@ fn a_failure_the_badge_and_classics_wrapped_heading_repaint_in_part() {
             for (step, layout) in [("badge shown", "us,hu"), ("badge gone", "us")] {
                 in_part(&mut h, &format!("{at}: {step}"), |h| {
                     h.state.config.keyboard.layout = layout.into();
-                    h.state.layouts_configured();
+                    h.state.apply_keyboard();
                     assert_eq!(model(h).layout.is_some(), layout == "us,hu", "{step}");
                 });
             }
