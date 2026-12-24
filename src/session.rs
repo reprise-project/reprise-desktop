@@ -25,7 +25,8 @@
 //! own autostart brings back included, and the window active at the end comes back active
 //! ([`took_back`]).
 //! A start whose last restore never finished (`session_restoring` still set) restores nothing, so
-//! an app that brings Reprise down is not started into it again.
+//! an app that brings Reprise down is not started into it again; a notice offers to open them
+//! ([`offer_skipped`]).
 //! A restore waiting for the app index's first scan or the state file (`startread`) runs when
 //! both landed, less the windows already open; past `RESTORE_HOLD` it starts nothing, and the
 //! running session's list is taken instead.
@@ -35,6 +36,7 @@ use crate::sessionsnap::{PendingSnaps, SavedSnap};
 use crate::windowrules::Remembered;
 use reprisefs::apps::AppEntry;
 use reprisefs::autostart::Entry;
+use reprisekit::tr;
 use serde::{Deserialize, Serialize};
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -689,6 +691,13 @@ impl Pending {
         Some(Back::of(&u.saved))
     }
 
+    /// The saved windows not back yet of the apps with a start still awaited, with their app ids.
+    pub fn out(&self) -> impl Iterator<Item = (&str, &SavedWindow)> {
+        (self.windows.iter())
+            .filter(|w| !w.back && !self.landed(&w.app))
+            .map(|w| (w.app.as_str(), &w.saved))
+    }
+
     /// `app_id` has started again plainly `n` times for its missing windows.
     pub fn restarted(&mut self, app_id: &str, n: usize) {
         self.restarts
@@ -1072,6 +1081,24 @@ impl<T: Copy + Eq> PendingTabs<T> {
         true
     }
 
+    /// The groups still short of a window of one of the apps `out` names, with the window in each
+    /// slot.
+    pub fn short(&self, out: impl Fn(&str) -> bool) -> Vec<(SavedTabs, Vec<Option<T>>)> {
+        (self.groups.iter())
+            .filter(|r| r.slots.iter().any(|s| s.window.is_none() && out(&s.app)))
+            .map(|r| {
+                let saved = SavedTabs {
+                    apps: r.slots.iter().map(|s| s.app.clone()).collect(),
+                    marks: r.slots.iter().map(|s| s.mark).collect(),
+                    shown: r.shown,
+                    desktop: r.desktop,
+                    frame: r.frame.clone(),
+                };
+                (saved, r.slots.iter().map(|s| s.window).collect())
+            })
+            .collect()
+    }
+
     /// The windows a claim or retitle moved, to place again with `placing`.
     pub fn moved(&mut self) -> Vec<T> {
         std::mem::take(&mut self.bumped)
@@ -1163,7 +1190,7 @@ pub struct Session {
     pub returning: Vec<Returning>,
     /// The state file's `screen_locked` at start.
     pub was_locked: bool,
-    /// The state file's `session_restoring` at start: the last restore never finished.
+    /// The state file's `session_restoring`: the restore that `apps` is from never finished.
     pub restore_unfinished: bool,
     /// This session set `session_restoring` and has not cleared it.
     pub restore_marked: bool,
@@ -1171,9 +1198,11 @@ pub struct Session {
     pub started: bool,
     /// What autostart started, while `restore` waits for the app index's first scan.
     pub held: Option<Vec<Entry>>,
-    /// The restore's hold ran out: until a list holding windows is saved, an empty one keeps the
-    /// last session's.
+    /// The restore started nothing ([`offer_skipped`]): until a list holding windows is saved, an
+    /// empty one keeps the last session's.
     pub gave_up: bool,
+    /// The last session's lists once this one's took their place, for [`open_skipped`].
+    skipped: Option<Lists>,
     /// The window back from the last session that was active at its end.
     pub active: Option<crate::window::WindowId>,
     /// The user's turn count as the restore began: until it moves, the window active at the
@@ -1191,7 +1220,19 @@ pub struct Session {
     pub passes: usize,
 }
 
+/// What a session comes back from: its apps, tab groups and snap groups.
+type Lists = (Vec<SavedApp>, Vec<SavedTabs>, Vec<SavedSnap>);
+
 impl Session {
+    /// Put `lists` in place of the session's, which it returns.
+    fn swap(&mut self, (apps, tabs, snaps): Lists) -> Lists {
+        (
+            std::mem::replace(&mut self.apps, apps),
+            std::mem::replace(&mut self.tabs, tabs),
+            std::mem::replace(&mut self.snaps, snaps),
+        )
+    }
+
     /// A window mapped, unmapped, moved, resized or changed app id, desktop, owner, tab group or
     /// snap group, or the outputs or the app index changed: `settle` arms a save.
     pub fn owe(&mut self) {
@@ -1235,13 +1276,8 @@ impl Session {
     }
 }
 
-/// Take the open windows' apps and tab groups as the session to restore at
-/// the next login (empty when `[session] restore` is off) and queue the
-/// state file's write. Lock mode keeps the last one: its places are on Remote outputs, and so
-/// does a session whose app index holds no scan yet or whose state file is unread, or whose
-/// restore gave up ([`hold_ran_out`]) while no window is saved yet. A helper's windows are left
-/// out ([`saves`]), and so is a sandboxed window naming another program than its own
-/// ([`crate::sandbox::may_claim`]).
+/// Leaves the last list where this desktop cannot say what was open: lock mode, no app index or
+/// state file yet, or a restore that gave up while no window is saved.
 pub fn save(state: &mut State) {
     state.session.owed = false;
     state.session.titles_owed = false;
@@ -1287,6 +1323,23 @@ pub fn save(state: &mut State) {
         row.sort_by_key(|w| row_key(state, w));
         let task = |w: &crate::window::Window| row.iter().position(|x| x.id == w.id).unwrap_or(0);
         let active = state.focused.map(|f| state.home(f));
+        let waits = state.session.restoring.waiting(Instant::now());
+        let out: Vec<(String, SavedWindow)> = (state.session.restoring.out())
+            .filter(|_| waits)
+            .map(|(app, w)| {
+                let active = w.active && active.is_none();
+                let w = w.clone();
+                (app.to_string(), SavedWindow { active, ..w })
+            })
+            .collect();
+        let is_out = |app: &str| out.iter().any(|(a, _)| a == app);
+        let short_tabs = state.session.regrouping.short(is_out);
+        let short_snaps = state.session.resnapping.short(is_out);
+        let in_short_tabs = |w| short_tabs.iter().any(|(_, m)| m.contains(&Some(w)));
+        let in_short_snaps = |w| short_snaps.iter().any(|(_, m)| m.contains(&Some(w)));
+        let mark_now = |saved: TitleMark, w: Option<crate::window::WindowId>| {
+            (w.and_then(|w| state.win(w))).map_or(saved, |w| state.session.mark(&w.title()))
+        };
         let open = |tabbed: &dyn Fn(&crate::window::Window) -> bool| {
             let open = (state.windows.iter()).filter(|w| saving(w)).map(|w| {
                 let saved = SavedWindow {
@@ -1302,7 +1355,7 @@ pub fn save(state: &mut State) {
                 (w.app(), saved)
             });
             pick(
-                &open.collect::<Vec<_>>(),
+                &open.chain(out.iter().cloned()).collect::<Vec<_>>(),
                 &state.app_index,
                 &state.config.session.exclude,
             )
@@ -1312,16 +1365,18 @@ pub fn save(state: &mut State) {
         let tabbed = |w: &crate::window::Window| {
             let kept =
                 |m: &crate::window::Window| saving(m) && saved.iter().any(|s| s.app_id == m.app());
-            state.tabs.groups.group_of(w.id).is_some_and(|g| {
+            let live = state.tabs.groups.group_of(w.id).is_some_and(|g| {
                 let members = g.members.iter().filter_map(|&m| state.win(m));
                 kept(w) && members.filter(|m| kept(m)).count() >= 2
-            })
+            });
+            live || in_short_tabs(w.id)
         };
         let saved = open(&tabbed);
-        let groups: Vec<SavedTabs> = state
+        let mut groups: Vec<SavedTabs> = state
             .tabs
             .groups
             .iter()
+            .filter(|g| !g.members.iter().any(|&m| in_short_tabs(m)))
             .filter_map(|g| {
                 let shown = state.win(g.shown())?;
                 let members = g.members.iter().map(|&m| state.win(m));
@@ -1346,14 +1401,37 @@ pub fn save(state: &mut State) {
         if state.session.gave_up && saved.is_empty() {
             return;
         }
-        state.session.gave_up = false;
+        groups.extend(short_tabs.iter().map(|(g, windows)| {
+            let marks = g.marks.iter().zip(windows).map(|(m, w)| mark_now(*m, *w));
+            SavedTabs {
+                marks: marks.collect(),
+                ..g.clone()
+            }
+        }));
         let tabs = pick_tabs(&groups, &saved);
-        let snaps =
-            crate::sessionsnap::pick_snaps(&state.snap_arrangements(|w| kept.contains(&w)), &saved);
+        let mut groups = state.snap_arrangements(|w| kept.contains(&w) && !in_short_snaps(w));
+        groups.extend(short_snaps.into_iter().map(|(mut g, windows)| {
+            // One back that the user unsnapped since stays out.
+            let members = (g.members.into_iter().zip(windows))
+                .filter(|(_, w)| w.is_none_or(|w| snapped.contains(&w)));
+            g.members = members
+                .map(|(z, w)| crate::sessionsnap::SavedZone {
+                    mark: mark_now(z.mark, w),
+                    ..z
+                })
+                .collect();
+            g
+        }));
+        let snaps = crate::sessionsnap::pick_snaps(&groups, &saved);
+        if std::mem::take(&mut state.session.gave_up) {
+            let s = &state.session;
+            state.session.skipped = Some((s.apps.clone(), s.tabs.clone(), s.snaps.clone()));
+        }
         (saved, tabs, snaps)
     } else {
         (Vec::new(), Vec::new(), Vec::new())
     };
+    restore_finished(state);
     if state.session.apps != saved || state.session.tabs != tabs || state.session.snaps != snaps {
         log::info!(
             "session: saved {:?}, tabs {:?}, snaps {:?}",
@@ -1371,6 +1449,13 @@ pub fn save(state: &mut State) {
         state.session.apps = saved;
         state.session.tabs = tabs;
         state.session.snaps = snaps;
+    }
+}
+
+/// The list that the last start's unfinished restore left is replaced or off.
+fn restore_finished(state: &mut State) {
+    if std::mem::take(&mut state.session.restore_unfinished) {
+        crate::state::save_session_restoring(false);
     }
 }
 
@@ -1495,12 +1580,50 @@ pub(crate) fn hold_ran_out(state: &mut State) {
     log::warn!(
         "session: the app index or the state file did not land within {RESTORE_HOLD:?}; starting none of the last session's apps"
     );
-    if std::mem::take(&mut state.session.restore_unfinished) {
-        crate::state::save_session_restoring(false);
-    }
-    state.session.gave_up = true;
+    offer_skipped(state, &tr!("pow-not-opened-late"));
     state.session.started = true;
     state.session.owe();
+}
+
+/// The restore starts nothing: the saved list outlives an empty one, and a notice says `why` and
+/// offers to open the programs.
+fn offer_skipped(state: &mut State, why: &str) {
+    state.session.gave_up = true;
+    // An unread state file may hold some.
+    let none = state.persisted.is_some() && state.session.apps.is_empty();
+    if none || !state.config.session.restore {
+        return;
+    }
+    use crate::notifyview::{Own, OwnAction, notice_with_actions};
+    let open = (
+        "open".to_string(),
+        tr!("pow-open-them"),
+        OwnAction::LastSession,
+    );
+    let title = tr!("pow-not-opened");
+    notice_with_actions(state, Own::Restore, &title, why, vec![open]);
+}
+
+/// Open the last session's programs the restore left out, less what is open.
+pub(crate) fn open_skipped(state: &mut State) {
+    // Asked for, they are a restore under way: the mark goes once their windows are back.
+    let s = &mut state.session;
+    s.restore_marked |= std::mem::take(&mut s.restore_unfinished);
+    if !ready(state) {
+        // `wait_ended` starts them.
+        state.session.held = Some(Vec::new());
+        return;
+    }
+    let skipped = state.session.skipped.take();
+    let now = skipped.map(|s| state.session.swap(s));
+    start_missing(state, &[], Some);
+    if state.session.restoring.waiting(Instant::now()) {
+        state.session.gave_up = false;
+    }
+    if let Some(now) = now {
+        state.session.swap(now);
+    }
+    save(state);
 }
 
 /// `s` less one saved window per window of its app already open (`open`: app id and argument):
@@ -1525,15 +1648,14 @@ fn without_open(s: &SavedApp, open: &[(String, Option<String>)]) -> Option<Saved
 }
 
 fn restore_now(state: &mut State, autostarted: &[Entry]) {
-    let unfinished = std::mem::take(&mut state.session.restore_unfinished);
-    if unfinished {
-        crate::state::save_session_restoring(false);
-    }
     if !state.config.session.restore {
+        restore_finished(state);
         return;
     }
-    if unfinished {
+    if state.session.restore_unfinished {
+        // The mark stays with the list, so the next login does not start them by itself either.
         log::warn!("session: the last restore never finished; starting none of its apps");
+        offer_skipped(state, &tr!("pow-not-opened-unfinished"));
         return;
     }
     start_missing(state, autostarted, Some);
@@ -3393,11 +3515,13 @@ mod tests {
     #[test]
     fn a_restore_that_never_finished_starts_nothing_at_the_next_start() {
         let mut h = crate::harness::Harness::new();
-        h.state.app_index = vec![app("foot", "foot", None)];
+        h.output("TEST-1", 1024, 768);
+        h.state.app_index = vec![app("foot", "foot", None), app("calc", "calc", None)];
         h.state.session.apps = vec![saved("foot", "foot.desktop", 0)];
         h.state.session.restore_unfinished = true;
         let queued = crate::state::QUEUED.with(|n| n.get());
-        restore_now(&mut h.state, &[]);
+        crate::spawn::record();
+        restore(&mut h.state, &[]);
         assert!(
             !h.state.session.restoring.waiting(Instant::now()),
             "foot is not started"
@@ -3405,8 +3529,74 @@ mod tests {
         assert!(!h.state.session.restore_marked);
         assert_eq!(
             crate::state::QUEUED.with(|n| n.get()),
-            queued + 1,
-            "the mark is cleared"
+            queued,
+            "the mark stays with the list"
+        );
+        let ids = |h: &crate::harness::Harness| -> Vec<String> {
+            (h.state.session.apps.iter())
+                .map(|a| a.app_id.clone())
+                .collect()
+        };
+        save(&mut h.state);
+        assert_eq!(ids(&h), ["foot"], "the list outlives an empty desktop");
+        assert!(h.state.session.restore_unfinished);
+        let (_, said) = crate::notifyview::last_own_text(&h.state).expect("the notice");
+        assert_eq!(said, tr!("pow-not-opened-unfinished"));
+
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "calc", 300, 200);
+        save(&mut h.state);
+        assert_eq!(ids(&h), ["calc"]);
+        assert!(!h.state.session.restore_unfinished, "the list is new");
+        let notice = crate::notifyview::last_own(&h.state);
+        crate::notifyview::invoke(&mut h.state, notice, "open");
+        assert_eq!(crate::spawn::recorded(), ["foot"], "Open Them starts it");
+        assert_eq!(ids(&h), ["calc", "foot"], "and a log off now keeps both");
+    }
+
+    #[test]
+    fn an_end_inside_the_restore_wait_keeps_the_programs_still_starting() {
+        let mut h = crate::harness::Harness::new();
+        h.output("TEST-1", 1024, 768);
+        h.state.app_index = vec![app("foot", "foot", None), app("calc", "calc", None)];
+        h.state.session.apps = vec![
+            saved_on("foot", "foot.desktop", &[0]),
+            saved_on("calc", "calc.desktop", &[1]),
+        ];
+        h.state.session.tabs = vec![tabs(&["foot", "calc"], 0, 0)];
+        let zone = |zone, app: &str| crate::sessionsnap::SavedZone {
+            zone,
+            app: app.into(),
+            mark: TitleMark::default(),
+        };
+        h.state.session.snaps = vec![SavedSnap {
+            monitor: "Gone|1|1".into(),
+            desktop: 0,
+            columns: true,
+            bands: vec![(1.0, 1), (1.0, 1)],
+            members: vec![zone(1, "calc")],
+        }];
+        crate::spawn::record();
+        restore(&mut h.state, &[]);
+        let kept = |h: &mut crate::harness::Harness| {
+            end(&mut h.state);
+            let s = &h.state.session;
+            let apps = s.apps.iter().map(|a| a.app_id.clone());
+            (apps.collect::<Vec<_>>(), s.tabs.len(), s.snaps.len())
+        };
+        let mut c = h.connect();
+        h.map_toplevel(&mut c, "foot", 300, 200);
+        let (apps, tabs, snaps) = kept(&mut h);
+        assert_eq!(apps, ["foot", "calc"], "calc has no window yet");
+        assert_eq!((tabs, snaps), (1, 1), "nor have its groups");
+        assert_eq!(h.state.session.apps[1].windows[0].desktop, 1);
+        let calc = h.map_toplevel(&mut c, "calc", 300, 200);
+        c.destroy(calc);
+        h.roundtrip(&mut c);
+        assert_eq!(
+            kept(&mut h),
+            (vec!["foot".to_string()], 0, 0),
+            "once every start landed, only what is open"
         );
     }
 
