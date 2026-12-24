@@ -120,6 +120,7 @@ props-share = &Share this printer
 props-sharing-note = Other computers see a shared printer only while CUPS shares printers (cupsctl --share-printers).
 props-ports-about = Documents print to the printer at this address.
 props-uri = &Address (URI):
+props-uri-needed = Type the printer's address without spaces, such as ipp://printer.local/ipp/print.
 props-connection = Connection:
 props-examples-title = Examples:
 props-reading-settings = Reading the printer's settings...

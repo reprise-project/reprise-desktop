@@ -69,8 +69,15 @@ pub enum Outcome {
         rename: Option<String>,
         close: bool,
     },
-    /// The typed name is refused, so nothing was applied.
-    BadName(String),
+    /// The typed name or address is refused, so nothing was applied.
+    Refused(Refusal),
+}
+
+/// The box that says why nothing was applied.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refusal {
+    pub title: String,
+    pub why: String,
 }
 
 pub struct PropsSheet {
@@ -427,7 +434,7 @@ impl PropsSheet {
         a != b
     }
 
-    fn change(&self, s: &Snapshot) -> Result<(Change, Option<String>), String> {
+    fn change(&self, s: &Snapshot) -> Result<(Change, Option<String>), Refusal> {
         let (a, p) = (&self.applied, &self.pending);
         let differs = |x: &String, y: &String| (x != y).then(|| y.clone());
         let mut defaults = Vec::new();
@@ -455,15 +462,33 @@ impl PropsSheet {
         let change = Change {
             info: differs(&a.comment, &p.comment),
             location: differs(&a.location, &p.location),
-            device_uri: differs(&a.uri, &p.uri).filter(|u| !u.trim().is_empty()),
+            device_uri: differs(&a.uri, &p.uri),
             shared: (a.shared != p.shared).then_some(p.shared),
             defaults,
         };
-        let rename = check_name(&a.name, &p.name, s)?;
+        let rename = check_name(&a.name, &p.name, s).map_err(|why| Refusal {
+            title: tr!("balloon-rename-title"),
+            why,
+        })?;
         Ok((change, rename))
     }
 
-    fn commit(&mut self, s: &Snapshot) -> Result<(Change, Option<String>), String> {
+    /// The typed address as [`cups::address_uri`] completes it, in the field too.
+    fn complete_address(&mut self) -> Result<(), Refusal> {
+        if self.pending.uri == self.applied.uri {
+            return Ok(());
+        }
+        let uri = cups::address_uri(&self.pending.uri).ok_or_else(|| Refusal {
+            title: tr!("fail-modify"),
+            why: tr!("props-uri-needed"),
+        })?;
+        set_edit(&mut self.sheet.pages[PORTS], URI, &uri);
+        self.pending.uri = uri;
+        Ok(())
+    }
+
+    fn commit(&mut self, s: &Snapshot) -> Result<(Change, Option<String>), Refusal> {
+        self.complete_address()?;
         let c = self.change(s)?;
         let before = self.applied.clone();
         self.applied = self.pending.clone();
@@ -552,7 +577,7 @@ impl PropsSheet {
                         close: false,
                     }
                 }
-                Err(why) => Outcome::BadName(why),
+                Err(why) => Outcome::Refused(why),
             },
             propsheet::Event::Apply => Outcome::Redraw,
             propsheet::Event::Ok if self.dirty() => match self.commit(s) {
@@ -561,7 +586,7 @@ impl PropsSheet {
                     rename,
                     close: true,
                 },
-                Err(why) => Outcome::BadName(why),
+                Err(why) => Outcome::Refused(why),
             },
             propsheet::Event::Ok | propsheet::Event::Cancel => Outcome::Close,
         }
@@ -747,13 +772,36 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_address_goes_out_completed_and_an_emptied_one_applies_nothing() {
+        for (typed, sent) in [
+            ("192.168.1.20", "ipp://192.168.1.20/ipp/print"),
+            ("lpd://server/queue ", "lpd://server/queue"),
+        ] {
+            let mut p = PropsSheet::new(&laser(), None);
+            type_into(&mut p, PORTS, URI, typed);
+            assert_eq!(applied(&mut p).device_uri.as_deref(), Some(sent));
+            assert_eq!(p.sheet.pages[PORTS].edit_text(URI), sent);
+            assert!(!p.dirty());
+        }
+        let mut p = PropsSheet::new(&laser(), None);
+        type_into(&mut p, PORTS, URI, " ");
+        type_into(&mut p, GENERAL, COMMENT, "Front hall");
+        match p.event(propsheet::Event::Ok, &snap()) {
+            Outcome::Refused(r) => assert_eq!(r.title, "Could not change the printer"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(p.applied.comment, "Hall");
+        assert!(p.dirty());
+    }
+
+    #[test]
     fn a_name_another_printer_has_in_any_case_applies_nothing() {
         for typed in ["INKJET", "LASER"] {
             let mut p = PropsSheet::new(&laser(), None);
             type_into(&mut p, GENERAL, COMMENT, "Front hall");
             type_into(&mut p, GENERAL, NAME, typed);
             assert!(
-                matches!(p.event(propsheet::Event::Ok, &snap()), Outcome::BadName(_)),
+                matches!(p.event(propsheet::Event::Ok, &snap()), Outcome::Refused(_)),
                 "{typed} is refused"
             );
             assert_eq!(p.applied.comment, "Hall", "{typed}: nothing applied");
