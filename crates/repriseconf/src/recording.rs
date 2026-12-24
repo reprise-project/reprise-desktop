@@ -130,6 +130,10 @@ pub struct Recording {
     pub flac_compression: u8,
 }
 
+/// The line `reprise-record` writes to stderr as it closes its file. Reprise then waits for it
+/// though it looks idle, as it does in a sync on a FUSE folder.
+pub const CLOSING: &str = "closing the file";
+
 /// The quality that codes H.264 at x264's CRF 23 and the hardware encoders' QP 24.
 pub const DEFAULT_QUALITY: u8 = 55;
 

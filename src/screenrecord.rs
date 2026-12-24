@@ -4,9 +4,10 @@
 //! records an area, clipped to the output holding most of it. None starts while locked. A stop
 //! lets the recorder finish its file; one idle for `STOP_GRACE`, past `finish_cap` or stopped
 //! again after `STOP_GRACE` is killed. A file with a picture in it is kept however the recorder
-//! ended: it plays up to its last whole fragment. A recording stopped before a picture was written
-//! leaves no file and no notice. An area recording stops when its output's scale or transform
-//! changes. A running recording holds off the screen saver and the lock (`idle`).
+//! ended: it plays up to its last whole fragment. One stopped before its first picture came leaves
+//! no file and no notice; one that lost the pictures it had leaves no file and says so. An area
+//! recording stops when its output's scale or transform changes. A running recording holds off the
+//! screen saver and the lock (`idle`).
 
 use std::ffi::OsString;
 use std::io::BufRead;
@@ -17,6 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use repriseconf::recording::CLOSING;
 use reprisekit::tr;
 use smithay::output::Output;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -27,8 +29,8 @@ use crate::raster::Rect;
 
 const PROGRAM: &str = "reprise-record";
 /// How long a stopped recorder may go without using the CPU, reading or writing its storage
-/// before it is killed, and how long another stop does nothing. One that works on or waits on its
-/// storage is waited for, up to [`finish_cap`].
+/// before it is killed, and how long another stop does nothing. One that closes its file, works on
+/// it or waits on its storage is waited for, up to [`finish_cap`].
 const STOP_GRACE: Duration = Duration::from_secs(5);
 /// The recorder's exit status when it failed before its file was started; its last stderr line
 /// says why.
@@ -73,6 +75,8 @@ pub struct Recording {
     finish_by: Option<Instant>,
     /// Set as the recorder is killed finishing its file, which is then kept unless empty.
     killed: Arc<AtomicBool>,
+    /// Set as the recorder says it closes its file ([`CLOSING`]).
+    closing: Arc<AtomicBool>,
 }
 
 impl Recording {
@@ -106,6 +110,7 @@ impl Recording {
             work: None,
             finish_by: None,
             killed: Arc::default(),
+            closing: Arc::default(),
         }
     }
 
@@ -149,17 +154,23 @@ impl Made {
         (std::fs::symlink_metadata(&self.path).ok()).filter(|m| (m.dev(), m.ino()) == self.id)
     }
 
-    /// Whether the name is still the file made and no picture is in it: it is empty, or ends with
-    /// the header a recorder writes before its first fragment. Blocking.
-    fn blank(&self) -> bool {
+    /// What the file made holds; [`Held::Pictures`] when the name is another file now or the file
+    /// cannot be read. Blocking.
+    fn held(&self) -> Held {
         let file = std::fs::File::options()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(&self.path);
-        file.is_ok_and(|f| {
-            let same = f.metadata().is_ok_and(|m| (m.dev(), m.ino()) == self.id);
-            same && only_header(&f).unwrap_or(false)
-        })
+        let read = file.and_then(|f| {
+            let m = f.metadata()?;
+            let bare = (m.dev(), m.ino()) == self.id && only_header(&f)?;
+            Ok(match bare {
+                true if m.len() == 0 => Held::Nothing,
+                true => Held::Header,
+                false => Held::Pictures,
+            })
+        });
+        read.unwrap_or(Held::Pictures)
     }
 
     /// Unlink the name when it is still the file made; blocking.
@@ -168,6 +179,15 @@ impl Made {
             let _ = std::fs::remove_file(&self.path);
         }
     }
+}
+
+/// What is in a recording's file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Nothing,
+    /// The header, which the recorder writes at its first picture, and no picture.
+    Header,
+    Pictures,
 }
 
 /// Whether MP4 `file` is whole boxes of a header and nothing after them.
@@ -196,8 +216,7 @@ enum Ended {
         last_line: String,
         /// Killed while it finished the file.
         killed: bool,
-        /// No picture was written into the file.
-        empty: bool,
+        held: Held,
     },
     NotStarted(String),
 }
@@ -269,6 +288,7 @@ impl State {
             work: None,
             finish_by: None,
             killed: Arc::default(),
+            closing: Arc::default(),
         });
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -332,7 +352,7 @@ impl State {
         };
         let now = work(pid);
         let late = r.finish_by.is_some_and(|t| Instant::now() >= t);
-        if !late && still_finishing(r.work, now) {
+        if !late && still_finishing(r.work, now, r.closing.load(Ordering::SeqCst)) {
             log::info!("{PROGRAM} (pid {pid}) is still finishing the recording");
             r.work = now;
             // The tip offers the kill from here on.
@@ -408,17 +428,18 @@ impl State {
         let pidfd = pidfd_open(child.id())
             .inspect_err(|e| log::warn!("no pidfd for {PROGRAM}: {e}"))
             .ok();
-        let killed = Arc::new(AtomicBool::new(false));
+        let (killed, closing) = (Arc::<AtomicBool>::default(), Arc::<AtomicBool>::default());
         if let Some(r) = self.recording.as_mut() {
             r.pid = Some(child.id());
             r.pidfd = pidfd;
             r.started = Instant::now();
             r.killed = killed.clone();
+            r.closing = closing.clone();
         }
         self.recording_changed();
         let pid = child.id();
         self.spawn_job(move || {
-            let ended = wait(child, made, &killed);
+            let ended = wait(child, made, &killed, &closing);
             Box::new(move |state: &mut State| state.recording_ended(Some(pid), ended))
         });
     }
@@ -447,7 +468,7 @@ impl State {
                 made,
                 status: None,
                 killed: true,
-                empty: true,
+                held: Held::Nothing,
                 ..
             } => {
                 log::info!("screen recording stopped before a picture was written");
@@ -457,6 +478,7 @@ impl State {
                 made,
                 status: None,
                 killed: true,
+                held: Held::Pictures,
                 ..
             } => {
                 log::warn!("screen recording killed while finishing; its file is kept");
@@ -490,7 +512,7 @@ impl State {
                 made,
                 status,
                 last_line,
-                empty: false,
+                held: Held::Pictures,
                 ..
             } => {
                 let why = failed_why(status, last_line);
@@ -501,7 +523,7 @@ impl State {
                 made,
                 status,
                 last_line,
-                empty: true,
+                held: Held::Nothing | Held::Header,
                 ..
             } => {
                 remove_later(self, made);
@@ -681,13 +703,14 @@ fn work(pid: u32) -> Option<Work> {
 }
 
 /// Whether a stopped recorder seen as `now` (None: gone), and as `before` a look earlier, is
-/// finishing its file: it used the CPU or its storage since, or waits on its storage.
-fn still_finishing(before: Option<Work>, now: Option<Work>) -> bool {
+/// finishing its file: it said it closes it (`closing`), used the CPU or its storage since, or waits
+/// on its storage.
+fn still_finishing(before: Option<Work>, now: Option<Work>, closing: bool) -> bool {
     let Some(now) = now else {
         return false;
     };
     let moved = |b: Work| (b.cpu, b.read, b.written) != (now.cpu, now.read, now.written);
-    now.blocked || before.is_none_or(moved)
+    closing || now.blocked || before.is_none_or(moved)
 }
 
 /// The longest a recorder that has written `written` bytes is waited for after a stop: 2 min,
@@ -714,14 +737,21 @@ pub(crate) fn signal(pidfd: &OwnedFd, sig: libc::c_int) -> std::io::Result<()> {
     }
 }
 
-/// Forward the recorder's stderr to the log until it exits, keeping its last line for
-/// [`failed_why`]. Blocking.
-fn wait(mut child: std::process::Child, made: Made, killed: &AtomicBool) -> Ended {
+/// Forward the recorder's stderr to the log until it exits, keeping its last line, its reason
+/// when it fails, and setting `closing` at [`CLOSING`]. Blocking.
+fn wait(
+    mut child: std::process::Child,
+    made: Made,
+    killed: &AtomicBool,
+    closing: &AtomicBool,
+) -> Ended {
     let mut last_line = String::new();
     if let Some(err) = child.stderr.take() {
         for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
             let line = line.trim();
-            if !line.is_empty() {
+            if line == CLOSING {
+                closing.store(true, Ordering::SeqCst);
+            } else if !line.is_empty() {
                 log::info!("{PROGRAM}: {line}");
                 last_line = line.to_string();
             }
@@ -729,7 +759,7 @@ fn wait(mut child: std::process::Child, made: Made, killed: &AtomicBool) -> Ende
     }
     match child.wait() {
         Ok(s) => Ended::Exited {
-            empty: made.blank(),
+            held: made.held(),
             made,
             ok: s.success(),
             status: s.code(),
@@ -1117,12 +1147,34 @@ mod tests {
             written: 2 << 20,
             ..idle
         };
-        assert!(!still_finishing(Some(idle), Some(idle)));
-        assert!(still_finishing(Some(idle), Some(blocked)), "state D");
-        assert!(still_finishing(Some(idle), Some(writing)));
-        assert!(!still_finishing(Some(idle), None), "gone");
+        let waits = |now, closing| still_finishing(Some(idle), now, closing);
+        assert!(!waits(Some(idle), false));
+        assert!(waits(Some(idle), true), "it closes its file");
+        assert!(waits(Some(blocked), false), "state D");
+        assert!(waits(Some(writing), false));
+        assert!(!waits(None, true), "gone");
         assert_eq!(finish_cap(0), Duration::from_secs(120));
         assert_eq!(finish_cap(3 << 30), Duration::from_secs(300), "1 min a GiB");
+    }
+
+    #[test]
+    fn a_recorder_that_says_it_closes_its_file_keeps_its_reason_as_the_last_line() {
+        let dir = std::env::temp_dir().join(format!("reprise-record-says-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = std::fs::File::create(dir.join("a.mp4")).unwrap();
+        let child = std::process::Command::new("sh")
+            .args(["-c", &format!("echo why >&2; echo {CLOSING} >&2")])
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (killed, closing) = (AtomicBool::new(false), AtomicBool::new(false));
+        let made = Made::of(&file, dir.join("a.mp4")).unwrap();
+        let Ended::Exited { last_line, .. } = wait(child, made, &killed, &closing) else {
+            panic!("it ran");
+        };
+        assert_eq!(last_line, "why");
+        assert!(closing.load(Ordering::SeqCst));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1140,7 +1192,7 @@ mod tests {
             status: None,
             last_line: String::new(),
             killed: true,
-            empty: false,
+            held: Held::Pictures,
         };
         h.state.recording_ended(None, ended);
         assert!(path.exists(), "kept");
@@ -1177,7 +1229,7 @@ mod tests {
                 status,
                 last_line: String::new(),
                 killed: was_killed,
-                empty: true,
+                held: Held::Nothing,
             };
             h.state.recording_ended(None, ended);
         }
@@ -1217,22 +1269,32 @@ mod tests {
         let changed = "The screen changed size or format.";
         let killed = "The recorder was killed.";
         let info = "[2026-12-24T08:27:52Z INFO  reprise_record] coding (1920, 1080) from (0, 0)";
-        for (status, last_line, why) in [
-            (Some(3), changed, changed),
-            (Some(1), "", "The recorder stopped with status 1."),
-            (None, "", killed),
-            (None, info, killed),
-            (Some(134), info, "The recorder stopped with status 134."),
+        for (status, last_line, by_us, why) in [
+            (Some(3), changed, false, changed),
+            (Some(1), "", false, "The recorder stopped with status 1."),
+            (None, "", false, killed),
+            (None, info, false, killed),
+            (
+                Some(134),
+                info,
+                false,
+                "The recorder stopped with status 134.",
+            ),
+            (None, "", true, killed),
         ] {
-            for empty in [false, true] {
+            for held in [Held::Pictures, Held::Header] {
+                let empty = held == Held::Header;
+                if by_us && !empty {
+                    continue;
+                }
                 let file = std::fs::File::create(&path).unwrap();
                 let ended = Ended::Exited {
                     made: Made::of(&file, path.clone()).unwrap(),
                     ok: false,
                     status,
                     last_line: last_line.into(),
-                    killed: false,
-                    empty,
+                    killed: by_us,
+                    held,
                 };
                 h.state.recording_ended(None, ended);
                 let last = crate::notifyview::last_own(&h.state);
@@ -1285,7 +1347,7 @@ mod tests {
                 status: Some(status),
                 last_line: why.into(),
                 killed: false,
-                empty: false,
+                held: Held::Pictures,
             };
             h.state.recording_ended(None, ended);
             assert!(path.exists(), "kept");
@@ -1407,7 +1469,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_blank_with_no_more_than_a_header_and_only_while_it_is_the_one_made() {
+    fn a_file_holds_no_picture_with_a_header_alone_and_only_while_it_is_the_one_made() {
         let dir = std::env::temp_dir().join(format!("reprise-record-blank-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.mp4");
@@ -1418,25 +1480,30 @@ mod tests {
         };
         let header = boxes(&[b"ftyp", b"free", b"free", b"moov"]);
         let with = |more: &[u8]| [&header[..], more].concat();
-        for (what, bytes, blank) in [
-            ("empty", Vec::new(), true),
-            ("a header", header.clone(), true),
-            ("a fragment", with(&boxes(&[b"moof", b"mdat"])), false),
-            ("a fragment begun", with(&boxes(&[b"moof"])), false),
-            ("a torn box", with(&[0, 0, 0]), false),
-            ("a box past the end", with(&boxes(&[b"free"])[..10]), false),
-            ("a box of no size", with(&[0; 8]), false),
-            ("no movie", b"some other text".to_vec(), false),
+        use Held::{Header, Nothing, Pictures};
+        for (what, bytes, held) in [
+            ("empty", Vec::new(), Nothing),
+            ("a header", header.clone(), Header),
+            ("a fragment", with(&boxes(&[b"moof", b"mdat"])), Pictures),
+            ("a fragment begun", with(&boxes(&[b"moof"])), Pictures),
+            ("a torn box", with(&[0, 0, 0]), Pictures),
+            (
+                "a box past the end",
+                with(&boxes(&[b"free"])[..10]),
+                Pictures,
+            ),
+            ("a box of no size", with(&[0; 8]), Pictures),
+            ("no movie", b"some other text".to_vec(), Pictures),
         ] {
             std::fs::write(&path, bytes).unwrap();
             let made = Made::of(&std::fs::File::open(&path).unwrap(), path.clone()).unwrap();
-            assert_eq!(made.blank(), blank, "{what}");
+            assert_eq!(made.held(), held, "{what}");
         }
         std::fs::write(&path, "").unwrap();
         let made = Made::of(&std::fs::File::open(&path).unwrap(), path.clone()).unwrap();
         std::fs::rename(&path, dir.join("b.mp4")).unwrap();
         std::os::unix::fs::symlink(dir.join("b.mp4"), &path).unwrap();
-        assert!(!made.blank(), "a link swapped in");
+        assert_eq!(made.held(), Pictures, "a link swapped in");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

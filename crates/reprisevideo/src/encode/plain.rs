@@ -118,7 +118,8 @@ impl Plain {
 }
 
 /// The threads of the encoder, 0 for its own choice. x264 holds a picture back for each and takes
-/// one and a half for each CPU, where more than 8 code a screen no faster.
+/// one and a half for each CPU: more than 8 code a 4K screen faster and lose more pictures of a
+/// recording cut short.
 fn threads(backend: Backend, codec: Codec) -> i32 {
     match (backend, codec) {
         (Backend::Software, Codec::H264) => 8,

@@ -35,7 +35,7 @@ use fallback::{Ask, Backends, Step};
 use ffmpeg::Packet;
 use movie::{CodeError, Coding, Movie};
 use pace::{Pace, Pacer, Want};
-use repriseconf::recording::{AudioCodec, Probed, RateMode, Recording};
+use repriseconf::recording::{AudioCodec, CLOSING, Probed, RateMode, Recording};
 use repriseconf::remote::EncoderChoice;
 use reprisekit::tr;
 use reprisevideo::encode::probe::{self, Backend};
@@ -44,6 +44,7 @@ use reprisevideo::encode::{Codec, choice};
 use reprisevideo::monitor::{Ended, Tap};
 use reprisevideo::stream::{self, Frame, FrameBuffer};
 use sound::{Sound, Source};
+use std::io::Write;
 use std::os::fd::RawFd;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -1021,6 +1022,7 @@ impl<'a> File<'a> {
         }
         drained = drained.and(self.write(audio, AUDIO));
         if let Some(output) = self.output.as_mut() {
+            let _ = writeln!(std::io::stderr(), "{CLOSING}");
             close(output, self.path, &self.header)
                 .map_err(|e| tr!("finish-failed", error = e.to_string()))?;
         }
