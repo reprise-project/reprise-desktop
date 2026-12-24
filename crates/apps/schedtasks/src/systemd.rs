@@ -202,7 +202,13 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
                 cmd => reprisebus::wait(act(&conn, cmd)),
             };
             if let Err(e) = done {
-                log::warn!("{cmd:?}: {e}");
+                // Not the whole command: a task's arguments may hold a password.
+                let what = match cmd {
+                    Cmd::Run(unit) | Cmd::Stop(unit) | Cmd::Delete(unit) => unit,
+                    Cmd::Edit { timer, .. } | Cmd::Turn { timer, .. } => timer,
+                    _ => "a new task",
+                };
+                log::warn!("{what}: {e}");
                 post.post(Update::Refused(cmd.clone(), told(&e)));
             }
         }
