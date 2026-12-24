@@ -36,8 +36,8 @@ pub fn drawn_icon_for_file(path: &Path) -> &'static str {
 }
 
 /// Theme icon names for a MIME type, best first: the type, a text type's text parents
-/// (shared-mime-info's subclasses, see [`icons_for_mime_in`]), then the media type's generic
-/// icon. `None` gives the generic document.
+/// (shared-mime-info's subclasses, see [`icons_for_mime_in`]), its [`generic_icon`], then the
+/// media type's own. `None` gives the generic document.
 pub fn icons_for_mime(mime: Option<&str>) -> Vec<String> {
     icons_for_mime_in(&MimeTree::shared(), mime)
 }
@@ -46,7 +46,7 @@ pub fn icons_for_mime(mime: Option<&str>) -> Vec<String> {
 /// `gnome-mime-` spelling older themes carry. The type comes as given first (some themes keep a
 /// glob's mixed case, `…macroEnabled.12`), then lower-cased. Only `text/*` walks [`MimeTree::lineage`], and only
 /// its text parents: elsewhere a parent names a container or a program (`.docx` is a zip, a Perl
-/// script an executable), so a type the theme lacks falls to its media's generic icon.
+/// script an executable), so a type the theme lacks falls to its generic icon.
 pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
     let Some(mime) = mime else {
         return vec!["text-x-generic".into()];
@@ -54,7 +54,6 @@ pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
     let given = mime;
     let mime = mime.to_ascii_lowercase();
     let media = mime.split('/').next().unwrap_or("text");
-    let generic = media_of(&mime).icon().to_string();
     let mut chain = vec![given.to_string()];
     if media == "text" {
         chain.extend(
@@ -72,70 +71,37 @@ pub fn icons_for_mime_in(tree: &MimeTree, mime: Option<&str>) -> Vec<String> {
         let legacy = format!("gnome-mime-{flat}");
         out.extend([flat, legacy]);
     }
-    out.push(generic);
+    out.push(generic_icon(tree, &mime).to_string());
+    out.push(media_icon(&mime).to_string());
+    out.dedup();
     out
 }
 
-/// The broad sort of a type: its generic icon, and the kind a search narrows to
-/// ([`crate::search::Kind`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Media {
-    Image,
-    Audio,
-    Video,
-    Font,
-    /// An archive or a compressed file.
-    Package,
-    /// Everything else, drawn as a document.
-    Text,
+/// The icon of the sort of thing `mime` is, which also decides the kind a search narrows to
+/// ([`crate::search::terms::Kind`]): the MIME database's ([`MimeTree::generic_icon`]), else its
+/// media type's.
+pub fn generic_icon<'a>(tree: &'a MimeTree, mime: &str) -> &'a str {
+    tree.generic_icon(mime).unwrap_or_else(|| media_icon(mime))
 }
 
-impl Media {
-    pub fn icon(self) -> &'static str {
-        match self {
-            Media::Image => "image-x-generic",
-            Media::Audio => "audio-x-generic",
-            Media::Video => "video-x-generic",
-            Media::Font => "font-x-generic",
-            Media::Package => "package-x-generic",
-            Media::Text => "text-x-generic",
-        }
+/// The generic icon of `mime`'s media type; a document's for one that names no medium.
+pub(crate) fn media_icon(mime: &str) -> &'static str {
+    let media = mime.split('/').next().unwrap_or("text");
+    match media.to_ascii_lowercase().as_str() {
+        "image" => "image-x-generic",
+        "audio" => "audio-x-generic",
+        "video" => "video-x-generic",
+        "font" => "font-x-generic",
+        _ => "text-x-generic",
     }
 }
 
-/// The [`Media`] of a MIME type, in any case.
-pub fn media_of(mime: &str) -> Media {
-    let mime = mime.to_ascii_lowercase();
-    match mime.split('/').next().unwrap_or("text") {
-        "image" => Media::Image,
-        "audio" => Media::Audio,
-        "video" => Media::Video,
-        "font" => Media::Font,
-        "application"
-            if mime.contains("zip") || mime.contains("tar") || mime.contains("compress") =>
-        {
-            Media::Package
-        }
-        _ => Media::Text,
-    }
-}
-
-/// The name to draw a file with given a theme that answers `has`: the first of [`icons_for_mime`]'s
-/// chain the theme carries, else the extension's name from [`icon_for_file`], else the chain's
-/// last.
-pub fn pick_icon(mime: Option<&str>, path: &Path, has: &dyn Fn(&str) -> bool) -> String {
-    let chain = icons_for_mime(mime);
-    if let Some(name) = chain.iter().find(|n| has(n)) {
-        return name.clone();
-    }
-    let by_ext = drawn_icon_for_file(path);
-    if has(by_ext) {
-        return by_ext.to_string();
-    }
-    chain
-        .last()
-        .cloned()
-        .unwrap_or_else(|| "text-x-generic".to_string())
+/// The name to draw a file of type `mime` with given a theme that answers `has`: the first of
+/// [`icons_for_mime`]'s chain the theme carries, else the chain's last.
+pub fn pick_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> String {
+    let mut chain = icons_for_mime(mime);
+    let at = chain.iter().position(|n| has(n));
+    chain.swap_remove(at.unwrap_or(chain.len() - 1))
 }
 
 /// The names a program file ([`crate::program::is_program`]) wears, best first: it runs when opened.
@@ -145,10 +111,10 @@ const PROGRAM_ICONS: [&str; 2] = [
 ];
 
 /// [`pick_icon`] for a program file: the first of [`PROGRAM_ICONS`] the theme carries, else its type's icon.
-pub fn pick_program_icon(mime: Option<&str>, path: &Path, has: &dyn Fn(&str) -> bool) -> String {
+pub fn pick_program_icon(mime: Option<&str>, has: &dyn Fn(&str) -> bool) -> String {
     match PROGRAM_ICONS.iter().find(|n| has(n)) {
         Some(n) => n.to_string(),
-        None => pick_icon(mime, path, has),
+        None => pick_icon(mime, has),
     }
 }
 
@@ -224,9 +190,9 @@ pub fn item_icon_with(
         return own.to_string();
     }
     if it.program.is_some() || it.allow_launching {
-        return pick_program_icon(it.mime.as_deref(), &it.path, has);
+        return pick_program_icon(it.mime.as_deref(), has);
     }
-    pick_icon(it.mime.as_deref(), &it.path, has)
+    pick_icon(it.mime.as_deref(), has)
 }
 
 /// Whether a folder's own icon `name` can be drawn: an image's path, or a name the theme carries
@@ -291,13 +257,32 @@ mod tests {
             ["text-plain", "gnome-mime-text-plain", "text-x-generic"]
         );
         let last = |m| icons(Some(m)).last().cloned();
-        assert_eq!(
-            last("application/zip").as_deref(),
-            Some("package-x-generic")
-        );
         assert_eq!(last("image/png").as_deref(), Some("image-x-generic"));
         assert_eq!(last("application/pdf").as_deref(), Some("text-x-generic"));
         assert_eq!(icons(None), ["text-x-generic"]);
+    }
+
+    #[test]
+    fn the_databases_generic_icon_comes_before_the_media_types() {
+        const SHEET: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        let tree = MimeTree::default().with_generic_icons([
+            "application/vnd.rar:package-x-generic\napplication/x-xz:package-x-generic\n\
+             application/zstd:package-x-generic\nimage/x-xcf:image-x-generic\n\
+             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:x-office-spreadsheet\n",
+        ]);
+        for (mime, icon) in [
+            ("application/vnd.rar", "package-x-generic"),
+            ("application/x-xz", "package-x-generic"),
+            ("application/zstd", "package-x-generic"),
+            (SHEET, "x-office-spreadsheet"),
+        ] {
+            let icons = icons_for_mime_in(&tree, Some(mime));
+            assert_eq!(icons[icons.len() - 2..], [icon, "text-x-generic"], "{mime}");
+        }
+        assert_eq!(
+            icons_for_mime_in(&tree, Some("image/x-xcf")),
+            ["image-x-xcf", "gnome-mime-image-x-xcf", "image-x-generic"]
+        );
     }
 
     #[test]
@@ -349,8 +334,7 @@ mod tests {
     #[test]
     fn a_text_subtype_the_theme_lacks_wears_the_text_icon() {
         let has = |n: &str| ["text-plain", "text-x-generic"].contains(&n);
-        let todo = Path::new("/a/todo.txt");
-        assert_eq!(pick_icon(Some("text/x-todo-txt"), todo, &has), "text-plain");
+        assert_eq!(pick_icon(Some("text/x-todo-txt"), &has), "text-plain");
     }
 
     #[test]
@@ -386,34 +370,19 @@ mod tests {
 
     #[test]
     fn pick_icon_walks_the_chain_past_what_the_theme_lacks() {
-        let txt = Path::new("/a/notes.txt");
         let has = |n: &str| n == "gnome-mime-text-plain";
-        assert_eq!(
-            pick_icon(Some("text/plain"), txt, &has),
-            "gnome-mime-text-plain"
-        );
+        assert_eq!(pick_icon(Some("text/plain"), &has), "gnome-mime-text-plain");
         let has = |n: &str| n == "text-x-generic";
-        assert_eq!(pick_icon(Some("text/plain"), txt, &has), "text-x-generic");
+        assert_eq!(pick_icon(Some("text/plain"), &has), "text-x-generic");
         let has = |_: &str| true;
-        assert_eq!(pick_icon(Some("text/plain"), txt, &has), "text-plain");
+        assert_eq!(pick_icon(Some("text/plain"), &has), "text-plain");
     }
 
     #[test]
     fn pick_icon_falls_back_to_the_generic_when_the_theme_has_nothing() {
         let none = |_: &str| false;
-        assert_eq!(
-            pick_icon(Some("image/png"), Path::new("/a/b.png"), &none),
-            "image-x-generic"
-        );
-        assert_eq!(
-            pick_icon(None, Path::new("/a/odd.zzzq"), &none),
-            "text-x-generic"
-        );
-        assert_eq!(
-            pick_icon(None, Path::new("/a/run.sh"), &|n: &str| n
-                == "text-x-generic"),
-            "text-x-generic"
-        );
+        assert_eq!(pick_icon(Some("image/png"), &none), "image-x-generic");
+        assert_eq!(pick_icon(None, &none), "text-x-generic");
     }
 
     fn item(is_dir: bool, drive: Option<DriveKind>, mime: Option<&str>) -> Item {

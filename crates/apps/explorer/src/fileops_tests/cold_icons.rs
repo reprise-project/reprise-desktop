@@ -120,7 +120,7 @@ fn the_delete_prompt_wears_a_stand_in_and_a_broken_entry_icon_gives_way() {
 }
 
 /// The replace prompt's folder and its two files wear stand-ins, then their icons; the files'
-/// first pick decodes at no size and gives way to their extension's name.
+/// first pick decodes at no size and gives way to their type's next name.
 #[test]
 fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
     let (art, t) = (tempfile::tempdir(), tempfile::tempdir());
@@ -131,9 +131,12 @@ fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
         std::fs::write(d.join("a.pdf"), text).expect("write");
     }
     let mut ctx = test_ctx();
-    let drawn = [("folder", DRAWN), ("application-pdf", OTHER)];
-    ctx.icons = svg_theme(art.path(), &drawn, &["text-x-generic"]);
+    let drawn = [("folder", DRAWN), ("gnome-mime-application-pdf", OTHER)];
+    ctx.icons = svg_theme(art.path(), &drawn, &["application-pdf"]);
     let mut ex = explorer_in(&dest, &mut ctx);
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:application/pdf:*.pdf\n",
+    ]));
     let copy = |_: &Path| Some(DropOp::Copy);
     ex.put_all(&[src.join("a.pdf")], &dest, &copy, false, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
@@ -390,7 +393,7 @@ fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_wa
 }
 
 /// The preview of an entry its view drew no 48 px icon for wears a stand-in, then the file's
-/// icon; the first pick decodes at no size and gives way to the extension's name.
+/// icon; the first pick decodes at no size and gives way to the type's next name.
 #[test]
 fn the_preview_card_wears_its_cold_icon_once_it_lands() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
@@ -399,10 +402,13 @@ fn the_preview_card_wears_its_cold_icon_once_it_lands() {
     let mut ctx = test_ctx();
     ctx.icons = svg_theme(
         art.path(),
-        &[("application-pdf", DRAWN)],
-        &["text-x-generic"],
+        &[("gnome-mime-application-pdf", DRAWN)],
+        &["application-pdf"],
     );
     let mut ex = explorer_in(dir.path(), &mut ctx);
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
+        "50:application/pdf:*.pdf\n",
+    ]));
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.sv.entries.is_empty());
     ex.sv.entries[0].icon48 = None;
     ex.sv.selection.set_only(Some(0));

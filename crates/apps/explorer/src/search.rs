@@ -17,6 +17,7 @@ use crate::{AfterRead, Explorer, Focus, NoteAct, Read};
 use repriseapp::listicons::ReadIcons;
 use repriseapp::{Ctx, Reply};
 use reprisefs::apps::MimeDb;
+use reprisefs::mimetree::MimeTree;
 use reprisefs::netshare::Share;
 use reprisefs::search::Query;
 use reprisefs::search::terms::{self, Calendar, Kind, Period, SizeRange, Terms};
@@ -59,10 +60,11 @@ impl Narrow {
     /// the terms admit, the item made and the one named `editing`, in the groups still holding one.
     pub(crate) fn view(&self, whole: &Read, editing: Option<&Path>) -> (Listed, ReadIcons) {
         let terms = Terms::parse(&self.applied, &Calendar::local());
+        let tree = MimeTree::shared();
         let keep: Vec<bool> = (whole.listed.items.iter())
             .map(|it| {
                 let folder = it.is_folder();
-                let kind = Kind::of(folder, it.program.is_some(), it.mime.as_deref());
+                let kind = Kind::of(folder, it.program.is_some(), it.mime.as_deref(), &tree);
                 (reprisefs::search::name_matches(&terms.name, &it.name, false)
                     && terms.admits(kind, folder, it.size, it.modified))
                     || self.made.as_ref() == Some(&it.path)

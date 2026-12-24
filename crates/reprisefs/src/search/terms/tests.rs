@@ -147,20 +147,39 @@ fn admits_checks_each_term() {
 
 #[test]
 fn a_kind_comes_from_the_folder_the_program_or_the_type() {
-    assert_eq!(Kind::of(true, false, Some("image/png")), Some(Kind::Folder));
+    let tree = MimeTree::default().with_generic_icons([
+        "application/zip:package-x-generic\napplication/vnd.rar:package-x-generic\n\
+         application/x-compressed-tar:package-x-generic\n\
+         application/epub+zip:x-office-document\napplication/x-font-bdf:font-x-generic\n\
+         application/vnd.oasis.opendocument.spreadsheet:x-office-spreadsheet\n\
+         image/x-photo-cd:media-optical\nmessage/rfc822:emblem-mail\n",
+    ]);
     assert_eq!(
-        Kind::of(false, true, Some("text/x-shellscript")),
+        Kind::of(true, false, Some("image/png"), &tree),
+        Some(Kind::Folder)
+    );
+    assert_eq!(
+        Kind::of(false, true, Some("text/x-shellscript"), &tree),
         Some(Kind::Program)
     );
-    let of = |m| Kind::of(false, false, Some(m));
+    let of = |m| Kind::of(false, false, Some(m), &tree);
     assert_eq!(of("image/jpeg"), Some(Kind::Picture));
     assert_eq!(of("audio/flac"), Some(Kind::Music));
     assert_eq!(of("video/mp4"), Some(Kind::Video));
     assert_eq!(of("application/zip"), Some(Kind::Archive));
     assert_eq!(of("application/x-compressed-tar"), Some(Kind::Archive));
+    assert_eq!(of("application/vnd.rar"), Some(Kind::Archive));
+    assert_eq!(of("application/epub+zip"), Some(Kind::Document));
+    assert_eq!(
+        of("application/vnd.oasis.opendocument.spreadsheet"),
+        Some(Kind::Document)
+    );
     assert_eq!(of("application/pdf"), Some(Kind::Document));
     assert_eq!(of("font/ttf"), None);
-    assert_eq!(Kind::of(false, false, None), Some(Kind::Document));
+    assert_eq!(of("application/x-font-bdf"), None);
+    assert_eq!(of("image/x-photo-cd"), Some(Kind::Picture));
+    assert_eq!(of("message/rfc822"), Some(Kind::Document));
+    assert_eq!(Kind::of(false, false, None, &tree), Some(Kind::Document));
 }
 
 #[test]

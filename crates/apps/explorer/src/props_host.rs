@@ -524,7 +524,7 @@ impl Explorer {
         if by_record {
             (info.type_name, info.describing) = (facts.type_name.clone(), it.describing.clone());
         }
-        let icon = props_icon(sheet_icon, &info.path, ICON_PX, waits, ctx);
+        let icon = props_icon(sheet_icon, ICON_PX, waits, ctx);
         let page = bin_page(&facts, it.label(), icon);
         let sheet = PropSheet::new(
             &[&tr!("props-build-bin-props-general")],
@@ -728,7 +728,7 @@ impl Explorer {
         let info = glanced.info.clone();
         let rows = rows(&info, reprisefs::locale::is_12h());
         let u = ctx.forms().text;
-        let icon = props_icon(&glanced.icon, &info.path, u.icon(ICON_PX), waits, ctx);
+        let icon = props_icon(&glanced.icon, u.icon(ICON_PX), waits, ctx);
         let mut icon = match info.is_shortcut {
             true => icon.map(iconview::with_shortcut_arrow),
             false => icon,
@@ -2107,23 +2107,17 @@ fn glance_set_items(
     chosen.iter().filter_map(glance).collect()
 }
 
-/// The sheet's picture of `icon` at `path`: the first name the theme has that decodes, a blank
+/// The sheet's picture of `icon`: the first name the theme has that decodes, a blank
 /// stand-in noted in `waits` while one decodes off the loop.
-fn props_icon(
-    icon: &SheetIcon,
-    path: &Path,
-    px: i32,
-    waits: &mut IconWaits,
-    ctx: &mut Ctx,
-) -> Option<Canvas> {
+fn props_icon(icon: &SheetIcon, px: i32, waits: &mut IconWaits, ctx: &mut Ctx) -> Option<Canvas> {
     crate::icons::picked_icon(waits, &mut ctx.icons, px, |has| match icon {
         SheetIcon::Folder(own) => crate::icons::sheet_folder_icon(
             own.as_deref().unwrap_or(filesheet::STANDARD_FOLDER_ICON),
             has,
         ),
         SheetIcon::Shortcut(name) => name.clone(),
-        SheetIcon::File(mime) => reprisefs::icons::pick_icon(mime.as_deref(), path, has),
-        SheetIcon::Program(mime) => reprisefs::icons::pick_program_icon(mime.as_deref(), path, has),
+        SheetIcon::File(mime) => reprisefs::icons::pick_icon(mime.as_deref(), has),
+        SheetIcon::Program(mime) => reprisefs::icons::pick_program_icon(mime.as_deref(), has),
     })
 }
 

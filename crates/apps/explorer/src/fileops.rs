@@ -3891,13 +3891,13 @@ impl Explorer {
             return "folder".to_string();
         }
         let has = |n: &str| ctx.icons.has_unread(n);
-        reprisefs::icons::pick_icon(self.mime_of_name(path).as_deref(), path, &has)
+        reprisefs::icons::pick_icon(self.mime_of_name(path).as_deref(), &has)
     }
 
     /// [`Explorer::icon_name_as`] for a file that runs when opened.
     fn program_icon_name(&self, path: &Path, ctx: &mut Ctx) -> String {
         let has = |n: &str| ctx.icons.has_unread(n);
-        reprisefs::icons::pick_program_icon(self.mime_of_name(path).as_deref(), path, &has)
+        reprisefs::icons::pick_program_icon(self.mime_of_name(path).as_deref(), &has)
     }
 
     fn mime_of_name(&self, path: &Path) -> Option<String> {

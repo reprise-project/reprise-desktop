@@ -943,7 +943,7 @@ fn file_icon_name(
     if m.as_deref() == Some(reprisefs::appimage::MIME) {
         return "application-x-executable".to_string();
     }
-    reprisefs::icons::pick_icon(m.as_deref(), p, &|n| icons.has_unread(n))
+    reprisefs::icons::pick_icon(m.as_deref(), &|n| icons.has_unread(n))
 }
 
 /// The icon a file row shows for `p` at `px`: an AppImage's own once it is in the Start menu, else

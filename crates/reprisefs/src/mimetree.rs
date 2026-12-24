@@ -1,6 +1,7 @@
 //! MIME type relations from shared-mime-info's `aliases` and `subclasses`
 //! files, plus the implied rules: each `text/*` is a `text/plain`, and each
-//! type but `inode/*` is an `application/octet-stream`.
+//! type but `inode/*` is an `application/octet-stream`. With them its
+//! `generic-icons`, the icon of a type's sort.
 
 use reprisexdg::under_home;
 use reprisexdg::worker::{WAIT, Worker};
@@ -14,10 +15,11 @@ use std::time::{Duration, Instant, SystemTime};
 pub struct MimeTree {
     aliases: HashMap<String, String>,
     parents: HashMap<String, Vec<String>>,
+    generic: HashMap<String, String>,
 }
 
 impl MimeTree {
-    /// The user's and the system's database folders; the user's alias wins.
+    /// The user's and the system's database folders; the user's alias and generic icon win.
     pub fn load() -> MimeTree {
         MimeTree::load_from(&crate::apps::mime_dirs())
     }
@@ -32,12 +34,13 @@ impl MimeTree {
 
     pub fn load_from(dirs: &[PathBuf]) -> MimeTree {
         let read = |d: &PathBuf, f: &str| std::fs::read_to_string(d.join(f)).unwrap_or_default();
-        let [aliases, subclasses] =
+        let [aliases, subclasses, generic] =
             FILES.map(|f| dirs.iter().map(|d| read(d, f)).collect::<Vec<String>>());
         MimeTree::parse(
             aliases.iter().map(String::as_str),
             subclasses.iter().map(String::as_str),
         )
+        .with_generic_icons(generic.iter().map(String::as_str))
     }
 
     /// Each text is lines of two types; the first text to name an alias wins.
@@ -56,6 +59,35 @@ impl MimeTree {
             }
         }
         t
+    }
+
+    /// Each text is `TYPE:ICON` lines; the first text to name a type wins.
+    pub fn with_generic_icons<'a>(mut self, texts: impl IntoIterator<Item = &'a str>) -> MimeTree {
+        for (mime, icon) in
+            (texts.into_iter().flat_map(str::lines)).filter_map(|l| l.split_once(':'))
+        {
+            let mime = mime.trim().to_ascii_lowercase();
+            self.generic.entry(mime).or_insert(icon.trim().to_string());
+        }
+        self
+    }
+
+    /// The theme icon of the sort of thing `mime` is (`package-x-generic`), where the database names
+    /// one. An `application/*` type without one of its own is the package or office document its
+    /// nearest parent with one is. No other icon passes down: Ogg sound is a kind of Ogg video, and
+    /// an SVG picture of XML text.
+    pub fn generic_icon(&self, mime: &str) -> Option<&str> {
+        let mime = self.canonical(mime);
+        if let Some(own) = self.generic.get(&mime) {
+            return Some(own);
+        }
+        if !mime.starts_with("application/") {
+            return None;
+        }
+        (self.lineage(&mime).iter())
+            .find_map(|m| self.generic.get(m))
+            .map(String::as_str)
+            .filter(|icon| *icon == PACKAGE_ICON || icon.starts_with("x-office-"))
     }
 
     pub fn canonical(&self, mime: &str) -> String {
@@ -129,10 +161,13 @@ impl MimeTree {
     }
 }
 
+/// The generic icon of an archive or a compressed file.
+pub const PACKAGE_ICON: &str = "package-x-generic";
+
 /// How long [`MimeTree::shared`] keeps a tree before it looks for a changed database.
 const RECHECK: Duration = Duration::from_secs(5);
 
-/// Each `aliases` and `subclasses` file's mtime and length, None for a missing one.
+/// Each of the [`FILES`]' mtime and length, None for a missing one.
 type Stamp = Vec<Option<(SystemTime, u64)>>;
 
 /// A tree from `dirs`, read and looked at again (`every`) on a worker: the user's folder can sit
@@ -235,7 +270,7 @@ impl Live {
     }
 }
 
-const FILES: [&str; 2] = ["aliases", "subclasses"];
+const FILES: [&str; 3] = ["aliases", "subclasses", "generic-icons"];
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -386,6 +421,49 @@ mod tests {
     }
 
     #[test]
+    fn a_generic_icon_is_the_types_own_or_the_package_or_document_its_parent_is() {
+        let t = MimeTree::parse(
+            ["application/x-rar application/vnd.rar\n"],
+            [
+                "application/x-raw-disk-image-xz-compressed application/x-xz\n\
+              application/x-zip-compressed-fb2 application/zip\n\
+              application/epub+zip application/zip\n\
+              application/gpx+xml application/xml\n\
+              audio/ogg application/ogg\n\
+              image/openraster application/zip\n",
+            ],
+        )
+        .with_generic_icons([
+            "application/zip:x-office-drawing\n",
+            "application/vnd.rar:package-x-generic\n\
+             application/x-xz:package-x-generic\n\
+             application/zip:package-x-generic\n\
+             application/epub+zip:x-office-document\n\
+             application/xml:text-html\n\
+             application/ogg:video-x-generic\n",
+        ]);
+        let package = Some("package-x-generic");
+        assert_eq!(t.generic_icon("application/x-rar"), package, "an alias");
+        assert_eq!(t.generic_icon("application/VND.rar"), package);
+        assert_eq!(
+            t.generic_icon("application/x-raw-disk-image-xz-compressed"),
+            package
+        );
+        assert_eq!(
+            t.generic_icon("application/x-zip-compressed-fb2"),
+            Some("x-office-drawing"),
+            "the first file's line wins"
+        );
+        assert_eq!(
+            t.generic_icon("application/epub+zip"),
+            Some("x-office-document")
+        );
+        for lone in ["application/gpx+xml", "audio/ogg", "image/openraster"] {
+            assert_eq!(t.generic_icon(lone), None, "{lone}");
+        }
+    }
+
+    #[test]
     fn a_cycle_in_the_files_ends() {
         let t = MimeTree::parse([], ["a/x b/y\nb/y a/x\n"]);
         assert!(!t.is_a("a/x", "c/z"));
@@ -397,8 +475,10 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("aliases"), "image/x-foo image/foo\n").unwrap();
         std::fs::write(d.join("subclasses"), "image/foo application/xml\n").unwrap();
+        std::fs::write(d.join("generic-icons"), "image/foo:x-office-drawing\n").unwrap();
         let t = MimeTree::load_from(&[d.clone(), d.join("missing")]);
         assert!(t.is_a("image/x-foo", "application/xml"));
+        assert_eq!(t.generic_icon("image/x-foo"), Some("x-office-drawing"));
         std::fs::remove_dir_all(&d).ok();
     }
 

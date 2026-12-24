@@ -830,12 +830,7 @@ fn entry_with(
         whole: true,
     });
     let target = target.unwrap_or_else(|| Target::Open(path.clone()));
-    let icon = file_icon(
-        mime.as_deref(),
-        &path,
-        runs(&target, allow_launching),
-        &|_| false,
-    );
+    let icon = file_icon(mime.as_deref(), runs(&target, allow_launching), &|_| false);
     DesktopEntry {
         label: names::label_for(&file_name, globs, shown),
         allow_launching,
@@ -866,7 +861,6 @@ pub fn wear_file_icons(
         {
             e.icon = file_icon(
                 globs.mime_of_name(&e.name).as_deref(),
-                &e.path,
                 runs(&e.target, e.allow_launching),
                 has,
             );
@@ -880,10 +874,10 @@ fn runs(target: &Target, allow_launching: bool) -> bool {
     allow_launching || matches!(target, Target::Run(..))
 }
 
-fn file_icon(mime: Option<&str>, path: &Path, program: bool, has: &dyn Fn(&str) -> bool) -> String {
+fn file_icon(mime: Option<&str>, program: bool, has: &dyn Fn(&str) -> bool) -> String {
     match program {
-        true => icons::pick_program_icon(mime, path, has),
-        false => icons::pick_icon(mime, path, has),
+        true => icons::pick_program_icon(mime, has),
+        false => icons::pick_icon(mime, has),
     }
 }
 
