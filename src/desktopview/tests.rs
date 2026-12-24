@@ -5991,7 +5991,10 @@ fn a_picture_that_answers_late_draws_then_and_the_one_shown_stays_until_it_does(
     let shown = |s: &crate::compositor::State, name: &str| {
         (s.desktop.as_ref()).is_some_and(|v| v.entries.iter().any(|e| e.name == name))
     };
-    h.until("the first read", |s| shown(s, "a.txt"));
+    // One under way still has the reader it started with.
+    h.until("the first reads", |s| {
+        shown(s, "a.txt") && !s.desktop.as_ref().unwrap().scanning
+    });
     let reads = iconfiles::IconReads::new(Duration::from_millis(50), |file, px| {
         while !file.with_extension("go").exists() {
             std::thread::sleep(Duration::from_millis(5));
