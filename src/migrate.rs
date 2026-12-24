@@ -6,7 +6,9 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, TableLike};
 
 pub fn display_to_config(config: &str, state: &str) -> Result<Option<(String, String)>, String> {
-    let mut st: DocumentMut = state.parse().map_err(|e| format!("state: {e}"))?;
+    let mut st: DocumentMut = state
+        .parse()
+        .map_err(|_| format!("state: {}", crate::state::not_toml(state)))?;
     let Some(Item::Table(display)) = st.remove("display") else {
         return Ok(None);
     };
@@ -128,6 +130,13 @@ mod tests {
         assert!(config.contains("#102030"));
         assert!(!config.contains("#000000"));
         assert!(config.contains("interface = \"classic\""));
+    }
+
+    #[test]
+    fn a_state_file_that_is_not_toml_is_told_without_its_text() {
+        let e = display_to_config("", "auto_arrange = true\ntitle = \"secret page\n").unwrap_err();
+        assert!(e.starts_with("state: line 2, column "), "{e}");
+        assert!(!e.contains("secret"), "{e}");
     }
 
     #[test]

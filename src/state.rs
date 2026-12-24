@@ -196,11 +196,19 @@ fn read_from(path: &Path) -> std::io::Result<Persisted> {
     Ok(p)
 }
 
+/// Where and why a state file is not TOML, with none of its text, which can hold window titles of
+/// an older session.
+pub(crate) fn not_toml(text: &str) -> String {
+    let e = crate::config::parse_error(text, "");
+    let (line, column) = e.at.unwrap_or_default();
+    format!("line {line}, column {column}: {}", e.message)
+}
+
 /// Every key that fails on its own (top-level, or one inside a table) is left at its default and
-/// returned with its error; Err only when `text` is not TOML.
+/// returned with its error; Err ([`not_toml`]) only when `text` is not TOML.
 fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), String> {
     use toml::{Table, Value};
-    let mut table: Table = toml::from_str(text).map_err(|e| e.to_string())?;
+    let mut table: Table = toml::from_str(text).map_err(|_| not_toml(text))?;
     let parse = |t: Table| -> Result<Persisted, String> {
         t.try_into()
             .map_err(|e: toml::de::Error| e.to_string().trim_end().to_string())
@@ -803,6 +811,13 @@ mod tests {
             text
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_state_file_that_is_not_toml_is_told_without_its_text() {
+        let e = parse_lenient("auto_arrange = true\ntitle = \"secret page\n").unwrap_err();
+        assert!(e.starts_with("line 2, column "), "{e}");
+        assert!(!e.contains("secret"), "{e}");
     }
 
     #[test]
