@@ -1,6 +1,8 @@
 //! The Network place's listings: gvfs's `network:///` and Avahi's SMB and SFTP servers, or an SMB
 //! server's shares through `gio list`. Each call blocks for seconds, so it runs off the loop.
 
+use std::collections::{BTreeSet, HashSet};
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use reprisebus::avahi::{self, IPV4, Service};
@@ -9,8 +11,13 @@ use zbus::Connection;
 use super::{Address, GIO_WAIT, Problem, run_gio};
 
 pub const ROOT: &str = "network:///";
-/// How long Avahi gets to browse and resolve what it has seen.
+/// How long Avahi gets to browse and resolve what it has seen, and the system then to resolve the
+/// servers' names.
 const AVAHI_BUDGET: Duration = Duration::from_secs(3);
+/// What of [`AVAHI_BUDGET`] is left for the names.
+const NAMES_WAIT: Duration = Duration::from_secs(1);
+/// The most names looked up, each on a thread of its own.
+const NAMES_MOST: usize = 64;
 const TYPES: [&str; 2] = ["_smb._tcp", "_sftp-ssh._tcp"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,15 +151,58 @@ fn parse_list(out: &str) -> Vec<Entry> {
 
 /// Over IPv4, by their announced names. Empty without Avahi.
 fn avahi() -> Vec<Entry> {
-    avahi::with_system_bus(AVAHI_BUDGET, avahi_on)
+    avahi::with_system_bus(AVAHI_BUDGET, async |conn, deadline| {
+        avahi_on(conn, deadline, super::mount::addresses).await
+    })
 }
 
-async fn avahi_on(conn: &Connection, deadline: Instant) -> Vec<Entry> {
-    entries(&avahi::browse_on(conn, &TYPES, IPV4, deadline).await)
+async fn avahi_on(
+    conn: &Connection,
+    deadline: Instant,
+    resolve: impl Fn(&str) -> Vec<IpAddr> + Clone + Send + 'static,
+) -> Vec<Entry> {
+    let found = avahi::browse_on(conn, &TYPES, IPV4, deadline - NAMES_WAIT).await;
+    entries(&found, &named(&found, deadline, resolve))
 }
 
-/// Each resolved service as an entry reached by its IPv4 address, one per URI.
-fn entries(found: &[Service]) -> Vec<Entry> {
+/// The host names among `found` that `resolve` gives their server's address by `deadline`. A
+/// password is kept under the name an entry has, and the address can be another machine's next.
+fn named(
+    found: &[Service],
+    deadline: Instant,
+    resolve: impl Fn(&str) -> Vec<IpAddr> + Clone + Send + 'static,
+) -> HashSet<(String, String)> {
+    // Any machine on the network can announce any text as its name.
+    let plain = |host: &str| {
+        let ok = |c: char| c.is_ascii_alphanumeric() || "-._".contains(c);
+        host.starts_with(|c: char| c.is_ascii_alphanumeric()) && host.chars().all(ok)
+    };
+    let hosts: BTreeSet<&str> = (found.iter().map(|s| s.host.as_str()))
+        .filter(|h| plain(h))
+        .collect();
+    let (tx, rx) = std::sync::mpsc::channel();
+    for host in hosts.into_iter().take(NAMES_MOST) {
+        let (tx, resolve, host) = (tx.clone(), resolve.clone(), host.to_string());
+        let _ = std::thread::Builder::new()
+            .name("resolve".into())
+            .spawn(move || {
+                let at = resolve(&host);
+                tx.send((host, at))
+            });
+    }
+    drop(tx);
+    let answers = std::iter::from_fn(|| {
+        let left = deadline.saturating_duration_since(Instant::now());
+        rx.recv_timeout(left).ok()
+    });
+    answers
+        .flat_map(|(host, at)| at.into_iter().map(move |ip| (host.clone(), ip.to_string())))
+        .collect()
+}
+
+/// Each resolved service as an entry, one per URI: by its host name where `named` has that with its
+/// IPv4 address, else by the address.
+fn entries(found: &[Service], named: &HashSet<(String, String)>) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for s in found {
         let (scheme, default) = match s.kind.as_str() {
@@ -164,7 +214,11 @@ fn entries(found: &[Service]) -> Vec<Entry> {
         } else {
             String::new()
         };
-        let uri = format!("{scheme}://{}{port}/", s.address);
+        let host = match named.contains(&(s.host.clone(), s.address.clone())) {
+            true => &s.host,
+            false => &s.address,
+        };
+        let uri = format!("{scheme}://{host}{port}/");
         if !out.iter().any(|e| e.uri == uri) {
             out.push(Entry {
                 name: s.name.clone(),
@@ -203,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn a_browse_with_silent_peers_ends_at_its_deadline() {
+    fn a_server_is_listed_by_a_name_that_resolves_to_it_and_silent_ones_end_at_the_deadline() {
         use reprisebus::avahi::fake::{Announced, Daemon};
         use reprisebus::testbus;
         let Some(bus) = testbus::bus() else {
@@ -224,18 +278,51 @@ mod tests {
             name: "Pi".into(),
             at: Some(("10.0.0.6", 2222)),
         };
-        let budget = Duration::from_millis(1500);
+        let bad = Announced {
+            kind: "_smb._tcp",
+            name: "a/b@evil".into(),
+            at: Some(("10.0.0.7", 445)),
+        };
+        let (_hold, wait) = std::sync::mpsc::channel::<()>();
+        let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
+        let resolve = move |host: &str| -> Vec<IpAddr> {
+            match host {
+                "nas.local" => vec!["fe80::5".parse().unwrap(), "10.0.0.5".parse().unwrap()],
+                "other.local" => vec!["10.0.0.99".parse().unwrap()],
+                "pi.local" => {
+                    let _ = reprisebus::mutex::lock(&wait).recv();
+                    vec!["10.0.0.6".parse().unwrap()]
+                }
+                _ => vec!["10.0.0.7".parse().unwrap()],
+            }
+        };
+        let other = Announced {
+            kind: "_smb._tcp",
+            name: "Other".into(),
+            at: Some(("10.0.0.8", 445)),
+        };
+        let budget = NAMES_WAIT + Duration::from_millis(1500);
         let (got, took) = zbus::block_on(async {
             let avahi = testbus::connect(&bus.1).await;
-            Daemon::serve(&avahi, [nas, pi].into_iter().chain(silent).collect()).await;
+            let found = [nas, pi, other, bad].into_iter().chain(silent);
+            Daemon::serve(&avahi, found.collect()).await;
             let me = testbus::connect(&bus.1).await;
             let start = Instant::now();
-            let got = avahi_on(&me, start + budget).await;
+            let got = avahi_on(&me, start + budget, resolve).await;
             (got, start.elapsed())
         });
         let mut uris: Vec<&str> = got.iter().map(|e| e.uri.as_str()).collect();
         uris.sort_unstable();
-        assert_eq!(uris, ["sftp://10.0.0.6:2222/", "smb://10.0.0.5/"]);
+        assert_eq!(
+            uris,
+            [
+                "sftp://10.0.0.6:2222/",
+                "smb://10.0.0.7/",
+                "smb://10.0.0.8/",
+                "smb://nas.local/"
+            ],
+            "by number: a name that never resolves, one no host has, another machine's"
+        );
         assert!(
             took < budget + Duration::from_millis(400),
             "100 names that never resolve end with the budget: {took:?}"

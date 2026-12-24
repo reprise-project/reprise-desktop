@@ -128,12 +128,24 @@ impl Address {
             .flatten()
     }
 
+    /// The domain, empty but for SMB's `DOMAIN;user`, and the user that it logs on as, their
+    /// escapes decoded.
+    fn login(&self) -> Option<(String, String)> {
+        let user = crate::trash::percent_decode(self.user.as_deref()?);
+        // GLib and D-Bus take no NUL in a string.
+        let user = String::from_utf8_lossy(&user).replace('\0', "");
+        Some(match user.split_once(';') {
+            Some((domain, user)) if self.scheme == "smb" => (domain.into(), user.into()),
+            _ => (String::new(), user),
+        })
+    }
+
     /// The path's last folder with its escapes decoded, else the user; None for a host's top level.
     pub fn named(&self) -> Option<String> {
         let last = self.path.split('/').rfind(|s| !s.is_empty());
         let decoded =
             last.map(|s| String::from_utf8_lossy(&crate::trash::percent_decode(s)).into());
-        decoded.or_else(|| self.user.clone())
+        decoded.or_else(|| Some(self.login()?.1).filter(|user| !user.is_empty()))
     }
 
     /// The path's folders with their escapes decoded; None when a part names no folder of its own
@@ -195,7 +207,8 @@ impl Address {
         self.scheme == "smb" && self.share().is_none()
     }
 
-    /// The attributes its password is kept under, in the schema other desktops use.
+    /// The attributes its password is kept under, in the schema other desktops use, the server's
+    /// name in small letters as gvfs writes it in the address of a mounted share.
     fn secret_attributes(&self) -> HashMap<&'static str, String> {
         let mut a = HashMap::from([
             (
@@ -203,14 +216,14 @@ impl Address {
                 "org.gnome.keyring.NetworkPassword".to_string(),
             ),
             ("protocol", self.scheme.clone()),
-            ("server", self.host.clone()),
+            ("server", self.host.to_ascii_lowercase()),
         ]);
         if let Some(port) = self.port {
             a.insert("port", port.to_string());
         }
-        if let Some(user) = &self.user {
-            a.insert("user", user.clone());
-        }
+        let (domain, user) = self.login().unwrap_or_default();
+        let named = [("domain", domain), ("user", user)];
+        a.extend(named.into_iter().filter(|(_, v)| !v.is_empty()));
         a
     }
 }
@@ -1023,6 +1036,8 @@ mod tests {
             Some("My Music")
         );
         assert_eq!(at("sftp://bob@host/").named().as_deref(), Some("bob"));
+        let mail = at("davs://ann%40x.org@cloud/");
+        assert_eq!(mail.named().as_deref(), Some("ann@x.org"));
         assert_eq!(at("ftp://host").named(), None);
     }
 
@@ -1051,15 +1066,30 @@ mod tests {
 
     #[test]
     fn a_password_is_kept_per_scheme_server_port_and_named_user() {
-        let a = at("sftp://bob@host:2222/");
+        let a = at("sftp://bob@Host.Local:2222/");
         let attrs = a.secret_attributes();
         assert_eq!(attrs["xdg:schema"], "org.gnome.keyring.NetworkPassword");
         assert_eq!(attrs["protocol"], "sftp");
-        assert_eq!(attrs["server"], "host");
+        assert_eq!(attrs["server"], "host.local");
         assert_eq!(attrs["port"], "2222");
         assert_eq!(attrs["user"], "bob");
         let attrs = at("smb://nas/public").secret_attributes();
         assert!(!attrs.contains_key("user") && !attrs.contains_key("port"));
+        let login = |text| {
+            let mut a = at(text).secret_attributes();
+            (a.remove("domain"), a.remove("user"))
+        };
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            login("davs://ann%40x.org@cloud/"),
+            (None, some("ann@x.org"))
+        );
+        assert_eq!(login("smb://WORK;bob@nas/s"), (some("WORK"), some("bob")));
+        assert_eq!(
+            login("sftp://a;b%00@nas/"),
+            (None, some("a;b")),
+            "SMB's alone"
+        );
     }
 
     #[test]
