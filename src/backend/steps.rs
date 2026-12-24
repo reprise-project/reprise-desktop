@@ -363,7 +363,7 @@ fn quiet_step(state: &mut State) {
             };
             b.reenable.remove(&head);
             if let Some(output) = b.parked.get(&head).map(|p| p.output.clone()) {
-                state.set_in_layout(&output, true);
+                state.reenable(&output);
             }
             clear_unclaimed(state, head.node);
         }
