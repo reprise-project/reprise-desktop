@@ -14,6 +14,8 @@
 //! - While one waits, all prompt windows share `layers.prompts`, the waiting ones at the bottom and
 //!   the oldest of them on top.
 //! - A pick by the person (a press, a switcher, the taskbar) goes to any prompt.
+//! - Any other window that would take the keyboard from a prompt, as it maps or by a token, opens or
+//!   stays under it and is next for the keyboard ([`State::held_under_prompt`]).
 
 use crate::compositor::State;
 use crate::window::WindowId;
@@ -66,6 +68,54 @@ impl State {
         }
         let listed = || !self.reprise_types() && self.listed_prompt(w, std::time::Instant::now());
         self.barred_by_prompt(w) && (self.win(w).is_some_and(|x| x.asks) || listed())
+    }
+
+    /// Whether `w`, no prompt, leaves the keyboard with the prompt that has it.
+    pub(crate) fn held_under_prompt(&self, w: WindowId) -> bool {
+        !self.queues(w)
+            && (!self.reprise_types() || self.consent_form_has_keyboard())
+            && self.barred_by_prompt(w)
+    }
+
+    /// Puts `w` under the prompt with the keyboard and next after it in `focus_order`, its task
+    /// button flashing.
+    pub(crate) fn place_under_prompt(&mut self, w: WindowId) {
+        let front = self.front_prompt();
+        if let Some(tree) = self.win(w).map(|x| x.tree) {
+            self.scene.raise_to_top(tree);
+            self.raise_children(w);
+        }
+        if let Some(win) = self.win_mut(w) {
+            win.held = front;
+        }
+        // A Reprise box with the keyboard leaves `focused` empty, so `w` is last.
+        self.queue_focus(w, self.focused);
+        self.raise_front_prompt();
+        self.ask_attention(w);
+    }
+
+    /// Mapped `w`, asked to come up, goes under the prompt with the keyboard where it shows; its
+    /// task button flashes.
+    pub(crate) fn wait_under_prompt(&mut self, w: WindowId) {
+        if self.shown_here(w) && !self.desktop_locked() {
+            self.redraw_changed(|s| s.place_under_prompt(w));
+        } else {
+            self.ask_attention(w);
+        }
+        self.redraw_taskbars();
+    }
+
+    /// Raises the prompt with the keyboard over a window that came up.
+    pub(crate) fn raise_front_prompt(&mut self) {
+        let front = self
+            .front_prompt()
+            .and_then(|p| Some((p, self.win(p)?.tree)));
+        if let Some((p, tree)) = front {
+            self.restack();
+            self.scene.raise_to_top(tree);
+            self.raise_children(p);
+            self.stack_prompts();
+        }
     }
 
     /// `w`, mapping, waits. A `[focus] prompts` box gets the arm it would have taken the keyboard
@@ -297,12 +347,16 @@ mod tests {
     use crate::harness::{Harness, TestClient, Toplevel};
     use crate::inputproto::InputSource;
     use crate::mapfocus::{
-        CONSENT_APP_ID, TEST_DRIVES_PID, TEST_LISTED_PROMPT_PID, TEST_PROMPT_PID,
+        CONSENT_APP_ID, TEST_BLUETOOTH_PID, TEST_DRIVES_PID, TEST_LISTED_PROMPT_PID,
+        TEST_PROMPT_PID,
     };
     use crate::window::WindowId;
+    use crate::window::tests::above;
 
     const POLKIT: &str = "reprise.polkit";
     const DRIVES: &str = "reprise.drives";
+    /// The process of a second app.
+    const OTHER_APP: i32 = i32::MAX - 40;
     const KEY_ALT: u32 = 56;
     const KEY_D: u32 = 32;
     const KEY_ENTER: u32 = 28;
@@ -526,6 +580,244 @@ mod tests {
             h.roundtrip(c);
         });
         assert_eq!(h.state.focused, Some(one.id), "nor as it maps");
+    }
+
+    type Arrive = fn(&mut Harness) -> (TestClient, Toplevel);
+    type Set = fn(&mut Harness, &mut TestClient, Toplevel);
+
+    /// An app's window that maps with a token, after `set`.
+    fn arrive_as(h: &mut Harness, set: Set) -> (TestClient, Toplevel) {
+        let token = h.state.new_activation_token();
+        let mut c = h.connect();
+        let t = h.map_toplevel_after(&mut c, "app", 400, 300, |h, c, t| {
+            set(h, c, t);
+            c.activate(&token, t);
+            h.roundtrip(c);
+        });
+        (c, t)
+    }
+
+    /// The ways an app's window takes the keyboard from a window as it maps.
+    const ARRIVALS: [(&str, Arrive); 2] = [
+        ("a token", |h| arrive_as(h, |_, _, _| {})),
+        ("a start", |h| {
+            let turns = h.state.turns.count();
+            crate::mapfocus::grant(std::process::id() as i32, turns);
+            app(h)
+        }),
+    ];
+
+    #[test]
+    fn a_window_that_maps_under_a_prompt_has_the_keyboard_once_that_closes() {
+        for (way, arrive) in ARRIVALS {
+            for id in [CONSENT_APP_ID, POLKIT] {
+                let mut h = desk();
+                let mut other = h.connect_as(OTHER_APP);
+                h.map_toplevel(&mut other, "other", 400, 300);
+                let (mut a, one) = prompt(&mut h, id);
+                let (mut b, w) = arrive(&mut h);
+                h.roundtrip(&mut b);
+                assert_eq!(h.state.focused, Some(one.id), "{way}, {id}");
+                assert_eq!(b.side.enters, 0, "{way}, {id}");
+                assert!(above(&h, one.id, w.id), "{way}, {id}");
+                assert!(h.state.win(w.id).unwrap().attention.is_some(), "{way}");
+                close(&mut h, &mut a, one);
+                assert_eq!(h.state.focused, Some(w.id), "{way}, {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_held_under_a_prompt_comes_after_the_waiting_ones_and_before_its_owner() {
+        let (_, arrive) = ARRIVALS[0];
+        let mut h = desk();
+        let mut p = h.connect_as(TEST_PROMPT_PID);
+        let owner = h.map_toplevel(&mut p, POLKIT, 400, 300);
+        let one = h.map_modal(&mut p, POLKIT, owner, (200, 100));
+        let picker = h.map_modal(&mut p, POLKIT, one, (100, 50));
+        let (_b, w) = arrive(&mut h);
+        let (mut q, two) = prompt(&mut h, CONSENT_APP_ID);
+        close(&mut h, &mut p, picker);
+        assert_eq!(h.state.focused, Some(one.id), "the prompt's own box closed");
+        close(&mut h, &mut p, one);
+        assert_eq!(h.state.focused, Some(owner.id), "the prompt they belong to");
+        close(&mut h, &mut p, owner);
+        assert_eq!(h.state.focused, Some(two.id));
+        close(&mut h, &mut q, two);
+        assert_eq!(h.state.focused, Some(w.id));
+    }
+
+    /// The programs with a main window and a box over it that is typed into, and that one's tag.
+    const TYPED_INTO: [(i32, &str); 1] = [(TEST_BLUETOOTH_PID, crate::window::DEVICE_PROMPT_TAG)];
+
+    /// One of [`TYPED_INTO`]'s boxes and the main window it is over.
+    fn typed_into(h: &mut Harness, (pid, tag): (i32, &str)) -> (TestClient, Toplevel, Toplevel) {
+        let mut c = h.connect_as(pid);
+        let main = h.map_toplevel(&mut c, "typed", 400, 300);
+        let b = h.map_dialog(&mut c, "typed", Some(main), tag, (300, 150));
+        h.state.win_mut(b.id).unwrap().modal = true;
+        assert_eq!(h.state.focused, Some(b.id));
+        (c, main, b)
+    }
+
+    #[test]
+    fn a_late_box_of_the_prompts_own_program_opens_under_it() {
+        for of in TYPED_INTO {
+            let mut h = desk();
+            let (mut c, main, b) = typed_into(&mut h, of);
+            let late = h.map_modal(&mut c, "typed", main, (200, 100));
+            assert_eq!(h.state.focused, Some(b.id), "{of:?}");
+            assert!(above(&h, b.id, late.id), "{of:?}");
+            let own = h.map_modal(&mut c, "typed", b, (100, 50));
+            assert_eq!(h.state.focused, Some(own.id), "{of:?}: a box it owns");
+            close(&mut h, &mut c, own);
+            assert_eq!(h.state.focused, Some(b.id), "{of:?}");
+            close(&mut h, &mut c, b);
+            assert_eq!(h.state.focused, Some(late.id), "{of:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_held_under_a_prompt_comes_before_the_window_that_one_is_over() {
+        let (_, arrive) = ARRIVALS[0];
+        for of in TYPED_INTO {
+            let mut h = desk();
+            let (mut c, _main, b) = typed_into(&mut h, of);
+            let (_a, w) = arrive(&mut h);
+            let own = h.map_modal(&mut c, "typed", b, (100, 50));
+            close(&mut h, &mut c, own);
+            h.state.set_tag(b.id, crate::window::FIXED_DIALOG_TAG);
+            assert_eq!(h.state.focused, Some(b.id), "{of:?}: it is no prompt now");
+            close(&mut h, &mut c, b);
+            assert_eq!(h.state.focused, Some(w.id), "{of:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_held_under_a_prompt_gets_no_keyboard_after_a_turn_elsewhere() {
+        let (_, arrive) = ARRIVALS[0];
+        let mut h = desk();
+        let mut other = h.connect_as(OTHER_APP);
+        let o = h.map_toplevel(&mut other, "other", 400, 300);
+        let (mut a, one) = prompt(&mut h, POLKIT);
+        let (_b, w) = arrive(&mut h);
+        h.state.focus_window(o.id);
+        h.state.focus_window(one.id);
+        close(&mut h, &mut a, one);
+        assert_eq!(h.state.focused, Some(o.id));
+        let own = h.map_modal(&mut other, "other", o, (100, 50));
+        assert_eq!(h.state.focused, Some(own.id));
+        close(&mut h, &mut other, own);
+        assert_eq!(h.state.focused, Some(o.id), "a box of its own closed");
+        h.state.pick_window(w.id);
+        assert_eq!(h.state.focused, Some(w.id));
+    }
+
+    #[test]
+    fn a_window_held_under_the_location_prompt_has_the_keyboard_once_that_closes() {
+        for (way, arrive) in ARRIVALS {
+            let mut h = desk();
+            let mut other = h.connect_as(OTHER_APP);
+            h.map_toplevel(&mut other, "other", 400, 300);
+            let _reply = crate::location::wait_on(&mut h.state, "org.example.Maps");
+            crate::consent::tests::open_location_prompt(&mut h);
+            let (mut b, w) = arrive(&mut h);
+            h.roundtrip(&mut b);
+            assert!(h.state.consent_form_has_keyboard(), "{way}");
+            assert_eq!(b.side.enters, 0, "{way}");
+            h.state.close_dialog_at(0);
+            assert_eq!(h.state.focused, Some(w.id), "{way}");
+        }
+    }
+
+    #[test]
+    fn a_window_over_all_others_opens_under_the_prompt_too() {
+        let kinds: [(&str, Set); 2] = [
+            ("fullscreen", |_, c, t| {
+                c.side.shells[t.shell].toplevel.set_fullscreen(None)
+            }),
+            ("always on top", |h, _, t| h.state.set_on_top(t.id, true)),
+        ];
+        for (kind, set) in kinds {
+            let mut h = desk();
+            let (mut a, one) = prompt(&mut h, POLKIT);
+            let (_c, w) = arrive_as(&mut h, set);
+            h.dispatch();
+            assert_eq!(h.state.focused, Some(one.id), "{kind}");
+            assert!(above(&h, one.id, w.id), "{kind}");
+            close(&mut h, &mut a, one);
+            assert_eq!(h.state.focused, Some(w.id), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_window_marked_as_a_prompt_with_the_keyboard_stays_over_one_kept_on_top() {
+        let mut h = desk();
+        let (mut a, w) = app(&mut h);
+        h.state.set_on_top(w.id, true);
+        let mut c = h.connect_as(TEST_BLUETOOTH_PID);
+        let b = h.map_toplevel(&mut c, "typed", 400, 300);
+        h.state.focus_window(b.id);
+        h.state.set_tag(b.id, crate::window::DEVICE_PROMPT_TAG);
+        let token = h.state.new_activation_token();
+        a.activate(&token, w);
+        h.roundtrip(&mut a);
+        assert_eq!(h.state.focused, Some(b.id));
+        assert!(above(&h, b.id, w.id));
+    }
+
+    #[test]
+    fn a_window_asked_to_come_up_stays_under_a_prompt_and_a_pick_brings_it_up() {
+        use reprisebus::tray::WindowAct;
+        type Ask = fn(&mut Harness, &mut TestClient, Toplevel);
+        let asks: [(&str, Ask); 3] = [
+            ("a token", |h, c, t| {
+                let token = h.state.new_activation_token();
+                c.activate(&token, t);
+                h.roundtrip(c);
+            }),
+            ("the bus", |h, _, t| {
+                assert!(h.state.task_window(t.id.raw(), WindowAct::Activate, None));
+            }),
+            ("a startup id heard late", |h, _, t| {
+                let (id, turns) = ("late-under-a-prompt", h.state.turns.count());
+                crate::mapfocus::grant_on(OTHER_APP - 1, turns, None, Some(id.into()));
+                h.state.take_launch_late(t.id, id);
+            }),
+        ];
+        for (way, ask) in asks {
+            let mut h = desk();
+            let (mut c, w) = app(&mut h);
+            let mut other = h.connect_as(OTHER_APP);
+            h.map_toplevel(&mut other, "other", 400, 300);
+            let (mut a, one) = prompt(&mut h, POLKIT);
+            ask(&mut h, &mut c, w);
+            assert_eq!(h.state.focused, Some(one.id), "{way}");
+            assert!(above(&h, one.id, w.id), "{way}");
+            h.state.pick_window(w.id);
+            assert_eq!(h.state.focused, Some(w.id), "{way}");
+            h.state.focus_window(one.id);
+            ask(&mut h, &mut c, w);
+            close(&mut h, &mut a, one);
+            assert_eq!(h.state.focused, Some(w.id), "{way}");
+        }
+    }
+
+    #[test]
+    fn an_x11_launcher_opens_under_a_prompt() {
+        let mut h = desk();
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let (_a, one) = prompt(&mut h, POLKIT);
+        let launcher = h.map_x11_override(&x, 300, 20, None);
+        h.state.win_mut(launcher).unwrap().x11_pid = Some(OTHER_APP);
+        let turns = h.state.turns.count();
+        crate::mapfocus::grant(OTHER_APP, turns);
+        let xid = h.hide_x11(&x, launcher);
+        let launcher = h.reshow_x11(&x, xid);
+        assert_eq!(h.state.focused, Some(one.id));
+        assert!(above(&h, one.id, launcher));
     }
 
     /// A password box that says it is for a request of process `by`.

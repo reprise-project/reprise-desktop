@@ -11,7 +11,7 @@ mod placer_tests;
 mod popups;
 mod states;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod way;
 
 use std::cell::RefCell;
@@ -404,6 +404,9 @@ pub struct Window {
     pub asks: bool,
     /// Mapped while another prompt had the keyboard, which has not come to its family since.
     pub waits: bool,
+    /// The prompt it left the keyboard with, until it has the keyboard; that one may be gone
+    /// ([`State::place_under_prompt`]).
+    pub held: Option<WindowId>,
     /// The program the window's tag says it is for: whose unlock waits for the password box, or
     /// who handed over the file the box is about.
     pub asked_by: Option<reprisebus::asker::Asker>,

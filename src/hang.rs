@@ -1107,10 +1107,10 @@ impl State {
             return false;
         };
         match act {
-            WindowAct::Activate => self.activate_listed(w),
+            WindowAct::Activate => self.activate_by_bus(w),
             WindowAct::Minimize => self.set_minimized(w, true),
             WindowAct::Maximize => {
-                self.activate_listed(w);
+                self.activate_by_bus(w);
                 self.set_maximized(w, true);
             }
             WindowAct::Close => {
@@ -1126,6 +1126,13 @@ impl State {
             }
         }
         true
+    }
+
+    fn activate_by_bus(&mut self, w: WindowId) {
+        match self.focused != Some(w) && self.held_under_prompt(w) {
+            true => self.wait_under_prompt(w),
+            false => self.activate_listed(w),
+        }
     }
 
     /// Each window it closed gets End Program again, since nothing else offers End Now for it.

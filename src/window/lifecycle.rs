@@ -149,6 +149,7 @@ impl State {
             prompt: false,
             asks: false,
             waits: false,
+            held: None,
             asked_by: None,
             over_dialog: None,
             frame_target: reprisekit::raster::Target::plain(1),
@@ -701,6 +702,7 @@ impl State {
         if waits {
             self.start_waiting(w);
         }
+        let held = !(answers && crate::sessionend::box_has_keys(self)) && self.held_under_prompt(w);
         crate::wake::show_prompt(self, w);
         self.restack();
         let mut activated = asked;
@@ -777,6 +779,7 @@ impl State {
                 }
                 self.place_behind_focus(w);
             }
+            Some(OnMap::Focus) if held => self.place_under_prompt(w),
             Some(OnMap::Focus) => {
                 // Armed before the keyboard enters, which starts the guard.
                 if kept && returning.is_some_and(|l| l.guarded) {
@@ -901,7 +904,9 @@ impl State {
         crate::idle::inhibition_changed(self);
         self.restack();
         self.scene.raise_to_top(tree);
-        if self.override_redirect_takes_focus(w) {
+        if self.held_under_prompt(w) {
+            self.raise_front_prompt();
+        } else if self.override_redirect_takes_focus(w) {
             self.focus_window(w);
         }
     }
@@ -986,6 +991,7 @@ impl State {
         };
         win.mapped = false;
         win.waits = false;
+        win.held = None;
         win.keyboard_seq = None;
         win.activate_on_map = None;
         let tree = win.tree;
@@ -1144,10 +1150,16 @@ impl State {
         Some(d.frame)
     }
 
-    /// Focused `w`, leaving, puts its shown owner next in `focus_order`, so the keyboard goes back
-    /// to the window it stood over and not to one that came in line behind it since. An owner on
-    /// another screen leaves that to a fullscreen window which keeps it ([`State::queue_chain`]).
+    /// Focused `w`, leaving, puts next in `focus_order` a window held under it, unless the user
+    /// turned elsewhere since, else its shown owner, before any that came in line since.
     fn owner_next(&mut self, w: WindowId) {
+        let chain = self.with_owners(w);
+        let next = (self.focus_order.iter().rev())
+            .filter(|p| !chain.contains(p))
+            .find_map(|&p| self.win(p).filter(|x| !x.waits));
+        if let Some(held) = next.filter(|x| x.held == Some(w)).map(|x| x.id) {
+            return self.queue_focus(held, Some(w));
+        }
         if let Some(o) = self.owner(w).filter(|&o| self.shown_here(o)) {
             self.queue_chain(&[w, o]);
         }
