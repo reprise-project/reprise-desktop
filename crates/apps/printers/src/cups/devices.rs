@@ -1,6 +1,7 @@
 //! The devices and drivers cupsd offers the add wizard.
 
 use super::*;
+use reprisebus::avahi::{IPP_TYPES, service_of};
 
 /// A device cupsd's backends found: a USB printer, a network printer
 /// announced over DNS-SD.
@@ -74,7 +75,7 @@ impl Device {
 pub fn driverless_uri(uri: &str) -> bool {
     uri.starts_with("ipp://")
         || uri.starts_with("ipps://")
-        || uri.starts_with("dnssd://") && (uri.contains("._ipp.") || uri.contains("._ipps."))
+        || uri.starts_with("dnssd://") && service_of(uri, &IPP_TYPES).is_some()
 }
 
 const EXCLUDED_SCHEMES: [&str; 3] = ["cups-brf", "beh", "fax"];

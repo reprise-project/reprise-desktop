@@ -75,9 +75,10 @@ impl Service {
 
     /// The URI CUPS's dnssd backend writes for the service, so cupsd resolves the name again when
     /// it prints: `dnssd://<name>.<type>.<domain>/`, `cups` after the slash for a shared queue,
-    /// and the TXT `uuid`.
+    /// and the TXT `uuid`. The name's dots and backslashes stay unescaped: cupsd hands avahi the
+    /// name as it reads it here.
     pub fn uri(&self) -> String {
-        let host = format!("{}.{}.{}", escape_label(&self.name), self.kind, self.domain);
+        let host = format!("{}.{}.{}", self.name, self.kind, self.domain);
         let mut uri = format!("dnssd://{}/", percent(&host));
         if self.shared() {
             uri.push_str("cups");
@@ -101,11 +102,6 @@ pub fn txt_pairs(txt: &[Vec<u8>]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A DNS label as avahi joins it into a full name: a dot or backslash in the name is escaped.
-fn escape_label(name: &str) -> String {
-    name.replace('\\', "\\\\").replace('.', "\\.")
-}
-
 fn percent(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
@@ -125,15 +121,18 @@ pub fn service_name(uri: &str, types: &[&str]) -> Option<String> {
 }
 
 /// The DNS-SD service a URI names, as [`service_name`], and its type: one announcement,
-/// whatever the URI's scheme, case or percent-encoding.
+/// whatever the URI's scheme, case or percent-encoding, its name escaped as avahi joins it or
+/// not.
 pub fn service_of(uri: &str, types: &[&str]) -> Option<(String, String)> {
     let rest = uri.split_once("://")?.1;
     let host = unpercent(rest.split(['/', '?']).next()?).to_lowercase();
-    let (at, kind) = types
+    // The last type is the service's: a name may hold one of its own.
+    let (service, _domain) = host.rsplit_once("._tcp.")?;
+    let (name, label) = service.rsplit_once('.')?;
+    let kind = types
         .iter()
-        .filter_map(|t| Some((host.find(&format!(".{t}."))?, *t)))
-        .min()?;
-    let name = host[..at].replace("\\.", ".").replace("\\\\", "\\");
+        .find(|t| t.strip_suffix("._tcp") == Some(label))?;
+    let name = name.replace("\\.", ".").replace("\\\\", "\\");
     Some((name, kind.to_string()))
 }
 
@@ -190,8 +189,11 @@ async fn start_on(
     proto: i32,
 ) -> zbus::Result<(MessageStream, Vec<OwnedObjectPath>)> {
     // Subscribed before the browsers exist: their first signals can beat the method reply.
+    // The sender keeps other peers' broadcasts out of the queue; those sent to this connection
+    // alone still come in, for [`from_avahi`] to tell.
     let rule = MatchRule::builder()
         .msg_type(Type::Signal)
+        .sender(DEST)
         .interface(BROWSER)
         .build()?;
     let signals = MessageStream::for_match_rule(rule, conn, NonZeroUsize::new(1024)).await?;
@@ -262,9 +264,13 @@ async fn resolve(server: &Proxy<'_>, key: &Key, aproto: i32) -> Option<Service> 
 
 /// How long one resolve may take on a [`with_system_bus`] connection.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(3);
-/// The most services one [`browse_on`] or [`follow`] keeps, and the most resolves it has in
-/// flight.
+/// The most resolves of one [`browse_on`] or [`follow`] that hold a place ([`Places`]).
 const MOST: usize = 64;
+/// How long a resolve of [`follow`]'s holds its place while others wait: with [`KEPT`] silent
+/// services the last is asked after 3.5 s.
+const HOLD: Duration = Duration::from_millis(500);
+/// The most services one [`browse_on`] or [`follow`] keeps. A name counts once per type.
+const KEPT: usize = 512;
 /// How long [`follow`] waits for every browser's first answer before it reports
 /// [`Change::Listed`] anyway.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
@@ -308,9 +314,12 @@ async fn by<T>(deadline: Instant, fut: impl Future<Output = T>) -> Option<T> {
 }
 
 /// The services of `types` avahi-daemon finds over `proto` ([`UNSPEC`] or [`IPV4`]), each
-/// resolved once however many interfaces and protocols announce it, at most [`MOST`], all at
-/// once; empty without avahi-daemon. Browsing stops at each browser's first answer or a quarter
-/// of the time to `deadline` before it; resolving at `deadline`, with what resolved by then.
+/// resolved once however many interfaces and protocols announce it, at most [`KEPT`] (a name
+/// counts once per type), in the order they are announced; empty without avahi-daemon. Browsing
+/// stops at each browser's first answer or a quarter of the time to `deadline` before it;
+/// resolving at `deadline`, with what resolved by then. A resolve holds one of [`MOST`] places for
+/// an even share of the time left, so each service is asked before `deadline` however many are
+/// silent.
 pub async fn browse_on(
     conn: &Connection,
     types: &[&str],
@@ -365,24 +374,40 @@ pub async fn browse_on(
             _ => {}
         }
     }
+    // Read no more from here on: a full queue would hold back the answers to the resolves.
+    drop(signals);
     let Some(Ok(server)) = by(deadline, Proxy::new(conn, DEST, "/", SERVER)).await else {
         return Vec::new();
     };
     let mut pending = FuturesUnordered::new();
+    let mut places = Places::default();
     loop {
-        while pending.len() < MOST
+        let now = Instant::now();
+        while places.free(now)
+            && pending.len() < KEPT
             && let Some((key, ticket)) = seen.start()
         {
+            let rounds = (seen.unasked() + 1).div_ceil(MOST) as u32;
+            let share = deadline.saturating_duration_since(now) / rounds;
+            places.hold(ticket, now + share);
             pending.push(resolve_for(&server, key, ticket, proto));
         }
-        let Some(Some((key, ticket, r))) = by(deadline, pending.next()).await else {
+        if pending.is_empty() {
             break;
-        };
-        match r {
-            Some(s) => {
-                seen.resolved(&key, ticket, &s);
+        }
+        let freed = places.freed(&seen).unwrap_or(deadline);
+        match by(freed.min(deadline), pending.next()).await {
+            Some(Some((key, ticket, r))) => {
+                places.leave(ticket);
+                match r {
+                    Some(s) => {
+                        seen.resolved(&key, ticket, &s);
+                    }
+                    None => seen.failed(&key, ticket),
+                }
             }
-            None => seen.failed(&key, ticket),
+            _ if Instant::now() >= deadline => break,
+            _ => {}
         }
     }
     if !pending.is_empty() {
@@ -413,8 +438,9 @@ pub enum Change {
     Listed,
 }
 
-/// Follows the browsers [`start`] made, `paths`, until `conn` closes, resolving up to [`MOST`]
-/// services at once while it reads their signals.
+/// Follows the browsers [`start`] made, `paths`, until `conn` closes, resolving the services in
+/// the order they are announced while it reads their signals. A resolve holds one of [`MOST`]
+/// places, for [`HOLD`] while others wait.
 pub fn follow(
     conn: &Connection,
     signals: MessageStream,
@@ -447,18 +473,24 @@ async fn follow_on(
     enum Step {
         Signal(Option<zbus::Result<Message>>),
         Resolved(Key, u64, Option<Service>),
+        Freed,
         Waited,
     }
     let mut seen = Seen::default();
     let mut pending = FuturesUnordered::new();
+    let mut places = Places::default();
     let mut done: HashSet<String> = HashSet::new();
     let mut listed = false;
     loop {
-        while pending.len() < MOST
+        let now = Instant::now();
+        while places.free(now)
+            && pending.len() < KEPT
             && let Some((key, ticket)) = seen.start()
         {
+            places.hold(ticket, now + HOLD);
             pending.push(resolve_for(server, key, ticket, UNSPEC));
         }
+        let freed = places.freed(&seen);
         // Finished resolves come first: a flood of signals cannot hold them back.
         let step = async {
             match pending.next().await {
@@ -468,6 +500,13 @@ async fn follow_on(
         }
         .or(async { Step::Signal(signals.next().await) })
         .or(async {
+            match freed {
+                Some(at) => async_io::Timer::at(at).await,
+                None => std::future::pending().await,
+            };
+            Step::Freed
+        })
+        .or(async {
             if listed {
                 std::future::pending::<()>().await;
             }
@@ -475,6 +514,9 @@ async fn follow_on(
             Step::Waited
         })
         .await;
+        if let Step::Resolved(_, ticket, _) = &step {
+            places.leave(*ticket);
+        }
         let msg = match step {
             Step::Resolved(key, ticket, Some(s)) => {
                 for key in seen.resolved(&key, ticket, &s) {
@@ -486,6 +528,7 @@ async fn follow_on(
                 seen.failed(&key, ticket);
                 continue;
             }
+            Step::Freed => continue,
             Step::Waited => {
                 listed = true;
                 change(Change::Listed);
@@ -540,32 +583,86 @@ fn id(key: &Key) -> Id {
     (key.2.clone(), key.3.clone(), key.4.clone())
 }
 
-/// One service: the interfaces and protocols that announce it, what it resolved to, and the
-/// ticket of the resolve in flight for it.
+/// The resolves that hold one of the [`MOST`] places, by ticket, and until when. One past its
+/// time stays in flight and its answer still counts, but another may start: silent services
+/// cannot keep the others from being asked. [`KEPT`] bounds the resolves in flight.
+#[derive(Debug, Default)]
+struct Places {
+    held: BTreeMap<u64, Instant>,
+}
+
+impl Places {
+    fn free(&mut self, now: Instant) -> bool {
+        self.held.retain(|_, until| *until > now);
+        self.held.len() < MOST
+    }
+
+    fn hold(&mut self, ticket: u64, until: Instant) {
+        self.held.insert(ticket, until);
+    }
+
+    fn leave(&mut self, ticket: u64) {
+        self.held.remove(&ticket);
+    }
+
+    /// When the next place is free at the latest; `None` when no service of `seen` waits for one.
+    fn freed(&self, seen: &Seen) -> Option<Instant> {
+        self.held
+            .values()
+            .min()
+            .copied()
+            .filter(|_| seen.unasked() > 0)
+    }
+}
+
+/// One service: the interfaces and protocols that announce it, its place in the line of those to
+/// resolve, what it resolved to, and the ticket of the resolve in flight for it.
 #[derive(Debug, Default)]
 struct Announced {
     keys: Vec<Key>,
+    turn: u64,
     service: Option<Service>,
     resolving: Option<u64>,
 }
 
-/// The services announced so far, at most [`MOST`]. A resolve carries a ticket, so one that
-/// answers after its service went, or after it was asked again, changes nothing.
+impl Announced {
+    fn waits(&self) -> bool {
+        self.service.is_none() && self.resolving.is_none()
+    }
+}
+
+/// The services announced so far, at most [`KEPT`], a name once per type. A resolve carries a
+/// ticket, so one that answers after its service went, or after it was asked again, changes
+/// nothing.
 #[derive(Debug, Default)]
 struct Seen {
     all: BTreeMap<Id, Announced>,
     tickets: u64,
+    turns: u64,
+    /// A service was left out for want of room, which was logged.
+    full: bool,
 }
 
 impl Seen {
     /// The service `key` announces, once more; `None` when the key is known already or the
-    /// service would be one past [`MOST`].
+    /// service would be one past [`KEPT`].
     fn add(&mut self, key: Key) -> Option<&Announced> {
         let id = id(&key);
-        if !self.all.contains_key(&id) && self.all.len() >= MOST {
+        if !self.all.contains_key(&id) && self.all.len() >= KEPT {
+            if !std::mem::replace(&mut self.full, true) {
+                log::warn!(
+                    "more than {KEPT} DNS-SD services on the network; the rest are left out"
+                );
+            }
             return None;
         }
-        let a = self.all.entry(id).or_default();
+        let a = self.all.entry(id).or_insert_with(|| {
+            self.turns += 1;
+            Announced {
+                turn: self.turns,
+                ..Default::default()
+            }
+        });
         if a.keys.contains(&key) {
             return None;
         }
@@ -589,14 +686,19 @@ impl Seen {
         known && resolved
     }
 
-    /// A service to resolve next, through its first key, and the resolve's ticket: one neither
-    /// resolved nor resolving.
+    /// The service first in line to resolve, through its first key, and the resolve's ticket.
     fn start(&mut self) -> Option<(Key, u64)> {
         let a = (self.all.values_mut())
-            .find(|a| a.service.is_none() && a.resolving.is_none() && !a.keys.is_empty())?;
+            .filter(|a| a.waits())
+            .min_by_key(|a| a.turn)?;
         self.tickets += 1;
         a.resolving = Some(self.tickets);
         Some((a.keys[0].clone(), self.tickets))
+    }
+
+    /// How many services wait to be resolved.
+    fn unasked(&self) -> usize {
+        self.all.values().filter(|a| a.waits()).count()
     }
 
     /// The entry the resolve `ticket` through `key` is for, while it waits for that resolve.
@@ -614,12 +716,15 @@ impl Seen {
         a.keys.clone()
     }
 
-    /// The resolve `ticket` through `key` failed: [`Seen::start`] tries the service's next key,
-    /// and forgets it when none is left, so its place goes to another.
+    /// The resolve `ticket` through `key` failed: the service goes to the end of the line with its
+    /// next key, and is forgotten when none is left, so its room goes to another.
     fn failed(&mut self, key: &Key, ticket: u64) {
+        self.turns += 1;
+        let turn = self.turns;
         let Some(a) = self.waiting(key, ticket) else {
             return;
         };
+        a.turn = turn;
         a.resolving = None;
         a.keys.retain(|k| k != key);
         if a.keys.is_empty() {
@@ -639,6 +744,8 @@ impl Seen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
     fn service(name: &str, kind: &str, txt: &[&str], flags: u32) -> Service {
         let txt: Vec<Vec<u8>> = txt.iter().map(|e| e.as_bytes().to_vec()).collect();
@@ -663,12 +770,42 @@ mod tests {
         )
     }
 
-    /// avahi-daemon's Server: browsers that announce "Fast" and "Slow" after 200 ms, a spoofer
-    /// that tells the client its browsers are done before that, and a resolve of "Slow" that
-    /// never answers.
+    /// avahi-daemon's Server: browsers that announce `names` after 200 ms, and a spoofer that
+    /// tells the client its browsers are done before that. A resolve of a "Slow" name never answers,
+    /// and one of "Flooded" answers after the spoofer sent 2000 browser signals to every peer
+    /// and 2000 to the client alone.
     struct FakeAvahi {
         spoofer: Connection,
-        made: std::sync::atomic::AtomicUsize,
+        names: Vec<String>,
+        made: AtomicUsize,
+        resolving: AtomicUsize,
+        /// The most resolves that were out at once.
+        most: Arc<AtomicUsize>,
+    }
+
+    impl FakeAvahi {
+        fn new(spoofer: Connection, names: Vec<String>) -> FakeAvahi {
+            FakeAvahi {
+                spoofer,
+                names,
+                made: Default::default(),
+                resolving: Default::default(),
+                most: Default::default(),
+            }
+        }
+
+        async fn flood(&self, client: &str) {
+            let c = &self.spoofer;
+            for to in [None, Some(client)] {
+                for _ in 0..2000 {
+                    c.emit_signal(to, "/browser/0", BROWSER, "CacheExhausted", &())
+                        .await
+                        .unwrap();
+                }
+            }
+            // Answered once the bus has passed on every signal before it.
+            crate::name_owner(c, DEST).await.unwrap();
+        }
     }
 
     #[zbus::interface(name = "org.freedesktop.Avahi.Server")]
@@ -684,9 +821,10 @@ mod tests {
             #[zbus(header)] hdr: zbus::message::Header<'_>,
             #[zbus(connection)] conn: &Connection,
         ) -> OwnedObjectPath {
-            let n = self.made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let n = self.made.fetch_add(1, Relaxed);
             let path = OwnedObjectPath::try_from(format!("/browser/{n}")).unwrap();
             let dest = hdr.sender().unwrap().to_string();
+            let names = self.names.clone();
             let (conn, spoofer, at) = (conn.clone(), self.spoofer.clone(), path.clone());
             std::thread::spawn(move || {
                 zbus::block_on(async move {
@@ -698,7 +836,7 @@ mod tests {
                     send(&spoofer, "AllForNow").await;
                     async_io::Timer::after(Duration::from_millis(200)).await;
                     if kind == "_ipp._tcp" {
-                        for name in ["Fast", "Slow"] {
+                        for name in &names {
                             let body = (1i32, 0i32, name, kind.as_str(), "local", 0u32);
                             conn.emit_signal(Some(dest.as_str()), &at, BROWSER, "ItemNew", &body)
                                 .await
@@ -721,10 +859,18 @@ mod tests {
             domain: String,
             _aproto: i32,
             _flags: u32,
+            #[zbus(header)] hdr: zbus::message::Header<'_>,
         ) -> Resolved {
-            if name == "Slow" {
-                std::future::pending::<()>().await;
+            let out = self.resolving.fetch_add(1, Relaxed) + 1;
+            self.most.fetch_max(out, Relaxed);
+            match name.as_str() {
+                n if n.starts_with("Slow") => std::future::pending().await,
+                "Flooded" => self.flood(hdr.sender().unwrap()).await,
+                _ => {
+                    async_io::Timer::after(Duration::from_millis(20)).await;
+                }
             }
+            self.resolving.fetch_sub(1, Relaxed);
             let txt = vec![b"rp=ipp/print".to_vec()];
             let addr = "10.0.0.9".to_string();
             (
@@ -752,10 +898,8 @@ mod tests {
         let (found, took) = zbus::block_on(async {
             let connect = async || crate::testbus::connect(&bus.1).await;
             let avahi = connect().await;
-            let fake = FakeAvahi {
-                spoofer: connect().await,
-                made: Default::default(),
-            };
+            let names = vec!["Fast".into(), "Slow".into()];
+            let fake = FakeAvahi::new(connect().await, names);
             crate::testbus::serve(&avahi, "/", fake).await;
             avahi.request_name(DEST).await.unwrap();
             let me = connect().await;
@@ -774,6 +918,95 @@ mod tests {
             took < BUDGET + Duration::from_secs(3),
             "a resolve that never answers ends with the budget: {took:?}"
         );
+    }
+
+    /// A budget no browse here uses up.
+    const AMPLE: Duration = Duration::from_secs(20);
+
+    /// What [`browse_on`] finds when avahi-daemon announces `names` and browsing has `budget`,
+    /// and the most resolves that were out at once.
+    fn browsed(names: Vec<String>, budget: Duration) -> Option<(Vec<String>, usize)> {
+        let bus = crate::testbus::bus()?;
+        Some(zbus::block_on(async {
+            let connect = async || crate::testbus::connect(&bus.1).await;
+            let avahi = connect().await;
+            let fake = FakeAvahi::new(connect().await, names);
+            let most = fake.most.clone();
+            crate::testbus::serve(&avahi, "/", fake).await;
+            avahi.request_name(DEST).await.unwrap();
+            let me = connect().await;
+            let deadline = Instant::now() + budget;
+            let found = browse_on(&me, &IPP_TYPES, UNSPEC, deadline).await;
+            let names = found.into_iter().map(|s| s.name).collect();
+            (names, most.load(Relaxed))
+        }))
+    }
+
+    #[test]
+    fn a_flood_of_another_peers_signals_while_resolving_holds_no_answer_back() {
+        let Some((found, _)) = browsed(vec!["Flooded".into()], AMPLE) else {
+            return;
+        };
+        assert_eq!(found, ["Flooded"]);
+    }
+
+    #[test]
+    fn a_hundred_services_all_resolve_at_most_64_at_once() {
+        let names: Vec<String> = (0..100).map(|i| format!("P{i:02}")).collect();
+        let Some((found, most)) = browsed(names.clone(), AMPLE) else {
+            return;
+        };
+        assert_eq!(found, names);
+        assert!(
+            most <= MOST,
+            "{most} resolves were out at once, none of them silent"
+        );
+    }
+
+    /// `silent` names that never resolve, then `last`.
+    fn silent_then(silent: usize, last: &str) -> Vec<String> {
+        let silent = (0..silent).map(|i| format!("Slow {i:03}"));
+        silent.chain([last.to_string()]).collect()
+    }
+
+    #[test]
+    fn a_name_behind_more_silent_ones_than_resolve_at_once_is_found_in_time() {
+        for last in ["Able", "Zed"] {
+            let Some((found, _)) = browsed(silent_then(200, last), Duration::from_secs(3)) else {
+                return;
+            };
+            assert_eq!(found, [last]);
+        }
+    }
+
+    #[test]
+    fn a_followed_name_waits_for_no_silent_one_to_time_out() {
+        for last in ["Able", "Zed"] {
+            let Some(bus) = crate::testbus::bus() else {
+                return;
+            };
+            let (_avahi, me) = zbus::block_on(async {
+                let avahi = crate::testbus::connect(&bus.1).await;
+                let spoofer = crate::testbus::connect(&bus.1).await;
+                let fake = FakeAvahi::new(spoofer, silent_then(200, last));
+                crate::testbus::serve(&avahi, "/", fake).await;
+                avahi.request_name(DEST).await.unwrap();
+                (avahi, crate::testbus::connect(&bus.1).await)
+            });
+            let (tx, found) = std::sync::mpsc::channel();
+            let conn = me.clone();
+            std::thread::spawn(move || {
+                let (signals, paths) = start(&conn, &IPP_TYPES).expect("the fake browses");
+                follow(&conn, signals, &paths, |c| {
+                    if let Change::Found(_, s) = c {
+                        let _ = tx.send(s.name);
+                    }
+                });
+            });
+            let got = found.recv_timeout(crate::testbus::REPLY * 3 / 4);
+            assert_eq!(got.as_deref(), Ok(last));
+            let _ = zbus::block_on(me.close());
+        }
     }
 
     fn names(seen: &Seen) -> Vec<&str> {
@@ -839,12 +1072,13 @@ mod tests {
     }
 
     #[test]
-    fn at_most_64_services_are_kept() {
+    fn at_most_512_services_are_kept() {
         let mut seen = Seen::default();
-        for i in 0..100 {
+        for i in 0..KEPT + 100 {
             seen.add(key(2, 0, &format!("P{i}")));
         }
-        assert_eq!(seen.all.len(), MOST);
+        assert_eq!(seen.all.len(), KEPT);
+        assert!(seen.full, "the ones left out are logged once");
         seen.add(key(3, 0, "P0"));
         assert_eq!(
             seen.all
@@ -875,9 +1109,11 @@ mod tests {
         );
         assert_eq!(
             service("Lab v2.1", "_ipps._tcp", &[], 0).uri(),
-            "dnssd://Lab%20v2%5C.1._ipps._tcp.local/",
-            "a dot in the name is escaped as avahi joins it"
+            "dnssd://Lab%20v2.1._ipps._tcp.local/",
+            "cupsd takes the name as it is, dots and all"
         );
+        let slash = service(r"Lab\2", "_ipps._tcp", &[], 0).uri();
+        assert_eq!(slash, "dnssd://Lab%5C2._ipps._tcp.local/");
     }
 
     #[test]
@@ -886,6 +1122,15 @@ mod tests {
         assert!(service("Hall", "_ipp._tcp", &shared, LOCAL).own_queue());
         assert!(!service("Hall", "_ipp._tcp", &shared, 0).own_queue());
         assert!(!service("Hall", "_ipp._tcp", &["UUID=u1"], LOCAL).own_queue());
+    }
+
+    #[test]
+    fn a_name_that_holds_a_service_type_is_read_whole() {
+        let mut s = service("Lab._ipps._tcp.x", "_ipp._tcp", &[], 0);
+        let want = Some(("lab._ipps._tcp.x".to_string(), "_ipp._tcp".to_string()));
+        assert_eq!(service_of(&s.uri(), &PRINTER_TYPES), want);
+        s.kind = "_printer._tcp".into();
+        assert_eq!(service_of(&s.uri(), &IPP_TYPES), None);
     }
 
     #[test]
