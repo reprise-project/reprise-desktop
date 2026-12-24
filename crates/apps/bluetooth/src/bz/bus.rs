@@ -20,7 +20,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const QUIT_WAIT: Duration = Duration::from_secs(2);
 const CALL_TIMEOUT: Duration = Duration::from_secs(300);
 /// For a property set, which waits on neither the user nor a remote device.
-const SET_TIMEOUT: Duration = Duration::from_secs(25);
+pub(super) const SET_TIMEOUT: Duration = Duration::from_secs(25);
 /// The least time between two reads of every object, so a burst of changes costs one.
 const READ_GAP: Duration = Duration::from_millis(200);
 
@@ -135,7 +135,7 @@ async fn run(poster: Poster, cmds: async_channel::Receiver<Cmd>, done: Sender<()
     if owns_bluez(&conn).await {
         register_agent(&conn).await;
     }
-    let obex = super::obex::start(&conn, poster.clone()).await;
+    let obex = super::obex::start(super::obex::session(), conn.clone(), poster.clone());
     let (wake_tx, wake_rx) = async_channel::unbounded::<Wake>();
     let _pump = pump(&conn, wake_tx.clone()).await;
     follow_switches(wake_tx.clone());
@@ -334,7 +334,7 @@ fn commands(
     cmds: async_channel::Receiver<Cmd>,
     wakes: async_channel::Sender<Wake>,
     poster: Poster,
-    obex: Option<super::obex::Obex>,
+    obex: async_channel::Sender<Cmd>,
     answered: Arc<AtomicU64>,
 ) -> zruntime::Task<(), zruntime::Shared> {
     let bus = conn.clone();
@@ -349,6 +349,8 @@ fn commands(
             }
             match cmd {
                 Cmd::Quit => {
+                    let _ = obex.send(Cmd::Quit).await;
+                    obex.closed().await;
                     let _ = wakes.send(Wake::Quit).await;
                     return;
                 }
@@ -361,10 +363,8 @@ fn commands(
                     })
                     .detach();
                 }
-                Cmd::Receive(on) => {
-                    if let Some(o) = &obex {
-                        o.receive(on).await;
-                    }
+                cmd @ (Cmd::Receive { .. } | Cmd::FindObex | Cmd::StopReceiving(_)) => {
+                    let _ = obex.send(cmd).await;
                 }
                 Cmd::Airplane(on) => {
                     if let Err(body) = reprisebus::airplane::set(&bus, on).await {
@@ -384,6 +384,10 @@ fn commands(
                     .detach();
                 }
                 // Disconnect returns once the link is down, seconds on BR/EDR; the loop goes on.
+                cmd @ Cmd::Disconnect(_) => {
+                    let (b, p, a) = (bus.clone(), poster.clone(), answered.clone());
+                    zruntime::spawn(async move { in_turn(&b, cmd, &p, &a).await }).detach();
+                }
                 Cmd::EndLink(device) => {
                     let b = bus.clone();
                     zruntime::spawn(async move {
@@ -393,22 +397,25 @@ fn commands(
                     })
                     .detach();
                 }
-                cmd => {
-                    if let Err(e) = command(&bus, &cmd).await {
-                        log::warn!("{cmd:?} failed: {e}");
-                        if !quiet(&cmd) {
-                            poster.post(BzMsg::Failed {
-                                body: error_of(&e),
-                                cmd: cmd.clone(),
-                            });
-                        }
-                    }
-                    let answer = answered.fetch_add(1, Ordering::SeqCst) + 1;
-                    poster.post(BzMsg::Ran { cmd, answer });
-                }
+                cmd => in_turn(&bus, cmd, &poster, &answered).await,
             }
         }
     })
+}
+
+/// [`command`], then its [`BzMsg::Failed`] and [`BzMsg::Ran`].
+async fn in_turn(bus: &Connection, cmd: Cmd, poster: &Poster, answered: &AtomicU64) {
+    if let Err(e) = command(bus, &cmd).await {
+        log::warn!("{cmd:?} failed: {e}");
+        if !quiet(&cmd) {
+            poster.post(BzMsg::Failed {
+                body: error_of(&e),
+                cmd: cmd.clone(),
+            });
+        }
+    }
+    let answer = answered.fetch_add(1, Ordering::SeqCst) + 1;
+    poster.post(BzMsg::Ran { cmd, answer });
 }
 
 /// Once `cancelled` closes, a device that paired anyway is removed again.
@@ -522,7 +529,9 @@ async fn command(conn: &Connection, cmd: &Cmd) -> zbus::Result<()> {
         Cmd::Pair(_)
         | Cmd::Connect(_)
         | Cmd::EndLink(_)
-        | Cmd::Receive(_)
+        | Cmd::Receive { .. }
+        | Cmd::FindObex
+        | Cmd::StopReceiving(_)
         | Cmd::Airplane(_)
         | Cmd::Quit => Ok(()),
     }
@@ -687,6 +696,45 @@ mod tests {
         rt.sleep(Duration::from_millis(ms)).await;
     }
 
+    fn no_obex() -> async_channel::Sender<Cmd> {
+        async_channel::bounded(1).0
+    }
+
+    #[test]
+    fn an_obexd_that_never_answers_holds_up_no_snapshot_and_no_command() {
+        let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
+            return;
+        };
+        let (poster, posted) = Poster::channel(repriseapp::Waker::noop());
+        zbus::block_on(async {
+            let conn = connect(&bus.1).await;
+            let answered = Arc::new(AtomicU64::new(0));
+            let (wakes_tx, wakes) = async_channel::unbounded();
+            let (cmds_tx, cmds) = async_channel::unbounded();
+            let hung = std::future::pending();
+            let obex = super::super::obex::start(hung, conn.clone(), poster.clone());
+            let (p, a) = (poster.clone(), answered.clone());
+            let _commands = commands(&conn, cmds, wakes_tx, p, obex, a);
+            let receive = Cmd::Receive {
+                on: true,
+                asked: true,
+            };
+            cmds_tx.send(receive).await.unwrap();
+            let gone = Cmd::Disconnect("/gone".into());
+            cmds_tx.send(gone).await.unwrap();
+            let drive = until("the disconnect is answered", || {
+                answered.load(Ordering::SeqCst) == 1
+            });
+            let followed = follow(&conn, &wakes, &poster, &answered);
+            future::select(pin!(followed), pin!(drive)).await;
+        });
+        let first = posted.recv_timeout(reprisebus::testbus::CEILING);
+        assert!(matches!(
+            first,
+            Ok(BzMsg::Snapshot { .. } | BzMsg::Failed { .. })
+        ));
+    }
+
     #[test]
     fn a_bus_without_bluez_reads_as_not_installed_and_a_silent_bluez_as_no_adapter() {
         let Some(bus) = reprisebus::testbus::bus_with_no_services() else {
@@ -841,7 +889,7 @@ mod tests {
 
     async fn until(what: &str, done: impl Fn() -> bool) {
         let rt = zruntime::SharedRuntime::current().unwrap();
-        let polled = rt.timeout(Duration::from_secs(5), async {
+        let polled = rt.timeout(reprisebus::testbus::CEILING, async {
             while !done() {
                 pause(10).await;
             }
@@ -877,7 +925,7 @@ mod tests {
                 cmds,
                 wakes_tx.clone(),
                 poster.clone(),
-                None,
+                no_obex(),
                 answered.clone(),
             );
             let drive = async {
@@ -1010,10 +1058,10 @@ mod tests {
             let conn = connect(&bus.1).await;
             let (cmds_tx, cmds) = async_channel::unbounded();
             let (wakes, _wakes_rx) = async_channel::unbounded();
-            let _commands = commands(&conn, cmds, wakes, poster, None, Arc::default());
+            let _commands = commands(&conn, cmds, wakes, poster, no_obex(), Arc::default());
             cmds_tx.send(Cmd::Pair(DEVICE.into())).await.unwrap();
             let rt = zruntime::SharedRuntime::current().unwrap();
-            let connecting = rt.timeout(Duration::from_secs(5), async {
+            let connecting = rt.timeout(reprisebus::testbus::CEILING, async {
                 while calls.try_recv() != Ok(format!("Connect {DEVICE}")) {
                     pause(20).await;
                 }
@@ -1022,7 +1070,7 @@ mod tests {
             cmds_tx.send(Cmd::CancelPair(DEVICE.into())).await.unwrap();
             cmds_tx.send(Cmd::Pair(OTHER.into())).await.unwrap();
             let (mut seen, mut paired) = (Vec::new(), Vec::new());
-            let settled = rt.timeout(Duration::from_secs(5), async {
+            let settled = rt.timeout(reprisebus::testbus::CEILING, async {
                 while seen.len() < 2 || paired.is_empty() {
                     seen.extend(calls.try_iter());
                     paired.extend(
@@ -1076,10 +1124,10 @@ mod tests {
             let conn = connect(&bus.1).await;
             let (cmds_tx, cmds) = async_channel::unbounded();
             let (wakes, _wakes_rx) = async_channel::unbounded();
-            let _commands = commands(&conn, cmds, wakes, poster, None, Arc::default());
+            let _commands = commands(&conn, cmds, wakes, poster, no_obex(), Arc::default());
             cmds_tx.send(Cmd::Pair(DEVICE.into())).await.unwrap();
             let rt = zruntime::SharedRuntime::current().unwrap();
-            let reported = rt.timeout(Duration::from_secs(5), async {
+            let reported = rt.timeout(reprisebus::testbus::CEILING, async {
                 while !matches!(posted.try_recv(), Ok(BzMsg::Paired { .. })) {
                     pause(20).await;
                 }
@@ -1087,7 +1135,7 @@ mod tests {
             reported.await.expect("Paired reported");
             cmds_tx.send(Cmd::CancelPair(DEVICE.into())).await.unwrap();
             let mut seen = Vec::new();
-            let removed = rt.timeout(Duration::from_secs(5), async {
+            let removed = rt.timeout(reprisebus::testbus::CEILING, async {
                 while seen.len() < 2 {
                     seen.extend(calls.try_iter());
                     pause(20).await;

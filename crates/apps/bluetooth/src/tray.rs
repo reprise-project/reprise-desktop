@@ -20,6 +20,9 @@ pub enum TrayMsg {
     Airplane,
     /// The greyed row under Airplane Mode while a hardware switch holds every radio off.
     AirplaneNote,
+    /// The greyed row of a file on its way, by its transfer's path.
+    Receiving(String),
+    StopReceiving(String),
     Exit,
 }
 
@@ -38,8 +41,25 @@ pub fn translate(msg: Msg, s: &Snapshot) -> Option<TrayMsg> {
     }
 }
 
+fn receiving(t: &bz::Transfer) -> String {
+    let name = crate::receive::shown_offered(&t.name);
+    match t.percent() {
+        Some(percent) => tr!("tray-receiving", name = name, percent = percent),
+        None => tr!("tray-receiving-unsized", name = name),
+    }
+}
+
 pub fn menu(s: &Snapshot) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
+    for t in &s.receiving {
+        rows.add(TrayMsg::Receiving(t.path.clone()), |id| {
+            Node::inert(id, receiving(t))
+        })
+        .add(TrayMsg::StopReceiving(t.path.clone()), |id| {
+            Node::row(id, tr!("tray-stop-receiving")).marked()
+        })
+        .separator();
+    }
     if s.adapter.as_ref().is_some_and(|a| a.powered) {
         let devices = connected(s);
         for d in &devices {
@@ -91,9 +111,9 @@ pub fn tooltip(s: &Snapshot) -> String {
         Some(_) => {
             let devices = connected(s);
             let head = tr!("tray-connected", count = devices.len());
-            devices
-                .iter()
-                .fold(head, |tip, d| tip + "\n" + &bz::battery_row(d))
+            (devices.iter().map(|d| bz::battery_row(d)))
+                .chain(s.receiving.iter().map(receiving))
+                .fold(head, |tip, line| tip + "\n" + &line)
         }
     }
 }

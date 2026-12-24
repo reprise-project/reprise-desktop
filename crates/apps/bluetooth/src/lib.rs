@@ -200,7 +200,8 @@ impl BtApp {
             s.adapter.as_ref().map_or("none", |a| a.path.as_str()),
             s.devices.len()
         );
-        self.snapshot = s;
+        let receiving = std::mem::take(&mut self.snapshot.receiving);
+        self.snapshot = bz::Snapshot { receiving, ..s };
         self.warn_battery();
         self.devices.refresh(&self.snapshot);
         let (text, forms) = self.text_forms();
@@ -396,7 +397,21 @@ impl BtApp {
                 bz::BzMsg::Obex(present) => {
                     self.devices.set_obex(present);
                     if present && repriseconf::current().bluetooth.receive_files {
-                        self.send(bz::Cmd::Receive(true));
+                        self.send(bz::Cmd::Receive {
+                            on: true,
+                            asked: false,
+                        });
+                    }
+                }
+                bz::BzMsg::ReceiveRefused(why) => self.devices.set_refused(why),
+                bz::BzMsg::Receiving(list) => {
+                    self.snapshot.receiving = list;
+                    self.push_state();
+                }
+                bz::BzMsg::LeftBehind(count) => {
+                    if let Some(t) = &self.tray {
+                        let body = tr!("left-behind-body", count = count);
+                        t.notify(&tr!("not-received-summary"), &body);
                     }
                 }
                 bz::BzMsg::Offer(o) => self.offer_in(o, ctx),
@@ -423,7 +438,10 @@ impl BtApp {
             raised = true;
             match msg {
                 tray::TrayMsg::Exit => return self.quit(),
+                tray::TrayMsg::Receiving(_) => {}
+                tray::TrayMsg::StopReceiving(t) => self.send(bz::Cmd::StopReceiving(t)),
                 tray::TrayMsg::Show => {
+                    self.send(bz::Cmd::FindObex);
                     self.hidden = false;
                     shown = Some(repriseapp::MAIN);
                 }
@@ -485,10 +503,17 @@ impl BtApp {
         }
     }
 
-    fn quit(&mut self) -> Reply {
+    /// An offer still open is declined, and the sender of a file on its way hears that it stopped.
+    fn leave(&mut self) {
+        self.offer = None;
+        self.offer_queue.clear();
         if let Some(h) = &self.bz {
             h.quit();
         }
+    }
+
+    fn quit(&mut self) -> Reply {
+        self.leave();
         Reply {
             quit: true,
             ..Reply::none()
@@ -547,7 +572,10 @@ impl BtApp {
             if let Err(e) = repriseconf::save_bt_receive_files(o.receive) {
                 log::warn!("could not save Receive files: {e}");
             }
-            self.send(bz::Cmd::Receive(o.receive));
+            self.send(bz::Cmd::Receive {
+                on: o.receive,
+                asked: true,
+            });
         }
         let Some(a) = &self.snapshot.adapter else {
             return;
@@ -715,7 +743,7 @@ impl BtApp {
 
     fn main_event_inner(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         let out = match ev {
-            Event::CloseRequest => return self.close_main(),
+            Event::CloseRequest => self.devices.event(propsheet::Event::Cancel),
             Event::Blink => {
                 self.devices.sheet.open_mut().blink(ctx.caret_on);
                 return Reply::redraw();
@@ -1370,6 +1398,10 @@ impl repriseapp::Extended for BtApp {
     fn holds_back(&mut self, win: WinId, ev: &Event) -> bool {
         let d = self.pair.as_mut().filter(|_| win == PAIR);
         d.is_some_and(|d| repriseapp::keys::form_holds_back(&mut d.form, ev))
+    }
+
+    fn emergency(&mut self) {
+        self.leave();
     }
 
     fn hidden(&self) -> bool {
@@ -2795,6 +2827,81 @@ mod tests {
             tray::translate(reprisetray::Msg::BalloonButton(0, 1), &a.snapshot),
             Some(tray::TrayMsg::Balloon(0, 1))
         );
+    }
+
+    #[test]
+    fn a_file_on_its_way_shows_in_the_tray_and_its_row_stops_it() {
+        let (mut a, rx) = wired();
+        let (_, clicks) = holding_tray(&mut a);
+        let (tx, bz) = std::sync::mpsc::channel();
+        a.bz_rx = Some(bz);
+        let on_its_way = |name: &str, size| bz::Transfer {
+            path: format!("/{name}"),
+            name: name.into(),
+            size,
+            got: 40,
+        };
+        let list = vec![
+            on_its_way("holiday.mp4", Some(100)),
+            on_its_way("notes", None),
+        ];
+        tx.send(bz::BzMsg::Receiving(list)).unwrap();
+        tx.send(bz::BzMsg::Snapshot {
+            snapshot: snap(true),
+            answered: 0,
+        })
+        .unwrap();
+        a.wake(&mut test_ctx());
+        let shown = a.tray_state.clone().unwrap();
+        let rows: Vec<&str> = shown.nodes.iter().map(|n| n.label.as_str()).collect();
+        assert_eq!(
+            rows[..5],
+            [
+                "Receiving holiday.mp4, 40%",
+                "Stop receiving",
+                "",
+                "Receiving notes",
+                "Stop receiving"
+            ]
+        );
+        let tip = "\nReceiving holiday.mp4, 40%\nReceiving notes";
+        assert!(shown.tip.ends_with(tip), "{}", shown.tip);
+        let stop = tray::TrayMsg::StopReceiving("/notes".into());
+        clicks.send(reprisetray::Rows::clicked(&stop)).unwrap();
+        a.wake(&mut test_ctx());
+        let sent = std::iter::from_fn(|| rx.try_recv().ok()).last();
+        assert_eq!(sent, Some(bz::Cmd::StopReceiving("/notes".into())));
+    }
+
+    #[test]
+    fn a_program_that_is_ended_declines_the_open_offer_and_stops_its_transfers() {
+        let (mut a, rx) = wired();
+        let (done, answer) = async_channel::bounded(1);
+        a.offer_queue.push_back(bz::Offer {
+            transfer: "/t".into(),
+            sender: "Pixel".into(),
+            name: "holiday.mp4".into(),
+            size: None,
+            done: Some(done),
+        });
+        repriseapp::Extended::emergency(&mut a);
+        assert!(answer.is_closed());
+        let sent = std::iter::from_fn(|| rx.try_recv().ok()).last();
+        assert_eq!(sent, Some(bz::Cmd::Quit));
+    }
+
+    #[test]
+    fn closing_the_window_drops_the_options_that_were_not_applied() {
+        let (mut a, _rx) = wired();
+        let page = &mut a.devices.sheet.pages[devices::TAB_OPTIONS];
+        let was = page.checked("power");
+        page.set_check("power", was != Some(true));
+        let changed = form::Event::Changed("power");
+        let tab = devices::TAB_OPTIONS;
+        a.devices.event(propsheet::Event::Page(tab, changed));
+        a.event(repriseapp::MAIN, Event::CloseRequest, &mut test_ctx());
+        let page = &a.devices.sheet.pages[devices::TAB_OPTIONS];
+        assert_eq!(page.checked("power"), was);
     }
 
     #[test]
