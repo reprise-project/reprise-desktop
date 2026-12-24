@@ -747,14 +747,20 @@ fn fingerprint<'a>(held: &'a [archive::Stored], roots: &[PathBuf]) -> (Vec<&'a P
     (under, digest)
 }
 
-/// What a rewrite that wrote the zip `out` with `walked` added leaves for Undo. `held` is what the
-/// zip held before: its entries' paths and kinds, the folders above them, and the folders above
-/// the links and other entries its listing leaves out.
-fn recorded(out: &Path, walked: &[Listed], held: &HashMap<&Path, Kind>) -> Wrote {
+/// What a rewrite that wrote the zip `out` with `walked` and `links` added leaves for Undo. `held`
+/// is what the zip held before: its entries' paths and kinds, the folders above them, and the
+/// folders above the links and other entries its listing leaves out (`left_out`).
+fn recorded(
+    out: &Path,
+    (walked, links): (&[Listed], &[PathBuf]),
+    held: &HashMap<&Path, Kind>,
+    left_out: &HashSet<PathBuf>,
+) -> Wrote {
     let replaced = (walked.iter())
-        .any(|(p, k, _)| *k == Kind::File && held.get(p.as_path()) == Some(&Kind::File));
-    let added: HashSet<&Path> = (walked.iter())
-        .map(|(p, _, _)| p.as_path())
+        .any(|(p, k, _)| *k == Kind::File && held.get(p.as_path()) == Some(&Kind::File))
+        || (links.iter()).any(|p| held.contains_key(p.as_path()) || left_out.contains(p));
+    let added: HashSet<&Path> = (walked.iter().map(|(p, _, _)| p).chain(links))
+        .map(PathBuf::as_path)
         .filter(|p| !held.contains_key(p))
         .collect();
     let mut roots: Vec<PathBuf> = (added.iter())
@@ -1118,9 +1124,14 @@ fn rewrite_watched(
         Ok((Wrote::Unkept(no), rewrote))
     };
     let mut left_out: HashSet<PathBuf> = HashSet::new();
+    // How many more entries of the zip have a path that `left_out` holds.
+    let mut more: HashMap<PathBuf, u64> = HashMap::new();
     let mut outside = false;
     let (old, count) = archive::list_counting(zip, old_key, m, &mut |p| match p {
-        Some(p) => _ = left_out.insert(p.to_path_buf()),
+        Some(p) if !left_out.insert(p.to_path_buf()) => {
+            *more.entry(p.to_path_buf()).or_default() += 1;
+        }
+        Some(_) => {}
         None => outside = true,
     })?;
     let (mut adds, portal) = beneath_portal(pick(&old, &left_out)?)?;
@@ -1153,7 +1164,7 @@ fn rewrite_watched(
         return Err(archive::refusal(Some(key)));
     }
     let most_new = MAX_ENTRIES.saturating_sub(old.len() as u64);
-    let walked = walk(&mut adds, &held, m, most_new)?;
+    let (walked, links) = walk(&mut adds, (&held, &left_out), m, most_new)?;
     let adds = adds.as_slice();
     let staged: HashSet<PathBuf> = match keep_modes {
         true => (adds.iter())
@@ -1170,26 +1181,35 @@ fn rewrite_watched(
         .map(|e| (e.path.as_path(), e.mode))
         .collect();
     let kinds: HashMap<&Path, Kind> = walked.iter().map(|(p, k, _)| (p.as_path(), *k)).collect();
-    let clash = (walked.iter()).any(|(p, k, _)| held.get(p.as_path()).is_some_and(|h| h != k));
-    // A link or another entry the listing leaves out has no replace prompt, so nothing goes over it.
+    let linked_in: HashSet<&Path> = links.iter().map(PathBuf::as_path).collect();
+    let onto_folder = |p: &Path| held.get(p) == Some(&Kind::Folder);
+    let clash = (walked.iter()).any(|(p, k, _)| held.get(p.as_path()).is_some_and(|h| h != k))
+        || linked_in.iter().any(|p| onto_folder(p));
+    // What the listing leaves out has no replace prompt, so no file or folder goes over it.
     let hidden = (walked.iter()).any(|(p, _, _)| left_out.contains(p));
     let through_file =
         (unders.iter()).any(|a| held.get(a) == Some(&Kind::File) || left_out.contains(*a));
     let taken = (adds.iter().filter(|a| a.over == Over::Fresh))
         .flat_map(|a| a.names.iter().map(|n| a.under.join(n)))
         .any(|p| held.contains_key(p.as_path()) || left_out.contains(&p));
-    if clash || hidden || through_file || taken || kinds.len() != walked.len() {
-        let onto_folder =
-            |(p, k, _): &Listed| *k == Kind::File && held.get(p.as_path()) == Some(&Kind::Folder);
-        let folder = walked.iter().any(onto_folder);
+    let twice = kinds.len() != walked.len()
+        || linked_in.len() != links.len()
+        || linked_in.iter().any(|p| kinds.contains_key(p));
+    if clash || hidden || through_file || taken || twice {
+        let folder = (walked.iter())
+            .filter(|(_, k, _)| *k == Kind::File)
+            .map(|(p, _, _)| p)
+            .chain(&links)
+            .any(|p| onto_folder(p));
         return Err(crate::ops::PutError::Occupied { folder }.to_string());
     }
+    let adds_at = |p: &Path| kinds.contains_key(p) || linked_in.contains(p);
     if let Writes::Adds {
         shown: Some(shown), ..
     } = writes
     {
         let mut over: Vec<Entry> = (old.iter())
-            .filter(|e| e.kind == Kind::File && kinds.contains_key(e.path.as_path()))
+            .filter(|e| e.kind == Kind::File && adds_at(&e.path))
             .cloned()
             .collect();
         archive::sum_as_listed(zip, &mut over);
@@ -1211,7 +1231,7 @@ fn rewrite_watched(
             }
         }
     }
-    let stays = |e: &Entry| !kinds.contains_key(e.path.as_path()) && !taking.contains(&e.path);
+    let stays = |e: &Entry| !adds_at(&e.path) && !taking.contains(&e.path);
     let back = edit.back.as_ref().map_or(&[][..], |(_, l, _)| l.as_slice());
     let mut expected: Vec<Listed> = (old.iter())
         .filter(|e| stays(e))
@@ -1320,19 +1340,25 @@ fn rewrite_watched(
     if deadline.is_none() {
         watch.reset(Duration::from_secs(2 * budget));
     }
-    let explicit: HashSet<&Path> = old.iter().map(|e| e.path.as_path()).collect();
-    let excluded: Vec<&Path> = (walked.iter())
-        .map(|(p, _, _)| p.as_path())
+    let explicit: HashSet<&Path> = (old.iter().map(|e| e.path.as_path()))
+        .chain(left_out.iter().map(PathBuf::as_path))
+        .collect();
+    let excluded: Vec<&Path> = (kinds.keys().chain(&linked_in))
+        .copied()
         .filter(|p| explicit.contains(p))
         .chain(taking.iter().map(PathBuf::as_path))
         .collect();
     // libarchive 3.8.10 reads an empty tar stream from a pipe as truncated, so a zip none of whose
     // entries stay is not read at all, and one that also takes nothing in is written empty.
+    let links_gone: u64 = (left_out.iter())
+        .filter(|p| linked_in.contains(p.as_path()) || taking.contains(*p))
+        .map(|p| 1 + more.get(p).copied().unwrap_or(0))
+        .sum();
     let keeps_old = match copy {
         Some(_) => count > 0,
         None => {
             (adds.is_empty() && taking.is_empty())
-                || count > old.len() as u64
+                || count > old.len() as u64 + links_gone
                 || old.iter().any(stays)
         }
     };
@@ -1419,7 +1445,9 @@ fn rewrite_watched(
                 },
             }
         }
-        Writes::Adds { .. } | Writes::Key(_) | Writes::Out(_) => recorded(&tmp.0, &walked, &held),
+        Writes::Adds { .. } | Writes::Key(_) | Writes::Out(_) => {
+            recorded(&tmp.0, (&walked, &links), &held, &left_out)
+        }
     };
     let unchanged = |now: &std::fs::Metadata| {
         if !now.is_file() || ZipFile::of(now) != read {
@@ -1895,18 +1923,18 @@ fn beneath_portal(
 }
 
 /// The files and folders under `adds` as the rewritten zip lists them: regular files with their
-/// sizes and folders, by their paths in the zip. Links are not followed, and links and other
-/// kinds, which the zip keeps but its listing leaves out, are not counted. Refused past `most`
-/// entries or at a name holding a `\`, which zip readers take as a folder separator; cancelling
-/// `m` stops it. An adding that keeps the files `held` in the zip gets the name of each item it
-/// still adds, down to the last folder's ([`stages`]).
+/// sizes and folders, by their paths in the zip; and, apart, the paths of the links, which are not
+/// followed and which the listing leaves out. Refused past `most` entries or at a name holding a
+/// `\`, which zip readers take as a folder separator; cancelling `m` stops it. An adding that
+/// keeps the files `held` in the zip, and the links it holds (`left_out`), gets the name of each
+/// item it still adds, down to the last folder's ([`stages`]).
 fn walk(
     adds: &mut [Adding],
-    held: &HashMap<&Path, Kind>,
+    (held, left_out): (&HashMap<&Path, Kind>, &HashSet<PathBuf>),
     m: &Meter,
     most: u64,
-) -> Result<Vec<Listed>, String> {
-    let mut out = Vec::new();
+) -> Result<(Vec<Listed>, Vec<PathBuf>), String> {
+    let (mut out, mut links) = (Vec::new(), Vec::new());
     for a in adds {
         let under = a.under.as_os_str().is_empty() || plain(&a.under);
         if !under || !a.names.iter().all(|name| plain(name)) {
@@ -1926,7 +1954,8 @@ fn walk(
                 return Err(tr!("archive-missing"));
             };
             if a.over == Over::Keeps {
-                if !meta.is_dir() && held.get(inner.as_path()) == Some(&Kind::File) {
+                let file = !meta.is_dir() && held.get(inner.as_path()) == Some(&Kind::File);
+                if file || meta.is_symlink() && left_out.contains(&inner) {
                     continue;
                 }
                 adding.push(name.clone());
@@ -1939,8 +1968,10 @@ fn walk(
                     todo.push(name.join(kid.map_err(|e| e.to_string())?.file_name()));
                 }
                 out.push((inner, Kind::Folder, 0));
+            } else if meta.is_symlink() {
+                links.push(inner);
             }
-            if out.len() as u64 > most {
+            if (out.len() + links.len()) as u64 > most {
                 return Err(tr!("archive-too-many", most = MAX_ENTRIES));
             }
         }
@@ -1948,7 +1979,7 @@ fn walk(
             a.names = adding;
         }
     }
-    Ok(out)
+    Ok((out, links))
 }
 
 /// The pattern that keeps the zip's entry at `path` out: every byte but `/` escaped, anchored at
@@ -2593,6 +2624,64 @@ mod tests {
         assert!(!out.join("big.txt").exists());
         let target = std::fs::read_to_string(t.path().join("src/big.txt"));
         assert_eq!(target.expect("read"), "target");
+    }
+
+    #[test]
+    fn a_pasted_link_replaces_what_has_its_path_and_undo_takes_a_new_one_out() {
+        let outside = [("d/f.txt", "f"), ("d/l", "-> f.txt"), ("n.txt", "-> d")];
+        let (_t, zip) = zip_of(&[("a", "a"), ("n.txt", "old")], &outside);
+        let added = pasted(&zip, &["d"]);
+        let with_d = ["a", "d", "d/f.txt", "d/l", "n.txt"];
+        assert_eq!(held(&zip), with_d);
+        undo(&zip, &added).expect("Undo takes the folder and its link out");
+        assert_eq!(held(&zip), ["a", "n.txt"]);
+        for _ in 0..2 {
+            pasting(&zip, &["d"]).expect("written");
+            assert_eq!(held(&zip), with_d);
+        }
+
+        let lists = |name: &str| {
+            let listed = archive::list(&zip, &meter()).expect("a listing");
+            listed.iter().any(|e| e.path == Path::new(name))
+        };
+        for (over, file) in [(Over::Keeps, true), (Over::Replaces, false)] {
+            let adding = Adding {
+                dir: zip.with_file_name("src"),
+                names: vec!["n.txt".into(), "d".into()],
+                under: PathBuf::new(),
+                over,
+            };
+            rewrite(&zip, &[adding], &meter(), Bound::default()).expect("written");
+            assert_eq!(
+                (held(&zip), lists("n.txt")),
+                (with_d.map(String::from).into(), file)
+            );
+        }
+    }
+
+    #[test]
+    fn a_link_that_is_all_a_zip_holds_is_replaced_and_taken_out() {
+        let (t, zip) = zip_of(&[("n.txt", "-> d")], &[("n.txt", "-> d")]);
+        let src = t.path().join("src");
+        by_hand(&zip, &["-C", src.to_str().expect("utf-8"), "n.txt"]);
+        assert_eq!(
+            held(&zip),
+            ["n.txt", "n.txt"],
+            "as two older pastes left it"
+        );
+        pasting(&zip, &["n.txt"]).expect("written");
+        assert_eq!(held(&zip), ["n.txt"]);
+
+        std::fs::write(&zip, EMPTY_ZIP).expect("write");
+        let added = pasted(&zip, &["n.txt"]);
+        undo(&zip, &added).expect("Undo takes it out");
+        assert_eq!(held(&zip), [""; 0]);
+
+        let (_t, zip) = zip_of(&[("n.txt/x", "x")], &[("n.txt", "-> d")]);
+        assert_eq!(
+            paste(&zip, &["n.txt"]).err().as_deref(),
+            Some("There is already a folder with the same name in this location."),
+        );
     }
 
     #[test]
