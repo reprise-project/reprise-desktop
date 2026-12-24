@@ -21,11 +21,7 @@ fn counted(root: &Path) -> DiskUsage {
     d.cleaned = Some(Poster::channel(waker.clone()));
     d.waker = Some(waker);
     d.rescan(root.to_path_buf());
-    let until = Instant::now() + Duration::from_secs(10);
-    while !d.scan.as_ref().unwrap().done() {
-        assert!(Instant::now() < until, "the count ends");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    wait_counted(&d);
     d.sync();
     d
 }
@@ -106,6 +102,107 @@ fn opening_a_folder_goes_in_and_back_and_up_come_out() {
         "past the count's top: counted afresh"
     );
     assert_eq!(d.root, d.at);
+}
+
+/// The path line's text.
+fn shown_path(d: &DiskUsage) -> PathBuf {
+    match d.form.item("path").map(|i| &i.control) {
+        Some(form::Control::Label { text, .. }) => text.into(),
+        c => panic!("the path is a label: {c:?}"),
+    }
+}
+
+fn status_line(d: &DiskUsage) -> String {
+    format!("{:?}", d.form.item("status").unwrap().control)
+}
+
+/// A count of `root`, a folder of 300 more, held inside its first level until the sender goes.
+fn held_count(root: &Path) -> (Scan, std::sync::mpsc::Sender<()>) {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let scan = Scan::start(root, 1, move || {
+        let _ = held.lock().unwrap().recv();
+    });
+    // The listing this lock delays ends past the notify interval, so its notify holds the count.
+    let t = scan.tree();
+    std::thread::sleep(Duration::from_millis(200));
+    drop(t);
+    let until = Instant::now() + Duration::from_secs(10);
+    while scan.tree().node(ROOT).children.is_empty() {
+        assert!(Instant::now() < until, "the count starts");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (scan, release)
+}
+
+fn wait_counted(d: &DiskUsage) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while !d.scan.as_ref().unwrap().done() {
+        assert!(Instant::now() < until, "the count ends");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_refreshed_subfolder_shows_no_rows_until_the_count_reaches_it() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    let sub = r.join("a/b/c");
+    fs::create_dir_all(sub.join("target")).unwrap();
+    fs::create_dir(r.join("target")).unwrap();
+    for i in 0..300 {
+        fs::create_dir(r.join(format!("wide{i}"))).unwrap();
+    }
+    let ctx = test_ctx(reprisekit::theme::Theme::default());
+    let mut d = counted(r);
+    d.go(sub.clone(), true);
+    d.sync();
+    pick(&mut d, "target");
+    d.button("refresh", &ctx);
+    let (scan, release) = held_count(r);
+    d.scan = Some(scan);
+    d.list.view.rows.lines.clear();
+    d.sync();
+    assert!(names(&d).is_empty(), "{:?}", names(&d));
+    assert_eq!(d.picked_path(), None);
+    assert_eq!(shown_path(&d), sub);
+    assert!(
+        status_line(&d).contains("Counting... "),
+        "{}",
+        status_line(&d)
+    );
+
+    drop(release);
+    wait_counted(&d);
+    d.sync();
+    assert_eq!((shown_path(&d), names(&d)), (sub.clone(), vec!["target"]));
+    pick(&mut d, "target");
+    assert_eq!(d.picked_path(), Some(sub.join("target")));
+}
+
+#[test]
+fn a_subfolder_gone_after_a_count_gives_way_to_the_nearest_folder_left() {
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path();
+    fs::create_dir_all(r.join("a/b/target")).unwrap();
+    fs::create_dir(r.join("target")).unwrap();
+    fs::write(r.join("a/left"), b"l").unwrap();
+    let ctx = test_ctx(reprisekit::theme::Theme::default());
+    let mut d = counted(r);
+    d.go(r.join("a"), true);
+    d.go(r.join("a/b"), true);
+    d.sync();
+    pick(&mut d, "target");
+    fs::remove_dir_all(r.join("a/b")).unwrap();
+    d.button("refresh", &ctx);
+    wait_counted(&d);
+    d.sync();
+    assert_eq!(d.at, r.join("a"));
+    assert_eq!(shown_path(&d), r.join("a"));
+    assert_eq!(names(&d), ["left"]);
+    assert_eq!(d.picked_path(), None);
+    d.button("back", &ctx);
+    assert_eq!(d.at, r, "Back leaves the folder shown");
 }
 
 fn press(d: &mut DiskUsage, ctx: &mut Ctx, (x, y): (i32, i32)) -> Reply {
@@ -311,6 +408,47 @@ fn move_to_recycle_bin_takes_the_entry_out_of_the_count() {
     assert_eq!(
         b.fields.text,
         "Are you sure you want to send 'notes.txt' to the Recycle Bin?"
+    );
+    reprisefs::configfile::set_path(None);
+    reprisefs::trash::set_home_trash(None);
+    reprisefs::trash::set_mount_table(None);
+}
+
+#[test]
+fn a_folder_whose_name_is_not_utf8_opens_and_goes_to_the_recycle_bin() {
+    use std::os::unix::ffi::OsStrExt;
+    let t = tempfile::tempdir().unwrap();
+    let r = t.path().join("data");
+    let odd = r.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    fs::create_dir_all(&odd).unwrap();
+    fs::write(odd.join("inner"), b"i").unwrap();
+    let config = t.path().join("config.toml");
+    fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
+    let _config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    reprisefs::configfile::set_path(Some(config));
+    reprisefs::trash::set_home_trash(Some(t.path().join("Trash")));
+    reprisefs::trash::set_mount_table(Some("/dev/null".into()));
+    let mut ctx = test_ctx(reprisekit::theme::Theme::default());
+    let mut d = counted(&r);
+    pick(&mut d, "caf\u{fffd}");
+    d.sync();
+    assert!(d.picked().is_some(), "the pick stays on its row");
+    d.open_picked(&ctx);
+    assert_eq!(d.at, odd);
+    assert_eq!(d.root, r, "inside the count: no new one");
+    assert_eq!(names(&d), ["inner"]);
+
+    d.button("back", &ctx);
+    pick(&mut d, "caf\u{fffd}");
+    d.event(MAIN, key(keysym::DELETE), &mut ctx);
+    wake_until(&mut d, "the move lands", |d| {
+        assert!(!d.note.is_shown(), "nothing failed");
+        d.list.view.rows.lines.is_empty()
+    });
+    assert!(!odd.exists());
+    assert_eq!(
+        fs::read_dir(t.path().join("Trash/files")).unwrap().count(),
+        1
     );
     reprisefs::configfile::set_path(None);
     reprisefs::trash::set_home_trash(None);
