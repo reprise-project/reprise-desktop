@@ -869,23 +869,35 @@ fn packages_an_update_needs_grey_and_say_why() {
 }
 
 #[test]
-fn a_refused_password_is_named_in_the_box_after_a_removal() {
+fn a_refused_password_is_named_in_the_box_after_a_removal_and_a_dismissed_one_is_not() {
     use std::os::unix::fs::PermissionsExt;
-    let t = tempfile::tempdir().unwrap();
-    let mut d = counted(t.path());
-    let pkexec = t.path().join("pkexec");
-    fs::write(&pkexec, "#!/bin/sh\nexit 126\n").unwrap();
-    fs::set_permissions(&pkexec, fs::Permissions::from_mode(0o755)).unwrap();
-    counted_cleanup(&mut d, root_places(t.path(), pkexec));
-    let logs = Found {
-        size: 2048,
-        ..Found::default()
-    };
-    d.clean_answered(vec![(Part::Journals, logs)], Some(0));
-    wake_until(&mut d, "the removal ends", |d| !d.cleaning);
-    let (b, _) = d.cleaned_box.up().expect("a box says what went");
-    let last = b.fields.text.lines().last().unwrap();
-    assert_eq!(last, "Old system logs: no administrator allowed it");
+    let refused = "echo 'Error executing command as another user: Not authorized' >&2\nexit 127";
+    for (says, with_bin, last) in [
+        (
+            refused,
+            false,
+            Some("Old system logs: no administrator allowed it"),
+        ),
+        ("exit 126", false, None),
+        ("exit 126", true, Some("Clean Up freed 4.00 KB.")),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let mut d = counted(t.path());
+        let pkexec = t.path().join("pkexec");
+        fs::write(&pkexec, format!("#!/bin/sh\n{says}\n")).unwrap();
+        fs::set_permissions(&pkexec, fs::Permissions::from_mode(0o755)).unwrap();
+        counted_cleanup(&mut d, root_places(t.path(), pkexec));
+        let size = |size| Found {
+            size,
+            ..Found::default()
+        };
+        let mut parts = vec![(Part::Journals, size(2048))];
+        parts.extend(with_bin.then(|| (Part::Thumbnails, size(4096))));
+        d.clean_answered(parts, Some(0));
+        wake_until(&mut d, "the removal ends", |d| !d.cleaning);
+        let said = (d.cleaned_box.up()).map(|(b, _)| b.fields.text.lines().last().unwrap());
+        assert_eq!(said, last, "{says}");
+    }
 }
 
 /// Clean Up over a cache folder of two programs, `browser` the larger.

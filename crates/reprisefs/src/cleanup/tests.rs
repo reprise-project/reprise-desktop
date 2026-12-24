@@ -24,7 +24,7 @@ impl Places {
         self.measure(part, &AtomicBool::new(false))
     }
 
-    fn empty(&self, part: Part) -> io::Result<()> {
+    fn empty(&self, part: Part) -> Result<(), Uncleaned> {
         self.clean(part, &self.count(part))
     }
 }
@@ -421,7 +421,7 @@ fn apts_packages_are_held_while_an_update_waits_for_the_restart() {
     let found = p.count(Part::Packages);
     assert!(found.held && !found.removable);
     let e = p.clean(Part::Packages, &found).unwrap_err();
-    assert_eq!(e.kind(), io::ErrorKind::ResourceBusy);
+    assert!(matches!(e, Uncleaned::Held), "{e:?}");
     assert!(!log.exists(), "nothing ran as root");
 }
 
@@ -473,6 +473,13 @@ fn only_archived_journal_files_begun_before_the_limit_count() {
     );
 }
 
+fn failed(e: Uncleaned) -> String {
+    match e {
+        Uncleaned::Failed(e) => e.to_string(),
+        told => panic!("{told:?}"),
+    }
+}
+
 #[test]
 fn a_dismissed_or_refused_prompt_is_told_from_a_tool_that_failed() {
     let t = tempfile::tempdir().unwrap();
@@ -488,13 +495,17 @@ fn a_dismissed_or_refused_prompt_is_told_from_a_tool_that_failed() {
         p.empty(Part::Packages).unwrap_err()
     };
     let refused = "Error executing command as another user: Not authorized";
-    assert_eq!(clean(126, "why").kind(), io::ErrorKind::PermissionDenied);
-    assert_eq!(clean(127, refused).kind(), io::ErrorKind::PermissionDenied);
+    assert!(matches!(clean(126, "why"), Uncleaned::Dismissed));
+    assert!(matches!(clean(127, refused), Uncleaned::NotAllowed));
     let no_agent = "Error creating textual authentication agent";
-    assert_eq!(clean(127, no_agent).to_string(), no_agent);
     let reported = "no /etc/shells\n\nThis incident has been reported.";
-    assert_eq!(clean(127, reported).to_string(), "no /etc/shells");
-    assert_eq!(clean(100, "why").to_string(), "why", "the tool's last line");
+    for (status, why, told) in [
+        (127, no_agent, no_agent),
+        (127, reported, "no /etc/shells"),
+        (100, "why", "why"),
+    ] {
+        assert_eq!(failed(clean(status, why)), told);
+    }
 }
 
 const TABLE: &str = "
@@ -603,6 +614,30 @@ fn flatpak_lists_without_removing_and_removes_only_confirmed_runtimes_still_unus
          uninstall --no-related --user runtime/org.gnome.Platform/x86_64/47\nanswered y\n",
         "the system installation, with nothing confirmed, is not asked"
     );
+}
+
+#[test]
+fn a_prompt_flatpak_was_refused_is_told_from_a_removal_that_failed() {
+    let t = tempfile::tempdir().unwrap();
+    let confirmed = unused_rows(TABLE, "x86_64", true);
+    // Flatpak 1.18.6 colours its errors by its stdout, a terminal here, unless told not to.
+    let clean = |why: &str, verdict| {
+        let body = format!(
+            "[ \"$FLATPAK_FANCY_OUTPUT\" = 0 ] || red=$(printf '\\033[31m')\n\
+             case \"$*\" in\n\
+             --default-arch) echo x86_64 ;;\n\
+             *--unused*) printf ' 1.\\t \\torg.gnome.Platform\\t47\\tr\\n' ;;\n\
+             *) echo \"${{red}}error: {why}\" >&2; exit 1 ;;\nesac"
+        );
+        let flatpak = script(t.path(), "flatpak", &body);
+        remove_confirmed(&flatpak, &confirmed, |_| verdict).unwrap_err()
+    };
+    let refused = "Flatpak system operation Uninstall not allowed for user";
+    let dismissed = clean(refused, Verdict::Prompts);
+    assert!(matches!(dismissed, Uncleaned::Dismissed), "{dismissed:?}");
+    let forbidden = clean(refused, Verdict::Refused);
+    assert!(matches!(forbidden, Uncleaned::NotAllowed), "{forbidden:?}");
+    assert_eq!(failed(clean("disk full", Verdict::Refused)), "disk full");
 }
 
 #[test]
@@ -806,7 +841,11 @@ fn a_read_only_folder_deep_in_the_thumbnails_keeps_its_files_and_the_rest_goes()
     if unsafe { libc::geteuid() } == 0 {
         return;
     }
-    assert_eq!(got.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    let kind = match got {
+        Err(Uncleaned::Failed(e)) => e.kind(),
+        told => panic!("{told:?}"),
+    };
+    assert_eq!(kind, io::ErrorKind::PermissionDenied);
     assert_eq!(
         names,
         ["locked"],
