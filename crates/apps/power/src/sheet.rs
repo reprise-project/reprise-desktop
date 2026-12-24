@@ -108,6 +108,21 @@ pub const ACTIONS: [&str; 7] = [
 
 pub const CRITICAL_ACTIONS: [&str; 4] = ["nothing", "standby", "hibernate", "turnoff"];
 
+/// What logind says it cannot do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sleeps {
+    pub no_standby: bool,
+    pub no_hibernation: bool,
+}
+
+/// [`ACTIONS`], less Hibernate when it is `left_out` and the file does not name it.
+fn actions(left_out: bool, pending: &str, applied: &str) -> Vec<&'static str> {
+    const HIBERNATE: &str = "hibernate";
+    let named = [pending, applied].contains(&HIBERNATE);
+    let shown = |a: &&str| *a != HIBERNATE || named || !left_out;
+    ACTIONS.into_iter().filter(shown).collect()
+}
+
 /// A name this build does not know shows as itself.
 fn action_label(name: &str) -> String {
     match name {
@@ -163,6 +178,9 @@ pub struct Sheet {
     /// unless the user turned to another tab first ([`Sheet::follow_tab`]).
     alarms_asked: bool,
     interface: Interface,
+    sleeps: Sleeps,
+    /// Hibernate is no choice for the lid and the buttons.
+    no_hibernate_row: bool,
 }
 
 /// The machine's battery and lid switch. Without a battery the sheet leaves out the Alarms tab,
@@ -211,6 +229,8 @@ impl Sheet {
             parts,
             alarms_asked: false,
             interface: Interface::Classic,
+            sleeps: Sleeps::default(),
+            no_hibernate_row: false,
         };
         s.write();
         s
@@ -303,6 +323,13 @@ impl Sheet {
         } else {
             self.write_meter();
         }
+    }
+
+    /// `own_command` hibernates some other way than logind's, so the lid and the buttons can.
+    pub fn set_sleeps(&mut self, sleeps: Sleeps, own_command: bool) {
+        self.sleeps = sleeps;
+        self.no_hibernate_row = sleeps.no_hibernation && !own_command;
+        self.write();
     }
 
     pub fn set_awake(&mut self, on: bool) {
@@ -491,7 +518,7 @@ impl Sheet {
         if let Some(p) = &profile {
             self.profiles.active = p.clone();
         }
-        self.sheet.set_apply_enabled(false);
+        self.write();
         profile
     }
 
@@ -499,7 +526,7 @@ impl Sheet {
     /// values stay pending.
     pub fn unapplied(&mut self, applied: &Settings) {
         self.applied = applied.clone();
-        self.sheet.set_apply_enabled(self.dirty());
+        self.write();
     }
 
     fn read(&mut self, id: &'static str) {
@@ -509,6 +536,7 @@ impl Sheet {
         let checked = |id| page.checked(id);
         let seconds = |id| combo(id).map(|i| i64::from(MINUTES[i.min(MINUTES.len() - 1)]) * 60);
         let action = |id, list: &[&str]| action_name(page, id, list);
+        let left_out = self.no_hibernate_row;
         if id == "profile" {
             if let Some(i) = combo(id)
                 && let Some(name) = self.profiles.available.get(i)
@@ -589,17 +617,20 @@ impl Sheet {
                 }
             }
             "lid" => {
-                if let Some(a) = action(id, &ACTIONS) {
+                let list = actions(left_out, &p.lid_close, &self.applied.lid_close);
+                if let Some(a) = action(id, &list) {
                     p.lid_close = a;
                 }
             }
             "power_btn" => {
-                if let Some(a) = action(id, &ACTIONS) {
+                let list = actions(left_out, &p.power_button, &self.applied.power_button);
+                if let Some(a) = action(id, &list) {
                     p.power_button = a;
                 }
             }
             "sleep_btn" => {
-                if let Some(a) = action(id, &ACTIONS) {
+                let list = actions(left_out, &p.sleep_button, &self.applied.sleep_button);
+                if let Some(a) = action(id, &list) {
                     p.sleep_button = a;
                 }
             }
@@ -614,6 +645,7 @@ impl Sheet {
         let p = self.pending.clone();
         let a = self.applied.clone();
         let (low_level, critical_level) = (self.low_level, self.critical_level);
+        let (sleeps, left_out) = (self.sleeps, self.no_hibernate_row);
         let dirty = self.dirty();
         {
             let page = &mut self.sheet.pages[TAB_SCHEMES];
@@ -640,26 +672,25 @@ impl Sheet {
                 &a.critical_action,
             );
             page.set_enabled("crit_action", crit_on);
+            let instead = match p.critical_action.as_str() {
+                "standby" if sleeps.no_standby => tr!("critical-no-standby"),
+                "hibernate" if sleeps.no_hibernation => tr!("critical-no-hibernate"),
+                _ => String::new(),
+            };
+            set_text(page, CRITICAL_NOTE, &instead, crit_on);
         }
         {
             let advanced = self.at(TAB_ADVANCED);
             let page = &mut self.sheet.pages[advanced];
             page.set_check("show_icon", p.always_show_icon);
-            set_action(page, "lid", &ACTIONS, &p.lid_close, &a.lid_close);
-            set_action(
-                page,
-                "power_btn",
-                &ACTIONS,
-                &p.power_button,
-                &a.power_button,
-            );
-            set_action(
-                page,
-                "sleep_btn",
-                &ACTIONS,
-                &p.sleep_button,
-                &a.sleep_button,
-            );
+            for (id, pending, applied) in [
+                ("lid", &p.lid_close, &a.lid_close),
+                ("power_btn", &p.power_button, &a.power_button),
+                ("sleep_btn", &p.sleep_button, &a.sleep_button),
+            ] {
+                let list = actions(left_out, pending, applied);
+                set_action(page, id, &list, pending, applied);
+            }
         }
         self.write_profiles();
         self.write_saver();
@@ -992,6 +1023,8 @@ pub const KEEP_AWAKE: &str = "keep_awake";
 /// Greyed while the low alarm is off or the daemon offers no power saver profile.
 pub const LOW_SAVER: &str = "low_saver";
 
+const CRITICAL_NOTE: &str = "crit_note";
+
 fn alarms_page() -> Form {
     let actions: Vec<String> = CRITICAL_ACTIONS.iter().map(|n| action_label(n)).collect();
     let actions: Vec<&str> = actions.iter().map(String::as_str).collect();
@@ -1019,6 +1052,7 @@ fn alarms_page() -> Form {
         Item::label_at("crit_pct", GX + 252, 216, 50, ""),
         Item::label_at("crit_action_label", GX, 258, 60, "&Action:"),
         combo("crit_action", GX + 60, 254, 160, &actions),
+        Item::label_at(CRITICAL_NOTE, GX, 280, GW, ""),
         Item::label_at("saver_note", X, 310, W, ""),
     ])
 }
@@ -1792,6 +1826,86 @@ mod tests {
         assert!(apply_on(&s));
         assert!(s.pending.always_show_icon, "and it kept its value");
         assert_eq!(s.applied, before);
+    }
+
+    #[test]
+    fn a_computer_that_cannot_sleep_says_what_a_critical_battery_does_instead() {
+        let no = Sleeps {
+            no_standby: true,
+            no_hibernation: true,
+        };
+        let mut s = sheet();
+        s.open_tab(TAB_ALARMS);
+        for (action, sleeps, says) in [
+            (
+                "hibernate",
+                no,
+                "This computer cannot hibernate, so it shuts down instead.",
+            ),
+            (
+                "standby",
+                no,
+                "This computer cannot stand by, so it shuts down instead.",
+            ),
+            ("turnoff", no, ""),
+            ("nothing", no, ""),
+            ("hibernate", Sleeps::default(), ""),
+        ] {
+            s.set_sleeps(sleeps, false);
+            let i = CRITICAL_ACTIONS.iter().position(|a| *a == action).unwrap();
+            s.sheet.pages[TAB_ALARMS].set_combo("crit_action", i);
+            changed(&mut s, "crit_action");
+            assert_eq!(s.pending.critical_action, action, "always a choice");
+            match &s.sheet.pages[TAB_ALARMS]
+                .item(CRITICAL_NOTE)
+                .unwrap()
+                .control
+            {
+                Control::Label { text, .. } => assert_eq!(text, says, "{action}"),
+                c => panic!("{c:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn hibernate_is_a_choice_for_the_buttons_where_it_works_or_the_file_names_it() {
+        let no = Sleeps {
+            no_hibernation: true,
+            ..Sleeps::default()
+        };
+        let mut s = sheet();
+        s.open_tab(TAB_ADVANCED);
+        let rows = |s: &Sheet| match &s.sheet.pages[TAB_ADVANCED].item("lid").unwrap().control {
+            Control::Combo(c) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
+            c => panic!("{c:?}"),
+        };
+        let all = rows(&s);
+        s.set_sleeps(no, true);
+        assert_eq!(rows(&s), all, "another program's command");
+        s.set_sleeps(no, false);
+        let less: Vec<_> = (all.iter().filter(|r| *r != "Hibernate"))
+            .cloned()
+            .collect();
+        assert_eq!(rows(&s), less);
+        let pick = |s: &mut Sheet, row: &str| {
+            let i = rows(s).iter().position(|r| r == row).unwrap();
+            s.sheet.pages[TAB_ADVANCED].set_combo("lid", i);
+            changed(s, "lid");
+        };
+        pick(&mut s, "Shut down");
+        assert_eq!(s.pending.lid_close, "turnoff");
+        s.refresh_settings(&Settings {
+            lid_close: "hibernate".into(),
+            ..Settings::default()
+        });
+        s.event(propsheet::Event::Cancel);
+        assert_eq!(rows(&s), all);
+        assert_eq!(s.sheet.pages[TAB_ADVANCED].combo_selected("lid"), Some(5));
+        pick(&mut s, "Lock computer");
+        assert_eq!(rows(&s), all, "until it is applied");
+        s.event(propsheet::Event::Apply);
+        pick(&mut s, "Shut down");
+        assert_eq!(s.pending.lid_close, "turnoff");
     }
 
     #[test]

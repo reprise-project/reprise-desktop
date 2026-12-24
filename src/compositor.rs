@@ -605,6 +605,8 @@ pub struct State {
     pub powering: crate::sessionend::Powering,
     /// What logind offers to restart into (`restartinto`).
     pub boot_targets: Vec<crate::restartinto::BootTarget>,
+    /// logind said it cannot hibernate; false until it answers (`restartinto`).
+    pub no_hibernation: bool,
     /// PackageKit's offline update (`offlineupdate`).
     pub offline: crate::offlineupdate::Offline,
     pub session_fade: crate::sessionfade::SessionFade,
@@ -1098,6 +1100,7 @@ impl State {
             helpers: Default::default(),
             powering: Default::default(),
             boot_targets: Vec::new(),
+            no_hibernation: false,
             offline: Default::default(),
             session_fade: crate::sessionfade::SessionFade::new(config.effects.session_fade_ms().0),
             calendar: Default::default(),

@@ -2329,6 +2329,11 @@ fn logind_verb(cmd: &str) -> Option<Verb> {
     }
 }
 
+/// A command that is not logind's own may hibernate where logind cannot.
+pub fn hibernates_by_logind(cmd: &str) -> bool {
+    logind_verb(cmd) == Some(Verb::Hibernate)
+}
+
 /// Whether polkit asks for a password before a logind action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Password {

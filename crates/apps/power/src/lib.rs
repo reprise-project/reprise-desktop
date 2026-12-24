@@ -102,6 +102,9 @@ struct PowerApp {
     waker: Option<repriseapp::Waker>,
     /// Keep Awake's cookie while it holds.
     awake: Option<u32>,
+    sleeps: sheet::Sleeps,
+    /// logind was asked about them for a sheet that opened.
+    asked_sleeps: Option<Receiver<sheet::Sleeps>>,
 }
 
 /// Keeps the alarms running while config.toml lies on a mount that does not answer.
@@ -337,6 +340,7 @@ impl PowerApp {
         let mut s = sheet::Sheet::new(&self.settings, &self.power, &self.profiles, icon.flatten());
         s.set_charging(self.charging.is_some());
         s.set_awake(self.awake.is_some());
+        s.set_sleeps(self.sleeps, self.commands.own_hibernate());
         if let Some(old) = &self.sheet {
             s.open_tab(old.wanted());
         }
@@ -483,6 +487,7 @@ impl PowerApp {
         self.commands = commands;
         if let Some(s) = &mut self.sheet {
             s.refresh_settings(&self.settings);
+            s.set_sleeps(self.sleeps, self.commands.own_hibernate());
         }
     }
 
@@ -567,6 +572,29 @@ impl PowerApp {
             }
         });
         self.charging = Some(rx);
+    }
+
+    fn ask_sleeps(&mut self) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let waker = self.waker.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(logind::sleeps());
+            if let Some(w) = waker {
+                w.wake();
+            }
+        });
+        self.asked_sleeps = Some(rx);
+    }
+
+    fn take_sleeps(&mut self) {
+        let Some(sleeps) = self.asked_sleeps.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return;
+        };
+        self.asked_sleeps = None;
+        self.sleeps = sleeps;
+        if let Some(s) = &mut self.sheet {
+            s.set_sleeps(sleeps, self.commands.own_hibernate());
+        }
     }
 
     fn charged(&mut self) {
@@ -656,6 +684,7 @@ impl PowerApp {
     /// Quits only on the tray's Exit.
     fn wake(&mut self) -> Reply {
         self.charged();
+        self.take_sleeps();
         for held in self
             .hold
             .as_ref()
@@ -733,6 +762,7 @@ impl PowerApp {
                 tray::TrayMsg::Profile(name) => self.set_profile(name),
                 tray::TrayMsg::OpenMeter | tray::TrayMsg::OpenProperties => {
                     self.reload_settings();
+                    self.ask_sleeps();
                     self.build(None);
                     if let Some(s) = &mut self.sheet {
                         s.show_again(if msg == tray::TrayMsg::OpenMeter {
@@ -810,6 +840,9 @@ impl App for PowerApp {
         self.hold = Some(profiles::Hold::start(waker.clone()));
         self.snapshots = Some(upower::watch(waker.clone()));
         self.waker = Some(waker);
+        if !self.hidden {
+            self.ask_sleeps();
+        }
         repriseapp::Start::Continue
     }
 
@@ -1286,6 +1319,39 @@ mod tests {
             assert_eq!(sent.urgencies(), [("Critical battery".to_string(), true)]);
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_sheet_opened_from_the_tray_shows_what_logind_says_it_cannot_do() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = PowerApp {
+            msgs: Some(rx),
+            ..PowerApp::default()
+        };
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::OpenProperties))
+            .unwrap();
+        app.wake();
+        let asked = app.asked_sleeps.as_ref().expect("logind is asked");
+        asked.recv_timeout(reprisebus::testbus::CEILING).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(sheet::Sleeps {
+            no_hibernation: true,
+            ..sheet::Sleeps::default()
+        })
+        .unwrap();
+        app.asked_sleeps = Some(rx);
+        let rows = |app: &PowerApp| {
+            let s = app.sheet.as_ref().unwrap();
+            match &s.sheet.pages.last().unwrap().item("lid").unwrap().control {
+                form::Control::Combo(c) => c.items.len(),
+                c => panic!("{c:?}"),
+            }
+        };
+        assert_eq!(rows(&app), sheet::ACTIONS.len());
+        app.wake();
+        assert_eq!(rows(&app), sheet::ACTIONS.len() - 1);
+        app.build(Some(None));
+        assert_eq!(rows(&app), sheet::ACTIONS.len() - 1, "a sheet built again");
     }
 
     #[test]

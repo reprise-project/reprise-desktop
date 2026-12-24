@@ -145,7 +145,7 @@ impl State {
         Some(crate::startmenu::place_menu(entry, &kind))
     }
 
-    pub(super) fn open_shutdown_options(&mut self) {
+    pub(crate) fn open_shutdown_options(&mut self) {
         let Some(arrow) = self.start_spot_rect(Spot::ShutdownArrow) else {
             return;
         };
@@ -154,7 +154,7 @@ impl State {
         };
         let edge = self.bar_placement(&output).edge;
         let menu = crate::startmenu::shutdown_menu(
-            !self.config.power.hibernate.is_empty(),
+            self.hibernate_offered(),
             crate::console::leave_offered(self),
             !self.boot_targets.is_empty(),
             self.offline.known.prepared,

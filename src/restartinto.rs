@@ -96,6 +96,11 @@ fn offered(answer: &str) -> Option<bool> {
     }
 }
 
+/// Not for an answer that asks for a password or is new to this build.
+fn refused(answer: &str) -> bool {
+    matches!(answer, "no" | "na")
+}
+
 /// The entries, then firmware setup.
 pub async fn offer(conn: &zbus::Connection) -> zbus::Result<Vec<BootTarget>> {
     let proxy = manager(conn).await?;
@@ -281,22 +286,35 @@ fn pretty(id: &str) -> String {
     }
 }
 
-/// Ask logind what there is to restart into, off the loop; an open Turn Off Computer panel shows
-/// or drops Restart Into... with the answer. A call that fails keeps the targets known before.
+/// Off the loop. An open Turn Off Computer panel shows or drops Restart Into... with the answer; a
+/// call that fails keeps what was known.
 pub fn refresh(state: &mut State) {
     state.spawn_job(|| {
-        let targets = zbus::block_on(async {
+        let (targets, hibernation) = zbus::block_on(async {
             let conn = zbus::connection::Builder::system()
                 .method_timeout(CALL_TIMEOUT)
                 .build()
-                .await?;
-            offer(&conn).await
+                .await;
+            match conn {
+                Ok(conn) => (offer(&conn).await, hibernation(&conn).await),
+                Err(e) => (Err(e.clone()), Err(e)),
+            }
         });
-        Box::new(move |state: &mut State| match targets {
-            Ok(targets) => answered(state, targets),
-            Err(e) => log::info!("restart into: logind: {e}"),
+        Box::new(move |state: &mut State| {
+            match hibernation {
+                Ok(answer) => state.no_hibernation = refused(&answer),
+                Err(e) => log::info!("hibernation: logind: {e}"),
+            }
+            match targets {
+                Ok(targets) => answered(state, targets),
+                Err(e) => log::info!("restart into: logind: {e}"),
+            }
         })
     });
+}
+
+async fn hibernation(conn: &zbus::Connection) -> zbus::Result<String> {
+    manager(conn).await?.call("CanHibernate", &()).await
 }
 
 fn answered(state: &mut State, targets: Vec<BootTarget>) {
@@ -315,10 +333,20 @@ fn answered(state: &mut State, targets: Vec<BootTarget>) {
 }
 
 impl State {
+    pub fn hibernate_offered(&self) -> bool {
+        let cmd = &self.config.power.hibernate;
+        let cannot = self.no_hibernation && crate::sessionend::hibernates_by_logind(cmd);
+        !cmd.trim().is_empty() && !cannot
+    }
+
     /// As the last answers of logind and PackageKit have it; asks both again for the next one.
     pub fn turn_off_dialog(&mut self) -> Dialog {
         let disconnect = crate::console::disconnect_offered(self);
-        let mut d = Dialog::turn_off(&self.config.power, disconnect);
+        let mut power = self.config.power.clone();
+        if !self.hibernate_offered() {
+            power.hibernate.clear();
+        }
+        let mut d = Dialog::turn_off(&power, disconnect);
         d.offer_restart_into(!self.boot_targets.is_empty());
         d.offer_updates(self.offline.known.prepared, false);
         refresh(self);
