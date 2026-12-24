@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use reprisebus::polkit::Verdict;
 use reprisefs::software::{FlatpakRef, Installation, source_host};
 use reprisekit::tr;
 
 use crate::access::Wide;
-use crate::flatpak::{self, Follow, Pidfd};
+use crate::flatpak::{self, Follow, Pidfd, Row};
+use crate::model::Change;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Stop {
@@ -55,7 +57,7 @@ pub struct Watch<'a> {
 
 /// Without `-y`.
 pub fn run(args: &[&str], job: Job, watch: Watch<'_>) -> Ran {
-    run_command(command(args), job, ASK_IDLE, watch)
+    run_command(command(args), job, ASK_IDLE, watch, judge)
 }
 
 /// How long an unfinished line may stand before the job's progress starts. A password prompt
@@ -73,19 +75,64 @@ fn command(args: &[&str]) -> Command {
     cmd
 }
 
-fn run_command(cmd: Command, job: Job, idle: Duration, watch: Watch<'_>) -> Ran {
+fn judge(action: &str) -> Verdict {
+    zbus::block_on(async {
+        match zbus::Connection::system().await {
+            Ok(c) => reprisebus::polkit::verdict(&c, action).await,
+            Err(_) => Verdict::Allowed,
+        }
+    })
+}
+
+/// The polkit action that Flatpak's helper was refused.
+fn action(rows: &[Row], bundle: bool) -> &'static str {
+    let has = |change| rows.iter().any(|r| r.change == change);
+    match () {
+        // Sources are added before the table.
+        () if rows.is_empty() => "org.freedesktop.Flatpak.configure-remote",
+        () if bundle => "org.freedesktop.Flatpak.install-bundle",
+        // Asked for a runtime as well, once an app is in the same job.
+        () if has(Change::Install) => "org.freedesktop.Flatpak.app-install",
+        () if has(Change::Uninstall) => "org.freedesktop.Flatpak.app-uninstall",
+        () => "org.freedesktop.Flatpak.app-update",
+    }
+}
+
+/// Flatpak says the same when polkit forbids it outright and when the prompt was dismissed.
+fn stop(stderr: &str, verdict: impl FnOnce() -> Verdict) -> Stop {
+    if !stderr.contains("not allowed for user") {
+        return Stop::Failed(flatpak::complaint(stderr));
+    }
+    match verdict() {
+        Verdict::Refused => Stop::Failed(reprisekit::kit_tr!("polkit-not-allowed")),
+        Verdict::Prompts | Verdict::Allowed => Stop::Dismissed,
+    }
+}
+
+fn run_command(
+    cmd: Command,
+    job: Job,
+    idle: Duration,
+    watch: Watch<'_>,
+    judge: impl Fn(&str) -> Verdict,
+) -> Ran {
     let mut said = Follow::default();
-    let ended = drive(cmd, job, idle, watch, &mut said);
+    let bundle = cmd.get_args().any(|a| a == "--bundle");
+    let ended = drive(cmd, job, idle, watch, &mut said).and_then(|refused| match refused {
+        Some(stderr) => Err(stop(&stderr, || judge(action(&said.rows, bundle)))),
+        None => Ok(()),
+    });
     Ran { said, ended }
 }
 
+/// What it wrote to stderr when it failed.
 fn drive(
     mut cmd: Command,
     job: Job,
     idle: Duration,
     watch: Watch<'_>,
     said: &mut Follow,
-) -> Result<(), Stop> {
+) -> Result<Option<String>, Stop> {
     let failed = |e: std::io::Error| Stop::Failed(tr!("flatpak-start-failed", why = e.to_string()));
     // Flatpak lays its table out for 80 columns when it writes to a pipe.
     let (master, slave) = crate::pkgfile::open_pty(80).map_err(failed)?;
@@ -115,13 +162,7 @@ fn drive(
     let status = child.wait().map_err(|e| Stop::Failed(e.to_string()))?;
     let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
     stopped?;
-    if status.success() {
-        Ok(())
-    } else if stderr.contains("not allowed for user") {
-        Err(Stop::Dismissed)
-    } else {
-        Err(Stop::Failed(flatpak::complaint(&stderr)))
-    }
+    Ok((!status.success()).then_some(stderr))
 }
 
 /// Turn off the slave's echo and line editing, so only what flatpak writes is read back.
@@ -509,6 +550,7 @@ mod tests {
                 sized: &mut |_| {},
                 go,
             },
+            |_| Verdict::Prompts,
         )
     }
 
@@ -521,7 +563,9 @@ mod tests {
             sized: &mut |_| {},
             go: &mut |_| Ok(()),
         };
-        let ran = run_command(Command::new("true"), Job::Update, ASK_IDLE, watch);
+        let ran = run_command(Command::new("true"), Job::Update, ASK_IDLE, watch, |_| {
+            Verdict::Prompts
+        });
         assert_eq!(ran.ended, Ok(()));
         let sent = fd.expect("a pidfd").interrupt();
         assert_eq!(
@@ -617,6 +661,17 @@ mod tests {
         assert_eq!(ran, Err(Stop::Dismissed));
         let (ran, _) = talk("echo 'error: no space left' >&2; exit 1", None);
         assert_eq!(ran, Err(Stop::Failed("No space left.".into())));
+    }
+
+    #[test]
+    fn what_polkit_forbids_outright_is_told() {
+        let said = "error: Flatpak system operation Deploy not allowed for user";
+        let told = Stop::Failed(reprisekit::kit_tr!("polkit-not-allowed"));
+        assert_eq!(stop(said, || Verdict::Refused), told);
+        assert_eq!(stop(said, || Verdict::Prompts), Stop::Dismissed);
+        assert_eq!(stop(said, || Verdict::Allowed), Stop::Dismissed);
+        let other = stop("error: no space left", || Verdict::Refused);
+        assert_eq!(other, Stop::Failed("No space left.".into()));
     }
 
     #[test]

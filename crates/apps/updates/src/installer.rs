@@ -1429,7 +1429,8 @@ fn run_flatpak(
                 flatpakrun::Stop::Failed(why) => why,
                 _ => String::new(),
             };
-            settle_cancel(at, &before, verb, report).map_err(|()| Failure::Text(why))
+            settle_cancel(at, &before, &ran.said.rows, verb, report)
+                .map_err(|()| Failure::Text(why))
         }
         (ran, _) => ran.map_err(|e| match e {
             flatpakrun::Stop::Dismissed
@@ -1461,10 +1462,11 @@ fn uninstall_argv(at: Installation, reference: &str) -> Vec<String> {
 }
 
 /// After a cancelled job, once the installation holds still: Ok when its app came or went anyway,
-/// else the runtimes that came for it alone are uninstalled again.
+/// else the runtimes among its own `rows` that came for it alone are uninstalled again.
 fn settle_cancel(
     at: Install,
     before: &flatpak::Refs,
+    rows: &[flatpak::Row],
     verb: Verb,
     report: &mut dyn FnMut(Option<f64>, Option<String>),
 ) -> Result<(), ()> {
@@ -1472,7 +1474,7 @@ fn settle_cancel(
     let Some(after) = flatpak::settled_refs(at) else {
         return Err(());
     };
-    match flatpak::settle(before, &after, verb == Verb::Install) {
+    match flatpak::settle(before, &after, rows, verb == Verb::Install) {
         flatpak::Settled::Done => Ok(()),
         flatpak::Settled::Undo(refs) if refs.is_empty() => Err(()),
         flatpak::Settled::Undo(refs) => {

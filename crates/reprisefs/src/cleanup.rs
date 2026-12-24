@@ -16,9 +16,9 @@ use crate::subprocess;
 use crate::trash::{Bins, Counted};
 use std::collections::HashSet;
 use std::ffi::{CStr, OsStr, OsString};
-use std::fs::Metadata;
-use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::fs::{File, Metadata};
+use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -923,6 +923,63 @@ fn unused_runtimes(
     found
 }
 
+/// Runs `flatpak` on a terminal, as it asks nowhere else, and says yes to its last question alone.
+/// Any other question closes the terminal, which declines it.
+fn proceed(flatpak: &Path, args: &[&str]) -> io::Result<subprocess::Ran> {
+    let (mut master, slave) = terminal()?;
+    let mut cmd = command(flatpak, args);
+    cmd.env("LC_ALL", "C.UTF-8")
+        .env_remove("LANGUAGE")
+        .stdin(slave.try_clone()?)
+        .stdout(slave);
+    let answers = std::thread::spawn(move || {
+        let (mut line, mut byte) = (Vec::new(), [0u8]);
+        while matches!(master.read(&mut byte), Ok(1)) {
+            line.push(byte[0]);
+            if byte[0] == b'\n' {
+                line.clear();
+            } else if line.ends_with(b"]: ") {
+                if !line.starts_with(b"Proceed with these changes to ") {
+                    log::warn!("flatpak asked {:?}", String::from_utf8_lossy(&line));
+                    return;
+                }
+                let _ = master.write_all(b"y\n");
+            }
+        }
+    });
+    let ran = output(&mut cmd, REMOVE_DEADLINE);
+    // Its copies of the slave end here, which ends the thread's read.
+    drop(cmd);
+    let _ = answers.join();
+    ran
+}
+
+/// A new terminal's master and slave.
+fn terminal() -> io::Result<(File, OwnedFd)> {
+    let (mut master, mut slave) = (-1, -1);
+    // SAFETY: the two out pointers are valid for the call, and null leaves out the name, the
+    // settings and the size.
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if rc < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: openpty made both descriptors and nothing else owns them.
+    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
+    for fd in [&master, &slave] {
+        // SAFETY: fcntl takes a descriptor owned above and plain flags.
+        unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    Ok((File::from(master), slave))
+}
+
 /// Only those Flatpak still calls unused go, by full ref.
 fn remove_confirmed(flatpak: &Path, confirmed: &[Runtime]) -> io::Result<()> {
     let mut first = None;
@@ -944,11 +1001,11 @@ fn remove_confirmed(flatpak: &Path, confirmed: &[Runtime]) -> io::Result<()> {
         if refs.is_empty() {
             continue;
         }
-        // `-y` rather than `--noninteractive`, which would also forbid the password prompt the
-        // system installation needs.
-        let mut args = vec!["uninstall", "-y", "--no-related", option];
+        // With -y or --noninteractive polkit refuses without the password prompt that the system
+        // installation needs.
+        let mut args = vec!["uninstall", "--no-related", option];
         args.extend(refs.iter().map(String::as_str));
-        let failed = match run(flatpak, &args, REMOVE_DEADLINE, false) {
+        let failed = match proceed(flatpak, &args) {
             Ok(ran) if ran.status.success() => continue,
             Ok(ran) => failure(&ran),
             Err(e) => e,
