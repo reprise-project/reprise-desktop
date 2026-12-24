@@ -121,8 +121,8 @@ serde = "1"
 serde_json = "1"
 # Our fork's `patches` branch: upstream master (far ahead of the last release)
 # plus the fixes and APIs listed in `git log upstream/master..patches` there.
-smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "00cc636a748cc94d3753df73d185e1c9dcc9f008", default-features = false }
-smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "00cc636a748cc94d3753df73d185e1c9dcc9f008" }
+smithay = { git = "https://github.com/reprise-project/smithay.git", rev = "f308448ff8e3d39f84ca0e7757e4146beb2f9206", default-features = false }
+smithay-drm-extras = { git = "https://github.com/reprise-project/smithay.git", rev = "f308448ff8e3d39f84ca0e7757e4146beb2f9206" }
 tempfile = "3"
 tokio = "1"
 tokio-rustls = "0.26.6"
@@ -234,8 +234,9 @@ wayland-client.workspace = true
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-# An X11 program hiding its cursor, as a game does before it warps the pointer.
-x11rb = { version = "0.14", default-features = false, features = ["xfixes"] }
+# X11 programs of the tests: one hides its cursor, as a game does before it warps the pointer,
+# and one raises its priority on the server.
+x11rb = { version = "0.14", default-features = false, features = ["sync", "xfixes"] }
 
 # Backtraces keep file and line; full debug info made the binaries three
 # times as large.
