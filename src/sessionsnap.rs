@@ -1,6 +1,7 @@
 //! Snap groups across a restart. A restored window in no tab group takes the free slot saved with
 //! its app and title, else its app's first free one, unless its title is one of its app's windows
-//! saved outside any group. It stays unsnapped when the monitor is gone.
+//! saved outside any group. One that took a slot by order alone trades it for the one its title
+//! names once it has that title. It stays unsnapped when the monitor is gone.
 
 use crate::outputset::MonitorId;
 use crate::session::{SavedApp, TitleMark};
@@ -76,6 +77,8 @@ struct Slot<T> {
     app: String,
     mark: TitleMark,
     window: Option<T>,
+    /// When `window` took it by order alone, while its title may still move it.
+    guessed: Option<Instant>,
     /// Its window closed: it stays empty.
     gone: bool,
 }
@@ -119,6 +122,7 @@ impl<T: Copy + Eq> PendingSnaps<T> {
                         app: m.app.clone(),
                         mark: m.mark,
                         window: None,
+                        guessed: None,
                         gone: false,
                     })
                     .collect(),
@@ -182,19 +186,103 @@ impl<T: Copy + Eq> PendingSnaps<T> {
     /// Window `w` of `app` with title mark `mark` has mapped: the slot it takes, if any.
     pub fn claim(&mut self, app: &str, mark: TitleMark, w: T, now: Instant) -> Option<Resnap<T>> {
         let (g, i, matched) = self.slot_for(app, mark, now)?;
-        let group = &mut self.groups[g];
-        group.slots[i].window = Some(w);
+        let slot = &mut self.groups[g].slots[i];
+        slot.window = Some(w);
+        slot.guessed = (matched == Matched::Order).then_some(now);
+        self.placing(w)
+    }
+
+    fn holding(&self, w: T) -> Option<(usize, usize)> {
+        self.groups.iter().enumerate().find_map(|(g, r)| {
+            let i = r.slots.iter().position(|s| s.window == Some(w))?;
+            Some((g, i))
+        })
+    }
+
+    /// Where `w` goes back to, when it holds a slot.
+    pub fn placing(&self, w: T) -> Option<Resnap<T>> {
+        let (g, i) = self.holding(w)?;
+        let group = &self.groups[g];
         let with = (group.slots.iter())
             .enumerate()
             .find_map(|(j, s)| s.window.filter(|_| j != i));
+        let slot = &group.slots[i];
         Some(Resnap {
             monitor: group.monitor.clone(),
             desktop: group.desktop,
             layout: group.layout.clone(),
-            zone: group.slots[i].zone,
+            zone: slot.zone,
             with,
-            matched,
+            matched: match slot.guessed {
+                Some(_) => Matched::Order,
+                None => Matched::Title,
+            },
         })
+    }
+
+    /// The windows in a slot by a guess a title may still move.
+    pub fn guessed(&self) -> impl Iterator<Item = T> {
+        (self.groups.iter().flat_map(|g| &g.slots))
+            .filter(|s| s.guessed.is_some())
+            .filter_map(|s| s.window)
+    }
+
+    /// `w` stays in the slot it holds.
+    pub fn stays(&mut self, w: T) {
+        if let Some((g, i)) = self.holding(w) {
+            self.groups[g].slots[i].guessed = None;
+        }
+    }
+
+    /// The windows to place again ([`PendingSnaps::placing`]), also one put out of its slot.
+    /// `outside`: `w`, when in no slot, stands elsewhere by a guess still settling.
+    pub fn retitle(
+        &mut self,
+        app: &str,
+        mark: TitleMark,
+        w: T,
+        outside: bool,
+        now: Instant,
+    ) -> Vec<T> {
+        use crate::session::settling;
+        let from = self.holding(w);
+        let guess = match from {
+            Some((g, i)) => settling(self.groups[g].slots[i].guessed, now),
+            None => outside,
+        };
+        if mark.is_empty() || !guess {
+            return Vec::new();
+        }
+        if let Some((g, i)) = from
+            && self.groups[g].slots[i].mark == mark
+        {
+            self.groups[g].slots[i].guessed = None;
+            return Vec::new();
+        }
+        let named = |s: &Slot<T>| {
+            let free = s.window.is_none() && !s.gone || settling(s.guessed, now);
+            s.app == app && s.mark == mark && free
+        };
+        let to = (self.groups.iter().enumerate())
+            .find_map(|(h, r)| Some((h, r.slots.iter().position(named)?)));
+        let mut moved = vec![w];
+        if let Some((h, j)) = to {
+            let there = &mut self.groups[h].slots[j];
+            let out = (there.window.replace(w), there.guessed.take());
+            if let Some((g, i)) = from {
+                let left = &mut self.groups[g].slots[i];
+                (left.window, left.guessed) = out;
+            }
+            moved.extend(out.0);
+        } else if let Some((g, i)) = from
+            && self.loose.iter().any(|(a, m)| a == app && *m == mark)
+        {
+            let left = &mut self.groups[g].slots[i];
+            (left.window, left.guessed) = (None, None);
+        } else {
+            return Vec::new();
+        }
+        moved
     }
 
     /// The groups still short of a window of one of the apps `out` names, with the window in each
@@ -305,6 +393,53 @@ mod tests {
             .expect("the left slot by order");
         assert_eq!((l.zone, l.with, l.matched), (0, Some(1), Matched::Order));
         assert_eq!(p.claim("foot", mark(""), 3, t), None, "both slots are full");
+    }
+
+    #[test]
+    fn a_window_guessed_into_a_slot_moves_to_the_one_its_title_names() {
+        let t = Instant::now();
+        let saved = [pair(vec![
+            zone(0, "foot", "left"),
+            zone(1, "foot", "right"),
+        ])];
+        let apps = [app("foot", &["left", "right", "notes"])];
+        let zone_of = |p: &PendingSnaps<u32>, w| p.placing(w).map(|r| r.zone);
+        let guess = || {
+            let mut p = PendingSnaps::new(&saved, &apps, t);
+            p.claim("foot", mark("~"), 1, t);
+            p.claim("foot", mark("~"), 2, t);
+            p
+        };
+        let mut p = guess();
+        assert_eq!(p.retitle("foot", mark("other"), 1, false, t), [0; 0]);
+        assert_eq!(p.retitle("foot", mark("right"), 1, false, t), [1, 2]);
+        assert_eq!((zone_of(&p, 1), zone_of(&p, 2)), (Some(1), Some(0)));
+        assert_eq!(p.retitle("foot", mark("left"), 2, false, t), [0; 0]);
+        assert_eq!(
+            p.retitle("foot", mark("right"), 2, false, t),
+            [0; 0],
+            "a window its title named stays"
+        );
+
+        let mut p = guess();
+        assert_eq!(p.retitle("foot", mark("notes"), 1, false, t), [1]);
+        assert_eq!(zone_of(&p, 1), None, "the title of one outside the group");
+        assert_eq!(p.retitle("foot", mark("left"), 3, false, t), [0; 0]);
+        assert_eq!(p.retitle("foot", mark("left"), 3, true, t), [3]);
+        assert_eq!(zone_of(&p, 3), Some(0), "the zone left free");
+
+        let mut p = guess();
+        assert_eq!(p.retitle("foot", mark("left"), 3, true, t), [3, 1]);
+        assert_eq!((zone_of(&p, 3), zone_of(&p, 1)), (Some(0), None));
+
+        let mut p = guess();
+        p.stays(2);
+        assert_eq!(p.retitle("foot", mark("right"), 1, false, t), [0; 0]);
+        let late = t + std::time::Duration::from_secs(11);
+        assert_eq!(
+            guess().retitle("foot", mark("right"), 1, false, late),
+            [0; 0]
+        );
     }
 
     #[test]

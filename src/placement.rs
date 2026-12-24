@@ -314,6 +314,38 @@ impl State {
         want
     }
 
+    /// Mapped window `w` to frame `f` of a restored window, as it would open there.
+    pub(crate) fn move_to_frame(&mut self, w: WindowId, f: &Remembered) {
+        let Some(win) = self.win(w).filter(|x| !x.fullscreen && !x.minimized) else {
+            return;
+        };
+        let want = self.regroup_want(f).around_shadow(win.client_shadow);
+        let Some(crate::windowrules::Position::At(x, y)) = want.position else {
+            return;
+        };
+        let out = self.placement_output(Some(&want));
+        if win.maximized {
+            self.set_maximized(w, false);
+        }
+        let Some(win) = self.win(w) else {
+            return;
+        };
+        let (b, area) = (
+            self.layout_box(out.as_ref()),
+            self.usable_area(out.as_ref()),
+        );
+        let now = win.normal_frame();
+        let size = want.size.unwrap_or((now.width, now.height));
+        let at = crate::window::keep_inside((b.x + x, b.y + y), size, area);
+        let m = &self.config.theme.metrics;
+        let (cw, ch) = FrameGeometry::client_size_for_total(m, size.0, size.1, false, win.chrome());
+        self.move_for_ask(w, at, size);
+        self.request_size(w, cw, ch);
+        if f.maximized {
+            self.set_maximized(w, true);
+        }
+    }
+
     /// The output window `w` opens on: its owner's, else the one `want` names, else that of its
     /// launch ([`State::launched_output`]), else [`State::input_output`].
     pub(crate) fn opening_output(&self, w: WindowId, want: Option<&Want>) -> Option<Output> {

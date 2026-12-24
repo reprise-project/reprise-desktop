@@ -155,6 +155,7 @@ impl State {
         if changes.title {
             self.session.owe_titles();
             self.tab_retitled(w);
+            self.place_retitled(w);
         }
         self.retitled(w, changes);
     }
