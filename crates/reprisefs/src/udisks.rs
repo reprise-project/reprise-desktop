@@ -160,6 +160,13 @@ pub struct Image {
     pub loop_path: String,
 }
 
+impl Image {
+    pub fn name(&self) -> String {
+        let name = self.file.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    }
+}
+
 /// Where the system's own file systems are mounted: the root, boot and `/usr`, an image-based
 /// system's physical root, and a live system's boot medium and the space its changes persist in.
 const SYSTEM_MOUNTS: [&str; 11] = [
@@ -1068,13 +1075,25 @@ impl Udisks {
             .filter(|v| !v.mounts.is_empty())
             .collect();
         on.sort_by_key(|v| v.path == loop_path);
+        // The image is only read, so a call without an answer leaves no data to wait for.
+        let unsure = |e: Error, message: String| match e.kind {
+            ErrorKind::GaveUp => Error {
+                kind: ErrorKind::Other,
+                message,
+                ..e
+            },
+            _ => e,
+        };
         let mut came_off = Vec::new();
         for v in on {
-            self.unmount(&v.path)
-                .map_err(|e| stopped(e, v.name(None), &came_off))?;
-            came_off.push(v.name(None));
+            let name = v.name(None);
+            self.unmount(&v.path).map_err(|e| {
+                let text = tr!("eject-image-unsure", volume = name.as_str());
+                stopped(unsure(e, text), name.clone(), &came_off)
+            })?;
+            came_off.push(name);
         }
-        self.delete_loop(loop_path)
+        (self.delete_loop(loop_path)).map_err(|e| unsure(e, tr!("no-answer")))
     }
 
     /// Make removable drive `disk` safe to pull out: unmount its file systems (cleartext first)
@@ -1147,7 +1166,7 @@ impl Udisks {
                 },
                 ErrorKind::GaveUp => Error {
                     message: tr!("eject-not-stopped-unsure"),
-                    ..bare(ErrorKind::Other)
+                    ..bare(ErrorKind::GaveUp)
                 },
                 _ => e,
             }
@@ -1170,6 +1189,46 @@ fn stopped(mut e: Error, stuck: String, came_off: &[String]) -> Error {
     e
 }
 
+/// How long a removal runs before [`writing_balloon`] says that the drive is still written to.
+const WRITING_AFTER: Duration = Duration::from_secs(1);
+
+/// Runs `remove`, and `slow` beside it once it has run for [`WRITING_AFTER`]. A `slow` that began
+/// has ended when this returns.
+pub fn telling_when_slow<T>(remove: impl FnOnce() -> T, slow: impl FnOnce() + Send) -> T {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let (done, wait) = channel::<()>();
+    std::thread::scope(|s| {
+        let told = std::thread::Builder::new()
+            .name("removal-notice".into())
+            .spawn_scoped(s, move || {
+                if wait.recv_timeout(WRITING_AFTER) == Err(RecvTimeoutError::Timeout) {
+                    slow();
+                }
+            });
+        if let Err(e) = told {
+            log::warn!("no thread to tell of a slow removal: {e}");
+        }
+        let removed = remove();
+        drop(done);
+        removed
+    })
+}
+
+/// The title and body of the notice while drive or device `disk` is still written to.
+pub fn writing_balloon(disk: &str) -> (String, String) {
+    (tr!("writing-title", disk = disk), tr!("writing-body"))
+}
+
+/// The title and body of the balloon once drive or device `disk` can be pulled out.
+pub fn safe_balloon(disk: &str) -> (String, String) {
+    (tr!("safe-title"), tr!("safe-body", disk = disk))
+}
+
+/// The title and body of the balloon once disk image `image` came off.
+pub fn image_balloon(image: &str) -> (String, String) {
+    (image.to_string(), tr!("image-body"))
+}
+
 /// Why `volume`, or the volume the removal stopped at, stayed in after Eject or Safely Remove
 /// Hardware, in words, naming the volumes that had already come off; `None` when the user
 /// dismissed the prompt.
@@ -1183,8 +1242,8 @@ pub fn eject_failed_text(volume: &str, e: &Error) -> Option<String> {
             tr!("eject-failed", volume = volume)
         }
         ErrorKind::TimedOut => tr!("eject-late", volume = volume),
-        ErrorKind::GaveUp => tr!("eject-unsure", volume = volume),
-        ErrorKind::Other | ErrorKind::Changed => e.message.clone(),
+        ErrorKind::GaveUp if e.stuck.is_some() => tr!("eject-unsure", volume = volume),
+        ErrorKind::GaveUp | ErrorKind::Other | ErrorKind::Changed => e.message.clone(),
     };
     Some(why + &already_off(&e.came_off))
 }
@@ -1212,6 +1271,22 @@ fn already_off(names: &[String]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_removal_that_takes_a_while_is_told_of_and_before_it_ends() {
+        let (tell, told) = std::sync::mpsc::channel();
+        assert_eq!(telling_when_slow(|| 1, || tell.send(()).unwrap()), 1);
+        assert!(told.try_recv().is_err(), "a quick one says nothing");
+        let waits = || told.recv_timeout(Duration::from_secs(60)).is_ok();
+        assert!(telling_when_slow(waits, || tell.send(()).unwrap()));
+        assert_eq!(
+            writing_balloon("Kingston DataTraveler"),
+            (
+                "Writing to Kingston DataTraveler".to_string(),
+                "Do not unplug it yet.".to_string()
+            )
+        );
+    }
 
     fn props(pairs: Vec<(&str, OwnedVariant)>) -> Props {
         pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
@@ -1877,9 +1952,16 @@ pub(crate) mod tests {
             Some("The password prompt was open too long, so 'STICK' was not ejected. Try again."),
             "another volume may have come off before"
         );
+        let unmounting = Error {
+            stuck: Some("STICK".into()),
+            ..bare(ErrorKind::GaveUp)
+        };
         assert_eq!(
-            text(ErrorKind::GaveUp, "").as_deref(),
-            Some("No answer came, so 'STICK' may still be in use. Check it and try again.")
+            eject_failed_text("Kingston", &unmounting).as_deref(),
+            Some(
+                "No answer came, so data may still be written to 'STICK'. Do not unplug it. \
+                 Eject it again in a while."
+            )
         );
         assert_eq!(
             text(ErrorKind::Other, "Error ejecting: no medium").as_deref(),
@@ -2671,6 +2753,8 @@ pub(crate) mod tests {
             lock_fails: bool,
             /// PowerOff fails as it does with the device held open.
             power_off_fails: bool,
+            /// PowerOff ends without an answer.
+            power_off_silent: bool,
             calls: Vec<String>,
         }
 
@@ -2807,6 +2891,10 @@ pub(crate) mod tests {
 
             fn power_off(&self, _options: HashMap<String, OwnedVariant>) -> Result<(), FakeError> {
                 let mut st = self.0.lock().unwrap();
+                if st.power_off_silent {
+                    let silent = zbus::fdo::Error::NoReply("no reply".into());
+                    return Err(FakeError::ZBus(silent.into()));
+                }
                 if st.power_off_fails {
                     return Err(FakeError::Failed(
                         "Error opening /dev/sdb: Device or resource busy".into(),
@@ -2958,6 +3046,25 @@ pub(crate) mod tests {
                  in use. Error opening /dev/sdb: Device or resource busy"
             );
             assert_eq!(f.calls(), ["Unmount sdb1", "Unmount sdb2"]);
+        }
+
+        #[test]
+        fn a_power_off_without_an_answer_says_not_to_unplug_the_drive() {
+            let Some(f) = fake(State {
+                power_off_silent: true,
+                ..State::default()
+            }) else {
+                return;
+            };
+            let e = f.remove("Stick").expect_err("no answer");
+            assert_eq!(e.kind, ErrorKind::GaveUp);
+            assert_eq!(
+                eject_failed_text("Kingston", &e).as_deref(),
+                Some(
+                    "Its volumes were unmounted, but no answer came about stopping the drive, so \
+                     data may still be written to it. Do not unplug it. Eject it again in a while."
+                )
+            );
         }
 
         #[test]

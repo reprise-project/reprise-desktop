@@ -131,6 +131,31 @@ pub enum Target {
 pub struct Entry {
     pub target: Target,
     pub label: String,
+    /// It is being removed: a greyed row.
+    pub removing: bool,
+}
+
+/// `entries` with those among `removing` (each with its drive's name) greyed as being removed.
+/// One whose volumes are all unmounted by now has no entry of its own and goes last.
+pub fn with_removing<'a>(
+    mut entries: Vec<Entry>,
+    removing: impl Iterator<Item = (&'a Target, &'a str)>,
+) -> Vec<Entry> {
+    let mut unmounted = Vec::new();
+    for (target, name) in removing {
+        let row = Entry {
+            target: target.clone(),
+            label: tr!("removing", device = name),
+            removing: true,
+        };
+        match entries.iter_mut().find(|e| e.target == *target) {
+            Some(e) => *e = row,
+            None => unmounted.push(row),
+        }
+    }
+    unmounted.sort_by(|a, b| a.label.cmp(&b.label));
+    entries.extend(unmounted);
+    entries
 }
 
 fn mounted_on<'a>(snap: &'a Snapshot, disk: &Disk) -> Vec<&'a Volume> {
@@ -140,33 +165,37 @@ fn mounted_on<'a>(snap: &'a Snapshot, disk: &Disk) -> Vec<&'a Volume> {
         .collect()
 }
 
-/// A row per removable drive with something mounted, in drive order:
-/// "Safely remove <drive> - <volume names>"; one per disk image with something
+/// A row per removable drive with something mounted, or that may still be written to (`unsure`, by
+/// its path), in drive order: "Safely remove <drive> - <volume names>"; one per disk image with something
 /// mounted, named after its file; then one per phone or camera gvfs mounted
 /// among `shares`: "Safely remove <device>".
-pub fn entries(snap: &Snapshot, shares: &[Share]) -> Vec<Entry> {
-    let mut out = drive_entries(snap);
+pub fn entries(snap: &Snapshot, shares: &[Share], unsure: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    let mut out = drive_entries(snap, unsure);
     out.extend(image_entries(snap));
     out.extend(shares.iter().filter(|s| s.is_portable()).map(|s| Entry {
         target: Target::Mount(s.path.clone()),
         label: tr!("safely-remove", device = s.name.as_str()),
+        removing: false,
     }));
     out
 }
 
-fn drive_entries(snap: &Snapshot) -> Vec<Entry> {
+fn drive_entries(snap: &Snapshot, unsure: &dyn Fn(&str) -> bool) -> Vec<Entry> {
     snap.disks
         .iter()
         .filter(|d| d.removable)
         .filter_map(|d| {
             let mounted = mounted_on(snap, d);
-            if mounted.is_empty() {
-                return None;
-            }
             let names: Vec<String> = mounted.iter().map(|v| v.name(Some(d))).collect();
+            let label = match names.is_empty() {
+                false => with_volumes(&d.name(), &names),
+                true if unsure(&d.path) => tr!("safely-remove", device = d.name()),
+                true => return None,
+            };
             Some(Entry {
                 target: Target::Disk(d.path.clone()),
-                label: with_volumes(&d.name(), &names),
+                label,
+                removing: false,
             })
         })
         .collect()
@@ -188,11 +217,6 @@ pub fn mounted_in<'a>(snap: &'a Snapshot, loop_path: &str) -> Vec<&'a Volume> {
         .collect()
 }
 
-pub fn image_name(image: &Image) -> String {
-    let name = image.file.file_name().unwrap_or_default();
-    name.to_string_lossy().into_owned()
-}
-
 fn image_entries(snap: &Snapshot) -> Vec<Entry> {
     let mut images: Vec<&Image> = Vec::new();
     for image in snap.volumes.iter().filter_map(|v| v.image.as_ref()) {
@@ -206,7 +230,7 @@ fn image_entries(snap: &Snapshot) -> Vec<Entry> {
             if mounted.is_empty() {
                 return None;
             }
-            let file = image_name(image);
+            let file = image.name();
             // A volume with no label goes by the file's name.
             let names: Vec<String> = (mounted.iter().map(|v| v.name(None)))
                 .filter(|n| *n != file)
@@ -217,6 +241,7 @@ fn image_entries(snap: &Snapshot) -> Vec<Entry> {
                     true => tr!("safely-remove", device = file),
                     false => with_volumes(&file, &names),
                 },
+                removing: false,
             })
         })
         .collect()
@@ -286,14 +311,6 @@ pub fn mounted_balloon(name: &str, at: &Path) -> (String, String) {
         name.to_string(),
         tr!("mounted-body", path = at.display().to_string()),
     )
-}
-
-pub fn safe_balloon(disk: &str) -> (String, String) {
-    (tr!("safe-title"), tr!("safe-body", disk = disk))
-}
-
-pub fn image_balloon(image: &str) -> (String, String) {
-    (image.to_string(), tr!("image-body"))
 }
 
 pub fn busy_balloon(disk: &str, volumes: &str) -> (String, String) {
@@ -645,13 +662,14 @@ mod tests {
             ],
         );
         assert_eq!(
-            entries(&s, &[]),
+            entries(&s, &[], &|_| false),
             [Entry {
                 target: Target::Disk("d".into()),
                 label: "Safely remove Kingston DataTraveler - KINGSTON, Removable Disk".into(),
+                removing: false,
             }]
         );
-        assert!(entries(&snap(vec![], vec![]), &[]).is_empty());
+        assert!(entries(&snap(vec![], vec![]), &[], &|_| false).is_empty());
     }
 
     #[test]
@@ -676,7 +694,7 @@ mod tests {
                 fat("sdb1", "d", true),
             ],
         );
-        let rows: Vec<(Target, String)> = (entries(&s, &[]).into_iter())
+        let rows: Vec<(Target, String)> = (entries(&s, &[], &|_| false).into_iter())
             .map(|e| (e.target, e.label))
             .collect();
         assert_eq!(
@@ -714,13 +732,14 @@ mod tests {
             share("Pixel 7", "mtp", "/run/user/1000/gvfs/mtp:host=h"),
         ];
         let s = snap(vec![disk("d", true)], vec![fat("sdb1", "d", true)]);
-        let got = entries(&s, &shares);
+        let got = entries(&s, &shares, &|_| false);
         assert_eq!(got.len(), 2);
         assert_eq!(
             got[1],
             Entry {
                 target: Target::Mount("/run/user/1000/gvfs/mtp:host=h".into()),
                 label: "Safely remove Pixel 7".into(),
+                removing: false,
             }
         );
     }

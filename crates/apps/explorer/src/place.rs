@@ -2509,6 +2509,13 @@ mod tests {
             eject_target(&snap, &stick).map(|(v, _)| v.device.as_str()),
             Some("/dev/sdb1")
         );
+        let listed = volume_item(&snap, snap.unmounted()[0]);
+        assert_eq!(
+            eject_target(&snap, &listed)
+                .map(|(v, d)| (v.device.as_str(), d.unwrap().path.as_str())),
+            Some(("/dev/sdb1", "/stick")),
+            "an unmounted drive can be ejected again from its row in Computer"
+        );
         assert!(
             eject_target(&snap, &fixed).is_none(),
             "a fixed disk has no Eject"

@@ -52,7 +52,14 @@ pub struct Balloon<'a> {
 
 /// Shows `b` on `conn`, a session bus; the server's id for it.
 pub async fn send(conn: &zbus::Connection, b: &Balloon<'_>) -> zbus::Result<u32> {
-    let hints: HashMap<&str, Variant<'_>> = HashMap::new();
+    send_with(conn, b, HashMap::new()).await
+}
+
+async fn send_with(
+    conn: &zbus::Connection,
+    b: &Balloon<'_>,
+    hints: HashMap<&'static str, Variant<'static>>,
+) -> zbus::Result<u32> {
     let actions: Vec<&str> = b.actions.iter().flat_map(|(k, l)| [*k, *l]).collect();
     let body = (
         b.app,
@@ -83,6 +90,39 @@ pub fn notify(app: &str, icon: &str, summary: &str, body: &str) -> zbus::Result<
     };
     crate::wait(send(&conn, &b))?;
     Ok(())
+}
+
+/// [`notify`] for news that cannot wait: critical, so it stays until the user or [`close`] takes
+/// it down. Its id for [`close`].
+pub fn notify_urgent(app: &str, icon: &str, summary: &str, body: &str) -> zbus::Result<u32> {
+    let conn = crate::session()?;
+    crate::wait(send_urgent(&conn, app, icon, summary, body))
+}
+
+async fn send_urgent(
+    conn: &zbus::Connection,
+    app: &str,
+    icon: &str,
+    summary: &str,
+    body: &str,
+) -> zbus::Result<u32> {
+    let b = Balloon {
+        app,
+        icon,
+        summary,
+        body,
+        actions: &[],
+    };
+    send_with(conn, &b, HashMap::from([("urgency", Variant::U8(2))])).await
+}
+
+/// Takes balloon `id` of this program down and out of the server's list. Blocks for at most
+/// [`crate::METHOD_TIMEOUT`].
+pub fn close(id: u32) -> zbus::Result<()> {
+    let conn = crate::session()?;
+    let body = (id,);
+    let call = conn.call_method(Some(NAME), PATH, Some(NAME), "CloseNotification", &body);
+    crate::wait(call).map(|_| ())
 }
 
 /// What the server says about the balloons it showed.
