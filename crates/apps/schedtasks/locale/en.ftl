@@ -159,11 +159,13 @@ new-date = Da&te:
 # The button that opens the calendar box.
 new-calendar = Ca&lendar...
 new-time = T&ime:
-# Under the time, and in Properties. Greyed for a task that runs once or at log on. A ticked task
-# runs once, soon after the next log on, when a time passed while the user was logged off.
+# Under the time, and in Properties. Greyed for a task that runs at log on and for a one-time task
+# whose time has passed. A ticked task runs once, soon after the next log on, when a time passed
+# while the user was logged off.
 run-missed = Run it later when it was &missed
 # Tips of the greyed box above, saying why it is greyed.
-missed-not-repeating = Tasks that run once or at log on are not run later.
+missed-at-log-on = Tasks that run at log on are not run later.
+missed-over = The time of this task has passed, so it does not run again.
 missed-not-ours = Only tasks made with New Task, and not changed elsewhere, can be run later.
 new-setting = Schedule:
 # The Day list's row after 31, for monthly tasks.

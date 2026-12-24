@@ -223,16 +223,18 @@ mod tests {
 
     #[test]
     fn the_greyed_box_says_why() {
-        let why = |ours, settings: &[&str]| {
+        let task = |ours, settings: &[&str]| {
             let calendar = settings
                 .iter()
                 .map(|s| ("OnCalendar".into(), s.to_string()));
-            let t = Task {
+            Task {
                 ours,
                 calendar: calendar.collect(),
                 ..sample()
-            };
-            let p = Props::new(&t, None, false);
+            }
+        };
+        let why = |t: &Task| {
+            let p = Props::new(t, None, false);
             let item = p.sheet.pages[0].item(MISSED).unwrap();
             let Control::Check { enabled, .. } = item.control else {
                 panic!("no check box");
@@ -243,13 +245,29 @@ mod tests {
         let (daily, once) = ("*-*-* 03:00:00", "2027-01-02 03:00:00");
         let not_ours =
             "Only tasks made with New Task, and not changed elsewhere, can be run later.";
-        assert_eq!(why(true, &[daily]), "");
-        assert_eq!(why(false, &[daily]), not_ours);
-        assert_eq!(why(true, &[daily, once]), not_ours, "changed by hand");
-        assert_eq!(
-            why(true, &[once]),
-            "Tasks that run once or at log on are not run later."
-        );
+        assert_eq!(why(&task(true, &[daily])), "");
+        assert_eq!(why(&task(false, &[daily])), not_ours);
+        let by_hand = task(true, &[daily, once]);
+        assert_eq!(why(&by_hand), not_ours, "changed by hand");
+        let log_on = Task {
+            monotonic: vec![("OnStartupUSec".into(), 30 * S)],
+            ..task(true, &[])
+        };
+        assert_eq!(why(&log_on), "Tasks that run at log on are not run later.");
+        let mut t = Task {
+            next: Some(2_000_000 * S),
+            ..task(true, &[once])
+        };
+        assert_eq!(why(&t), "", "its time is to come");
+        t.next = None;
+        let over = "The time of this task has passed, so it does not run again.";
+        assert_eq!(why(&t), over);
+        t.run_missed = true;
+        assert_eq!(why(&t), over);
+        t.timer_state = "activating".into();
+        assert_eq!(why(&t), "", "a missed run may start yet");
+        t.timer_state = "inactive".into();
+        assert_eq!(why(&t), "", "disabled: its time may be to come");
     }
 
     #[test]

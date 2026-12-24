@@ -118,8 +118,9 @@ impl Task {
             _ => None,
         };
         match schedule {
+            Some(_) if self.on() && self.over() && !self.waiting() => Some(tr!("missed-over")),
             Some(s) if s.catches_up() => None,
-            Some(_) => Some(tr!("missed-not-repeating")),
+            Some(_) => Some(tr!("missed-at-log-on")),
             None => Some(tr!("missed-not-ours")),
         }
     }
@@ -165,7 +166,7 @@ impl Task {
         let calendar = (self.calendar.iter()).map(|(base, spec)| format!("{base}={spec}"));
         let monotonic = self.monotonic.iter().map(|(base, us)| {
             let key = base.strip_suffix("USec").unwrap_or(base);
-            format!("{key}={}", seconds(*us))
+            format!("{key}Sec={}", seconds(*us))
         });
         calendar.chain(monotonic).collect()
     }
@@ -533,7 +534,7 @@ mod tests {
             ..task()
         };
         assert_eq!(t.schedule(false), "15 min after startup; Every 1 day 2 h");
-        assert_eq!(t.settings(), ["OnBoot=15min", "OnUnitActive=1d 2h"]);
+        assert_eq!(t.settings(), ["OnBootSec=15min", "OnUnitActiveSec=1d 2h"]);
         assert_eq!(
             after("OnUnitInactiveUSec", 30 * S),
             "30 s after each run finishes"
@@ -554,7 +555,7 @@ mod tests {
             ..task()
         };
         assert_eq!(t.schedule(false), "Once per startup, 30 s after logging on");
-        assert_eq!(t.settings(), ["OnStartup=30s"]);
+        assert_eq!(t.settings(), ["OnStartupSec=30s"]);
         assert_eq!(t.result_text(), "Succeeded", "its conditions were met");
         let skipped = Task {
             condition_met: false,
@@ -587,7 +588,10 @@ mod tests {
             t.schedule(false),
             "Every day at 3:00; 1 h after the timer starts"
         );
-        assert_eq!(t.settings(), ["OnCalendar=*-*-* 03:00:00", "OnActive=1h"]);
+        assert_eq!(
+            t.settings(),
+            ["OnCalendar=*-*-* 03:00:00", "OnActiveSec=1h"]
+        );
     }
 
     #[test]

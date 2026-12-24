@@ -448,19 +448,17 @@ impl NewTaskBox {
         f.set_enabled(CALENDAR, kind == Kind::Once);
         f.set_enabled(TIME, kind.timed());
         f.set_enabled("time_label", kind.timed());
-        let repeats = !matches!(kind, Kind::Once | Kind::AtLogOn | Kind::AtStartup);
-        f.set_enabled(MISSED, repeats);
+        let at_log_on = matches!(kind, Kind::AtLogOn | Kind::AtStartup);
+        f.set_enabled(MISSED, !at_log_on);
         if let Some(item) = f.item_mut(MISSED) {
-            item.tip = (!repeats).then(|| tr!("missed-not-repeating"));
+            item.tip = at_log_on.then(|| tr!("missed-at-log-on"));
         }
         let setting = self.schedule().map(|s| words(&s, self.twelve));
         let setting = setting.unwrap_or_default();
         let task = self.task();
         let hint = match &task {
             Err(why) => why.clone(),
-            Ok(_) if matches!(kind, Kind::AtLogOn | Kind::AtStartup) && self.editing.is_none() => {
-                tr!("new-logon-now")
-            }
+            Ok(_) if at_log_on && self.editing.is_none() => tr!("new-logon-now"),
             Ok(NewTask {
                 schedule: Schedule::Monthly { day, .. },
                 ..
@@ -861,9 +859,8 @@ mod tests {
         assert_eq!(why(&b), None);
         pick(&mut b, Kind::Once);
         assert!(enabled(&b, DATE) && !enabled(&b, DAY));
-        assert!(!enabled(&b, MISSED) && !b.task().unwrap().run_missed);
-        let not_repeating = "Tasks that run once or at log on are not run later.";
-        assert_eq!(why(&b).as_deref(), Some(not_repeating));
+        assert!(enabled(&b, MISSED) && b.task().unwrap().run_missed);
+        assert_eq!(why(&b), None);
         assert_eq!(
             b.schedule().unwrap().setting(),
             "OnCalendar=2026-11-27 09:00:00",
@@ -880,6 +877,8 @@ mod tests {
         assert_eq!(b.schedule(), Ok(Schedule::Minutes { every: 15 }));
         pick(&mut b, Kind::AtLogOn);
         assert!(!enabled(&b, TIME) && !enabled(&b, DATE) && !enabled(&b, MISSED));
+        let at_log_on = "Tasks that run at log on are not run later.";
+        assert_eq!(why(&b).as_deref(), Some(at_log_on));
         assert_eq!(label(&b, SETTING), "30 s after logging on");
         assert_eq!(
             label(&b, HINT),

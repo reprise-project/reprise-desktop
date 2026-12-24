@@ -220,11 +220,7 @@ fn a_task_that_makes_up_missed_runs_has_its_timer_and_not_its_run_wait_for_the_d
     for line in ["Type=oneshot", "RemainAfterExit=yes", &runs] {
         assert!(shipped.lines().any(|l| l == line), "{line}: {shipped}");
     }
-    let once = Schedule::Once {
-        date: (2027, 1, 2),
-        at: (8, 30),
-    };
-    for schedule in [once, Schedule::AtLogOn, Schedule::AtStartup] {
+    for schedule in [Schedule::AtLogOn, Schedule::AtStartup] {
         let [plain, ticked] = [false, true].map(|run_missed| NewTask {
             schedule,
             run_missed,
