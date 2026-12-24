@@ -32,6 +32,6 @@ A listed app can read everything you copy or select and replace the clipboard at
 
 ## Check why an app is refused
 
-Run Reprise with `RUST_LOG=reprise=debug` to log refusals:
+Run Reprise with `RUST_LOG=warn,reprise=debug` ([how to set it](install.md#read-the-logs)) to log refusals:
 
     hiding ext_data_control_manager_v1 from sandboxed org.example.ClipboardManager; [clipboard] trusted_apps opens it

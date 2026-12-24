@@ -5,7 +5,8 @@
 //! restarts a running Remote Desktop front, the .deb's password stacks never reach a fingerprint
 //! reader, the time zone polkit rule allows one action only, the desktop entries file only
 //! programs with a settings window under Settings, every entry with a window at start asks for
-//! startup notification, and both packages ship the third-party notices.
+//! startup notification, both packages ship the third-party notices, and scripts/link-apps gives
+//! an uninstalled build every program's name.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -792,4 +793,47 @@ fn the_git_pkgbuild_enters_the_folder_its_source_extracts_into() {
             "{function}() enters {folder}"
         );
     }
+}
+
+/// A child writes the stub: a write handle opened here would leak into a child a parallel test
+/// forks, failing the exec with ETXTBSY.
+#[test]
+fn link_apps_links_every_program_name_to_reprise_apps() {
+    let dir = std::env::temp_dir().join(format!("reprise-link-apps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let names = reprisefs::multicall::PROGRAMS.map(|p| format!("  {p}\n"));
+    let stub = format!(
+        "#!/bin/sh\ncat >&2 <<'END'\nusage: reprise-apps PROGRAM; the programs are:\n{}END\nexit 2\n",
+        names.concat()
+    );
+    let written = std::process::Command::new("sh")
+        .args(["-c", r#"printf %s "$1" >"$2" && chmod 755 "$2""#, "sh"])
+        .arg(stub)
+        .arg(dir.join(reprisefs::multicall::BINARY))
+        .status()
+        .expect("sh runs");
+    assert!(written.success(), "the stub is written");
+    // The second run finds the links of the first.
+    for run in 1..=2 {
+        let status = std::process::Command::new(root().join("scripts/link-apps"))
+            .arg(&dir)
+            .status()
+            .expect("link-apps runs");
+        assert!(status.success(), "run {run} exits 0");
+        let links: BTreeSet<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.file_type().unwrap().is_symlink())
+            .map(|e| {
+                let target = std::fs::read_link(e.path()).unwrap();
+                assert_eq!(target, Path::new(reprisefs::multicall::BINARY));
+                e.file_name().into_string().unwrap()
+            })
+            .collect();
+        assert_eq!(
+            links,
+            reprisefs::multicall::PROGRAMS.map(String::from).into()
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

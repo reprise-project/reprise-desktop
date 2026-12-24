@@ -10,11 +10,13 @@ See [docs/install.md](docs/install.md) for requirements and how to build and run
 
     cargo fmt --check
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo nextest run --workspace
+    scripts/pin-env cargo nextest run --workspace
 
-`cargo nextest` ([cargo-nextest](https://nexte.st) 0.9.149+) reads `.config/nextest.toml` and runs each test in its own process. `cargo test --workspace` runs the same tests without it.
+`scripts/pin-env` sets up the fonts and environment the [pixel tests](#run-pixel-and-ui-checks) need. Its first run downloads the fonts.
 
-Run `scripts/affected-tests [BASE]` (default `origin/main`) to test only changed crates, their dependents and whole-tree checks.
+`cargo nextest` ([cargo-nextest](https://nexte.st) 0.9.149+) reads `.config/nextest.toml` and runs each test in its own process. `scripts/pin-env cargo test --workspace` runs the same tests without it.
+
+Run `scripts/pin-env scripts/affected-tests [BASE]` (default `origin/main`) to test only changed crates, their dependents and whole-tree checks.
 
 CI runs these checks as a non-root user in an Arch image from `.github/ci-image/`. Run tests as a normal user too, because root bypasses read-only directory checks. If you edit `.github/ci-image/` or `.github/pacman.sh`, update the image tag in the workflows using `.github/ci-image/tag.sh`.
 
@@ -28,9 +30,7 @@ New crates whose tests touch HOME, XDG folders, D-Bus or a display add `#[cfg(te
 
 ## Run pixel and UI checks
 
-Pixel tests pin Wine 9.0 Tahoma, Noto Sans 2.015, Noto Color Emoji 2.051 and DejaVu. Run them through `scripts/pin-env`:
-
-    scripts/pin-env cargo nextest run --workspace
+Pixel tests pin Wine 9.0 Tahoma, Noto Sans 2.015, Noto Color Emoji 2.051 and DejaVu. Run them through `scripts/pin-env`.
 
 `scripts/pin-env` sets `REPRISE_TEST_FONTS` (using `scripts/test-fonts.sh`) and `REPRISE_TEST_STRICT=1` under a DejaVu-only fontconfig, and clears every locale variable as CI sets none. Pixel tests fail without `REPRISE_TEST_FONTS` or if they load an unlisted font. Painters that request another family take the font as a parameter so tests can pass Tahoma. A test build names its user `builder`, CI's account, whoever runs it, so a pin that shows the Home folder's name draws the same everywhere.
 
@@ -53,7 +53,7 @@ A main-loop turn over 2 s logs the main thread's backtrace, state and syscall to
 
 Every UI element is a control in `crates/reprisekit` with five parts that each take their rect: a pure model (state and keys), a layout, `draw` into a `Canvas`, `hit` for pointer input and `access` for accessibility nodes.
 
-`reprisekit` has no Smithay, seat, timer, clipboard or filesystem code. Hosts (`src/*view.rs` and `crates/repriseapp`) are glue only. Shared behaviour belongs in `reprisekit`, and you should extend existing controls before adding new ones.
+Controls and the `classic`, `blue`, `glass` and `look` modules have no Smithay, seat, timer, clipboard or filesystem code: they take data and the time (`now: Instant`) as arguments. Only root modules of `reprisekit` use the file system, as to load fonts, icons, themes and translations. Hosts (`src/*view.rs` and `crates/repriseapp`) are glue only. Shared behaviour belongs in `reprisekit`, and you should extend existing controls before adding new ones.
 
 Interface-specific code lives in `classic`, `blue` or `glass` (`crates/reprisekit/tests/layers.rs` enforces module boundaries). Controls and hosts draw shared widgets via `reprisekit::look::widgets` with `theme.paint()`. Only Classic painters call `classic::widgets` directly.
 

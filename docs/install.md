@@ -7,12 +7,15 @@ Reprise targets current desktop Linux: systemd and logind, PipeWire with WirePlu
 Build every component (compositor, programs, portal, and Remote Desktop server):
 
     cargo build --release --workspace
+    scripts/link-apps target/release
+
+Reprise's programs share one binary, `reprise-apps`. `scripts/link-apps` links each program's name to it.
 
 To try a build, log in on a free TTY (Ctrl+Alt+F3) and run:
 
-    PATH="$PWD/target/release:$PATH" ./target/release/reprise --startup alacritty
+    PATH="$PWD/target/release:$PATH" ./target/release/reprise --startup reprise-terminal
 
-Reprise opens display and input through logind, so it does not run nested inside another session. Keep `target/release` on `PATH` because Reprise starts its programs by name. Reprise's programs appear in the Start menu once you [install](#install-by-hand) their desktop entries under `applications` in `XDG_DATA_DIRS`.
+Reprise opens display and input through logind, so it does not run nested inside another session. Keep `target/release` on `PATH` because Reprise starts its programs by name. They appear in the Start menu once you [install](#install-by-hand) their desktop entries under `applications` in `XDG_DATA_DIRS`. The tray programs (sound, network, power and the rest) start at login once their entries from `data/autostart` are in `/etc/xdg/autostart`.
 
 ### Read the logs
 
@@ -23,7 +26,13 @@ Under a login manager, Reprise logs to the user journal under `reprise` with mat
 
 Launched programs log under their desktop entry id (such as `reprise-sound`) or program name. Reprise's programs use the same priorities and default to `warn,reprise=info`.
 
-From a terminal, Reprise and its programs log to stderr. Set `REPRISE_LOG_STDERR=1` to log to stderr anywhere, and set `RUST_LOG` (such as `RUST_LOG=reprise=debug`) to change the level.
+From a terminal, Reprise and its programs log to stderr. Set `REPRISE_LOG_STDERR=1` to log to stderr anywhere, and set `RUST_LOG` to change the level. `RUST_LOG=warn,reprise=debug` logs Reprise's debug lines and keeps the warnings and errors of the libraries it uses.
+
+For a session from a login manager, add this line to the file your login shell reads (`~/.profile`, or `~/.bash_profile` if you have one, or `~/.zprofile` for zsh), then log off and on:
+
+    export RUST_LOG=warn,reprise=debug
+
+Take the line out again when you are done.
 
 Panics log backtraces at error priority. Run `journalctl --user -b -t reprise -p err` to inspect a crash, or add `-b -1` for the previous boot. See [features](features.md).
 
@@ -31,7 +40,7 @@ When clicks or keys stop working, this command logs where input goes now and pri
 
     busctl --user call org.reprise.Tray /org/reprise/Tray org.reprise.Tray DumpInput
 
-With `RUST_LOG=reprise=debug`, a press on the taskbar that something else takes also logs what took it.
+With `RUST_LOG=warn,reprise=debug`, a press on the taskbar that something else takes also logs what took it.
 
 Logs record app id, window id, pid, and program name. They omit window titles, notification text, clipboard contents, typed text, and what is playing. They can hold file paths, network and device names, and the names and addresses of remote clients, so read a log before you post it.
 

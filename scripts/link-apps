@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Links the name of every program to DIR/reprise-apps, the one binary they share, so that a build
+# that is not installed starts them by name.
+# Usage: scripts/link-apps DIR, e.g. scripts/link-apps target/release
+set -euo pipefail
+
+if (($# != 1)); then
+    echo "usage: scripts/link-apps DIR" >&2
+    exit 2
+fi
+# Without a program to run, reprise-apps lists them on stderr and exits 2.
+status=0
+usage=$("$1/reprise-apps" 2>&1) || status=$?
+mapfile -t names < <(sed -n 's/^  \(reprise-[a-z]*\)$/\1/p' <<<"$usage")
+if ((status != 2 || ${#names[@]} == 0)); then
+    printf 'link-apps: %s/reprise-apps lists no programs (exit %s): %s\n' "$1" "$status" "$usage" >&2
+    exit 1
+fi
+for name in "${names[@]}"; do
+    ln -sfn reprise-apps "$1/$name"
+done
