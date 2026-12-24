@@ -30,6 +30,11 @@ const PROGRAM: &str = "reprise-record";
 /// before it is killed, and how long another stop does nothing. One that works on or waits on its
 /// storage is waited for, up to [`finish_cap`].
 const STOP_GRACE: Duration = Duration::from_secs(5);
+/// The recorder's exit status when it failed before its file was started; its last stderr line
+/// says why.
+const FAILED: i32 = 1;
+/// The recorder's exit status for a recording that ended by itself; its last stderr line says why.
+const ENDED_EARLY: i32 = 3;
 /// The recorder's exit status for a recording saved whole whose sound stopped; its last stderr
 /// line says why.
 const SOUND_STOPPED: i32 = 4;
@@ -709,8 +714,8 @@ pub(crate) fn signal(pidfd: &OwnedFd, sig: libc::c_int) -> std::io::Result<()> {
     }
 }
 
-/// Forward the recorder's stderr to the log until it exits, keeping its last line: its reason
-/// when it fails. Blocking.
+/// Forward the recorder's stderr to the log until it exits, keeping its last line for
+/// [`failed_why`]. Blocking.
 fn wait(mut child: std::process::Child, made: Made, killed: &AtomicBool) -> Ended {
     let mut last_line = String::new();
     if let Some(err) = child.stderr.take() {
@@ -739,14 +744,14 @@ fn wait(mut child: std::process::Child, made: Made, killed: &AtomicBool) -> Ende
     }
 }
 
-/// Why a recorder that ended with `status` (None: killed) and `last_line` on stderr failed. The
-/// loader's own line for a library that did not load stays in the log.
+/// Why a recorder that ended with `status` (None: killed) and `last_line` on stderr failed. Only
+/// one that exited [`FAILED`] or [`ENDED_EARLY`] wrote its reason; else the line is of its log.
 fn failed_why(status: Option<i32>, last_line: String) -> String {
-    match (status, last_line.is_empty()) {
-        (Some(LIBRARY_MISSING), _) => tr!("recording-library-missing"),
-        (_, false) => last_line,
-        (Some(code), true) => tr!("recording-status", code = code.to_string()),
-        (None, true) => tr!("recording-killed"),
+    match status {
+        Some(FAILED | ENDED_EARLY) if !last_line.is_empty() => last_line,
+        Some(LIBRARY_MISSING) => tr!("recording-library-missing"),
+        Some(code) => tr!("recording-status", code = code.to_string()),
+        None => tr!("recording-killed"),
     }
 }
 
@@ -1211,10 +1216,13 @@ mod tests {
         let path = dir.join("Screencast.mp4");
         let changed = "The screen changed size or format.";
         let killed = "The recorder was killed.";
+        let info = "[2026-12-24T08:27:52Z INFO  reprise_record] coding (1920, 1080) from (0, 0)";
         for (status, last_line, why) in [
             (Some(3), changed, changed),
             (Some(1), "", "The recorder stopped with status 1."),
             (None, "", killed),
+            (None, info, killed),
+            (Some(134), info, "The recorder stopped with status 134."),
         ] {
             for empty in [false, true] {
                 let file = std::fs::File::create(&path).unwrap();
