@@ -1420,7 +1420,8 @@ pub fn edit_first_visible(
     first_visible_at(text, &edit.text, edit.caret(), inner_w, px, first)
 }
 
-/// Byte index of the leftmost visible character so byte `at` of `s` stays inside a field `inner_w` px wide. Scrolls by whole characters; each walk stops once past `inner_w`, so the cost follows what is on screen. Bidi text lays out whole and scrolls by the advances before the returned byte ([`field_pen`]).
+/// Byte index of the leftmost visible cluster so byte `at` of `s` stays inside a field `inner_w` px
+/// wide. Each walk stops once past `inner_w`; bidi text lays out whole ([`field_pen`]).
 pub fn first_visible_at(
     text: &crate::text::TextRenderer,
     s: &str,
@@ -1429,37 +1430,33 @@ pub fn first_visible_at(
     px: u32,
     first: usize,
 ) -> usize {
+    use unicode_segmentation::UnicodeSegmentation;
     if text.bidi(s) {
         return bidi_first_visible(text, s, at, inner_w, px, first);
     }
-    let adv = |ch| text.advance(ch, false, px);
+    let text = text.lang_of(s);
+    let width = |cluster| text.measure(cluster, false, px);
     let at = s.floor_char_boundary(at);
-    let mut first = first.min(s.len());
-    if !s.is_char_boundary(first) {
-        first = 0;
-    }
-    if at < first {
-        first = at;
-    }
+    let mut first = words::cluster_floor(s, first.min(at));
     let mut used = 0;
     let mut start = at;
-    for (i, ch) in s[first..at].char_indices().rev() {
-        used += adv(ch);
+    for (i, cluster) in s[first..at].grapheme_indices(true).rev() {
+        used += width(cluster);
         if used > inner_w {
             break;
         }
         start = first + i;
     }
-    first = start;
+    first = words::cluster_floor(s, start);
     let mut tail = 0;
-    for ch in s[first..].chars() {
-        tail += adv(ch);
+    for cluster in s[first..].graphemes(true) {
+        tail += width(cluster);
         if tail > inner_w {
             return first;
         }
     }
-    for (i, ch) in s[..first].char_indices().rev() {
-        tail += adv(ch);
+    for (i, cluster) in s[..first].grapheme_indices(true).rev() {
+        tail += width(cluster);
         if tail > inner_w {
             break;
         }
@@ -1503,18 +1500,18 @@ pub fn field_pen(text: &crate::text::TextRenderer, s: &str, first: usize, px: u3
 }
 
 /// The text field `s` scrolled to byte `first` draws, in `s`'s language, and the byte it starts
-/// at: `s` from `first`, or bidi text whole ([`field_pen`]).
+/// at: where the cluster `first` falls in starts, or 0 for bidi text ([`field_pen`]).
 pub fn field_shown<'s>(
     text: &crate::text::TextRenderer,
     s: &'s str,
     first: usize,
 ) -> (crate::text::Cut<'s>, usize) {
-    let (shown, from) = match text.bidi(s) {
-        true => (s, 0),
-        false => (&s[first..], first),
+    let from = match text.bidi(s) {
+        true => 0,
+        false => words::cluster_floor(s, first),
     };
     let cut = crate::text::Cut {
-        text: shown.into(),
+        text: s[from..].into(),
         lang: text.lang_for(s),
     };
     (cut, from)
@@ -1543,7 +1540,7 @@ pub fn drag_scroll(
     x: i32,
     px: u32,
 ) -> Option<usize> {
-    let first = first.min(s.len());
+    let first = words::cluster_floor(s, first);
     if x < band {
         return (first > 0).then(|| words::prev_cluster(s, first));
     }
@@ -2623,6 +2620,43 @@ mod tests {
             first_visible_at(&text, s, s.len(), w, px, 0),
             "the caret's view"
         );
+    }
+
+    #[test]
+    fn a_kept_scroll_offset_starts_the_shown_text_at_a_whole_character() {
+        crate::pins::fonts();
+        let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
+        let px = crate::theme::Theme::default().fonts.size_px;
+        let s = format!("é{FAMILY}e\u{301}\u{1F1ED}\u{1F1FA}b");
+        for first in 0..s.len() + 3 {
+            let (shown, from) = field_shown(&text, &s, first);
+            assert_eq!(
+                (from, &*shown.text),
+                (words::cluster_floor(&s, first), &s[from..])
+            );
+            drag_scroll(&text, &s, first, 0, 8, 100, px);
+            field_index_at(&text, &s, first, 5, px);
+        }
+    }
+
+    #[test]
+    fn an_emoji_sequence_scrolls_as_the_one_picture_it_draws() {
+        crate::pins::fonts();
+        let text = crate::text::TextRenderer::load(&crate::theme::FontConfig::default());
+        let px = crate::theme::Theme::default().fonts.size_px;
+        let three = FAMILY.repeat(3);
+        let room = 4 * text.measure(FAMILY, false, px);
+        assert_eq!(
+            first_visible_at(&text, &three, three.len(), room, px, 0),
+            0,
+            "all three fit"
+        );
+        for s in ["\u{1F1ED}\u{1F1FA}".repeat(9), "e\u{301}".repeat(9)] {
+            for (w, at) in (0..60).flat_map(|w| (0..=s.len()).map(move |at| (w, at))) {
+                let first = first_visible_at(&text, &s, at, w, px, s.len() / 2);
+                assert!(words::is_cluster_boundary(&s, first), "{s} {w} {at}");
+            }
+        }
     }
 
     #[test]

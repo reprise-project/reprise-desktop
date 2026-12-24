@@ -880,27 +880,16 @@ fn first_visible_by_remeasure(
     px: u32,
     first: usize,
 ) -> usize {
-    let mut first = first.min(edit.text().len());
-    if !edit.text().is_char_boundary(first) {
-        first = 0;
-    }
-    if edit.caret() < first {
-        first = edit.caret();
-    }
-    while first < edit.caret()
-        && text.measure(&edit.text()[first..edit.caret()], false, px) > inner_w
-    {
-        first = edit.text()[first..]
-            .char_indices()
-            .nth(1)
-            .map_or(edit.text().len(), |(n, _)| first + n);
+    use crate::textedit::words;
+    let s = edit.text();
+    let width = |from: usize, to: usize| text.lang_of(s).measure(&s[from..to], false, px);
+    let mut first = words::cluster_floor(s, first.min(edit.caret()));
+    while first < edit.caret() && width(first, edit.caret()) > inner_w {
+        first = words::next_cluster(s, first);
     }
     while first > 0 {
-        let back = edit.text()[..first]
-            .char_indices()
-            .next_back()
-            .map_or(0, |(n, _)| n);
-        if text.measure(&edit.text()[back..], false, px) > inner_w {
+        let back = words::prev_cluster(s, first);
+        if width(back, s.len()) > inner_w {
             break;
         }
         first = back;

@@ -651,10 +651,11 @@ fn first_line(f: &Fields, what: &str, text: &TextRenderer, px: u32, max: i32) ->
     };
     let dots = "...";
     if let Some(dir) = &f.folder {
+        use unicode_segmentation::UnicodeSegmentation;
         let mut room = max - text.measure(&line(Some(dots), &f.name), false, px);
         let mut cut = dir.len();
-        for (i, ch) in dir.char_indices().rev() {
-            room -= text.advance(ch, false, px);
+        for (i, cluster) in dir.grapheme_indices(true).rev() {
+            room -= text.measure(cluster, false, px);
             if room < 0 {
                 break;
             }
@@ -1129,6 +1130,9 @@ mod tests {
                 line.ends_with("/2024' already contains a file named 'notes.txt'."),
                 "{line}"
             );
+            deep.folder = Some("e\u{301}".repeat(400));
+            let line = line0(&form(&deep, &text, px, u));
+            assert!(line.starts_with("The folder '...e\u{301}"), "{line}");
         }
     }
 

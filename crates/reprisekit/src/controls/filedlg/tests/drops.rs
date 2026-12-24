@@ -148,3 +148,33 @@ fn file_name_without_the_focus_shows_its_start_and_drops_count_from_it() {
         "the drop lands where it was drawn"
     );
 }
+
+#[test]
+fn a_name_that_changes_under_a_resting_drag_still_draws_scrolls_and_lands() {
+    let (t, theme) = (text(), Theme::default());
+    let px = theme.fonts.size_px;
+    let names = |n: std::ops::Range<char>| -> Vec<_> {
+        (n.map(|c| file(&c.to_string().repeat(20)))).collect()
+    };
+    let mut d = multi(DlgMode::Open, true);
+    let mut all = names('\u{e0}'..'\u{e6}');
+    all.insert(0, file("a.txt"));
+    d.set_listing(folder(2, None, all));
+    d.shell.selection.set = (0..7).collect();
+    d.sync_name_field();
+    let f = name_field(&d, &t, px);
+    let right = f.right() - 4;
+    assert!(d.drag_over(&t, px, R, right, f.y + 5));
+    assert!(d.drag_tick(&t, px, R));
+    d.set_listing(folder(2, None, names('\u{e0}'..'\u{e6}')));
+    let len = d.file_name().len();
+    assert!(d.name_drop.is_some() && d.file_name().starts_with("\"\u{e0}"));
+    for first in 0..len + 20 {
+        d.name_drop = Some((right, first));
+        let mut c = Canvas::new(R.width as u32, R.height as u32);
+        d.draw(&mut c, &t, &classic_paint(&theme.colors, 1), R, px);
+        d.drag_scroll(&t, px, R);
+        let landed = d.land_drop(&t, px, R);
+        assert!(matches!(landed, Some(NameLanding::Name(at)) if at <= len));
+    }
+}
