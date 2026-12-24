@@ -1,7 +1,6 @@
 use super::*;
 
-/// A dialog open when the text size changes lays out as one opened at the new size: the
-/// config reload refits every open dialog (`configwatch::retheme`).
+/// The config reload refits every open dialog (`configwatch::retheme`).
 #[test]
 fn an_open_dialog_lays_out_again_at_a_new_text_size() {
     use reprisekit::controls::locationprompt;
@@ -144,7 +143,6 @@ fn a_measured_dialog_built_again_keeps_what_its_controls_hold() {
 /// The usable area of a 1920x1080 output over a 40 px taskbar.
 const AREA_1080P: (i32, i32) = (1920, 1040);
 
-/// The tray's Customize dialog in `theme`'s words over three items, as the tray opens it.
 pub(super) fn tray_dialog(theme: &Theme) -> Dialog {
     use reprisekit::controls::traycustomize::{Behaviour, Entry, Wording};
     let entry = |key: &str, name: &str| Entry {
@@ -165,7 +163,6 @@ pub(super) fn tray_dialog(theme: &Theme) -> Dialog {
     ))
 }
 
-/// The tray's System Icons list in `theme`'s words, as Customize opens it.
 fn system_dialog(theme: &Theme) -> Dialog {
     use reprisekit::controls::traycustomize::{Behaviour, Entry, Wording};
     use reprisekit::trayart::SystemIcon;
@@ -187,9 +184,6 @@ fn system_dialog(theme: &Theme) -> Dialog {
     ))
 }
 
-/// At 100% the tray's Customize page keeps its 1184x602 client on a 1080p output; at 150% it
-/// grows with the text, and at 200% it fits the output, its page scrolling above the band.
-/// A text size change while it is open lays it out again.
 #[test]
 fn the_tray_customize_page_grows_and_fits_its_output() {
     let text = TextRenderer::load(&FontConfig::default());
@@ -220,8 +214,6 @@ fn the_tray_customize_page_grows_and_fits_its_output() {
     assert_eq!(d.tray().unwrap().client(), (1184, 602), "back at 100%");
 }
 
-/// At 200% on an 800x600 output Glass's Customize page stacks its rows and keeps inside the
-/// work area, its buttons in the client.
 #[test]
 fn the_glass_tray_customize_page_fits_an_800x600_output_at_200() {
     const AREA_600: (i32, i32) = (800, 560);
@@ -244,9 +236,7 @@ fn the_glass_tray_customize_page_fits_an_800x600_output_at_200() {
     assert_eq!(tray.overflows(&text, theme.fonts.size_px), vec![]);
 }
 
-/// At 200% on a 1024x768 output the Customize dialog keeps inside the work area with its
-/// buttons in the client, under each interface; at 100% Classic's and Blue's room changes
-/// nothing (Glass's 1184 px page narrows to the output at any size).
+/// At 100% only Glass narrows: its 1184 px page is wider than the output.
 #[test]
 fn the_tray_customize_dialog_fits_a_small_output_at_200() {
     use reprisekit::interface::Interface;
@@ -278,8 +268,6 @@ fn the_tray_customize_dialog_fits_a_small_output_at_200() {
     }
 }
 
-/// Under every interface a message box at 200% is as wide as a portrait output at most, with both
-/// buttons on it, and a wide output changes nothing.
 #[test]
 fn a_message_box_at_200_narrows_to_a_portrait_output() {
     use reprisekit::interface::Interface;
@@ -334,7 +322,6 @@ fn the_session_end_box_gives_up_list_rows_to_fit_a_short_work_area() {
     }
 }
 
-/// Every compositor dialog laid out as a form, under each interface, at each text size.
 fn form_dialogs(theme: &Theme, text: &TextRenderer) -> Vec<Dialog> {
     measured_forms()
         .iter()
@@ -342,7 +329,6 @@ fn form_dialogs(theme: &Theme, text: &TextRenderer) -> Vec<Dialog> {
         .collect()
 }
 
-/// Every compositor dialog drawn from a template or as a Welcome panel.
 fn template_dialogs() -> Vec<Dialog> {
     let paths: Vec<std::path::PathBuf> = vec!["/d/a".into(), "/d/b".into()];
     let mut ds = vec![
@@ -376,7 +362,6 @@ fn template_dialogs() -> Vec<Dialog> {
     ds
 }
 
-/// Forms and templates through `Form::overflows`, the tray's sheets through theirs.
 #[test]
 fn every_dialog_fits_its_text_under_every_interface() {
     use reprisekit::interface::Interface;
@@ -425,8 +410,6 @@ fn every_dialog_fits_its_text_under_every_interface() {
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
 
-/// Every template and form dialog drawn as on a scale 1 and a scale 2 output, under each interface
-/// and face at 100% and 150%: no glyph is cut by the rect its line was laid in.
 #[test]
 fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
     use reprisekit::interface::Interface;
@@ -473,9 +456,6 @@ fn every_dialog_draws_its_text_uncut_at_scale_1_and_2() {
     assert!(cut.is_empty(), "{}", cut.join("\n"));
 }
 
-/// At 150% and 200% Run grows inside its frame: its lines sit a grown line apart and fit
-/// their rows, the field holds a grown line, its open list's rows grow, and the buttons sit
-/// inside the dialog under the field. 100% is Run as laid out.
 #[test]
 fn run_grows_with_the_text_size() {
     let text = tahoma();
@@ -518,8 +498,6 @@ fn run_grows_with_the_text_size() {
     }
 }
 
-/// A message box and a form dialog at 150%: the template's client grows by the units, and a
-/// form dialog's outer size and its page's controls grow from the client's corner.
 #[test]
 fn prompts_and_form_dialogs_grow_with_the_text_size() {
     use reprisekit::controls::locationprompt;
@@ -605,15 +583,13 @@ fn bar_dialogs() -> Vec<Dialog> {
     ]
 }
 
-/// Draws `d` fitted to `theme` as on a scale `s` output.
 fn drawn_at(theme: &Theme, text: &TextRenderer, mut d: Dialog, s: i32) -> Canvas {
     d.fit(theme, text, s);
     let l = DialogLayout::compute_at(theme, &d, s);
     render(&theme.scaled(s), text.for_output(s), &l, &d)
 }
 
-/// A box's text and Run's field label keep a `|` whole: Tahoma's hangs a row past the font's
-/// descent at 14 and 22 px. At every text size, at scale 1 and 2, under each interface.
+/// Tahoma's `|` hangs a row past the font's descent at 14 and 22 px.
 #[test]
 fn a_bar_hanging_past_the_descent_keeps_its_ink() {
     use reprisekit::interface::Interface;
@@ -648,8 +624,6 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
     );
 }
 
-/// Run's not-found box and the mount question with a `|` in the name, at the text sizes and
-/// scale where the bar hangs past the descent, under each interface.
 #[test]
 fn boxes_with_a_bar_are_pinned_at_grown_text_and_scale_2() {
     use reprisekit::interface::Interface;

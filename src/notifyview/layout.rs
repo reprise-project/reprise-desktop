@@ -1,5 +1,3 @@
-//! Laying out a balloon or sheet and the glass under it.
-
 use reprisekit::controls::notifysheet::{
     SheetContent, SheetLayout, notify_look, open_layout, sheet_hit, sheet_layout,
 };
@@ -76,7 +74,7 @@ impl Drawn {
     }
 }
 
-/// A sheet when the look has them, else a balloon; `when` is the sheet's app line time.
+/// `when` is the sheet's app line time.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn lay_out(
     theme: &Theme,
@@ -146,8 +144,7 @@ pub(super) fn lay_out(
     }
 }
 
-/// A Droplet's collapsed and expanded layouts; `None` for any other shape or a look without
-/// sheets.
+/// `None` for any other shape or a look without sheets.
 pub(super) fn droplet_ends(
     theme: &Theme,
     text: &TextRenderer,
@@ -195,7 +192,7 @@ pub(super) fn lay_out_open(
     (Drawn::Sheet(lay), Some([shut, open]))
 }
 
-/// The glass under a sheet, logical px from the glass tree's origin at the footprint.
+/// Logical px from the glass tree's origin at the footprint.
 pub(super) fn sheet_glass(lay: &SheetLayout, look: &NotifyLook, scale: i32) -> Pane {
     let fp = lay.footprint;
     match lay.shape {

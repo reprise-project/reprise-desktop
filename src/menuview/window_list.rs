@@ -1,5 +1,3 @@
-//! Window lists and the task and Quick Launch overflow menus.
-
 use reprisescene::TreeId;
 use smithay::output::Output;
 
@@ -107,8 +105,7 @@ impl State {
         self.push_overflow(output, more, items, kind, waits);
     }
 
-    /// Marks the open task » menu's rows whose windows want attention now; called as the bar
-    /// redraws, so an ask or an answer shows while the menu is open.
+    /// Called as the bar redraws, so a window's ask or its answer shows while the menu is open.
     pub(crate) fn mark_task_overflow(&mut self) {
         let Some(m) = self.menus.first() else { return };
         let MenuKind::TaskOverflow { bar, keys } = &m.kind else {
@@ -131,8 +128,7 @@ impl State {
         }
     }
 
-    /// The menu off the Quick Launch band's » cell: the launchers the band hides, each with its
-    /// icon and name.
+    /// Off the Quick Launch band's » cell: the launchers the band hides.
     pub fn open_quick_overflow(&mut self, tree: TreeId) {
         let Some(b) = self.bar(tree) else { return };
         let Some(more) = b.layout.quick_more else {
@@ -168,7 +164,7 @@ impl State {
         self.push_overflow(output, more, items, kind, waits);
     }
 
-    /// Opens `items` as a menu off the bar cell `cell` (bar coordinates) on `output`.
+    /// Off the bar cell `cell` (bar coordinates).
     fn push_overflow(
         &mut self,
         output: Output,
@@ -179,7 +175,7 @@ impl State {
     ) {
         let style = MenuStyle::context(&self.config.theme, ContextBitmaps::Icons);
         let usable = self.usable_area(Some(&output));
-        // A task row turns bold as its window asks while the menu is open, so each is laid out bold.
+        // A task row turns bold as its window asks while the menu is open.
         let measured: Vec<MenuItem> = match kind {
             MenuKind::TaskOverflow { .. } => items.iter().map(|i| i.clone().bold(true)).collect(),
             _ => items.clone(),
@@ -238,8 +234,7 @@ impl State {
     }
 }
 
-/// Marks a task » row whose window wants attention: a bold label, described to a screen reader.
-/// True if the row changed.
+/// A bold label, described to a screen reader. True if the row changed.
 fn mark_attention(item: &mut MenuItem, asks: bool) -> bool {
     let MenuItem::Entry { bold, .. } = item else {
         return false;

@@ -1,12 +1,11 @@
-//! Programs filming with a camera device they opened themselves (`/dev/video*`) rather than
-//! through PipeWire, as Chromium and Firefox do by default; `privacy` shows the camera for
-//! them as for a PipeWire consumer.
+//! Programs filming with a camera device they opened themselves (`/dev/video*`) rather than through
+//! PipeWire, as browsers do by default; `privacy` shows the camera for them too.
 //!
-//! A thread keeps inotify watches on every `/dev/video*` node (and on `/dev`, for a camera
-//! plugged in later) and, after `SETTLE` past an event of one, scans `/proc/*/fd` for holders and reports each with
-//! its parent chain, so the compositor can name it by a window. The PipeWire and WirePlumber
-//! daemons are left out; the PipeWire monitor names their consumers. A v4l2loopback node (a
-//! virtual camera) counts only once a second process holds it: its feeder alone films nothing.
+//! A thread watches the nodes, and `/dev` for a camera plugged in later. After an event it scans
+//! `/proc/*/fd` for holders and reports each with its parent chain, so the compositor can name it
+//! by a window. The PipeWire and WirePlumber daemons are left out; the PipeWire monitor names their
+//! consumers. A v4l2loopback node counts only once a second process holds it: its feeder alone
+//! films nothing.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -16,24 +15,22 @@ use std::time::{Duration, Instant};
 use inotify::{Event, Inotify, WatchDescriptor, WatchMask};
 use smithay::reexports::calloop::channel::Sender;
 
-/// How long after an open or a close the thread waits before it looks:
-/// a program probing a device opens and closes it a few times in a row.
+/// A program probing a device opens and closes it a few times in a row.
 const SETTLE: Duration = Duration::from_millis(250);
 const CHAIN: usize = 8;
 /// The user units of the daemons left out. A process picks its own name, but can't leave a
 /// Flatpak's scope for another cgroup.
 const SKIPPED_UNITS: [&str; 2] = ["pipewire.service", "wireplumber.service"];
 
-/// A process holding a camera device open: its pid and its parents'
-/// (nearest first), and its program's file name.
+/// `chain` is the process, then its parents, nearest first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Holder {
     pub chain: Vec<i32>,
     pub exe: String,
 }
 
-/// Start the thread; it sends the holders each time they change, and once at the start. It runs
-/// as long as the compositor does, starting the watch again when it fails.
+/// The thread sends the holders once at the start and each time they change. It starts the watch
+/// again when that fails.
 pub fn start(tx: Sender<Vec<Holder>>) {
     let spawned = std::thread::Builder::new()
         .name("camera-devices".into())
@@ -63,7 +60,6 @@ const DEVICE_MASK: WatchMask = WatchMask::OPEN
     .union(WatchMask::CLOSE_WRITE)
     .union(WatchMask::CLOSE_NOWRITE);
 
-/// The inotify watches on the camera nodes of a folder, and on the folder for new ones.
 struct Nodes {
     ino: Inotify,
     dir: PathBuf,
@@ -71,7 +67,7 @@ struct Nodes {
 }
 
 impl Nodes {
-    /// Watches `dir` and the camera nodes in it; whether it holds any.
+    /// True when `dir` holds a camera node.
     fn new(dir: &Path) -> std::io::Result<(Nodes, bool)> {
         let ino = Inotify::init()?;
         let wd = (ino.watches()).add(dir, WatchMask::CREATE | WatchMask::ATTRIB)?;
@@ -86,7 +82,6 @@ impl Nodes {
         Ok((Nodes { ino, dir, wd }, any))
     }
 
-    /// Waits for events and takes them ([`Nodes::take`]).
     fn wait(&mut self) -> std::io::Result<bool> {
         let mut buf = [0u8; 4096];
         let events = match self.ino.read_events_blocking(&mut buf) {
@@ -96,7 +91,6 @@ impl Nodes {
         Ok(self.take(events))
     }
 
-    /// Takes the events that came since, without waiting.
     fn drain(&mut self) {
         let mut buf = [0u8; 4096];
         while let Ok(events) = self.ino.read_events(&mut buf) {
@@ -108,9 +102,9 @@ impl Nodes {
         }
     }
 
-    /// Watches each camera node made, and each whose owner, mode or ACL changed: the kernel makes
-    /// a node for root alone, so it can't be watched until udev lets the user in. Whether an event
-    /// was of a camera node, not only of other nodes in the folder.
+    /// Watches each camera node made, and each whose owner, mode or ACL changed: the kernel makes a
+    /// node for root alone, so it can't be watched until udev lets the user in. True for an event
+    /// of a camera node.
     fn take<'a>(&self, events: impl Iterator<Item = Event<&'a OsStr>>) -> bool {
         let mut camera = false;
         let mut add = Vec::new();
@@ -152,10 +146,8 @@ fn watch(tx: &Sender<Vec<Holder>>) -> std::io::Result<()> {
     }
 }
 
-/// The processes under `proc` (a procfs root) holding a `/dev/video*`
-/// node open, by pid, PipeWire's daemons left out; a loopback node (per `sys`, a
-/// sysfs root) only while two or more processes hold it. Processes of other
-/// users, whose fds cannot be read, are skipped.
+/// The holders of a `/dev/video*` node, by pid. `proc` and `sys` are the procfs and sysfs roots.
+/// Processes of other users, whose fds cannot be read, are skipped.
 pub fn scan(proc: &Path, sys: &Path) -> Vec<Holder> {
     let Ok(dir) = std::fs::read_dir(proc) else {
         return Vec::new();
@@ -196,7 +188,7 @@ pub fn scan(proc: &Path, sys: &Path) -> Vec<Holder> {
         .collect()
 }
 
-/// Whether the process runs in one of [`SKIPPED_UNITS`]: its cgroup v2 path ends in one.
+/// By the end of its cgroup v2 path.
 fn runs_in_skipped_unit(pid_dir: &Path) -> bool {
     let cgroup = read_trim(&pid_dir.join("cgroup"));
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"));
@@ -204,7 +196,7 @@ fn runs_in_skipped_unit(pid_dir: &Path) -> bool {
         .is_some_and(|unit| SKIPPED_UNITS.contains(&unit))
 }
 
-/// The `/dev/video*` nodes a process holds, each once.
+/// Each once.
 fn camera_nodes(pid_dir: &Path) -> Vec<OsString> {
     let Ok(fds) = std::fs::read_dir(pid_dir.join("fd")) else {
         return Vec::new();
@@ -223,8 +215,7 @@ fn camera_nodes(pid_dir: &Path) -> Vec<OsString> {
     nodes
 }
 
-/// Whether `/dev/<node>` is a virtual device (v4l2loopback): its sysfs entry
-/// sits under `devices/virtual`, where a real camera's sits on its bus.
+/// A loopback's sysfs entry sits under `devices/virtual`, a real camera's on its bus.
 fn is_loopback(sys: &Path, node: &OsStr) -> bool {
     std::fs::read_link(sys.join("class/video4linux").join(node))
         .is_ok_and(|t| t.components().any(|c| c.as_os_str() == "virtual"))
@@ -236,8 +227,7 @@ fn read_trim(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// `pid` and its parents, nearest first, up to `CHAIN` long, stopping
-/// before init.
+/// `pid` and its parents, nearest first, up to `CHAIN` long, without init.
 fn chain(proc: &Path, pid: i32) -> Vec<i32> {
     let mut out = vec![pid];
     while out.len() < CHAIN {
@@ -250,8 +240,8 @@ fn chain(proc: &Path, pid: i32) -> Vec<i32> {
     out
 }
 
-/// The parent pid from a `/proc/<pid>/stat` line: the fourth field,
-/// counted after the parenthesised command, which may hold spaces.
+/// The fourth field of `/proc/<pid>/stat`, counted after the parenthesised command, which may hold
+/// spaces.
 fn parent(stat: &str) -> Option<i32> {
     let rest = &stat[stat.rfind(')')? + 1..];
     rest.split_whitespace().nth(1)?.parse().ok()
@@ -321,8 +311,7 @@ mod tests {
 
     const USER: &str = "0::/user.slice/user-1000.slice/user@1000.service";
 
-    /// A fake procfs process: its comm, exe, parent and fd targets, in the cgroup `unit` names
-    /// under the user manager.
+    /// `unit` is the cgroup's, under the user manager.
     fn process_in(root: &Path, unit: &str, pid: i32, comm: &str, ppid: i32, fds: &[&str]) {
         let dir = root.join(pid.to_string());
         std::fs::create_dir_all(dir.join("fd")).unwrap();
@@ -339,7 +328,6 @@ mod tests {
         }
     }
 
-    /// [`process_in`] an app scope.
     fn process(root: &Path, pid: i32, comm: &str, ppid: i32, fds: &[&str]) {
         let unit = format!("app.slice/app-reprise-{comm}-{pid}.scope");
         process_in(root, &unit, pid, comm, ppid, fds);
@@ -352,7 +340,7 @@ mod tests {
         root
     }
 
-    /// A fake sysfs with video0 on USB and video9 a loopback node.
+    /// video0 is on USB, video9 a loopback node.
     fn sysfs(root: &Path) -> std::path::PathBuf {
         let class = root.join("sys/class/video4linux");
         std::fs::create_dir_all(&class).unwrap();

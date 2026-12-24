@@ -1,4 +1,7 @@
-//! Keeps `State::app_index` (and `search_providers`, which a program installs beside its entry) current: inotify watches on every XDG applications directory and its folders, and on the program folders for a Wine without an entry, debounced through a timer because a package install touches many files. A missing directory is covered by a watch on its nearest existing ancestor. The scan runs from the timer, never an input callback, and only when something changed; it and the watch syncs run on file jobs.
+//! Keeps `State::app_index` and `search_providers` current: inotify watches on the XDG applications
+//! directories and, for a Wine without an entry, the program folders. A missing directory is
+//! covered by a watch on its nearest existing ancestor. Scans are debounced, since a package
+//! install touches many files, and run on file jobs like the watch syncs.
 
 use crate::compositor::State;
 use crate::dirwatch::{DirWatch, JobWatch, Want};
@@ -19,16 +22,15 @@ const SETTLE: Duration = Duration::from_millis(500);
 pub struct AppIndexWatch {
     settle: Option<RegistrationToken>,
     watch: JobWatch,
-    /// A scan is out on a file job.
     scanning: bool,
-    /// A scan was asked for while a sync or scan was out.
+    /// Asked for while a sync or scan was out.
     scan_again: bool,
     /// The scan at start gave up and no scan has landed since.
     unindexed: bool,
 }
 
 impl AppIndexWatch {
-    /// A watch whose first sync is followed by a scan when `scan_owed`: the scan at start gave up.
+    /// `scan_owed`: the scan at start gave up, so one follows the first sync.
     pub(crate) fn new(scan_owed: bool) -> AppIndexWatch {
         AppIndexWatch {
             scan_again: scan_owed,
@@ -37,13 +39,14 @@ impl AppIndexWatch {
         }
     }
 
-    /// Whether the app index holds a scan: false while the one owed since start is out.
+    /// False until a scan lands when the one at start gave up.
     pub(crate) fn indexed(&self) -> bool {
         !self.unindexed
     }
 }
 
-/// What to watch for `dirs`: each existing directory and every folder below it that the scan reads (inotify is not recursive) for any change to its entries, and for each missing one its nearest existing ancestor.
+/// Every folder the scan reads (inotify is not recursive), and the nearest existing ancestor of
+/// each missing one.
 fn wants(dirs: &[PathBuf]) -> Vec<Want> {
     let mut want: Vec<Want> = Vec::new();
     for folder in dirs.iter().flat_map(|d| reprisefs::apps::entry_folders(d)) {
@@ -113,7 +116,7 @@ fn watch(state: &mut State) -> Result<(), String> {
     let source = Generic::new(fd, Interest::READ, Mode::Level);
     let added = state.handle.insert_source(source, |_, _, state| {
         if state.apps_watch.watch.drain() {
-            // Point the watches at the directories as they are now: one made since is watched before the scan reads it.
+            // Sync before the scan, so a directory made since is watched before it is read.
             sync(state);
             arm(state);
         }
@@ -124,8 +127,7 @@ fn watch(state: &mut State) -> Result<(), String> {
     Ok(())
 }
 
-/// A folder linked into an applications directory answered late with what the last walk lacked:
-/// sync the watch and scan again.
+/// A folder linked into an applications directory may answer only after the walk.
 fn rescan_when_links_answer(state: &mut State) {
     let (ping, source) = match make_ping() {
         Ok(made) => made,
@@ -142,21 +144,19 @@ fn rescan_when_links_answer(state: &mut State) {
 }
 
 impl State {
-    /// The desktop file of indexed program `id`, where the last scan found it.
     pub(crate) fn app_file(&self, id: &reprisefs::apps::DesktopId) -> Option<PathBuf> {
         self.app_files.get(id).map(|f| f.path.clone())
     }
 
-    /// [`State::app_file`] of an entry of the user's own ([`reprisefs::apps::is_users_entry`]),
-    /// which Remove may send to the Recycle Bin.
+    /// [`State::app_file`] of an entry in the user's own folder, which Remove may trash.
     pub(crate) fn own_entry(&self, id: &reprisefs::apps::DesktopId) -> Option<PathBuf> {
         (self.app_files.get(id))
             .filter(|f| reprisefs::apps::is_users_entry(f))
             .map(|f| f.path.clone())
     }
 
-    /// The entries in the Start menu folder Wine made for the program of entry `id`, it among them,
-    /// with their files ([`reprisefs::wine::program_folder`]).
+    /// The entries, with their files, in the Start menu folder Wine made for `id`'s program, `id`
+    /// among them.
     pub(crate) fn wine_entries_beside(
         &self,
         id: &reprisefs::apps::DesktopId,
@@ -172,8 +172,7 @@ impl State {
     }
 }
 
-/// What to watch the folders `bins` for: a Wine that brings no entry coming or going
-/// ([`reprisefs::wine::entry`]), and nothing else there.
+/// Watches `bins` for a Wine coming or going, and nothing else.
 fn wine_wants(bins: Vec<PathBuf>) -> impl Iterator<Item = Want> {
     bins.into_iter().map(|dir| Want {
         dir,
@@ -186,15 +185,13 @@ fn sync(state: &mut State) {
     sync_with(state, watched);
 }
 
-/// The applications folders and, for a Wine without an entry, the program folders.
 fn watched() -> Vec<Want> {
     let mut want = wants(&reprisefs::apps::default_dirs());
     want.extend(wine_wants(reprisefs::wine::watched_folders()));
     want
 }
 
-/// Syncs the watch to what `find` returns, worked out on a file job: a directory on a mount
-/// that stopped answering holds the job, never the loop.
+/// `find` runs on a file job: a mount that stopped answering holds the job, never the loop.
 fn sync_with<F>(state: &mut State, find: F)
 where
     F: Fn() -> Vec<Want> + Send + 'static,
@@ -217,7 +214,7 @@ where
     });
 }
 
-/// Scans once the applications directories have been quiet for [`SETTLE`].
+/// Rescans after [`SETTLE`] without another change.
 pub(crate) fn arm(state: &mut State) {
     if let Some(t) = state.apps_watch.settle.take() {
         state.handle.remove(t);
@@ -231,13 +228,10 @@ pub(crate) fn arm(state: &mut State) {
         });
     match token {
         Ok(t) => state.apps_watch.settle = Some(t),
-        // Without the timer every wakeup rescans at once.
         Err(_) => rescan(state),
     }
 }
 
-/// The directories went quiet: scan them on a file job, then rank the launcher's text against
-/// the new index and redraw what shows apps. A scan waits for the sync before it.
 fn rescan(state: &mut State) {
     let w = &mut state.apps_watch;
     if w.watch.syncing() || w.scanning {
@@ -266,8 +260,8 @@ fn rescan(state: &mut State) {
     });
 }
 
-/// A scan's `apps` landed: show them, and start the session restore that waited for them. An entry
-/// may have come with its icon file or a new one, asked for before it was there.
+/// Also starts the session restore that waited for the apps. Icon files are read again: an entry
+/// may have been asked for before its icon was there.
 pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
     (state.icons).read_files_again(apps.iter().filter_map(|a| a.icon.as_deref()));
     state.app_index = apps;
@@ -286,8 +280,6 @@ pub(crate) fn indexed(state: &mut State, apps: Vec<reprisefs::apps::AppEntry>) {
 mod tests {
     use super::*;
 
-    /// A session starts with the user's applications folder on a mount that stopped answering,
-    /// with no programs indexed and a scan owed.
     #[test]
     fn a_session_starts_with_its_applications_folder_on_a_stopped_mount() {
         if !crate::harness::in_child_with_mounts(
@@ -520,7 +512,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Wine makes its folders one below the other while the sync looks for them.
     #[test]
     fn a_folder_made_after_its_parent_was_listed_is_watched() {
         let root = crate::harness::scratch().join("appindex-gap/applications");
@@ -670,8 +661,7 @@ mod tests {
         assert!(gone(&file) && !gone(&link), "a dead link goes to the bin");
     }
 
-    /// The directory lookups behind a sync stand in for a stat on a mount that stopped
-    /// answering: the loop turns while they hang, and the watch lands once they answer.
+    /// The hanging lookup stands in for a stat on a mount that stopped answering.
     #[test]
     fn a_sync_whose_lookups_hang_leaves_the_loop_turning() {
         let root = crate::harness::scratch().join("appindex-stall/applications");

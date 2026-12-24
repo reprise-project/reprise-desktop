@@ -10,7 +10,6 @@ use reprisekit::controls::pathcomplete::{Entry, PathComplete, Want};
 use super::*;
 
 impl State {
-    /// Starts the folder reads the dialogs' completions want.
     pub(crate) fn run_path_completions(&mut self) {
         let wants: Vec<(u64, Want, Option<PathBuf>)> = self
             .dialogs

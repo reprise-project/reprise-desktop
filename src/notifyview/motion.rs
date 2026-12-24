@@ -22,7 +22,6 @@ use super::pointer::{rehold, rehover};
 use super::warm::warm_openings;
 use super::{Balloon, NotifyView, droplets};
 
-/// A sheet's way in, out and between slots, and a Droplet's opening.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Motion {
     /// 0 hidden, 1 at rest.
@@ -35,7 +34,6 @@ pub(super) struct Motion {
     pub(super) drip: bool,
 }
 
-/// A Droplet opens while the pointer is on it or its reply row is open.
 pub(super) fn open_target(hovered: bool, replying: bool) -> f64 {
     if hovered || replying { 1.0 } else { 0.0 }
 }
@@ -49,7 +47,7 @@ impl Motion {
         }
     }
 
-    /// A Droplet's arrival; the overshoot lives in `drip_pose`, so `k` runs linear.
+    /// The overshoot lives in `drip_pose`, so `k` runs linear.
     pub(super) fn drip(e: &EffectsConfig, now: Instant) -> Motion {
         let ms = if e.opens() {
             drip_ms(e.window_open_ms)
@@ -80,7 +78,7 @@ impl Motion {
         self.open = Tween::new(open, open, now, 0, Ease::OutCubic);
     }
 
-    /// Opens toward `to` over the window open or close time; false when already headed there.
+    /// False when already headed there.
     pub(super) fn aim_open(&mut self, to: f64, e: &EffectsConfig, now: Instant) -> bool {
         if self.open.target() == to {
             return false;
@@ -103,7 +101,7 @@ impl Motion {
         self.offset.value(now)
     }
 
-    /// Arrived and at its slot; a Droplet may still be opening.
+    /// A Droplet may still be opening.
     pub(super) fn placed(&self, now: Instant) -> bool {
         self.k.settled(now) && self.offset.settled(now)
     }
@@ -130,7 +128,7 @@ pub(super) fn follow_slot(
     }
 }
 
-/// Points each Droplet's opening at its [`open_target`]; true when one turned.
+/// True when one turned.
 pub(super) fn aim_open(state: &mut State) -> bool {
     if !droplets(state) {
         return false;
@@ -151,8 +149,7 @@ pub(super) fn aim_stack(stack: &mut [Balloon], e: &EffectsConfig, now: Instant) 
     turned
 }
 
-/// Places `b` as its motion stands at `now` by the bar on `edge`: posed about its rest, faded, its
-/// glass following. A Droplet arriving swells from a bead at the tray-side cap.
+/// A Droplet arriving swells from a bead at the tray-side cap.
 pub(super) fn pose_balloon(
     scene: &mut DeskScene,
     glass: &Rc<GlassCtx>,
@@ -249,7 +246,6 @@ pub(super) fn keeps_stepping(v: &NotifyView, settled: bool, later: Instant) -> b
     !settled || !still(v, later)
 }
 
-/// While anything moves, the sheets step on every frame from the next one.
 pub(super) fn animate(state: &mut State) {
     if !still(&state.notify, Instant::now()) {
         state.animate(Anim::Notify);
@@ -257,9 +253,7 @@ pub(super) fn animate(state: &mut State) {
     }
 }
 
-/// Redraws the Droplets opening, with the stack following their height and the hold the still
-/// pointer, poses every sheet and takes down those done leaving; true while any still moves.
-/// Once all rest, the still pointer is re-checked as on a move.
+/// True while any sheet still moves. Once all rest, the still pointer is re-checked as on a move.
 pub(crate) fn step(state: &mut State, now: Instant) -> bool {
     let v = &state.notify;
     if v.stack
@@ -311,7 +305,7 @@ pub(crate) fn step(state: &mut State, now: Instant) -> bool {
     moving
 }
 
-/// Sheet `b` leaves its slot: it eases out without the pointer, then goes. A balloon goes at once.
+/// A sheet eases out without the pointer; a balloon goes at once.
 pub(super) fn leave(state: &mut State, mut b: Balloon) {
     let now = Instant::now();
     b.motion.leave(&state.config.effects, now);
@@ -347,8 +341,8 @@ pub(super) fn band(m: &Motion, leaving: bool, now: Instant) -> Band {
     }
 }
 
-/// Orders the trees of `stack` and `leaving` by `band` within the overlay slots they already
-/// hold, keeping their scene order within a band. A sheet's blur pane lives in its tree.
+/// Keeps the scene order within a band and only the overlay slots they already hold. A sheet's blur
+/// pane lives in its tree.
 pub(super) fn restack(scene: &mut DeskScene, stack: &[Balloon], leaving: &[Balloon], now: Instant) {
     let mut trees: Vec<(Band, usize, NodeId)> = stack
         .iter()

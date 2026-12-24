@@ -1,16 +1,12 @@
-//! XDG autostart at login: `reprisefs::autostart::scan` finds the entries; this
-//! spawns the ones that apply to this desktop.
+//! XDG autostart at login: spawns the entries `reprisefs::autostart::scan` finds that apply here.
 //!
-//! A helper (`reprisefs::autostart::HELPERS`) it started that ends unasked (killed, crashed or
-//! failed) is started again from its entry [`RESTART_DELAY`] later, so End Now in Task Manager
-//! costs no tray icon or password prompt for the rest of the session. The helper is the
-//! compositor's own child (`systemd-run --scope` execs it in place), so its reap is its scope's
-//! end. A helper that exits with status 0 quit on its own (its Exit item) and stays gone, as does
-//! one whose restart falls in the session's end. One that ends more than [`RESTARTS`] times
-//! within [`RESTART_WINDOW`] stays gone with one log line. A restart reads the entries again, so
-//! an entry removed or hidden since login stays gone. The crash restart re-execs in place, so a
-//! helper that outlived the crash is still a child: one still alive after the grace, in an app
-//! scope of its entry and running its command, is watched unless its entry was started again.
+//! A helper (`reprisefs::autostart::HELPERS`) that ends unasked (killed, crashed or failed) starts
+//! again [`RESTART_DELAY`] later. It is the compositor's own child (`systemd-run --scope` execs it
+//! in place), so its reap is its scope's end. One that exits with status 0 (its Exit item) stays
+//! gone, as does one that ends while the session does, or more than [`RESTARTS`] times within
+//! [`RESTART_WINDOW`]. A restart reads the entries again, so a removed or hidden one stays gone.
+//! The crash restart re-execs in place, so helpers that outlived the crash are still children and
+//! are watched again ([`surviving`]).
 //!
 //! Bluetooth, Power and Printers start only once there is something for them ([`needed`]).
 
@@ -27,19 +23,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Autostart entries for what Reprise does itself: geoclue's demo agent
-/// would take the agent's place from the compositor (`location`), and
-/// nm-applet's secret agent would take reprise-netagent's.
+/// Entries whose job Reprise does itself: they would take geoclue's agent place from the compositor
+/// (`location`) and the network secret agent's from reprise-netagent.
 const REPLACED: [&str; 2] = ["geoclue-demo-agent", "nm-applet"];
 
-/// How long after a crash a program whose scope still runs gets to finish exiting before its scope
-/// is listed again.
+/// How long after a crash a program whose scope still runs gets to finish exiting.
 const DYING_GRACE: Duration = Duration::from_secs(3);
 
-/// The entries that should actually be launched on `desktops`: not hidden,
-/// not fenced off by `OnlyShowIn` / `NotShowIn`, not one Reprise replaces,
-/// with a `TryExec` that `on_path` finds (an entry without one always
-/// passes), and not one a unit of the session starts (`by_unit`).
+/// The entries to launch on `desktops`; `by_unit` names those a unit of the session starts.
 pub fn runnable(
     entries: Vec<Entry>,
     desktops: &[String],
@@ -59,13 +50,10 @@ fn on_path(program: &str) -> bool {
     reprisefs::autostart::find_program(program).is_some()
 }
 
-/// Spawn every applicable autostart entry, then restore the last session. Called once at startup,
-/// after `WAYLAND_DISPLAY` is exported, so a child inherits the socket. After a crash, an entry
-/// whose app scope still has a process a moment later is left running instead of started twice.
-/// The scan, the walk of the user manager's session units and the spawns run on a job thread so
-/// the first frames don't wait on them; the restore follows on the loop. The walk waits for
-/// `session_begun`, so the session target's start jobs are queued and their conditions get
-/// checked before it reads them.
+/// Spawns the autostart entries, then restores the last session. Runs after `WAYLAND_DISPLAY` is
+/// exported. The scan and the spawns run on a job thread so the first frames don't wait on them.
+/// They wait for `session_begun`: until the session target's start jobs are queued, its units'
+/// conditions are not checked and [`find`] would misread them.
 pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, after_crash: bool) {
     let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
     let terminal = state.config.terminal.clone();
@@ -100,39 +88,30 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
     });
 }
 
-/// How many times a helper is started again within [`RESTART_WINDOW`] before it is left gone.
 const RESTARTS: usize = 3;
 const RESTART_WINDOW: Duration = Duration::from_secs(60);
-/// How long after its end a helper starts again: an end that comes with the session's (a
-/// shutdown from outside reaps the helpers before the compositor reads its SIGTERM) is seen by
-/// then, and a killed applet's bus name is free again.
+/// Long enough to see that an end came with the session's (a shutdown from outside reaps the
+/// helpers before the compositor reads its SIGTERM) and for a killed applet's bus name to be free.
 const RESTART_DELAY: Duration = Duration::from_secs(1);
-/// The most ends kept while a start job runs.
 const EARLY_ENDS: usize = 64;
-/// How long a kept end waits for a start job's answer: a helper's end follows its exec, which
-/// comes just before the answer, so an older one is a stray child's whose pid may be reused.
+/// A helper's end follows its exec, which comes just before the start job's answer, so an older end
+/// is a stray child's whose pid may be reused.
 const EARLY_AGE: Duration = crate::fsjobs::START_WAIT;
 
-/// The helpers autostart started, to start again when one ends unasked.
 #[derive(Debug)]
 pub struct Helpers {
-    /// The running ones by pid.
     running: Vec<(u32, Entry)>,
-    /// When each was started again, within the last [`RESTART_WINDOW`].
+    /// By entry id, within the last [`RESTART_WINDOW`].
     restarts: HashMap<String, Vec<Instant>>,
-    /// One clone per start job in flight (the login's, a restart's), dropped by its answer or
-    /// with the job.
+    /// One clone per start job in flight.
     starts: Arc<()>,
-    /// While a start job is in flight: the ends of children not watched yet, which may be
-    /// helpers it started, with when each came, for [`EARLY_AGE`].
+    /// Ends that came while a start job was in flight, of what may be helpers it started.
     early: Vec<(Ended, Instant)>,
-    /// The ones with nothing to do yet ([`needed`]).
+    /// With nothing to do yet ([`needed`]).
     waiting: Vec<Entry>,
     /// Where [`needed`] finds `/sys` and `/etc`.
     root: PathBuf,
-    /// Reads the entries again for a restart, on a job thread ([`find`]).
     reread: fn(&[String]) -> Vec<Entry>,
-    /// Starts a helper again, on a folder-start thread ([`launch`]).
     start: fn(&Entry, &str, &crate::spawn::SessionEnv) -> Option<u32>,
 }
 
@@ -152,14 +131,13 @@ impl Default for Helpers {
 }
 
 impl Helpers {
-    /// Watch `pid`, started from `e`, when `e` is one of Reprise's helpers.
     pub fn watch(&mut self, pid: u32, e: Entry) {
         if reprisefs::autostart::HELPERS.contains(&e.id.as_str()) {
             self.running.push((pid, e));
         }
     }
 
-    /// The token a start job holds until its answer passes it to [`Helpers::started`].
+    /// Held by a start job until its answer reaches [`Helpers::started`].
     fn begin_start(&mut self) -> Arc<()> {
         if !self.starting() {
             self.early.clear();
@@ -171,8 +149,8 @@ impl Helpers {
         Arc::strong_count(&self.starts) > 1
     }
 
-    /// Watch what the start job holding `token` started; the ends that came before, within
-    /// [`EARLY_AGE`] of `now`, to go through again.
+    /// Watches what the start job holding `token` started; returns the ends that came before it, to
+    /// go through again.
     fn started(&mut self, token: Arc<()>, started: Vec<(u32, Entry)>, now: Instant) -> Vec<Ended> {
         drop(token);
         for (pid, e) in started {
@@ -190,8 +168,7 @@ impl Helpers {
             .retain(|(_, at)| now.saturating_duration_since(*at) < EARLY_AGE);
     }
 
-    /// The entry to start again for `ended`, when it is a watched helper that ended unasked
-    /// within the restart limit at `now`.
+    /// The entry to start again for `ended`.
     fn ended(&mut self, ended: Ended, now: Instant) -> Option<Entry> {
         let Some(at) = self.running.iter().position(|(pid, _)| *pid == ended.pid) else {
             if self.starting() {
@@ -222,8 +199,6 @@ impl Helpers {
     }
 }
 
-/// Start again, [`RESTART_DELAY`] later, each watched helper among `ended` that ended unasked
-/// ([`Helpers`]).
 pub fn helpers_ended(state: &mut State, ended: &[Ended]) {
     for &end in ended {
         let Some(e) = state.helpers.ended(end, Instant::now()) else {
@@ -247,8 +222,7 @@ pub fn helpers_ended(state: &mut State, ended: &[Ended]) {
     }
 }
 
-/// Read the entries again on a job thread (the scan may wait on the home folder and the user
-/// manager), then start the one with `e`'s id ([`start_again`]); none left there leaves it gone.
+/// The scan may wait on the home folder and the user manager, so it runs on a job thread.
 fn restart(state: &mut State, e: Entry) {
     let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
     let reread = state.helpers.reread;
@@ -268,10 +242,8 @@ fn restart(state: &mut State, e: Entry) {
     });
 }
 
-/// Start `e` on a folder-start thread ([`State::spawn_folder_start_job`]; its `Path=` may be on a
-/// mount that does not answer) and watch it on the loop, unless the session ended meanwhile. One
-/// that waits past [`crate::fsjobs::START_WAIT`] for a thread, or until the session ends, is
-/// dropped and stays gone.
+/// Runs on a folder-start thread: the entry's `Path=` may be on a mount that does not answer. One
+/// that waits past [`crate::fsjobs::START_WAIT`] for a thread stays gone.
 fn start_again(state: &mut State, e: Entry) {
     let start = state.helpers.start;
     let token = state.helpers.begin_start();
@@ -317,13 +289,12 @@ fn start_again(state: &mut State, e: Entry) {
     }
 }
 
-/// Log Off, Turn Off or Restart went past the point of no return, or a signal ending the session
-/// waits.
+/// The session's end cannot be called off, or a signal ending it waits.
 fn session_ending() -> bool {
     crate::crash::is_ending() || crate::spawn::end_signal_pending()
 }
 
-/// The entries to launch on `desktops`. Blocks on the user manager.
+/// Blocks on the user manager.
 fn find(desktops: &[String]) -> Vec<Entry> {
     let found = reprisefs::autostart::scan(
         &reprisexdg::config_dirs(),
@@ -340,8 +311,7 @@ fn find(desktops: &[String]) -> Vec<Entry> {
     })
 }
 
-/// The entries of `run` with no app scope among `running` units that logind session `session`
-/// launched: another session's copy does not stand in for this session's.
+/// The entries of `run` with no app scope among `running`. Another session's copy does not count.
 fn to_launch<'a>(run: &'a [Entry], running: &[String], session: Option<&str>) -> Vec<&'a Entry> {
     let own =
         |u: &str| session.is_none_or(|s| reprisefs::scope::launch_session_of_scope(u) == Some(s));
@@ -362,7 +332,7 @@ fn to_launch<'a>(run: &'a [Entry], running: &[String], session: Option<&str>) ->
         .collect()
 }
 
-/// A child of this process: its pid, the unit its cgroup ends in and its command line.
+/// `unit` is the one its cgroup ends in.
 #[derive(Debug)]
 struct Child {
     pid: u32,
@@ -370,11 +340,9 @@ struct Child {
     argv: Vec<OsString>,
 }
 
-/// The entries of `run` that `launched` did not start again, each with the child in an app scope
-/// of its id that runs its command: helpers started before a crash, which the re-exec kept as
-/// children. A window of the same id (Sounds, Network Connections) runs another command. A zombie
-/// has no command left; one in the scope stands in when no child runs the command, so its
-/// pending end restarts the helper.
+/// The helpers of `run` that outlived a crash, each with its child: the one in an app scope of its
+/// id that runs its command, since a window of the same id (Sounds) runs another. A zombie has no
+/// command left; one in the scope stands in, so its pending end restarts the helper.
 fn surviving(
     run: &[Entry],
     children: &[Child],
@@ -395,7 +363,7 @@ fn surviving(
         .collect()
 }
 
-/// Whether `running`, a process's command line, runs `exec`: the same program name and arguments.
+/// Compares the program by its file name.
 fn same_command(running: &[OsString], exec: &[OsString]) -> bool {
     let name = |a: &OsString| std::path::Path::new(a).file_name().map(OsString::from);
     match (running.split_first(), exec.split_first()) {
@@ -404,7 +372,7 @@ fn same_command(running: &[OsString], exec: &[OsString]) -> bool {
     }
 }
 
-/// This process's children, zombies (no command line) included.
+/// Zombies, with no command line, included.
 fn children() -> Vec<Child> {
     let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
         return Vec::new();
@@ -435,12 +403,10 @@ fn children() -> Vec<Child> {
         .collect()
 }
 
-/// `launch` each of `run`. After a crash, an entry whose app scope of `session` is in `list()`
-/// starts only if that scope is gone after `grace`, so a program still exiting doesn't block it.
-/// Returns `scan()`, taken before the first `list()`: a child that ends after it either loses its
-/// scope by the second `list()` and starts again, or is in the scan. A zombie is kept only when
-/// that `list()` still has its scope, so one whose scope went is not taken for what keeps an entry
-/// from starting.
+/// After a crash, an entry whose app scope of `session` is in `list()` starts only if that scope is
+/// gone after `grace`, which a program still exiting gets. Returns `scan()`, taken before the first
+/// `list()`: a child that ends after it either loses its scope by the second `list()` and starts
+/// again, or is in the scan. A zombie whose scope went by then is dropped.
 fn launch_left(
     run: &[Entry],
     after_crash: bool,
@@ -474,8 +440,7 @@ fn launch_left(
     children
 }
 
-/// The user manager's app scopes that still have a process; none when it does not answer within
-/// [`LIST_LIMIT`], so every entry starts.
+/// None when the user manager does not answer within [`LIST_LIMIT`], so every entry starts.
 fn running_scopes() -> Vec<String> {
     let mut cmd = std::process::Command::new("systemctl");
     cmd.args([
@@ -502,8 +467,8 @@ fn running_scopes() -> Vec<String> {
 
 const LIST_LIMIT: Duration = Duration::from_secs(5);
 
-/// The first `most` bytes of `cmd`'s stdout, or Err once it has run `limit` without ending; it is
-/// killed then, and once it has written more.
+/// The first `most` bytes of `cmd`'s stdout. `cmd` is killed after `limit` (an Err) or once it has
+/// written more.
 pub(crate) fn output_within(
     cmd: &mut std::process::Command,
     limit: Duration,
@@ -534,8 +499,8 @@ pub(crate) fn output_within(
     }
 }
 
-/// The command line and folder that start `e` at login; None, logged, when it does not start. What
-/// a document shortcut names opens as [`opens_at_login`] says and never runs.
+/// None, logged, when `e` does not start. A document shortcut only opens as [`opens_at_login`]
+/// says.
 fn start_line(e: &Entry, terminal: &str) -> Option<(Vec<OsString>, Option<PathBuf>)> {
     if let Ok(Some(doc)) = e.document() {
         let globs = reprisefs::apps::mime_globs();
@@ -563,8 +528,7 @@ fn start_line(e: &Entry, terminal: &str) -> Option<(Vec<OsString>, Option<PathBu
     }
 }
 
-/// Start `e` as at login ([`crate::spawn::Launch::at_login`]); its pid, None when it did not
-/// start (logged).
+/// The pid, None (logged) when it did not start.
 fn launch(e: &Entry, terminal: &str, env: &crate::spawn::SessionEnv) -> Option<u32> {
     log::info!("autostart: {}", e.id);
     let (argv, dir) = start_line(e, terminal)?;
@@ -994,7 +958,7 @@ mod tests {
         );
     }
 
-    /// A start that blocks until `go` (at most a few seconds), then answers [`HELD_PID`].
+    /// A start that blocks until `go`, then answers [`HELD_PID`].
     struct Held {
         go: std::sync::atomic::AtomicBool,
         on: std::sync::Mutex<Option<std::thread::ThreadId>>,
@@ -1035,8 +999,7 @@ mod tests {
         }
     }
 
-    /// A harness with job threads whose watched sound tray, pid 41, was killed; its restart
-    /// starts it through `start`.
+    /// The watched sound tray, pid 41, was killed; `start` starts it again.
     fn restarting(
         start: fn(&Entry, &str, &crate::spawn::SessionEnv) -> Option<u32>,
     ) -> crate::harness::Harness {

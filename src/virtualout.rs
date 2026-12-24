@@ -23,7 +23,6 @@ use crate::{backend::Ask, capture::Drew, compositor::State};
 /// The highest rate a captured virtual screen draws at.
 pub const MAX_RATE: u32 = 144;
 
-/// How a new virtual screen runs and where it sits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spec {
     pub size: (i32, i32),
@@ -34,8 +33,7 @@ pub struct Spec {
     pub position: (i32, i32),
 }
 
-/// What a virtual screen is for: the standby holding the desktop with no monitor, or one of the
-/// screens a remote client works on.
+/// The standby holds the desktop with no monitor; a remote screen is one a remote client works on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Standby,
@@ -76,7 +74,6 @@ pub enum Wants {
     Callbacks,
     /// A whole frame in which only the pointer moved, unless the scene or the water did too.
     Pointer,
-    /// A whole frame.
     Frame,
 }
 
@@ -89,8 +86,6 @@ pub fn wants(ask: Ask, captured: bool) -> Option<Wants> {
     }
 }
 
-/// The time between a virtual screen's frames: `frame_rate` (1 to [`MAX_RATE`]) while
-/// `captured`, else a second.
 pub fn interval(captured: bool, frame_rate: u32) -> Duration {
     let hz = if captured {
         frame_rate.clamp(1, MAX_RATE)
@@ -100,7 +95,6 @@ pub fn interval(captured: bool, frame_rate: u32) -> Duration {
     Duration::from_secs(1) / hz
 }
 
-/// When the next tick fires: one interval after the `last`, and not before `now`.
 pub fn next_tick(last: Option<Instant>, interval: Duration, now: Instant) -> Instant {
     last.map_or(now, |l| (l + interval).max(now))
 }
@@ -164,8 +158,7 @@ pub fn create(state: &mut State, name: &str, spec: Spec, kind: Kind) -> Output {
     output
 }
 
-/// When the clock ticks next: at `next_tick` when the screen `wants` anything, else at the later
-/// of `next_tick` and `timed`. None when nothing waits.
+/// At `next_tick` when the screen `wants` anything, else no earlier than `timed`.
 fn due(
     wants: Option<Wants>,
     timed: Option<Instant>,
@@ -181,8 +174,7 @@ fn due(
     }
 }
 
-/// A name no virtual screen of `kind` made this session had: `HEADLESS-1`, `HEADLESS-2`, ... for
-/// the standby, `REMOTE-1`, ... for remote screens.
+/// `HEADLESS-1`, ... for the standby, `REMOTE-1`, ... for remote screens, none twice in a session.
 pub fn next_name(state: &State, kind: Kind) -> String {
     let v = &state.virtual_outputs;
     match kind {
@@ -191,8 +183,7 @@ pub fn next_name(state: &State, kind: Kind) -> String {
     }
 }
 
-/// Run virtual `output` at `size` and `scale`, as a monitor's mode change does, unless it already
-/// does; the caller lays out once for a batch.
+/// Nothing when it already runs so; the caller lays out, once for a batch.
 pub fn resize(state: &mut State, output: &Output, size: (i32, i32), scale: f64) {
     if screen_mut(state, output).is_none() {
         return;
@@ -239,13 +230,11 @@ pub fn remote_origin(state: &State) -> (i32, i32) {
     (right.unwrap_or(0), 0)
 }
 
-/// Whether `output` is a remote screen.
 pub fn is_remote(output: &Output) -> bool {
     output.user_data().get::<Kind>() == Some(&Kind::Remote)
 }
 
-/// Take `output` out of the scene, stop its clock and captures and retire its global; the caller
-/// lays out. False when it is no virtual screen.
+/// Takes `output` out of the scene; the caller lays out. False when it is no virtual screen.
 pub fn remove(state: &mut State, output: &Output) -> bool {
     let screens = &mut state.virtual_outputs.screens;
     let Some(i) = screens.iter().position(|s| &s.output == output) else {
@@ -266,7 +255,6 @@ fn screen_mut<'a>(state: &'a mut State, output: &Output) -> Option<&'a mut Scree
     (state.virtual_outputs.screens.iter_mut()).find(|s| &s.output == output)
 }
 
-/// Whether `output`'s last frame had the pointer on it.
 pub fn pointer_shown(state: &State, output: &Output) -> bool {
     (state.virtual_outputs.screens.iter()).any(|s| &s.output == output && s.pointer_shown)
 }
@@ -287,9 +275,8 @@ pub fn ask(state: &mut State, output: &Output, ask: Ask) {
     want_tick(state, output, want);
 }
 
-/// A commit timed for `at` (monotonic, `State::now`) shows on `output`: the first tick at or after
-/// `at` draws a whole frame. Of two such asks the earlier stands; `surfaceproto::before_frame`
-/// asks again for the later.
+/// The first tick at or after `at` (`State::now`) draws a whole frame. Of two such asks the earlier
+/// stands; `surfaceproto::before_frame` asks again for the later.
 pub fn ask_at(state: &mut State, output: &Output, at: Duration) {
     let Some(s) = screen_mut(state, output) else {
         return;
@@ -298,9 +285,8 @@ pub fn ask_at(state: &mut State, output: &Output, at: Duration) {
     arm(state, output);
 }
 
-/// A capture waits for `output`'s next change. A tick would show it nothing new, so none is asked
-/// for: a tick already armed moves up to the capture rate, and water, which steps only while the
-/// screen is captured, asks for its own.
+/// A tick would show the capture nothing new, so none is asked for: an armed one moves up to the
+/// capture rate, and water, which steps only while captured, asks for its own.
 pub fn capture_waits(state: &mut State, output: &Output) {
     if let Some(at) = state.water.next_step(output) {
         crate::backend::schedule_step(state, output, at);
@@ -407,8 +393,7 @@ fn tick(state: &mut State, output: &Output) {
     arm(state, output);
 }
 
-/// The deadline `output`'s clock is armed for, and what its tick does then besides a timed
-/// commit's frame.
+/// The clock's deadline, and what its tick does then besides a timed commit's frame.
 #[cfg(test)]
 pub fn armed(state: &State, output: &Output) -> Option<(Instant, Option<Wants>)> {
     let s = (state.virtual_outputs.screens.iter()).find(|s| &s.output == output)?;
@@ -425,7 +410,6 @@ pub fn drawing(v: &VirtualOutputs, now: Instant, quiet: Duration) -> bool {
     })
 }
 
-/// When `output`'s clock last ticked.
 #[cfg(test)]
 pub fn last_tick(state: &State, output: &Output) -> Option<Instant> {
     let s = (state.virtual_outputs.screens.iter()).find(|s| &s.output == output)?;

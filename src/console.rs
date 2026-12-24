@@ -32,7 +32,7 @@ pub enum Side {
     Remote,
 }
 
-/// One monitor of the remote client, in its physical pixels.
+/// In physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RemoteMonitor {
     pub x: i32,
@@ -47,21 +47,21 @@ pub struct RemoteMonitor {
 pub struct Console {
     pub owner: Owner,
     objects: Vec<ObjectId>,
-    /// Objects [`stop`] ended that their client has not destroyed yet (`asked_in_lock_mode`).
+    /// Objects [`stop`] ended that their client has not destroyed yet.
     unheard: Vec<ObjectId>,
     layout: Vec<RemoteMonitor>,
-    /// Remote outputs this layout removes, at their last boxes, for `homes::refit_remote`.
+    /// Remote outputs this layout removes, at their last boxes.
     pub(crate) gone: Vec<(Output, Rect)>,
     pub(crate) keys: keys::Keys,
-    /// The computer's own pointer in lock mode (`pointer`).
+    /// The computer's own pointer in lock mode.
     pub(crate) pointer: Point<f64, Logical>,
-    /// Windows lock mode brought back, waiting for an output (`homes::land_held`).
+    /// Windows waiting for an output after lock mode (`homes::land_held`).
     pub(crate) held: Vec<homes::Held>,
-    /// The client screen, by layout index, each window lock mode brought back was on.
+    /// The client screen, by layout index, each window brought back was on.
     pub(crate) left: Vec<(crate::window::WindowId, usize)>,
     /// When lock mode began, in seconds since the epoch on the bar clock's reading.
     pub(crate) since: i64,
-    /// Where the remote clients connect from, as the last `set_clients` named them.
+    /// Where the remote clients connect from.
     pub(crate) clients: Vec<IpAddr>,
 }
 
@@ -69,8 +69,8 @@ pub struct Console {
 const MAX_CLIENTS: usize = 16;
 const MAX_CLIENTS_LEN: usize = 1024;
 
-/// `set_clients`'s list: each IP address once, in order, entries that are not one left out.
-/// None for a list over [`MAX_CLIENTS_LEN`].
+/// Each IP address once, in order; other entries are left out. None for a list over
+/// [`MAX_CLIENTS_LEN`].
 pub fn parse_clients(list: &str) -> Option<Vec<IpAddr>> {
     if list.len() > MAX_CLIENTS_LEN {
         return None;
@@ -85,7 +85,7 @@ pub fn parse_clients(list: &str) -> Option<Vec<IpAddr>> {
     Some(clients)
 }
 
-/// `object`'s `set_clients`, kept while it holds lock mode for the console's lock to name.
+/// Kept while `object` holds lock mode, for the console's lock to name.
 pub fn set_clients(state: &mut State, object: &ObjectId, clients: Vec<IpAddr>) {
     if !holds(state, object) || state.console.clients == clients {
         return;
@@ -94,18 +94,17 @@ pub fn set_clients(state: &mut State, object: &ObjectId, clients: Vec<IpAddr>) {
     crate::lockview::redraw(state);
 }
 
-/// The most monitors a layout may have.
 const MAX_MONITORS: usize = 16;
 
-/// The pixels a monitor may have on a side (MS-RDPEDISP).
+/// In pixels (MS-RDPEDISP).
 const SIDES: std::ops::RangeInclusive<i32> = 200..=8192;
 
-/// The farthest a monitor may start from the origin on either axis. With [`SIDES`] it keeps
-/// every sum of positions and lengths far inside i32.
+/// From the origin on either axis. With [`SIDES`] it keeps every sum of positions and lengths far
+/// inside i32.
 const MAX_COORD: i32 = 8192 * 16;
 
-/// `set_layout`'s array: x, y, width, height (i32) and scale percent (u32) per monitor, in native
-/// byte order. None for no monitor, too many, a partial entry, or a side or start out of bounds.
+/// x, y, width, height (i32) and scale percent (u32) per monitor, in native byte order. None for no
+/// monitor, too many, a partial entry, or a side or start out of bounds.
 pub fn parse_layout(bytes: &[u8]) -> Option<Vec<RemoteMonitor>> {
     let (entries, rest) = bytes.as_chunks::<20>();
     if !rest.is_empty() || !(1..=MAX_MONITORS).contains(&entries.len()) {
@@ -130,18 +129,17 @@ pub fn parse_layout(bytes: &[u8]) -> Option<Vec<RemoteMonitor>> {
     monitors.iter().all(fits).then_some(monitors)
 }
 
-/// Whether `object` has begun and still holds lock mode.
 pub fn holds(state: &State, object: &ObjectId) -> bool {
     state.console.objects.contains(object)
 }
 
-/// Whether `request`'s client still holds an object [`stop`] ended: until it destroys the
-/// object it may not have heard `ended`, so what it asks for now may belong to lock mode.
+/// Whether `request`'s client still holds an object [`stop`] ended: it may not have heard `ended`
+/// yet, so what it asks for may belong to lock mode.
 pub fn asked_in_lock_mode(state: &State, request: &ObjectId) -> bool {
     (state.console.unheard.iter()).any(|o| o.same_client_as(request))
 }
 
-/// Why an object may not begin: `[power] locker` is set, or a live locker client holds the lock.
+/// Why an object may not begin.
 pub fn refusal(state: &mut State) -> Option<Reason> {
     crate::sessionlock::check_alive(state);
     if !state.config.power.locker.trim().is_empty() {
@@ -153,8 +151,8 @@ pub fn refusal(state: &mut State) -> Option<Reason> {
     }
 }
 
-/// `object`'s first layout. The first object enters lock mode with it; a later one applies it
-/// as [`relayout`] does, or hears the screens there are when it is the same.
+/// The first object enters lock mode with `layout`; a later one applies it as [`relayout`] does, or
+/// hears the screens there are when it is the same.
 pub fn begin(state: &mut State, object: ObjectId, layout: Vec<RemoteMonitor>) {
     let first = state.console.objects.is_empty();
     state.console.objects.push(object.clone());
@@ -178,8 +176,8 @@ pub fn begin(state: &mut State, object: ObjectId, layout: Vec<RemoteMonitor>) {
     send_screens(state, &state.console.objects);
 }
 
-/// A later layout of an object holding lock mode. Every object relays the one server's layout,
-/// so whichever sends a change first applies it and the others' copies are no-ops.
+/// Every object relays the one server's layout, so whichever sends a change first applies it and
+/// the others' copies are no-ops.
 pub fn relayout(state: &mut State, layout: Vec<RemoteMonitor>) {
     if state.console.layout == layout {
         return;
@@ -189,7 +187,7 @@ pub fn relayout(state: &mut State, layout: Vec<RemoteMonitor>) {
     send_screens(state, &state.console.objects);
 }
 
-/// `object` went. Lock mode ends with the last one; the lock stays.
+/// Lock mode ends with the last object; the lock stays.
 pub fn end(state: &mut State, object: ObjectId) {
     state.console.unheard.retain(|o| *o != object);
     let objects = &mut state.console.objects;
@@ -219,8 +217,8 @@ pub fn stop(state: &mut State, reason: Reason) {
     leave(state);
 }
 
-/// The console's lock unlocked in lock mode: every session loses its input, objects left or not,
-/// and lock mode ends with `ended(console_unlocked)`; the caller hands the keyboard back.
+/// Every session loses its input, objects left or not, and lock mode ends with
+/// `ended(console_unlocked)`; the caller hands the keyboard back.
 pub fn console_unlocked(state: &mut State) {
     log::info!("lock mode: the console unlocked");
     if state.console.objects.is_empty() {
@@ -239,8 +237,8 @@ fn leave(state: &mut State) {
     // Before the seal, so the window holding the remote's keys hears them released.
     keys::end(state);
     crate::lockview::drop_remote(state);
-    // What the remote side opened, dragged or focused would stay up under the cover, or carry
-    // over to the console after an unlock.
+    // What the remote side opened, dragged or focused would stay up under the cover, or carry over
+    // to the console.
     crate::lockview::seal(state, |_| {});
     crate::idle::lock_mode_ends(state);
     on_end(state);
@@ -251,7 +249,7 @@ fn leave(state: &mut State) {
     crate::idle::inhibition_changed(state);
 }
 
-/// Lock mode ends; the Remote outputs go after this.
+/// The Remote outputs go after this.
 fn on_end(state: &mut State) {
     homes::bring_back(state);
     state.console.owner = Owner::Console;
@@ -261,23 +259,22 @@ pub fn remote_side(state: &State) -> bool {
     state.console.owner == Owner::Remote
 }
 
-/// How the remote desktop server lets every client go: `Disconnect` leaves the session running,
-/// `LoggedOff` and `PoweredOff` tell them the session logged off.
+/// `Disconnect` leaves the session running; the others tell the clients the session logged off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClientsEnd {
     Disconnect,
     LoggedOff,
-    /// Turn Off or Restart, which ends the user's other sessions too.
+    /// Turn Off or Restart.
     PoweredOff,
 }
 
-/// Whether Disconnect takes Switch User's and Stand By's places: on the remote side, or while a
-/// remote client drives a session that is off the seat.
+/// Whether Disconnect takes Switch User's and Stand By's places: also while a remote client drives
+/// a session that is off the seat.
 pub fn disconnect_offered(state: &State) -> bool {
     remote_side(state) || (state.lock.seat_away && state.remote_controlled())
 }
 
-/// What the Log Off panel and the Shut down options offer besides Log Off.
+/// What the Log Off panel offers besides Log Off.
 pub fn leave_offered(state: &State) -> Leave {
     if disconnect_offered(state) {
         Leave::Disconnect
@@ -288,7 +285,7 @@ pub fn leave_offered(state: &State) -> Leave {
     }
 }
 
-/// Lock the console, then ask the server to end every client; the session keeps running.
+/// Locks the console first; the session keeps running.
 pub fn disconnect(state: &mut State) {
     log::info!("remote desktop: disconnect");
     crate::lockview::lock(state);
@@ -299,7 +296,7 @@ pub(crate) fn end_clients(state: &mut State, why: ClientsEnd) {
     end_clients_then(state, why, Box::new(|_| {}));
 }
 
-/// [`end_clients`], running `then` on the loop once the server answered or the call failed.
+/// Runs `then` on the loop once the server answered or the call failed.
 pub(crate) fn end_clients_then(state: &mut State, why: ClientsEnd, then: OnLoop) {
     #[cfg(test)]
     state.ended_clients.push(why);
@@ -324,17 +321,17 @@ pub fn physical(state: &State) -> bool {
     remote_side(state) && state.inputproto.source == InputSource::Physical
 }
 
-/// Whether `output` is the desktop's: any outside lock mode, a Remote output in it.
+/// Any output outside lock mode, a Remote one in it.
 pub fn on_desk(state: &State, output: &Output) -> bool {
     !remote_side(state) || side_of(output) == Side::Remote
 }
 
-/// The desktop's screens ([`on_desk`]): all a picture or a recording may show.
+/// All a picture or a recording may show.
 pub fn desk_outputs(state: &State) -> impl Iterator<Item = &Output> {
     (state.scene.outputs().iter()).filter(|o| on_desk(state, o))
 }
 
-/// The box of [`desk_outputs`] in layout coordinates, empty with none.
+/// In layout coordinates, empty with no desk output.
 pub fn desk_box(state: &State) -> Rect {
     desk_outputs(state)
         .map(|o| state.layout_box(Some(o)))
@@ -351,8 +348,8 @@ pub fn side_of(output: &Output) -> Side {
     }
 }
 
-/// Make the Remote outputs `layout`'s, in order: resize those there are, make or remove the
-/// rest and lay out, then re-decide the standby, whose windows that first layout carried.
+/// Resizes, makes or removes Remote outputs to match `layout`, then re-decides the standby, whose
+/// windows that first layout carried.
 fn apply(state: &mut State, layout: Vec<RemoteMonitor>) {
     let specs = specs(&layout);
     let remotes = crate::virtualout::remote_outputs(state);
@@ -399,8 +396,7 @@ fn send_screens(state: &State, objects: &[ObjectId]) {
     }
 }
 
-/// Each monitor as a Remote output: its physical size at its scale snapped to a quarter, placed
-/// in layout units.
+/// Each monitor at its physical size, its scale snapped to a quarter, placed in layout units.
 fn specs(layout: &[RemoteMonitor]) -> Vec<Spec> {
     let scales: Vec<f64> = (layout.iter())
         .map(|m| f64::from(quarter_scale(m.scale as f32 / 100.0)))

@@ -1,8 +1,5 @@
-//! What a window's title, app id or icon change redraws, and how often
-//! (`State::flush_titles`): a repeat of the same title costs a string
-//! compare, a new title redraws the caption strip and an open task preview
-//! showing the window, and the taskbars redraw only when the window's task
-//! button shows what changed.
+//! What a window's title, app id or icon change redraws, and how often (`State::flush_titles`). A
+//! repeat of the same title costs a string compare.
 
 use std::time::{Duration, Instant};
 
@@ -14,8 +11,7 @@ use smithay::reexports::calloop::{
 use crate::compositor::State;
 use crate::window::WindowId;
 
-/// The least time between two title-driven redraws of one window; the last
-/// title always shows, from a timer.
+/// Between two title-driven redraws of one window; the last title always shows, from a timer.
 pub const MIN_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,8 +39,7 @@ impl Changes {
     }
 }
 
-/// The title and app id a window's last change carried; `note` tells a real
-/// change from a repeat `set_title`.
+/// The strings a window's last change carried, to tell a real change from a repeat `set_title`.
 #[derive(Debug, Default)]
 pub struct Seen {
     title: String,
@@ -69,22 +64,19 @@ impl Seen {
     }
 }
 
-/// How the window's task button, as the bars last laid it out, shows it,
-/// ordered by how much of the window it shows.
+/// As the bars last laid the button out, ordered by how much of the window it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TaskLabel {
     /// No button: off the taskbar, unmapped or on another desktop.
     Absent,
-    /// An icon-only button, or a group's "Name (N)" (named by app id):
-    /// the window's title is not drawn.
+    /// Icon only, or a group's "Name (N)" (named by app id).
     Untitled,
     /// A button of its own, labelled with the title.
     Titled,
 }
 
 impl TaskLabel {
-    /// The label of a window by its `button`: how many windows it holds and
-    /// whether its bar's row is icons only; None: no button.
+    /// `button`: how many windows it holds and whether its bar's row is icons only.
     fn of(button: Option<(usize, bool)>) -> Self {
         match button {
             None => Self::Absent,
@@ -93,8 +85,7 @@ impl TaskLabel {
         }
     }
 
-    /// The label by the buttons every bar holding the window lays for it:
-    /// Titled when any bar titles it.
+    /// Over every bar holding the window: Titled when any bar titles it.
     fn across(buttons: impl IntoIterator<Item = (usize, bool)>) -> Self {
         buttons
             .into_iter()
@@ -112,9 +103,8 @@ pub struct Redraw {
     pub taskbars: bool,
 }
 
-/// What `c` redraws for a window whose button shows it as `label`. The
-/// caption icon falls back on the app id, so any change redraws the
-/// caption; an app id change regroups and re-pins the button.
+/// `label` is how the window's button shows it. The caption icon falls back on the app id, so any
+/// change redraws the caption; an app id change regroups and re-pins the button.
 pub fn plan(c: Changes, label: TaskLabel) -> Redraw {
     let taskbars = match label {
         TaskLabel::Absent => false,
@@ -143,7 +133,7 @@ pub struct WindowTitles {
     drawn_at: Option<Instant>,
 }
 
-/// The flush queued for the pending changes: an idle pass, and the timer for windows `wait` held back.
+/// An idle pass, and the timer for windows `wait` held back.
 #[derive(Default)]
 pub struct Flush {
     idle: bool,
@@ -151,8 +141,7 @@ pub struct Flush {
 }
 
 impl State {
-    /// `w`'s title or app id may have changed: queue what a real change
-    /// redraws.
+    /// `w`'s title or app id may have changed.
     pub fn note_title(&mut self, w: WindowId) {
         let Some(win) = self.win_mut(w) else {
             return;
@@ -170,9 +159,8 @@ impl State {
         self.retitled(w, changes);
     }
 
-    /// `w`'s title, app id or icon changed: redraw what shows them and
-    /// update its foreign-toplevel handle on the next idle pass;
-    /// `flush_titles` spaces the redraws.
+    /// Redraws and updates `w`'s foreign-toplevel handle on the next idle pass; `flush_titles`
+    /// spaces the redraws.
     pub fn retitled(&mut self, w: WindowId, changes: Changes) {
         if !changes.any() {
             return;
@@ -191,11 +179,8 @@ impl State {
         }
     }
 
-    /// Redraw for the pending changes: the caption strip, an open task preview
-    /// showing the window, and the bars once if
-    /// any window's button showed what changed when it came (`plan`); a bar
-    /// drawn since shows it already. A window redrawn under `MIN_INTERVAL` ago
-    /// waits for the timer.
+    /// The bars redraw once if any window's button showed what changed when it came (`plan`); a bar
+    /// drawn since shows it already. A window redrawn under `MIN_INTERVAL` ago waits for the timer.
     fn flush_titles(&mut self) {
         let now = Instant::now();
         let pending: Vec<WindowId> = (self.windows.iter())
@@ -229,8 +214,7 @@ impl State {
         if bars {
             self.redraw_taskbars();
         } else if drawn {
-            // A task button's accessible name is the title, drawn or not. A caption asks its
-            // window's outputs itself (`redraw_caption`).
+            // A task button's accessible name is the title, drawn or not.
             crate::access::touch(self);
         }
         if let Some(t) = self.titles.timer.take() {
@@ -251,8 +235,7 @@ impl State {
         }
     }
 
-    /// Whether a title change of `w` would draw at once: none waits, and none drew under
-    /// `MIN_INTERVAL` ago.
+    /// None waits, and none drew under `MIN_INTERVAL` ago.
     #[cfg(test)]
     pub fn title_draws_at_once(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|win| {
@@ -448,7 +431,7 @@ mod tests {
 
     #[test]
     fn a_caption_retitled_asks_for_frames_only_on_its_windows_output() {
-        // The open animation would hold the window at opacity 0: no frame here steps it.
+        // The open animation would hold the window at opacity 0.
         let config = "[appearance]\ninterface = \"glass\"\n[effects]\nwindow_animation = false\n";
         let config = crate::config::Config::parse(config).unwrap();
         let mut h = crate::harness::Harness::with_config(config);

@@ -6,7 +6,6 @@ use super::Bar;
 use crate::{compositor::State, menuview::MenuRoot};
 
 impl Bar {
-    /// The slots waiting behind the task row's ».
     pub(crate) fn hidden_slots(&self) -> &[crate::taskbar::Slot<crate::window::WindowId>] {
         self.slots
             .get(self.layout.tasks.len()..)
@@ -80,7 +79,7 @@ impl State {
         item.map(crate::tray::TrayItem::name).unwrap_or_default()
     }
 
-    /// When the latest window on `slots` began asking for attention; None when none asks.
+    /// None when no window on `slots` asks for attention.
     pub(crate) fn latest_ask(
         &self,
         slots: &[crate::taskbar::Slot<crate::window::WindowId>],

@@ -83,7 +83,6 @@ pub fn press(state: &mut State, bar: TreeId, index: usize, button: u32) {
     click(state, bar, index, button);
 }
 
-/// A click on tray cell `index` of `bar`.
 pub(super) fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
     let Some((output, cell)) = cell_rect(state, bar, index) else {
         return;
@@ -112,13 +111,8 @@ pub(super) fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
     click_item(state, output, id, cell, at, button);
 }
 
-/// A pointer button on item `id`, whose icon sits at `icon` (layout
-/// coordinates) on `output`'s bar or flyout: left activates it, or opens its
-/// menu when that is all it has (`ItemIsMenu`, or no `Activate`:
-/// [`no_activate`]), middle is its secondary activation, right opens its menu
-/// (or asks it for one).
-/// The item hears of a click at `at`, on the bar's or flyout's edge
-/// facing the screen.
+/// `icon` is the item's cell in layout coordinates; `at`, on the edge of the bar or flyout facing
+/// the screen, is the point the item hears of.
 pub fn click_item(
     state: &mut State,
     output: Output,
@@ -169,8 +163,8 @@ pub fn click_item(
     send(state, command);
 }
 
-/// Item `id`, which has a menu, has no `Activate` to answer the last click with, as a libappindicator
-/// one: the click opens its menu instead, unless a menu or any input came since.
+/// Item `id` has a menu but no `Activate`, as libappindicator ones: the click opens the menu
+/// instead, unless a menu or any input came since.
 pub(super) fn no_activate(state: &mut State, id: &str) {
     let clicked = (state.tray.as_mut()).and_then(|t| t.activated.take_if(|c| c.id == id));
     let Some(c) = clicked.filter(|c| state.menus.is_empty() && c.still_waits(state)) else {
@@ -180,8 +174,7 @@ pub(super) fn no_activate(state: &mut State, id: &str) {
     click_item(state, c.output, c.id, c.icon, c.at, BTN_RIGHT);
 }
 
-/// An activation carries a token from `mint`, so the window it shows or
-/// raises can take focus, and whether a key made it.
+/// `mint` makes the token that lets the window the item shows take focus.
 pub(super) fn click_command(
     id: String,
     at: (i32, i32),
@@ -209,13 +202,8 @@ pub(super) fn click_command(
     })
 }
 
-/// A wheel step on tray cell `index`: a built-in cell's goes to
-/// [`builtin::scroll`], an item's straight to the item as `Scroll`, leaving
-/// an open menu alone. `discrete` and `continuous` are the axis event's (see
-/// [`reprisekit::pointer::WheelCarry::notches`]); an item's `Scroll` counts away from the user, so
-/// the sign flips. An item's carry is kept for the next event over the same
-/// cell and axis; the displays cell keeps its own in
-/// [`crate::displays::Displays::wheel`].
+/// `discrete` and `continuous` are the axis event's ([`reprisekit::pointer::WheelCarry::notches`]).
+/// An item's `Scroll` counts away from the user, so the sign flips.
 pub fn scroll(
     state: &mut State,
     bar: TreeId,
@@ -234,8 +222,7 @@ pub fn scroll(
     let Some(tray) = state.tray.as_mut() else {
         return;
     };
-    // A remainder belongs to the cell and the axis it came from; moving to
-    // another icon starts the count again.
+    // A remainder belongs to the cell and the axis it came from.
     let mut carry = match tray.wheel {
         Some((cell, h, carry)) if cell == index && h == horizontal => carry,
         _ => Default::default(),
@@ -255,7 +242,6 @@ pub fn wheel_left(state: &mut State) {
     state.displays.wheel = Default::default();
 }
 
-/// Whether tray cell `index` on `bar` is the displays cell.
 pub fn is_displays_cell(state: &State, bar: TreeId, index: usize) -> bool {
     let Some(Cell::Builtin(k)) = cell_at(state, bar, index) else {
         return false;

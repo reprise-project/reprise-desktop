@@ -13,7 +13,7 @@ use crate::backend::HeadState;
 use crate::compositor::State;
 use crate::output::HeadRequest;
 
-/// How long a pick waits for modes to settle (a modeset still committing) before it is dropped.
+/// How long a pick waits for modes to settle before it is dropped.
 const SETTLE_TRIES: u32 = 40;
 const SETTLE_STEP: Duration = Duration::from_millis(50);
 
@@ -43,7 +43,7 @@ fn screen(h: &HeadState, home: Home) -> Screen {
 }
 
 impl State {
-    /// The connected monitors as the switcher counts them, in the Display page's order.
+    /// As the switcher counts them, in the Display page's order.
     fn screens(&self) -> (Vec<HeadState>, Vec<Screen>) {
         let heads = crate::backend::heads(self);
         let screens = heads.iter().map(|h| screen(h, Home::default())).collect();
@@ -59,7 +59,7 @@ impl State {
         }
     }
 
-    /// What the monitors show now, and how many are connected.
+    /// With the number of connected monitors.
     pub fn projection(&self) -> (Projection, usize) {
         let (_, screens) = self.screens();
         (projection::current(&screens), screens.len())

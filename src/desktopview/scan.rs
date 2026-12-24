@@ -1,13 +1,10 @@
 //! Reading the desktop folder into icons, and the life of each icon's saved cell.
 //!
-//! A file's saved cell lives while the file exists, shown or not. A listing of the folder that
-//! misses a file drops its saved cell and parks it in memory for the session; when a file of that
-//! name comes back (Undo, Restore, an editor saving by rename and replace, a sync tool's swap,
-//! the file made again) it takes the parked cell if no other icon on its output holds it, else
-//! the next free cell. Parked cells are never saved, so a file gone at the end of a session loses its cell. A
-//! listing that fails at any step, or that holds none of the saved files while some are saved (a
-//! drive not mounted yet), changes no cell. A system icon's cell is never dropped. The output a
-//! file's icon stands on is kept, parked and given back with its cell.
+//! A file's saved cell and output live while the file exists, shown or not. A listing that misses
+//! a file parks them in memory for the session, never saved; a file of that name coming back takes
+//! the parked cell if no other icon on its output holds it, else the next free one. A listing that
+//! fails at any step, or holds none of the saved files (a drive not mounted yet), changes nothing.
+//! A system icon's cell is never dropped.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -29,10 +26,8 @@ use super::{Marquee, Press};
 
 const SETTLE_MS: u64 = 100;
 
-/// The icons the desktop lists: the system icons in `system_icons` order, then
-/// the desktop directory's files when `show_files`. `system` makes one system
-/// icon by config name, None to leave it out; `files` lists the directory and
-/// runs only when the files show.
+/// The system icons in `system_icons` order, then the files. `system` makes one icon by config
+/// name, None to leave it out; `files` runs only when the files show.
 pub(super) fn listed(
     system_icons: &[String],
     show_files: bool,
@@ -50,9 +45,8 @@ pub(super) fn listed(
     entries
 }
 
-/// The desktop's icons as [`listed`] gives them, read from the file system: the places'
-/// folders, the home Recycle Bin's fullness (full anyway with `drive_bins_full`) and the
-/// desktop folder's files.
+/// [`listed`] read from the file system; `drive_bins_full` shows the Recycle Bin full whatever the
+/// home bin holds.
 pub(super) fn read_icons(
     dir: &Path,
     mime: &apps::MimeDb,
@@ -131,10 +125,9 @@ pub(super) fn migrate_launcher_keys(
     moved
 }
 
-/// Move each system icon's saved cell, listed or not, from its name key ("Documents"), which a
-/// file of that name shared, to its own key ([`desktop::old_system_keys`]). Runs only on cells
-/// saved before system keys (none `/`-led yet), and leaves a name key a file holds (`held`). True
-/// when any moved.
+/// Moves each system icon's saved cell from its name key ("Documents"), which a file of that name
+/// shared, to its own ([`desktop::old_system_keys`]). Only on cells saved before system keys (none
+/// `/`-led yet), leaving a name key a file holds (`held`). True when any moved.
 pub(super) fn migrate_system_keys(
     held: impl Fn(&str) -> bool,
     positions: &mut BTreeMap<String, (i32, i32)>,
@@ -168,11 +161,9 @@ fn folder_names(dir: &Path) -> Option<HashSet<String>> {
         .ok()
 }
 
-/// Bring the saved cells and outputs in line with `present`, one whole listing of the folder, by
-/// the module header's rule: a file gone parks its cell and output, and a parked name listed again
-/// takes its output back, and its cell while no icon on that output holds it (`primary` stands
-/// for an icon with no output on record; `same` tells whether two saved ids name one output).
-/// True when either changed.
+/// Brings the saved cells and outputs in line with `present`, one whole listing of the folder, by
+/// the module header's rule. `primary` stands for an icon with no output on record; `same` tells
+/// whether two saved ids name one output. True when either changed.
 pub(super) fn keep_cells(
     present: &HashSet<String>,
     primary: Option<&MonitorId>,
@@ -223,11 +214,9 @@ pub(super) fn keep_cells(
     changed
 }
 
-/// What the desktop watch covers besides the drives' bins. When `files` shows the folder's files:
-/// the desktop folder (ATTRIB, because chmod +x turns a `.desktop` file into a launcher) and its
-/// parent (for the folder being made). The home trash (`home_trash_wants`), so the Recycle Bin's
-/// icon flips between empty and full; the drives' trashes as [`State::read_drive_bins`] last found them
-/// join it on the loop.
+/// ATTRIB on the desktop folder, because chmod +x turns a `.desktop` file into a launcher; its
+/// parent, for the folder being made; the home trash, for the Recycle Bin's icon. The drives'
+/// trashes ([`State::read_drive_bins`]) join on the loop.
 pub(super) fn watch_wants(dir: &Path, files: bool, system_icons: &[String]) -> Vec<Want> {
     let mut want = Vec::new();
     if files {
@@ -314,9 +303,8 @@ pub(super) fn home_trash_wants(root: &Path) -> Vec<Want> {
         .collect()
 }
 
-/// Where each icon of `old` sits in `new`, matched by `DesktopEntry::id`; None
-/// for one that is gone. Files are looked up by path in one map, so a rescan with
-/// everything selected stays linear.
+/// Where each icon of `old` sits in `new`, None for one that is gone. Files are looked up in one
+/// map, so a rescan with everything selected stays linear.
 pub(super) fn remap(old: &[DesktopEntry], new: &[DesktopEntry]) -> Vec<Option<usize>> {
     // Reversed, so a path listed twice maps to its first index, as `find` does.
     let files: std::collections::HashMap<&Path, usize> = new
@@ -344,7 +332,6 @@ impl State {
         }
     }
 
-    /// Rescan once changes stop arriving for `SETTLE_MS`.
     pub(super) fn settle_rescan(&mut self) {
         let Some(view) = self.desktop.as_mut() else {
             return;
@@ -371,9 +358,9 @@ impl State {
         }
     }
 
-    /// Reads the desktop's icons off the loop, since a file on the desktop may sit on a mount that
-    /// never answers; the icons on screen stay until the read lands. One read runs at a time, and
-    /// none while one of the desktop's own renames runs.
+    /// Off the loop, since a file on the desktop may sit on a mount that never answers; the icons
+    /// on screen stay until the read lands. One read at a time, none while one of the desktop's own
+    /// renames runs.
     pub fn rescan_desktop(&mut self) {
         let mut pxs = self.desk_icon_sizes();
         if pxs.is_empty() {
@@ -464,12 +451,10 @@ impl State {
         });
     }
 
-    /// Takes the desktop's own watches a rescan added, with `want` the folders it wanted, then
-    /// adds the folders of the `pictures` it found ([`picture_wants`]) and the drives' bin folders
-    /// the last drive bin read found, each on a file job of its own: a drive that stopped
-    /// answering since holds only its own. An event a watch reported before
-    /// it was taken rescans, and a bin folder newly watched reads the bins again
-    /// ([`rereads_bins`]).
+    /// Takes the watches a rescan added, with `want` the folders it wanted, then adds those of the
+    /// `pictures` and the drives' bin folders, each on a file job of its own: a drive that stopped
+    /// answering holds only its own. An event reported before a watch was taken rescans; a bin
+    /// folder newly watched reads the bins again ([`rereads_bins`]).
     fn desktop_watched(
         &mut self,
         mut want: Vec<Want>,
@@ -564,9 +549,8 @@ impl State {
         self.run_queued_undo();
     }
 
-    /// A desktop read is done: its icon files, decoded at each of the sizes `pxs`, go into the
-    /// icon cache, its plain files wear the theme's icons, and the icons on screen are replaced.
-    /// `present` is the folder's every name, None when the listing failed, for [`keep_cells`].
+    /// `pxs` are the sizes the read decoded the icon files at; `present` is the folder's every
+    /// name, None when the listing failed, for [`keep_cells`].
     pub(super) fn desktop_scanned(
         &mut self,
         mut entries: Vec<DesktopEntry>,

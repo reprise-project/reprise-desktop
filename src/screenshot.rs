@@ -1,25 +1,10 @@
-//! Print Screen. Every screenshot goes to the clipboard as a PNG and,
-//! with `[screenshot] save` on, to `Screenshots` under Pictures in
-//! `[screenshot] format` (`shotfile`). PrtSc takes the whole layout (or,
-//! with `[screenshot] screen = "pointer"`, the screen under the pointer),
-//! Alt+PrtSc the focused window's frame as drawn, Shift+PrtSc a rectangle
-//! dragged out on `regionview`'s overlay (or the window a click lands on),
-//! Ctrl+Alt+PrtSc the focused window's client content alone.
+//! Takes and delivers screenshots (docs/features.md has the keys, the delay and the formats).
 //!
-//! With `[screenshot] delay` set, a key's shot ([`Take`]) is taken that many seconds after the
-//! press, of what shows then; Shift+PrtSc's waits after the pick. Meanwhile a tray cell counts the
-//! seconds left and goes before the shot is taken. A screenshot key pressed while one waits, or a
-//! click on the cell, cancels it and takes nothing, so two never stack. A lock cancels it too, and
-//! a delay that ends with the desktop locked takes nothing.
-//!
-//! The first three take a still of each output under the area as it shows now (`snapshot`),
-//! notification balloons left out, and put them together in layout order; in lock mode only the
-//! remote client's screens count. The content is the window's client tree rendered alone, so a
-//! window partly covered or off screen comes out whole; a window picked on the overlay is rendered
-//! alone the same way, with its frame and without its shadow.
-//! Encoding and writing the file run off the loop (`fsjobs`); the PNG is offered as `image/png` on
-//! the seat's selection (`State::clip_offer`) once encoded, and a balloon says where the file went
-//! once written.
+//! An area is put together from a still of each output under it as it shows now, notification
+//! balloons left out. A window's content, and a window picked on the overlay, are rendered alone,
+//! so what covers them is not in the picture.
+//! Encoding and writing run off the loop; the PNG becomes the selection once encoded, and a balloon
+//! says where the file went once written.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -47,37 +32,35 @@ use reprisefs::stillfile::write_into;
 
 pub struct Shot {
     pub layout: Rect,
-    /// The output scale: device pixels of `still` per logical pixel.
+    /// Device pixels of `still` per logical pixel.
     pub scale: f32,
     /// Upright, as the layout sees the output.
     pub still: Canvas,
 }
 
-/// What a screenshot takes once its delay is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Take {
-    /// PrtSc: the whole layout, or the screen under the pointer.
+    /// The whole layout, or the screen under the pointer.
     Screen,
-    /// Alt+PrtSc: the focused window's frame.
+    /// The focused window's frame.
     Window,
-    /// Ctrl+Alt+PrtSc: the focused window's client content.
+    /// The focused window's client content.
     Content,
-    /// The area picked on Shift+PrtSc's overlay, in layout coordinates.
+    /// Layout coordinates.
     Area(Rect),
-    /// The window picked there.
+    /// Picked on the overlay.
     Picked(WindowId),
 }
 
-/// What a screenshot press does.
 #[derive(Debug, PartialEq, Eq)]
 enum Press {
     Now,
     After(Duration),
-    /// Cancel the screenshot that waits.
+    /// Cancels the one that waits.
     Cancel,
 }
 
-/// The whole seconds left until `due` at `now`, rounded up, and how long until that count drops.
+/// The whole seconds left, rounded up, and how long until that count drops.
 fn countdown(due: Instant, now: Instant) -> (u64, Duration) {
     let left = due.saturating_duration_since(now);
     let secs = left.as_millis().div_ceil(1000) as u64;
@@ -85,7 +68,6 @@ fn countdown(due: Instant, now: Instant) -> (u64, Duration) {
     (secs, next)
 }
 
-/// A press while a screenshot waits cancels it; else the shot waits `delay` seconds.
 fn press(delay: u8, waiting: bool) -> Press {
     match (waiting, delay) {
         (true, _) => Press::Cancel,
@@ -95,8 +77,7 @@ fn press(delay: u8, waiting: bool) -> Press {
 }
 
 impl State {
-    /// A screenshot key's shot of `take`: now, after `[screenshot] delay`, or, while one waits,
-    /// none, that one cancelled.
+    /// Takes the shot now or after `[screenshot] delay`; while one waits, cancels that one instead.
     pub fn shoot(&mut self, take: Take) {
         let wait = match press(self.config.screenshot.delay, self.shots.waiting.is_some()) {
             Press::Cancel => {
@@ -135,13 +116,12 @@ impl State {
         }
     }
 
-    /// The whole seconds left before the waiting screenshot is taken, for its tray cell.
     pub fn shot_countdown(&self) -> Option<u64> {
         let w = self.shots.waiting.as_ref()?;
         Some(countdown(w.due, Instant::now()).0.max(1))
     }
 
-    /// Cancel the screenshot that waits for its delay; true if one did.
+    /// True if one waited.
     pub fn cancel_waiting_shot(&mut self) -> bool {
         let Some(w) = self.shots.waiting.take() else {
             return false;
@@ -164,8 +144,6 @@ impl State {
         }
     }
 
-    /// A screenshot of what `PrtSc` takes ([`State::screen_area`]), or of the focused window's
-    /// frame when `window`. No-op for `window` with nothing focused.
     fn screenshot(&mut self, window: bool) {
         let area = if window {
             let Some(r) = self
@@ -182,8 +160,6 @@ impl State {
         self.screenshot_area(area);
     }
 
-    /// `PrtSc`'s area in layout coordinates: every screen of the desktop, or with
-    /// `[screenshot] screen = "pointer"` the one under the pointer.
     fn screen_area(&self) -> Rect {
         let p = self.pointer_location();
         let pointed = (self.config.screenshot.screen == ShotScreen::Pointer)
@@ -195,9 +171,7 @@ impl State {
         }
     }
 
-    /// The window Alt+PrtSc and Ctrl+Alt+PrtSc take: the focused one, or
-    /// while an X11 menu (override-redirect) holds the focus, the window
-    /// focused before it.
+    /// While an X11 menu (override-redirect) holds the focus, the window focused before it.
     fn shot_window(&self) -> Option<WindowId> {
         let f = self.focused?;
         if !self.win(f)?.override_redirect {
@@ -210,8 +184,7 @@ impl State {
         })
     }
 
-    /// The Screenshot portal's Active Window: the toplevel identifier of the window Alt+PrtSc
-    /// takes. None while the desktop is locked.
+    /// For the Screenshot portal's Active Window. None while the desktop is locked.
     pub fn active_window_identifier(&self) -> Option<String> {
         if self.desktop_locked() {
             return None;
@@ -219,8 +192,7 @@ impl State {
         self.toplevels.identifier(self.shot_window()?)
     }
 
-    /// A screenshot of `area`, in layout coordinates, as the screens show
-    /// it, without the notification balloons: what no screen of the desktop covers is clear.
+    /// `area` is in layout coordinates.
     fn screenshot_area(&mut self, area: Rect) {
         let area = area.intersect(&crate::console::desk_box(self));
         if area.is_empty() {
@@ -252,9 +224,7 @@ impl State {
         self.deliver(move || compose(area, &shots));
     }
 
-    /// Ctrl+Alt+PrtSc: the focused window's client content, rendered
-    /// alone at the sharpest scale of the screens it stands on, cut to them
-    /// like a window still. No-op with nothing focused or off every screen.
+    /// Rendered alone at the sharpest scale of the screens it stands on, and opaque.
     fn screenshot_content(&mut self) {
         let Some((content, client)) = self.shot_window().and_then(|w| self.win(w)).map(|w| {
             let (x, y) = w.client_origin();
@@ -285,9 +255,8 @@ impl State {
         self.deliver(move || still);
     }
 
-    /// Window `w`, picked on the overlay, with its frame, rendered alone: what covers it is not in
-    /// the picture, its glass and its content are opaque and its round corners are clear. Nothing
-    /// under the lock, or for a window that closed or left the desktop's screens during the delay.
+    /// Rendered alone: what covers the window is not in the picture, its glass and content are
+    /// opaque and its round corners clear.
     fn screenshot_picked(&mut self, w: WindowId) {
         if self.desktop_locked() {
             return log::info!("screenshot: the desktop is locked; nothing taken");
@@ -327,17 +296,14 @@ impl State {
         }
     }
 
-    /// Tell why the window picked was not taken.
     fn not_taken(&mut self, why: &str) {
         log::info!("screenshot: nothing taken: {why}");
         let title = tr!("screenshot-not-taken");
         crate::notifyview::notice(self, crate::notifyview::Own::Screenshot, &title, why);
     }
 
-    /// The part of `w`, in layout coordinates, that a picture of it alone lays over a colour, and
-    /// the colour: all of a glass frame, else the client's content, over black as Ctrl+Alt+PrtSc
-    /// has it. None for a window that draws its own frame, whose round corners and their soft
-    /// edges would turn black.
+    /// What a picture of `w` alone lays over a colour, and the colour. None for a window that draws
+    /// its own frame: its soft round corners would turn black.
     fn solid_under(&self, w: WindowId) -> Option<(Rect, [u8; 3])> {
         let win = self.win(w)?;
         if let Some(under) = self.glass_under(w) {
@@ -352,8 +318,7 @@ impl State {
         Some((client, [0; 3]))
     }
 
-    /// The colour a picture of `w` alone, with nothing behind its glass, lays its glass frame over:
-    /// the opaque glass's. None for any other frame.
+    /// The opaque glass's colour under `w`'s glass frame; None for any other frame.
     pub(crate) fn glass_under(&self, w: WindowId) -> Option<[u8; 3]> {
         let glass = &self.config.glass;
         let glassy = self.win(w)?.has_frame() && self.config.theme.glass().is_some();
@@ -366,9 +331,8 @@ impl State {
         })
     }
 
-    /// Where a picture of a window's `rect` alone goes: the part to picture, cut like a window
-    /// still, the sharpest scale of the desktop's screens it stands on, and one of them. None off
-    /// all of them.
+    /// For a picture of a window's `rect` alone: `rect` cut to the desktop's screens it stands on,
+    /// the sharpest scale of them, and one of them.
     fn alone_place(&self, rect: Rect) -> Option<(Rect, f64, Output)> {
         let outputs: Vec<_> = crate::console::desk_outputs(self)
             .map(|o| (self.layout_box(Some(o)), o))
@@ -383,9 +347,8 @@ impl State {
         (!rect.is_empty()).then_some((rect, scale, output))
     }
 
-    /// Encode `picture` off the loop and offer the PNG as the clipboard; with `[screenshot] save`
-    /// on, then encode it in `[screenshot] format` on a job of its own (`shotfile::plan`) and
-    /// write it to a new file on a file job. The stills' textures were just dropped.
+    /// Encodes off the loop: first the PNG for the clipboard, then with `[screenshot] save` the
+    /// file in `[screenshot] format` on a job of its own (`shotfile::plan`).
     fn deliver(&mut self, picture: impl FnOnce() -> Canvas + Send + 'static) {
         self.event_sound(repriseaudio::sounds::Event::ScreenCapture);
         self.free_textures();
@@ -452,8 +415,8 @@ impl State {
     }
 }
 
-/// `node`'s tree over `area` (layout coordinates) at `scale` as if nothing else were in the scene,
-/// the leaves `left_out` not drawn; what it leaves uncovered is clear.
+/// `node`'s tree over `area` (layout coordinates) as if nothing else were in the scene, without the
+/// leaves `left_out`.
 fn draw_alone(
     renderer: &mut GlesRenderer,
     scene: &DeskScene,
@@ -472,7 +435,7 @@ fn draw_alone(
     target.read(renderer)
 }
 
-/// Leave glass out of the next picture drawn: it would blur the transparency it is drawn over.
+/// Glass would blur the transparency the next picture is drawn over.
 fn no_glass(ctx: &crate::glass::GlassCtx, output: &Output, settings: &reprisekit::glass::Settings) {
     let settings = reprisekit::glass::Settings {
         transparency: false,
@@ -486,8 +449,8 @@ fn no_glass(ctx: &crate::glass::GlassCtx, output: &Output, settings: &reprisekit
     );
 }
 
-/// Lay the part `over` of `still`, a picture of `area` at `scale`, over the colour `under`, its
-/// clear pixels left clear. `area` and `over` are in layout coordinates.
+/// Lays `over` (layout coordinates, as `area`, which `still` shows) over `under`; clear pixels stay
+/// clear.
 pub(crate) fn lay_over(still: &mut Canvas, area: Rect, scale: f64, over: Rect, under: [u8; 3]) {
     let start = |v: i32| (f64::from(v.max(0)) * scale).floor() as usize;
     let end = |v: i32| (f64::from(v.max(0)) * scale).ceil() as usize;
@@ -502,7 +465,7 @@ pub(crate) fn lay_over(still: &mut Canvas, area: Rect, scale: f64, over: Rect, u
     }
 }
 
-/// Work under way, counted while its [`Held`] lives.
+/// Work under way; each [`Held`] counts one.
 #[derive(Clone, Default)]
 pub struct InFlight(Arc<AtomicUsize>);
 
@@ -517,7 +480,6 @@ impl InFlight {
     }
 }
 
-/// One count of an [`InFlight`], given back when dropped, wherever the work ends or is lost.
 pub struct Held(Arc<AtomicUsize>);
 
 impl Drop for Held {
@@ -526,21 +488,18 @@ impl Drop for Held {
     }
 }
 
-/// The screenshots under way.
 #[derive(Default)]
 pub struct Shots {
-    /// Screenshots whose file is not written yet.
+    /// Files not written yet.
     pub saves: InFlight,
-    /// File encodes running or waiting for the one running.
+    /// Running, or waiting for the one running.
     encodes: InFlight,
-    /// The screenshot that waits for its delay.
     waiting: Option<Waiting>,
     #[cfg(test)]
     pub(crate) taken: Vec<Take>,
-    /// Draws the pictures of a window alone in a test, which has no backend.
+    /// A test has no backend to draw a window's picture alone.
     #[cfg(test)]
     renderer: Option<GlesRenderer>,
-    /// The pictures delivered.
     #[cfg(test)]
     pictures: Vec<Canvas>,
 }
@@ -557,17 +516,14 @@ impl Shots {
     }
 }
 
-/// A delayed screenshot's timer, which ticks each time its count of seconds drops, and when it is due.
 struct Waiting {
     token: RegistrationToken,
     due: Instant,
 }
 
-/// How often [`when_saved`] looks.
 const SAVED_POLL: Duration = Duration::from_millis(100);
 
-/// Runs `then` once every screenshot file under way is written, or `wait` from now at most, with
-/// a notice up meanwhile.
+/// Runs `then` once every screenshot file is written, or after `wait` at most.
 pub fn when_saved(state: &mut State, wait: Duration, then: Box<dyn FnOnce(&mut State)>) {
     let saves = state.shots.saves.clone();
     if saves.count() == 0 {
@@ -610,8 +566,7 @@ pub fn when_saved(state: &mut State, wait: Duration, then: Box<dyn FnOnce(&mut S
     }
 }
 
-/// Write the encoded file on a file job and tell how it went, with `note` saying why it is a PNG
-/// and `still` fitted into the notice's picture once the file lands.
+/// `note` says why the file is a PNG; `still` becomes the notice's picture.
 fn save(
     state: &mut State,
     bytes: Arc<[u8]>,
@@ -636,8 +591,6 @@ fn save(
     });
 }
 
-/// Tells how the screenshot's save went; a saved file goes in the recent files, and its notice
-/// shows `shown`, opens the file on a click, and offers Edit in Paint and Show in Folder.
 fn saved_notice(
     state: &mut State,
     saved: Result<PathBuf, String>,
@@ -692,8 +645,7 @@ fn saved_notice(
     }
 }
 
-/// Write `bytes` to a new file named for `secs` with extension `ext` in the Screenshots folder,
-/// which is made if missing. Blocking.
+/// Blocking.
 fn write_file(bytes: &[u8], secs: i64, ext: &str) -> Result<PathBuf, String> {
     use std::io::Write;
     let dir = reprisefs::places::screenshots_dir().ok_or_else(|| tr!("screenshot-no-home"))?;
@@ -708,8 +660,8 @@ fn write_file(bytes: &[u8], secs: i64, ext: &str) -> Result<PathBuf, String> {
     write_into(&dir.join(name), |f| f.write_all(bytes))
 }
 
-/// Remove the temp files a session that ended mid-write left in the Screenshots folder, off the
-/// loop. One written in the last minute may be another session's under way, so it stays.
+/// Temp files of a session that ended mid-write. One written in the last minute may be another
+/// session's under way, so it stays.
 pub fn sweep_temps(state: &mut State) {
     state.spawn_fs_job(|| {
         if let Some(dir) = reprisefs::places::screenshots_dir() {
@@ -725,7 +677,7 @@ pub fn sweep_temps(state: &mut State) {
     });
 }
 
-/// The screenshot temp files (`write_into`'s) in `dir` last written before `old`.
+/// `write_into`'s temp files.
 fn stale_temps(dir: &std::path::Path, old: std::time::SystemTime) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -758,10 +710,8 @@ fn file_name(tm: &libc::tm, ext: &str) -> String {
     )
 }
 
-/// `area` of the layout from the outputs' stills, at the largest scale
-/// among them: each pixel of the picture takes the still pixel under the
-/// logical point at its centre, so an output at a smaller scale is
-/// enlarged. A part of `area` no output covers is clear.
+/// At the largest scale among `shots`: each pixel takes the still pixel under the logical point at
+/// its centre. A part of `area` no output covers is clear.
 pub fn compose(area: Rect, shots: &[Shot]) -> Canvas {
     let s = shots.iter().map(|s| s.scale).fold(1.0, f32::max);
     let px = |l: i32| (l as f32 * s).round() as i32;
@@ -770,8 +720,7 @@ pub fn compose(area: Rect, shots: &[Shot]) -> Canvas {
     for shot in shots {
         let (bw, bh) = (shot.still.width as i32, shot.still.height as i32);
         let r = shot.layout.intersect(&area);
-        // The still's pixel under picture pixel `p` along one axis, the
-        // picture starting at logical `from` and the still at `origin`.
+        // Picture pixel `p` to still pixel along one axis; `from` and `origin` are logical.
         let still_at = |p: i32, from: i32, origin: i32| {
             ((from as f32 + (p as f32 + 0.5) / s - origin as f32) * shot.scale).floor() as i32
         };
@@ -835,7 +784,7 @@ mod tests {
 
     #[test]
     fn compose_takes_a_1_5_output_at_its_own_pixels_beside_a_scale_1_one() {
-        // 2x2 logical at 1.5 is a 3x3 still; the picture is 1.5x too.
+        // 2x2 logical at 1.5 is a 3x3 still.
         let hi = shot(
             Rect::new(0, 0, 2, 2),
             1.5,
@@ -856,7 +805,7 @@ mod tests {
     }
 
     fn tm() -> libc::tm {
-        // SAFETY: `libc::tm` is plain data; all zeroes is a valid value.
+        // SAFETY: all zeroes is a valid `libc::tm`.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         tm.tm_year = 126;
         tm.tm_mon = 8;
@@ -1168,7 +1117,7 @@ mod tests {
         assert_eq!(under, [0; 3]);
     }
 
-    /// The pixel of the last picture delivered at (`x`, `y`) of window `w`'s frame.
+    /// At (`x`, `y`) of window `w`'s frame, in the last picture delivered.
     fn pictured(h: &crate::harness::Harness, x: i32, y: i32) -> u32 {
         h.state.shots.pictures.last().expect("a picture").get(x, y)
     }

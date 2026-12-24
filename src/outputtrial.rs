@@ -78,7 +78,7 @@ pub fn advertise(dh: &DisplayHandle) {
 pub struct Trials {
     held: Option<Held>,
     waiting: Option<PutBack>,
-    /// Put backs run so far: an apply resolved before the last one fails (`outputmgmt::answer`).
+    /// An apply resolved before the last put back is cancelled (`outputmgmt::answer`).
     pub put_backs: u32,
     /// Configurations not yet applied, each with the trial that covers it.
     covered: Vec<(ZwlrOutputConfigurationV1, RepriseOutputTrialV1)>,
@@ -90,7 +90,6 @@ struct Held {
     timer: Option<RegistrationToken>,
 }
 
-/// A head as a trial's begin found it.
 struct Noted {
     head: HeadState,
     /// The adaptive sync policy output management set (`State::vrr_policy`); None: the config's.
@@ -114,19 +113,18 @@ impl Trials {
         self.waiting.is_some()
     }
 
-    /// Whether `trial` is the one held.
     pub fn holds(&self, trial: &RepriseOutputTrialV1) -> bool {
         self.held.as_ref().is_some_and(|h| h.trial == *trial)
     }
 
-    /// The trial covering `conf`, which is applied or tested now or destroyed: no longer covered.
+    /// For a `conf` applied, tested or destroyed now.
     pub fn take_cover(&mut self, conf: &ZwlrOutputConfigurationV1) -> Option<RepriseOutputTrialV1> {
         let i = self.covered.iter().position(|(c, _)| c == conf)?;
         Some(self.covered.swap_remove(i).1)
     }
 }
 
-/// `trial` covers `conf`; one applied, tested or covered already is a protocol error.
+/// One applied, tested or covered already is a protocol error.
 fn cover(state: &mut State, trial: &RepriseOutputTrialV1, conf: ZwlrOutputConfigurationV1) {
     let g = &mut state.outputs_mgmt;
     if g.trial.covered.iter().any(|(c, _)| *c == conf) || !g.unused(&conf) {
@@ -177,7 +175,7 @@ fn begin(state: &mut State, trial: RepriseOutputTrialV1, seconds: u32) {
     });
 }
 
-/// A trial's bounds in seconds, so no client holds the one trial for hours.
+/// Seconds, so no client holds the one trial for hours.
 const SHORTEST: u32 = 1;
 const LONGEST: u32 = 60;
 
@@ -185,7 +183,7 @@ fn held_for(seconds: u32) -> Duration {
     Duration::from_secs(seconds.clamp(SHORTEST, LONGEST).into())
 }
 
-/// End the held trial: kept, or its heads put back; `tell` sends `ended`.
+/// `tell` sends `ended`.
 fn end(state: &mut State, keep: bool, tell: bool) {
     let Some(h) = state.outputs_mgmt.trial.held.take() else {
         return;
@@ -277,12 +275,11 @@ fn put_back_once(state: &mut State, noted: &[Noted]) -> bool {
 enum VrrBack {
     Leave,
     Set(VrrPolicy),
-    /// Drop output management's policy: the config's decides again.
+    /// The config's policy decides again.
     Config,
 }
 
-/// What puts a head's adaptive sync policy back from `now` to `noted`. A head that lost adaptive
-/// sync keeps its policy rather than refuse the rest of the put back.
+/// A head that lost adaptive sync keeps its policy rather than refuse the rest of the put back.
 fn vrr_back(noted: Option<VrrPolicy>, now: Option<VrrPolicy>, capable: bool) -> VrrBack {
     match noted {
         _ if noted == now => VrrBack::Leave,
@@ -292,7 +289,7 @@ fn vrr_back(noted: Option<VrrPolicy>, now: Option<VrrPolicy>, capable: bool) -> 
     }
 }
 
-/// Run the put back that waited for the seat or for modes to settle. Whether one waited.
+/// Whether one waited for the seat or for modes to settle.
 pub fn put_back_waiting(state: &mut State) -> bool {
     let Some(p) = state.outputs_mgmt.trial.waiting.take() else {
         return false;
@@ -301,8 +298,8 @@ pub fn put_back_waiting(state: &mut State) -> bool {
     true
 }
 
-/// What puts the `noted` heads still among `heads` back as they ran, all but adaptive sync
-/// (`vrr_back`). A head that no longer lists its noted mode is another monitor: left out.
+/// All but adaptive sync (`vrr_back`). A head that no longer lists its noted mode is another
+/// monitor: left out.
 fn asks(noted: &[Noted], heads: &[HeadState]) -> Vec<(String, HeadAsk)> {
     (noted.iter().map(|n| &n.head))
         .filter_map(|n| {
@@ -469,7 +466,7 @@ mod tests {
         mode.map(|m| (m.width, m.height))
     }
 
-    /// `c` begins a 15 s trial and applies DP-1 at 1280x720, covered by it.
+    /// 15 s, with DP-1 applied at 1280x720.
     fn on_trial(h: &mut Harness, c: &mut TestClient, a: &Output) -> crate::harness::outputs::Trial {
         let t = c.begin_trial(15);
         h.roundtrip(c);
@@ -873,7 +870,7 @@ mod tests {
         assert!(!saved(&mut h).contains("1280x720"), "nothing saved");
     }
 
-    /// The interface and code of the protocol error `c` caused, once the compositor read it.
+    /// The interface and code of the protocol error `c` caused.
     fn error_of(
         h: &mut Harness,
         c: &mut TestClient,

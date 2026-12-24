@@ -1,6 +1,6 @@
-//! Starting on the screens the last owner left lit (a login screen, the console) instead of turning
-//! them all off: an output whose CRTC already sends the wanted mode then shows its first frame by a
-//! page flip, and its monitor never loses the signal.
+//! Starting on the screens the last owner left lit (a login screen, the console): an output whose
+//! CRTC already sends the wanted mode shows its first frame by a page flip, so its monitor never
+//! loses the signal.
 
 use std::collections::HashMap;
 
@@ -13,8 +13,7 @@ use super::commit::Phase;
 use super::outputs::Enable;
 use super::reset::{Props, props};
 
-/// The device still runs the state another owner left: its lit CRTCs that no output has taken yet.
-/// The next device reset ends it.
+/// The CRTCs another owner left lit that no output has taken yet. The next device reset ends it.
 pub(super) type Inherited = HashMap<crtc::Handle, Lit>;
 
 /// What a lit CRTC drives.
@@ -24,19 +23,19 @@ pub(super) struct Lit {
     mode: Mode,
 }
 
-/// A CRTC with a mode as the device opens. `C` is a connector.
+/// A lit CRTC as the device opens. `C` is a connector.
 #[derive(Clone, Debug)]
 struct Found<C> {
-    /// Its connectors, and whether each one's link-status is BAD.
+    /// With each one's link-status BAD or not.
     connectors: Vec<(C, bool)>,
     /// The primary planes that show on it, and the one its `DrmSurface` will take.
     primaries: Vec<u32>,
     takes: Option<u32>,
 }
 
-/// The connector of each lit CRTC when the device can start on them, `None` when it needs the reset:
-/// two connectors on one CRTC, or an overlay or second primary plane the first frame may not reach,
-/// would conflict with commits of single outputs, and a BAD link needs a full modeset.
+/// The connector of each lit CRTC, or `None` when the device needs a reset: two connectors on one
+/// CRTC, or a plane the first frame may not reach, would conflict with commits of single outputs,
+/// and a BAD link needs a full modeset.
 fn keep<C: Copy>(lit: &[Found<C>], overlay_lit: bool) -> Option<Vec<C>> {
     if lit.is_empty() || overlay_lit {
         return None;
@@ -49,7 +48,7 @@ fn keep<C: Copy>(lit: &[Found<C>], overlay_lit: bool) -> Option<Vec<C>> {
         .collect()
 }
 
-/// The state `drm` opened on, or `None` when it must be reset before use.
+/// `None` when `drm` must be reset before use.
 pub(super) fn read(drm: &DrmDevice) -> Option<Inherited> {
     if !drm.is_atomic() {
         return None;
@@ -121,8 +120,7 @@ fn lit(drm: &DrmDevice) -> Result<Option<Inherited>, String> {
     }))
 }
 
-/// The mode to drive `crtc` at when `wanted` is asked for on `connector`: the running one when it is
-/// the same signal, so that Smithay finds nothing to set.
+/// The running mode when it is the same signal as `wanted`, so that Smithay finds nothing to set.
 pub(super) fn mode_for(
     inherited: Option<&Inherited>,
     crtc: crtc::Handle,
@@ -141,26 +139,23 @@ pub(super) fn mode_for(
 /// What became of an output's first frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum First {
-    /// Its vblank came.
     Shown,
     /// It could not be drawn, or the kernel refused it.
     Lost,
-    /// Past `commit::STALL` in this phase.
     Stalled(Phase),
 }
 
-/// What `First` does to a device that still runs the state it opened with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Then {
     Keep,
-    /// The start is over: from here on a lost frame resets nothing.
+    /// From here on a lost frame resets nothing.
     End,
     Reset,
 }
 
-/// `unclaimed` is whether the last owner's lit CRTCs still include one no output took, `None` once
-/// the device was reset or its start is over; `others` whether another output waits for its first
-/// frame. A job still in the kernel is waited for: a reset could only queue behind it.
+/// `unclaimed`: a lit CRTC is still without an output; `None` once the device was reset or its
+/// start is over. `others`: another output waits for its first frame. A job still in the kernel is
+/// waited for, since a reset could only queue behind it.
 pub(super) fn after_first(unclaimed: Option<bool>, others: bool, first: First) -> Then {
     let Some(unclaimed) = unclaimed else {
         return Then::Keep;
@@ -173,13 +168,13 @@ pub(super) fn after_first(unclaimed: Option<bool>, others: bool, first: First) -
     }
 }
 
-/// Whether a CRTC the last owner left `lit` has no output and none `queued` to be enabled on it.
+/// Whether a `lit` CRTC has no output `queued` to be enabled on it.
 pub(super) fn unclaimed<C>(lit: impl IntoIterator<Item = C>, queued: impl Fn(C) -> bool) -> bool {
     !lit.into_iter().all(queued)
 }
 
-/// What an output that cannot be made comes to. On an `inherited` device the other screens left lit
-/// may be what it conflicts with: it is tried again after a reset.
+/// The other screens left lit on an `inherited` device may be what the output conflicts with: it is
+/// tried again after a reset.
 pub(super) fn failed_enable(inherited: bool) -> Enable {
     match inherited {
         true => Enable::Queued,
@@ -212,10 +207,9 @@ impl Timings {
     }
 }
 
-/// Whether what a CRTC sends, to a connector at a mode, is what is `wanted`. The modes may differ in
-/// name, type and picture aspect, which an X server leaves out. Below 720 lines HDMI has a 4:3 and a
-/// 16:9 format of the same timings, so those always count as different. From 720 lines on the twins
-/// are 16:9 and 64:27; they count as the same, though the monitor may be told the other aspect.
+/// The modes may differ in name, type and picture aspect, which an X server leaves out. Below 720
+/// lines HDMI has a 4:3 and a 16:9 format of the same timings, so those always count as different.
+/// From 720 lines on the twins are 16:9 and 64:27 and count as the same.
 fn same_signal<C: PartialEq>(runs: &(C, Timings), wanted: &(C, Timings)) -> bool {
     runs == wanted && runs.1.size.1 >= 720
 }

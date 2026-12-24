@@ -9,12 +9,10 @@ pub const MAX_ENTRIES: usize = 50;
 /// Entries one program keeps, so its flood can't push the others out.
 pub const MAX_PER_PROGRAM: usize = 20;
 
-/// Balloons Do Not Disturb holds while it is on by itself; past this the oldest stays in the history
-/// only.
+/// Balloons Do Not Disturb holds; past this the oldest stays in the history only.
 pub const MAX_HELD: usize = 8;
 
-/// What holds balloons back: Do Not Disturb turned on by hand, and the conditions that turn it on
-/// by themselves.
+/// What holds balloons back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Suppress {
     pub fullscreen: bool,
@@ -28,16 +26,13 @@ impl Suppress {
         self.fullscreen || self.sharing || self.scheduled
     }
 
-    /// Whether `n`, held back, waits to show once the automatic conditions end; one held back by
-    /// hand, from a program whose balloons are off (`allowed` false), or transient, goes to the
-    /// history only.
+    /// Whether `n` waits for the automatic conditions to end, instead of going to the history only.
     pub fn holds(self, n: &Notification, allowed: bool) -> bool {
         !shows_balloon(n, self, allowed) && allowed && !self.manual && !n.transient
     }
 }
 
-/// Whether `n` raises a balloon under `s`, `allowed` saying whether its program's balloons are on:
-/// a critical one always does, and one that passes the automatic Do Not Disturb does under it.
+/// `allowed`: its program's balloons are on.
 pub fn shows_balloon(n: &Notification, s: Suppress, allowed: bool) -> bool {
     n.urgency == Urgency::Critical
         || (allowed && !s.manual && (n.passes_auto_dnd || !s.automatic()))
@@ -49,13 +44,10 @@ pub struct Entry {
     pub time: i64,
     pub open: bool,
     pub sender_gone: bool,
-    /// Answered from its balloon's reply row.
     pub replied: bool,
 }
 
 impl Entry {
-    /// Whether action `key` can still run: the entry is open, its sender
-    /// is there, and it has that action.
     pub fn can_invoke(&self, key: &str) -> bool {
         self.open && !self.sender_gone && self.n.has_action(key)
     }
@@ -66,15 +58,14 @@ pub struct Log {
     pub entries: Vec<Entry>,
     pub unseen: usize,
     pub dnd: bool,
-    /// When a timed Do Not Disturb ends, seconds since the epoch; None while off or on for good.
+    /// Seconds since the epoch; None while off or on for good.
     pub dnd_until: Option<i64>,
     /// Balloons waiting for the automatic Do Not Disturb to end, oldest first.
     pub held: VecDeque<Notification>,
 }
 
 impl Log {
-    /// Hold `n` until [`Log::release`]: it replaces a held one with its id, else queues behind
-    /// them, the oldest going past [`MAX_HELD`].
+    /// Replaces a held one with its id; past [`MAX_HELD`] the oldest goes.
     pub fn hold(&mut self, n: Notification) {
         if let Some(slot) = self.held.iter_mut().find(|h| h.id == n.id) {
             *slot = n;
@@ -99,7 +90,7 @@ impl Log {
         self.held.retain(|h| h.id != id);
     }
 
-    /// Every held notification still open in the history, oldest first; the hold empties.
+    /// Those still open in the history, oldest first.
     pub fn release(&mut self) -> Vec<Notification> {
         let held = std::mem::take(&mut self.held);
         held.into_iter()
@@ -107,14 +98,10 @@ impl Log {
             .collect()
     }
 
-    /// Keep `n`, arrived at `time`, at the top: one with the same id is
-    /// replaced (and stays open). `looking` is whether the history is on
-    /// screen, where nothing is unseen. Returns the ids that fell off the
-    /// end, or past their program's [`MAX_PER_PROGRAM`], while still open,
-    /// which expire; an open critical one goes only when nothing else can. The history keeps
-    /// no [`Notification::picture`] nor its icon sizes, and no action icons: only a balloon shows
-    /// them, and a stored one shows its app icon. Of the icon its row draws it keeps the sources
-    /// for `icon_sizes`.
+    /// Puts `n` at the top in place of one with its id. `looking`: the history is on screen, so
+    /// nothing is unseen. Returns the ids that fell off while still open, which expire; an open
+    /// critical one goes only when nothing else can. The picture and the action icons are dropped,
+    /// since only a balloon shows them; the row's icon keeps its sources for `icon_sizes`.
     pub fn record(
         &mut self,
         n: &Notification,
@@ -217,8 +204,7 @@ impl Log {
         e.open
     }
 
-    /// Empty the history; returns the ids still open, which the user
-    /// dismissed.
+    /// Returns the ids still open, which the user dismissed.
     pub fn clear(&mut self) -> Vec<u32> {
         self.unseen = 0;
         self.entries
@@ -228,8 +214,7 @@ impl Log {
             .collect()
     }
 
-    /// Take every entry from program `key` out (a group's Clear); returns
-    /// the ids still open, which the user dismissed.
+    /// Returns the ids still open, which the user dismissed.
     pub fn clear_app(&mut self, key: &str) -> Vec<u32> {
         let (gone, kept) = std::mem::take(&mut self.entries)
             .into_iter()
@@ -248,8 +233,6 @@ impl Log {
         }
     }
 
-    /// Whether the tray shows the bell: there is history, or Do Not
-    /// Disturb is on.
     pub fn bell_shown(&self) -> bool {
         !self.entries.is_empty() || self.dnd
     }

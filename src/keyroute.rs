@@ -1,23 +1,9 @@
-//! Who gets a key: the one ordered table of the compositor's modes. The
-//! seat handler decodes a press once into a `KeyPress`, snapshots the modal
-//! state into `Modes`, and `route` says what happens. Nothing here touches
-//! Smithay, so the ordering rules (a lock beats a menu beats a dialog beats
-//! a bind beats the client, but a modified bind or PrtSc passes a menu) are
-//! plain data and tested as such. The power,
-//! sleep and media keys are the machine's, ahead of the lock and a capture,
-//! except the wifi key, which the lock takes, and the sound, screen
-//! brightness and playback keys, which a capture takes: they act on the
-//! computer the pointer is on.
-//! VT switches come ahead of both, and Super+Shift+Escape stays local under
-//! a capture, so the seat can always be taken back. A client inhibiting
-//! shortcuts gets the binds and the Super tap, but nothing ahead of them,
-//! and the same chord gives the binds back. Global shortcuts a program
-//! bound through the portal match after the binds, and their release goes
-//! to no one (`globalshortcuts`).
+//! Who gets a key: one ordered table of the compositor's modes. `route` is a pure function of a
+//! decoded `KeyPress` and a snapshot of the `Modes`; the order of its steps is the rule.
 //!
-//! A bind on a modifier key itself ("Shift+Alt_L") is a modifier-only
-//! chord: `ChordState` watches every key beside the route and fires it on
-//! a release, so the keys still reach whoever the route gives them to.
+//! A bind on a modifier key itself ("Shift+Alt_L") is a modifier-only chord: `ChordState` watches
+//! every key beside the route and fires on a release, so the keys still reach whoever the route
+//! gives them to.
 
 use crate::config::{Action, Keybind};
 use crate::desktop::IconMove;
@@ -25,9 +11,8 @@ use crate::keys::*;
 use crate::popups::Popup;
 use reprisekit::selection::Mods;
 
-/// One key event, decoded: every keysym the key produces, the same
-/// keysyms lowercased (binds and the switcher match on those), the
-/// modifier mask with Caps and Num Lock masked out, and press or release.
+/// `lower` is `syms` lowercased, which binds and the switcher match on; `mods` has Caps and Num
+/// Lock masked out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyPress {
     pub syms: Vec<u32>,
@@ -58,85 +43,74 @@ impl KeyPress {
     }
 }
 
-/// The modal state routing depends on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Modes {
-    /// A session (a real seat, not a nested window) can switch VTs.
+    /// A real seat, not a nested window.
     pub can_switch_vt: bool,
-    /// The compositor shows reprise-login's login screen (`Host::Greeter`).
+    /// reprise-login's login screen (`Host::Greeter`).
     pub greeter: bool,
     pub locked: bool,
-    /// An InputCapture client has the keyboard.
+    /// By an InputCapture client.
     pub captured: bool,
     /// A Preview saver is up, or the key being handled ended one (`saverview::holds_keys`).
     pub saver_preview: bool,
-    /// A keyboard move or size from the window menu is under way.
+    /// From the window menu's Move or Size.
     pub keyboard_interaction: bool,
     /// An edge or width drag of the taskbar (`bardrag`), or a press or drag of a tray icon
-    /// (`tray::drag`), is under way.
+    /// (`tray::drag`).
     pub bar_drag: bool,
-    /// A window's frame is dragged with the pointer button held.
+    /// A window's frame is dragged with the button held.
     pub pointer_move: bool,
-    /// An Alt+Tab panel or the 3D switcher is open.
+    /// The Alt+Tab panel or the 3D switcher.
     pub switcher_open: bool,
-    /// A Super key went down on its own and nothing else since.
+    /// A Super key went down alone and nothing since.
     pub super_tap_armed: bool,
     pub menus_open: bool,
-    /// The lock screen's power menu is open, the one menu under the lock.
+    /// The one menu under the lock.
     pub lock_menu: bool,
-    /// The top dialog has the keyboard (see `State::dialog_has_keyboard`).
+    /// See `State::dialog_has_keyboard`.
     pub dialog_has_keyboard: bool,
-    /// That dialog is a Welcome panel, which keeps even the switcher's
-    /// bind.
+    /// A Welcome panel, which keeps even the switcher's bind.
     pub dialog_modal: bool,
     pub launcher_open: bool,
-    /// The window overview is open, and whether it is snap assist, which
-    /// lets the snap binds and every Super bind through (`keyboard` closes
-    /// it ahead of any but a snap or switcher bind).
+    /// `snap_assist_open`: the overview is snap assist, which lets the snap binds and every Super
+    /// bind through (`keyboard` closes it ahead of any but a snap or switcher bind).
     pub overview_open: bool,
     pub snap_assist_open: bool,
-    /// The snap layout picker is open, and whether the bind opened it,
-    /// which gives it every press.
+    /// `snap_picker_keys`: the bind opened it, so it gets every press.
     pub snap_picker_open: bool,
     pub snap_picker_keys: bool,
-    /// The display switcher is open.
+    /// The display switcher.
     pub projector_open: bool,
-    /// The security page is up (`securityview`).
+    /// `securityview`.
     pub security_open: bool,
-    /// The Glass Start menu is open.
+    /// The Glass Start menu.
     pub start_panel_open: bool,
-    /// The clipboard history popup is open.
     pub clipview_open: bool,
-    /// The emoji picker is open.
     pub emojiview_open: bool,
-    /// The notification history popup is up.
+    /// The notification history.
     pub notify_center_open: bool,
-    /// A notification balloon's reply field has the keyboard.
     pub notify_reply_focused: bool,
-    /// Shift+PrtSc's region overlay or the colour picker is up.
+    /// Shift+PrtSc's region overlay or the colour picker.
     pub region_open: bool,
-    /// The clock's month popup is open.
+    /// The clock's month popup.
     pub calendar_open: bool,
-    /// The displays cell's panel is open.
+    /// The displays cell's panel.
     pub displays_open: bool,
-    /// A drag runs: the seat's between programs (`dnd`), or a program row out of the menus that
-    /// Reprise kept (`State::own_menu_drag`).
+    /// The seat's between programs (`dnd`), or a program row out of the menus that Reprise kept
+    /// (`State::own_menu_drag`).
     pub dragging: bool,
-    /// That drag is of a program row out of the open menus.
     pub dragging_from_menu: bool,
-    /// The tray's hidden icons flyout is open.
     pub tray_flyout_open: bool,
-    /// That flyout holds the keyboard (`trayflyout::has_keys`).
+    /// `trayflyout::has_keys`.
     pub tray_flyout_keys: bool,
-    /// The taskbar has the keyboard (Super+T, `taskbarview::BarKeys`).
+    /// Super+T (`barkeys::BarKeys`).
     pub taskbar_keys: bool,
     pub renaming: bool,
-    /// A Start menu row's rename box is open.
+    /// A Start menu row's rename box.
     pub start_renaming: bool,
-    /// The focused client inhibits the compositor's shortcuts
-    /// (`shortcutinhibit`).
     pub shortcuts_inhibited: bool,
-    /// No window and no keyboard-interactive layer surface has the keyboard.
+    /// No window and no layer surface has it.
     pub desktop_has_keyboard: bool,
     pub has_icons: bool,
     /// A letter was typed on the icons just now ([`reprisekit::selection::TypeAhead::under_way`]).
@@ -145,7 +119,6 @@ pub struct Modes {
 }
 
 impl Modes {
-    /// Mark popup `p` up, in the flag `route` reads for it.
     pub fn popup_up(&mut self, p: Popup) {
         let flag = match p {
             Popup::TrayFlyout => &mut self.tray_flyout_open,
@@ -171,117 +144,101 @@ impl Modes {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeyRoute {
-    /// The power button (`XF86PowerOff`): `[power] power_button`.
+    /// `XF86PowerOff`: `[power] power_button`.
     PowerKey,
-    /// The sleep button (`XF86Sleep`): `[power] sleep_button`.
+    /// `XF86Sleep`: `[power] sleep_button`.
     SleepKey,
-    /// A media key with no modifier and no config bind of its own.
+    /// With no modifier and no config bind of its own.
     Media(Action),
     /// `XF86Switch_VT_n`.
     VtSwitch(u32),
-    /// Everything goes to the lock screen.
     Lock,
-    /// Everything goes to the login screen (`greeterview`).
+    /// The login screen (`greeterview`).
     Greeter,
-    /// Super+Shift+Escape under a capture: end it and keep the key.
+    /// Super+Shift+Escape under a capture ends it.
     CaptureEscape,
-    /// Forwarded raw to the InputCapture receiver.
+    /// Raw to the InputCapture receiver.
     Captured,
-    /// Super+Shift+Escape under a shortcuts inhibitor: suspend it and keep
-    /// the key.
+    /// Super+Shift+Escape under a shortcuts inhibitor suspends it.
     InhibitEscape,
-    /// A keyboard move or size takes the press (its first keysym).
+    /// Here and below a `u32` is the press's first keysym.
     Interaction(u32),
-    /// Escape during a drag of the taskbar or a tray icon drops it.
+    /// Escape drops a drag of the taskbar or a tray icon.
     BarDragCancel,
-    /// Escape during a pointer drag of a window's frame puts it back.
+    /// Escape puts a window dragged by the pointer back.
     MoveCancel,
     SwitcherCancel,
-    /// Escape during a drag between programs cancels it.
+    /// Escape cancels a drag between programs.
     DragCancel,
     SwitcherStep {
         backwards: bool,
     },
-    /// Consumed; neither a client nor a bind sees it.
+    /// Neither a client nor a bind sees it.
     Swallow,
-    /// The topmost menu takes the press (its first non-Super keysym).
+    /// The first keysym that is not Super.
     Menu(u32),
     Dialog,
-    /// The launcher panel's field takes the press.
     Launcher,
-    /// The window overview takes the press.
     Overview,
-    /// The snap layout picker takes the press (its first keysym).
     SnapPicker(u32),
-    /// The display switcher takes the press (its first keysym).
+    /// The display switcher.
     Projector(u32),
     /// The security page takes the press (its Latin letter, else its first keysym lowercased).
     Security(u32),
-    /// The Glass Start menu takes the press.
+    /// The Glass Start menu.
     StartPanel,
-    /// The clipboard history popup takes the press.
     ClipView,
-    /// The emoji picker takes the press.
     EmojiView,
-    /// The notification history popup takes the press (its first keysym).
+    /// The notification history.
     NotifyCenter(u32),
-    /// The notification balloon's reply field takes the press.
+    /// A balloon's reply field.
     NotifyReply,
     /// The region overlay takes the press (its Latin letter, else its first keysym).
     Region(u32),
-    /// The clock's month popup takes the press (its first keysym).
+    /// The clock's month popup.
     Calendar(u32),
-    /// The displays cell's panel takes the press.
+    /// The displays cell's panel.
     Displays,
-    /// Escape closes the tray's hidden icons flyout.
+    /// Escape with the flyout open by pointer.
     TrayFlyoutClose,
-    /// The hidden icons flyout with the keyboard takes the press (its first keysym).
     TrayFlyout(u32),
-    /// The taskbar with the keyboard takes the press (its first keysym).
     Taskbar(u32),
     Rename,
-    /// A Start menu row's rename box takes the press.
+    /// A Start menu row's rename box.
     StartRename,
-    /// An arrow, Home or End on the icons: Shift extends the selection from its anchor, Ctrl
-    /// moves the focus alone.
+    /// Shift extends the selection from its anchor, Ctrl moves the focus alone.
     IconMove(IconMove, Mods),
-    /// Ctrl+Space: the focused icon joins or leaves the selection.
+    /// Ctrl+Space.
     IconToggle,
-    /// A printing character typed on the icons: type-ahead.
+    /// Type-ahead.
     IconType(char),
     IconOpen(usize),
-    /// Alt+Enter: the icon's Properties, as its menu's Properties row.
+    /// Alt+Enter.
     IconProperties(usize),
     IconTrash(usize),
-    /// Shift+Delete: the icon's file goes for good, once asked.
+    /// Shift+Delete: for good, once asked.
     IconErase(usize),
     IconRename(usize),
-    /// The Menu key or Shift+F10: the selected icon's menu, or the
-    /// desktop's with none.
+    /// The desktop's menu with no icon selected.
     IconMenu(Option<usize>),
     /// Ctrl+A.
     IconSelectAll,
-    /// Ctrl+X and Ctrl+C on the selected icon: its files go on the
-    /// clipboard, cut or copied.
     IconCut(usize),
     IconCopy(usize),
-    /// Ctrl+V: the clipboard's files onto the desktop.
     IconPaste,
-    /// Ctrl+Z: the desktop's last New or rename undone.
+    /// The desktop's last New or rename.
     IconUndo,
-    /// F5: the icons and the Recycle Bin listed again.
+    /// The icons and the Recycle Bin.
     IconRefresh,
     /// The keybinds the press matched, in keysym order.
     Binds(Vec<Action>),
-    /// The global shortcuts the press matched; no keybind did.
+    /// When no keybind matched.
     Global(Vec<GlobalHit>),
-    /// Forwarded to the focused client.
     Client,
 }
 
-/// What the seat handler does with a key: the route, whether the Super
-/// tap arms or disarms on this press, and whether it fires on this release
-/// (the Super key on its own toggles the Start menu).
+/// `arm_super`: whether this press arms the Super tap or disarms it. `fire_super`: this release is
+/// the tap, which toggles the Start menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Routed {
     pub route: KeyRoute,
@@ -299,7 +256,6 @@ pub struct GlobalBind {
     pub id: String,
 }
 
-/// Which program's shortcut a press fired.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GlobalHit {
     pub app: String,
@@ -307,18 +263,15 @@ pub struct GlobalHit {
 }
 
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
-/// Where `k` goes given `modes`. Releases mostly pass through so a client
-/// never sees a key stuck down; the lock and the switcher take those too.
-/// `globals` are matched after `binds`, in the same place and the same way.
+/// Releases mostly pass through so a client never sees a key stuck down; the lock and the switcher
+/// take those too. `globals` match after `binds`, in the same place.
 pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBind]) -> Routed {
     let plain = |r| Routed {
         route: r,
         arm_super: None,
         fire_super: false,
     };
-    // The login screen runs no binds and no machine keys but the screen reader's; the power key
-    // goes to it like any other. Only a VT switch, the reader switch, an open dialog and its power
-    // menu take keys from it.
+    // The login screen runs no machine keys, so the power key goes to it like any other.
     if modes.greeter {
         return plain(match vt_switch(modes, k) {
             Some(n) => KeyRoute::VtSwitch(n),
@@ -339,12 +292,10 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     if k.pressed && k.has(KEY_XF86Sleep) {
         return plain(KeyRoute::SleepKey);
     }
-    // The media keys are the machine's too, with the same precedence, but
-    // a config bind on the bare key replaces the built-in action. The wifi
-    // and airplane-mode keys are the exception at the lock: nobody there may
-    // take the machine off the network. Some firmware sends the touchpad key
-    // with Ctrl+Super held; unless that chord is bound, it routes as the bare key.
-    // A capture's receiver gets the ones `follows_capture` names.
+    // The media keys take the same precedence, but a config bind on the bare key replaces the
+    // built-in action. At the lock the wifi and airplane-mode keys are the exception: nobody there
+    // may take the machine off the network. Some firmware sends the touchpad key with Ctrl+Super
+    // held; unless that chord is bound, it routes as the bare key.
     if k.pressed
         && let Some(a) = k.syms.iter().find_map(|&s| media_action_for(s))
         && (k.mods == 0 || (k.mods == MOD_CTRL | MOD_LOGO && matches!(a, Action::Touchpad(_))))
@@ -363,9 +314,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             return plain(KeyRoute::Media(a));
         }
     }
-    // VT switching always works, under the lock and a capture too: another
-    // VT asks for its own login, and it is the way out of a lock whose
-    // password cannot be checked.
+    // Always: another VT asks for its own login, and it is the way out of a lock whose password
+    // cannot be checked.
     if let Some(n) = vt_switch(modes, k) {
         return plain(KeyRoute::VtSwitch(n));
     }
@@ -380,9 +330,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         });
     }
     if modes.captured {
-        // The receiver may hang or the portal never release: this chord is
-        // the compositor's own way back. Super was forwarded as pressed, so
-        // its release must not fire the Start menu here.
+        // The receiver may hang or the portal never release: this chord is the way back. Super was
+        // forwarded as pressed, so its release must not fire the Start menu here.
         if k.pressed && k.mods == MOD_LOGO | MOD_SHIFT && k.has(KEY_Escape) {
             return Routed {
                 route: KeyRoute::CaptureEscape,
@@ -402,7 +351,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         };
         return route(modes, &typed, binds, globals);
     }
-    // A press under a Preview saver is no one's, the one that ends it too; a release goes where its press went.
+    // No one's, the press that ends the saver too; a release goes where its press went.
     if modes.saver_preview && k.pressed {
         return Routed {
             route: KeyRoute::Swallow,
@@ -416,13 +365,9 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             None => KeyRoute::Swallow,
         });
     }
-    // During a drag no client hears a key (a seat drag's keyboard grab
-    // keeps them), but Reprise's own keys work and the drag
-    // runs on: the switcher takes its keys, Escape cancels the drag and
-    // leaves the menus be, the menus take theirs (only their arrows when
-    // the drag came out of them), the binds `runs_during_drag` allows run
-    // and the Super tap opens Start. Every other press is swallowed; the
-    // releases go through below.
+    // No client hears a key during a drag, but Reprise's own keys work and the drag runs on. The
+    // menus take only their arrows when the drag came out of them. Every other press is swallowed;
+    // the releases go through below.
     if modes.dragging && k.pressed {
         let route = if modes.switcher_open {
             switcher_key(k, binds)
@@ -452,19 +397,16 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             fire_super: false,
         };
     }
-    // A keyboard move or size owns every press.
     if modes.keyboard_interaction && k.pressed {
         return plain(match k.syms.first() {
             Some(&s) => KeyRoute::Interaction(s),
             None => KeyRoute::Swallow,
         });
     }
-    // Escape drops a drag of the taskbar or a tray icon unless a menu is open, which
-    // takes it first; every other key goes on.
+    // An open menu takes the Escape first.
     if modes.bar_drag && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
         return plain(KeyRoute::BarDragCancel);
     }
-    // So does a pointer drag of a window: it goes back where it started.
     if modes.pointer_move && !modes.menus_open && k.pressed && k.has(KEY_Escape) {
         return plain(KeyRoute::MoveCancel);
     }
@@ -476,10 +418,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             KeyRoute::Swallow
         });
     }
-    // The Super key on its own: armed by a bare Super press, disarmed by
-    // any other press (a Super+x bind, say), fired on the release. A client
-    // inhibiting shortcuts keeps the Super key, except during a drag, when
-    // it hears no key and the tap armed then is Reprise's.
+    // A client inhibiting shortcuts keeps the Super key, except during a drag, when it hears no
+    // key.
     let any_super = k.any_super();
     let (arm_super, fire_super) = if modes.shortcuts_inhibited && !modes.dragging {
         (k.pressed.then_some(false), false)
@@ -494,8 +434,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         fire_super,
     };
     let switch = || switch_bind(modes, k, binds);
-    // No menu or popup uses the PrtSc key, so its binds run over them at
-    // any modifiers; a capture leaves them open for the picture (`keyboard`).
+    // No menu or popup uses the PrtSc key; a capture leaves them open for the picture (`keyboard`).
     if k.pressed && owns_presses(modes) && (k.has(KEY_Print) || k.has(KEY_Sys_Req)) {
         let actions = bound(k, binds);
         if !actions.is_empty() {
@@ -524,10 +463,8 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     if modes.menus_open && k.pressed {
         return with(menu_press(modes, k, binds));
     }
-    // The launcher, the Glass Start menu, the clipboard history popup and
-    // the emoji picker each own every press while open, except their own
-    // bind, which toggles them shut the way it opened them, and the other
-    // binds `popup_press` lets past, as a menu.
+    // Each popup owns every press while open but its own bind, which toggles it shut, and those
+    // `popup_press` lets past.
     let own = |action: Action| {
         k.keys().any(|key| {
             binds
@@ -571,8 +508,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             KeyRoute::Overview
         });
     }
-    // The snap layout picker the bind opened takes every press but its
-    // bind and the switchers'; one the pointer opened takes only Escape.
+    // One the pointer opened takes only Escape.
     if modes.snap_picker_keys && k.pressed {
         return with(if own(Action::SnapLayouts) {
             KeyRoute::Binds(vec![Action::SnapLayouts])
@@ -587,7 +523,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     if modes.snap_picker_open && k.pressed && k.has(KEY_Escape) {
         return with(KeyRoute::SnapPicker(KEY_Escape));
     }
-    // The display switcher takes every press but its own bind, which moves it on.
+    // Its own bind moves it on.
     if modes.projector_open && k.pressed {
         return with(if own(Action::DisplaySwitcher) {
             KeyRoute::Binds(vec![Action::DisplaySwitcher])
@@ -604,21 +540,18 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             popup_press(modes, k, binds).unwrap_or(KeyRoute::StartPanel)
         });
     }
-    // The clock's popup owns every press that is not a bind or a global
-    // shortcut; those run past it and close it first (`keyboard`).
+    // Binds and global shortcuts run past the clock's popup and close it first (`keyboard`).
     if modes.calendar_open && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::Calendar)));
     }
-    // The hidden icons flyout the bar's keys opened takes every press that is not a bind or a
-    // global shortcut, as the clock's popup; one the pointer opened takes only Escape.
+    // The flyout the bar's keys opened; one the pointer opened takes only Escape.
     if modes.tray_flyout_keys && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::TrayFlyout)));
     }
     if modes.tray_flyout_open && k.pressed && k.has(KEY_Escape) {
         return with(KeyRoute::TrayFlyoutClose);
     }
-    // The displays panel takes every press that is not a bind or a global
-    // shortcut, as the notification history: lock and screenshot work over it.
+    // Lock and screenshot binds work over it, as over the notification history.
     if modes.displays_open && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or(KeyRoute::Displays));
     }
@@ -643,13 +576,11 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             popup_press(modes, k, binds).unwrap_or(KeyRoute::EmojiView)
         });
     }
-    // A balloon's reply field, once clicked, takes every press but the
-    // switchers' binds, as a dialog's field does.
+    // As a dialog's field does.
     if modes.notify_reply_focused && k.pressed {
         return with(switch().unwrap_or(KeyRoute::NotifyReply));
     }
-    // The notification history takes every press that is not a bind or a
-    // global shortcut: it has no field, so those keep working over it.
+    // It has no field, so binds and global shortcuts keep working over it.
     if modes.notify_center_open && k.pressed {
         return with(claimed(bound(k, binds)).unwrap_or_else(|| first(KeyRoute::NotifyCenter)));
     }
@@ -660,12 +591,9 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         let actions = desktop_close(bound(k, binds), modes);
         return with(claimed(actions).unwrap_or_else(|| first(KeyRoute::Taskbar)));
     }
-    // The dialog with the keyboard takes every press (its field wants the
-    // text), except binds that move no focus (`passes_dialog`), the close
-    // bind, which closes the dialog as Escape does, the security page's bind,
-    // which a shortcuts inhibitor keeps for its client, and the switchers' binds:
-    // Alt+Tab leaves a dialog as it leaves a window, and so does Super+Tab;
-    // on a Welcome panel they do nothing.
+    // The dialog's field wants the text, so only binds that move no focus (`passes_dialog`) pass,
+    // with the switchers', the security page's (which a shortcuts inhibitor keeps for its client)
+    // and the close bind, which closes the dialog.
     if modes.dialog_has_keyboard && k.pressed {
         let actions = bound(k, binds);
         let switches = actions.iter().any(opens_switcher);
@@ -680,20 +608,13 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         }
         return with(switch().unwrap_or(KeyRoute::Dialog));
     }
-    // An inline desktop rename takes every press that is not a bind or a
-    // global shortcut; those act as on the desktop, and the rename waits
-    // while what they open, or a layer surface, has the keyboard.
+    // Binds and global shortcuts act as on the desktop; the rename waits while what they open has
+    // the keyboard.
     if modes.renaming && modes.desktop_has_keyboard && k.pressed {
         return with(claimed(desktop_close(bound(k, binds), modes)).unwrap_or(KeyRoute::Rename));
     }
-    // The desktop icons when nothing else has the keyboard: arrows move
-    // the selection (Shift extends it, Ctrl moves the focus, Ctrl+Space
-    // flips the focused icon), a typed letter jumps to the next icon whose
-    // label starts with what was typed, Enter opens, Alt+Enter shows Properties, Delete
-    // trashes (Shift+Delete for good), F2 renames, F5 refreshes, the Menu
-    // key opens the menu, and Ctrl+A, Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+Z select
-    // all, cut, copy, paste and undo. A bound key goes to its bind or global shortcut, so
-    // Super+Ctrl+arrows switch desktops from an empty one.
+    // The desktop icons when nothing else has the keyboard. A bound key goes to its bind or global
+    // shortcut, so Super+Ctrl+arrows switch desktops from an empty one.
     if k.pressed
         && modes.desktop_has_keyboard
         && bound(k, binds).is_empty()
@@ -751,8 +672,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         }
     }
     if modes.shortcuts_inhibited {
-        // The chord ends a capture too, so it is the one way back to the
-        // binds whatever took them.
+        // It ends a capture too, so it is the one way back to the binds whatever took them.
         if k.pressed && k.mods == MOD_LOGO | MOD_SHIFT && k.has(KEY_Escape) {
             return with(KeyRoute::InhibitEscape);
         }
@@ -786,8 +706,7 @@ pub(crate) fn owns_presses(m: &Modes) -> bool {
         || m.notify_reply_focused
 }
 
-/// A press in the open switcher: Escape cancels it, Tab or a switcher's
-/// bind steps it; anything else (the arrows too) is swallowed.
+/// Anything it has no use for (the arrows too) is swallowed.
 fn switcher_key(k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
     for key in k.keys() {
         if key == KEY_Escape {
@@ -800,14 +719,11 @@ fn switcher_key(k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
     KeyRoute::Swallow
 }
 
-/// Whether a bind's action opens a switcher: `cycle` the panel, `cycle-app`
-/// the panel with the focused app's windows, `flip` the 3D one.
 pub fn opens_switcher(a: &Action) -> bool {
     matches!(a, Action::Cycle | Action::CycleApp | Action::Flip)
 }
 
-/// The switcher bind `k` matches, as a route, unless a Welcome panel has
-/// the keyboard (it keeps even those).
+/// None while a Welcome panel has the keyboard: it keeps even those.
 fn switch_bind(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> Option<KeyRoute> {
     if modes.dialog_has_keyboard && modes.dialog_modal {
         return None;
@@ -816,8 +732,8 @@ fn switch_bind(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> Option<KeyRout
     Some(KeyRoute::Binds(vec![a]))
 }
 
-/// The bind a press runs past a key-taking popup (`keyboard` closes it first): a switcher's, or one
-/// with Ctrl, Alt or Super, as over a menu (`menu_press`).
+/// `keyboard` closes the popup first. A switcher's bind, or one with Ctrl, Alt or Super, as over a
+/// menu (`menu_press`).
 fn popup_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> Option<KeyRoute> {
     let welcome = modes.dialog_has_keyboard && modes.dialog_modal;
     if !welcome && k.mods & !MOD_SHIFT != 0 {
@@ -829,10 +745,8 @@ fn popup_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> Option<KeyRout
     switch_bind(modes, k, binds)
 }
 
-/// A press over the open menu stack. A bind with Ctrl, Alt or Super runs
-/// (the menus close first unless it `reads_screen`, `keyboard`), unless a
-/// Welcome panel has the keyboard; during a drag only those
-/// `runs_during_drag` allows. Any other press drives the menu (`menu_keys`).
+/// A bind with Ctrl, Alt or Super runs, and `keyboard` closes the menus first unless it
+/// `reads_screen`. During a drag only those `runs_during_drag` allows.
 fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
     let welcome = modes.dialog_has_keyboard && modes.dialog_modal;
     if !welcome && k.mods & !MOD_SHIFT != 0 {
@@ -847,9 +761,8 @@ fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
     menu_keys(modes, k)
 }
 
-/// A press driving the open menu stack: a letter or digit under Super, or
-/// under Ctrl outside a drag (where Ctrl picks the drop action), is no access
-/// key, and Delete under Ctrl or Alt deletes no row.
+/// A letter or digit under Super, or under Ctrl outside a drag (where Ctrl picks the drop action),
+/// is no access key, and Delete under Ctrl or Alt deletes no row.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 fn menu_keys(modes: &Modes, k: &KeyPress) -> KeyRoute {
     let held = if modes.dragging {
@@ -870,7 +783,7 @@ fn menu_keys(modes: &Modes, k: &KeyPress) -> KeyRoute {
     }
 }
 
-/// Whether `sym` only moves about the menus: the keys they take during a drag out of them.
+/// The keys the menus take during a drag out of them.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 fn is_menu_arrow(sym: u32) -> bool {
     matches!(
@@ -888,7 +801,7 @@ fn is_menu_arrow(sym: u32) -> bool {
     )
 }
 
-/// A press in the open menu stack: its first keysym that is not Super, Shift+F10 as the Menu key.
+/// The first keysym that is not Super; Shift+F10 is the Menu key.
 fn menu_key(k: &KeyPress) -> KeyRoute {
     if k.mods == MOD_SHIFT && k.has(KEY_F10) {
         return KeyRoute::Menu(KEY_Menu);
@@ -900,8 +813,8 @@ fn menu_key(k: &KeyPress) -> KeyRoute {
         .map_or(KeyRoute::Swallow, KeyRoute::Menu)
 }
 
-/// The lock's power menu moves and picks with the arrows, Enter and Escape only: a letter meant
-/// for the password must not pick a row that ends the session.
+/// Arrows, Enter and Escape only: a letter meant for the password must not pick a row that ends the
+/// session.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 fn lock_menu_key(k: &KeyPress) -> KeyRoute {
     match menu_key(k) {
@@ -913,8 +826,7 @@ fn lock_menu_key(k: &KeyPress) -> KeyRoute {
     }
 }
 
-/// Where a plain letter would go: an edit field shows the keyboard only while this is its route,
-/// so whatever takes presses ahead of it (the switchers, a menu, the overview, a popup) unlights it.
+/// Where a plain letter would go: an edit field shows the keyboard only while this is its route.
 pub fn letter_route(modes: &Modes) -> KeyRoute {
     let a = KeyPress {
         syms: vec![KEY_a],
@@ -925,11 +837,8 @@ pub fn letter_route(modes: &Modes) -> KeyRoute {
     route(modes, &a, &[], &[]).route
 }
 
-/// The held modifiers `mods` a press routed to `route` during a drag
-/// spends, so they pick no drop action until released: a bind's own (the
-/// Alt of Alt+Tab) and the switcher's. A menu's keys use none, so Ctrl
-/// held from before Start opened still copies; a swallowed press and
-/// the drag's cancel spend nothing either.
+/// The held modifiers a press spends during a drag, so they pick no drop action until released (the
+/// Alt of Alt+Tab). A menu's keys spend none, so Ctrl held from before Start opened still copies.
 pub fn drag_spends(route: &KeyRoute, mods: u32) -> u32 {
     match route {
         KeyRoute::Swallow | KeyRoute::DragCancel | KeyRoute::Menu(_) => 0,
@@ -937,11 +846,8 @@ pub fn drag_spends(route: &KeyRoute, mods: u32) -> u32 {
     }
 }
 
-/// Whether a bind's action runs during a drag between programs: those
-/// that bring another window, the desktop or a field within reach of the
-/// drop (the switcher, Start, the launcher, Run, Show Desktop, minimize,
-/// maximize, snap, the desktop switch) and the magnifier. The rest (closing,
-/// other dialogs, screenshots) wait for the drop.
+/// Those that bring another window, the desktop or a field within reach of the drop, and the
+/// magnifier.
 pub fn runs_during_drag(a: &Action) -> bool {
     matches!(
         a,
@@ -961,9 +867,7 @@ pub fn runs_during_drag(a: &Action) -> bool {
     )
 }
 
-/// Whether a screen reader's grab leaves `route` to Reprise: the machine's keys, a VT switch, and
-/// the binds that lock, end the session, open Task Manager or stop the reader, so a reader that
-/// stops answering never holds the keyboard.
+/// So a reader that stops answering never holds the keyboard.
 pub(crate) fn outranks_reader(route: &KeyRoute) -> bool {
     match route {
         KeyRoute::PowerKey | KeyRoute::SleepKey | KeyRoute::VtSwitch(_) => true,
@@ -983,9 +887,7 @@ pub(crate) fn outranks_reader(route: &KeyRoute) -> bool {
     }
 }
 
-/// Whether a bind's action runs while a dialog has the keyboard, a Welcome
-/// panel's included: the magnifier, lock, screenshots, the layout and the
-/// machine's toggles leave the dialog its focus.
+/// Those that leave the dialog its focus; a Welcome panel's included.
 pub(crate) fn passes_dialog(a: &Action) -> bool {
     matches!(
         a,
@@ -1022,8 +924,7 @@ pub(crate) fn passes_dialog(a: &Action) -> bool {
     )
 }
 
-/// Whether a bind's action takes a picture or a colour off the screen: an
-/// open menu stays open for it.
+/// Takes a picture or a colour off the screen: an open menu stays open for it.
 pub fn reads_screen(a: &Action) -> bool {
     matches!(
         a,
@@ -1037,9 +938,8 @@ pub fn reads_screen(a: &Action) -> bool {
     )
 }
 
-/// Whether a bind's action opens or shuts a surface of Reprise's own that
-/// takes the pointer: a pointer gesture still held ends before it runs
-/// (`State::cancel_interaction`).
+/// Opens or shuts a surface of Reprise's own that takes the pointer: a held pointer gesture ends
+/// before it runs (`State::cancel_interaction`).
 pub fn opens_surface(a: &Action) -> bool {
     matches!(
         a,
@@ -1069,15 +969,13 @@ pub fn opens_surface(a: &Action) -> bool {
 }
 
 impl KeyRoute {
-    /// Whether this route runs a bind that `opens_surface`.
     pub fn opens_surface(&self) -> bool {
         matches!(self, KeyRoute::Binds(a) if a.iter().any(opens_surface))
     }
 }
 
-/// The actions the binds give `k`, in keysym order.
-/// With no window to close (the desktop or the taskbar has the keyboard), the close bind opens
-/// Turn Off.
+/// With no window to close (the desktop or the taskbar has the keyboard), the close bind opens Turn
+/// Off.
 pub(crate) fn desktop_close(mut actions: Vec<Action>, modes: &Modes) -> Vec<Action> {
     if modes.desktop_has_keyboard {
         for a in &mut actions {
@@ -1112,12 +1010,10 @@ fn bound(k: &KeyPress, binds: &[Keybind]) -> Vec<Action> {
         .collect()
 }
 
-/// Whether a bind's action also runs with Shift added to its keys, backwards.
 pub fn reverses_with_shift(a: &Action) -> bool {
     matches!(a, Action::CycleApp | Action::FocusTaskbar)
 }
 
-/// The global shortcuts whose chord is `k`.
 /// Like `bound`, `place` counts only when no `lower` keysym has one.
 fn bound_global(k: &KeyPress, globals: &[GlobalBind]) -> Vec<GlobalHit> {
     let on = |syms: &[u32]| -> Vec<GlobalHit> {
@@ -1136,9 +1032,7 @@ fn bound_global(k: &KeyPress, globals: &[GlobalBind]) -> Vec<GlobalHit> {
     }
 }
 
-/// A modifier key's keysym as a chord counts it, with its modifier bit;
-/// None for any other key. Meta is Alt: xkb gives the left Alt key Meta_L
-/// while Shift is held.
+/// With its modifier bit. Meta is Alt: xkb gives the left Alt key Meta_L while Shift is held.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 pub fn modifier_key(sym: u32) -> Option<(u32, u32)> {
     Some(match sym {
@@ -1152,34 +1046,28 @@ pub fn modifier_key(sym: u32) -> Option<(u32, u32)> {
     })
 }
 
-/// Whether a press brings out access-key underlines: a keysym
-/// [`modifier_key`] counts as Alt, or any key under a held Alt.
+/// A press of Alt, or of any key under a held Alt, which brings out the access-key underlines.
 pub fn alt_press(syms: &[u32], mods: u32) -> bool {
     mods & MOD_ALT != 0
         || (syms.iter()).any(|&s| modifier_key(s).is_some_and(|(_, m)| m == MOD_ALT))
 }
 
-/// The modifier-only chords: which modifier keys are down, and whether
-/// anything else went down since the first of them. A chord bind
-/// (`Keybind::is_chord`) fires on the release of any of its keys when the
-/// held modifier keys are exactly its own, include its key, and no other
-/// key or button came in between. With the chord still held, pressing the
-/// released key again arms it again, so each Shift tap under a held Alt
-/// fires once.
+/// The modifier-only chords. A chord bind (`Keybind::is_chord`) fires on the release of any of its
+/// keys when the held modifier keys are exactly its own and nothing else went down in between. With
+/// the chord still held, pressing the released key again arms it again, so each Shift tap under a
+/// held Alt fires once.
 #[derive(Debug, Default)]
 pub struct ChordState {
     /// (keycode, keysym as `modifier_key` counts it, modifier bit).
     held: Vec<(u32, u32, u32)>,
     /// What the next release fires.
     armed: Option<Action>,
-    /// Another key, a third modifier or a button went down since the first
-    /// held key; cleared once every modifier key is up.
+    /// Something else went down since the first held key; cleared once every modifier key is up.
     spoiled: bool,
 }
 
 impl ChordState {
-    /// Feed one key event: its keycode and decoded keysyms. Returns the
-    /// action of the chord a release completes.
+    /// Returns the action of the chord a release completes.
     pub fn key(&mut self, keycode: u32, k: &KeyPress, binds: &[Keybind]) -> Option<Action> {
         if !k.pressed {
             let before = self.held.len();
@@ -1213,7 +1101,6 @@ impl ChordState {
         None
     }
 
-    /// A pointer button went down: nothing held now fires.
     pub fn spoil(&mut self) {
         if !self.held.is_empty() {
             self.spoiled = true;
@@ -1221,7 +1108,6 @@ impl ChordState {
         self.armed = None;
     }
 
-    /// The chord bind the held keys make exactly.
     fn matching(&self, binds: &[Keybind]) -> Option<Action> {
         let mask = self.held.iter().fold(0, |m, h| m | h.2);
         binds
@@ -1255,7 +1141,7 @@ pub fn chord_allowed(modes: &Modes, a: &Action) -> bool {
         && (!modes.dialog_has_keyboard || passes_dialog(a))
 }
 
-/// The VT a press of `XF86Switch_VT_n` asks for, when the seat can switch.
+/// `XF86Switch_VT_n`, when the seat can switch.
 fn vt_switch(modes: &Modes, k: &KeyPress) -> Option<u32> {
     let sym = k
         .syms
@@ -1269,9 +1155,8 @@ const KEY_XF86WWAN: u32 = 0x1008_ffb4;
 pub(crate) const KEY_XF86RFKILL: u32 = 0x1008_ffb5;
 pub(crate) const KEY_XF86ROTATION_LOCK_TOGGLE: u32 = 0x1008_ffb7;
 
-/// `binds` for keys from a remote client: Ctrl+Alt+End also opens the security page, as the
-/// client's own computer keeps Ctrl+Alt+Delete for itself. Only routing reads the extra bind: the
-/// key stays End, and a bind of the user's on Ctrl+Alt+End (or KP_End) wins for that key.
+/// Ctrl+Alt+End also opens the security page, as the client's own computer keeps Ctrl+Alt+Delete
+/// for itself. A bind of the user's on Ctrl+Alt+End (or KP_End) wins for that key.
 pub fn remote_binds(binds: &[Keybind]) -> std::borrow::Cow<'_, [Keybind]> {
     if !binds.iter().any(|b| b.action == Action::Security) {
         return binds.into();
@@ -1291,8 +1176,7 @@ pub fn remote_binds(binds: &[Keybind]) -> std::borrow::Cow<'_, [Keybind]> {
     binds.iter().cloned().chain(security).collect()
 }
 
-/// Whether a key with `syms` is the machine's own: power, sleep, a VT, a radio, the touchpad
-/// toggle or the rotation lock, which no app's input may press.
+/// The machine's own keys, which no app's input may press.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 pub fn machine_key(syms: &[u32]) -> bool {
     syms.iter().any(|&s| {
@@ -1315,9 +1199,7 @@ pub fn machine_key(syms: &[u32]) -> bool {
     })
 }
 
-/// Whether a media key goes to a capture's receiver: sound, screen brightness and playback act
-/// on the computer the pointer is on. The keyboard light, radios, touchpad and rotation lock are
-/// this machine's hardware.
+/// Those that act on the computer the pointer is on; the rest are this machine's hardware.
 fn follows_capture(a: &Action) -> bool {
     matches!(
         a,
@@ -1334,7 +1216,6 @@ fn follows_capture(a: &Action) -> bool {
     )
 }
 
-/// The built-in action of a media keysym; None for any other key.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 pub fn media_action_for(sym: u32) -> Option<Action> {
     Some(match sym {
@@ -1360,9 +1241,7 @@ pub fn media_action_for(sym: u32) -> Option<Action> {
     })
 }
 
-/// The step a key makes in the open switcher: Tab and the switchers'
-/// binds go forward, either with Shift goes backwards; None for any other
-/// key.
+/// True goes backwards, as Tab or a switcher's bind does with Shift; None for any other key.
 pub fn switcher_step_for(sym_lower: u32, mods: u32, binds: &[Keybind]) -> Option<bool> {
     let backwards = mods & MOD_SHIFT != 0;
     if sym_lower == KEY_Tab || sym_lower == KEY_ISO_Left_Tab {
@@ -1375,7 +1254,6 @@ pub fn switcher_step_for(sym_lower: u32, mods: u32, binds: &[Keybind]) -> Option
         .then_some(backwards)
 }
 
-/// The desktop-icon selection move an arrow, Home or End keysym makes.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 pub fn icon_move_for(sym: u32) -> Option<IconMove> {
     use IconMove::*;

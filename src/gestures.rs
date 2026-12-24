@@ -1,31 +1,27 @@
-//! The touchpad swipes the compositor keeps (`[gestures]`): with the configured finger count, a
-//! horizontal swipe slides the desktops and a vertical one fades the window overview in (up) or out
-//! (down). The horizontal sense follows `[touchpad] natural_scroll`, like two-finger scrolling. Other finger counts, pinches and holds go on to the client under the pointer (`pointers`).
+//! The touchpad swipes the compositor keeps (`[gestures]`); other finger counts, pinches and holds
+//! go to the client under the pointer.
 //!
-//! A kept swipe locks to an axis once it has travelled [`LOCK`], then reports its progress along that
-//! axis: the travel over `[gestures] distance`, signed. On lift it commits past `commit_at` percent of
-//! the way or on a flick of at least `flick_speed` the way it went, and springs back otherwise; a flick
-//! back springs back from any distance. A cancelled swipe (a finger added or lifted midway) springs back.
+//! A swipe locks to an axis once it has travelled [`LOCK`]. On lift it commits past `commit_at`
+//! percent of `distance`, or on a flick the way it went; a flick back never commits, and a
+//! cancelled swipe springs back.
 //!
-//! The units are libinput's swipe units: pixels at 1000 dpi, accelerated, and slowed to about 0.3 of
-//! that on a touchpad.
+//! The units are libinput's: pixels at 1000 dpi, accelerated, and slowed to about 0.3 of that on a
+//! touchpad.
 
 use crate::config::GesturesConfig;
 
-/// The travel after which a swipe picks its axis: the one it went further along.
+/// A swipe then takes the axis it went further along.
 pub const LOCK: f64 = 12.0;
-/// The flick's speed is taken over this many last milliseconds.
+/// The span a flick's speed is taken over.
 pub const FLICK_MS: u64 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
-    /// Progress is positive toward the next desktop: the fingers move right, or left under
-    /// natural scrolling.
+    /// Positive toward the next desktop: the fingers move right, or left under natural scrolling.
     Horizontal,
     Vertical,
 }
 
-/// A kept swipe under way: its travel, the axis once locked, and its recent motion along that axis for the flick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tracker {
     tuning: GesturesConfig,
@@ -38,7 +34,7 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// `natural` is the touchpad's `natural_scroll`: the desktops move with the fingers.
+    /// `natural`: the touchpad's `natural_scroll`.
     pub fn new(tuning: GesturesConfig, natural: bool) -> Self {
         Tracker {
             tuning,
@@ -55,7 +51,7 @@ impl Tracker {
         }
     }
 
-    /// The fingers moved by `(dx, dy)` at `ms`: the axis and the progress along it, or None while no axis is picked.
+    /// None while no axis is picked.
     pub fn update(&mut self, dx: f64, dy: f64, ms: u64) -> Option<(Axis, f64)> {
         self.dx += dx;
         self.dy += dy;
@@ -74,14 +70,14 @@ impl Tracker {
         self.progress()
     }
 
-    /// The axis and the progress along it: the travel over `distance`, signed as [`Axis`] says, not clamped.
+    /// The travel over `distance`, signed as [`Axis`] says, not clamped.
     pub fn progress(&self) -> Option<(Axis, f64)> {
         let axis = self.axis?;
         let travel = self.along(axis, self.dx, self.dy);
         Some((axis, travel / f64::from(self.tuning.distance)))
     }
 
-    /// The speed along the axis over the last [`FLICK_MS`] before `ms`, or since the axis was picked if sooner, in the progress's sense.
+    /// In the progress's sense, over the last [`FLICK_MS`], or since the axis was picked if sooner.
     fn speed(&self, ms: u64) -> f64 {
         let moved: f64 = self
             .recent
@@ -93,8 +89,8 @@ impl Tracker {
         moved / span as f64
     }
 
-    /// The fingers lifted at `ms` (`cancelled` when libinput gave up): the axis, the progress and whether
-    /// the swipe commits the way the progress points. None when no axis was picked.
+    /// The axis, the progress and whether the swipe commits; None when no axis was picked.
+    /// `cancelled`: libinput gave up.
     pub fn release(&self, ms: u64, cancelled: bool) -> Option<(Axis, f64, bool)> {
         let (axis, p) = self.progress()?;
         if cancelled || p == 0.0 {
@@ -202,11 +198,11 @@ mod tests {
 
     #[test]
     fn a_flick_commits_from_a_short_distance_and_a_flick_back_springs_back() {
-        // 72 units counted after the lock in the last 100 ms: 0.72 per ms, past the flick speed, from 20 % of the way.
+        // 0.72 units per ms over the last 100 ms: past the flick speed, 20 % of the way.
         assert_eq!(end(&[(-8.0, 0.0); 10]), Some((Axis::Horizontal, 0.2, true)));
-        // 10 units over the 50 ms since the lock: 0.2 per ms, and 5 % of the way.
+        // 0.2 units per ms, 5 % of the way.
         assert_eq!(end(&[(-2.0, 0.0); 10]).map(|r| r.2), Some(false));
-        // A flick shorter than the window counts over its own time: 20 units in the 20 ms since the lock.
+        // Shorter than the window: 20 units in the 20 ms since the lock.
         assert_eq!(end(&[(-10.0, 0.0); 3]).map(|r| r.2), Some(true));
         let mut steps = vec![(-30.0, 0.0); 10];
         steps.extend([(8.0, 0.0); 10]);
@@ -248,7 +244,7 @@ mod tests {
         let mut t = tuned(800, 20, 300);
         t.update(-200.0, 0.0, 0);
         assert_eq!(t.release(500, false).map(|r| r.2), Some(true), "past 20 %");
-        // 0.2 units per ms over the last 100 ms, 5 % of the way: a flick only at 200 per second.
+        // 0.2 units per ms: a flick only at 200 per second.
         let steps = [(-2.0, 0.0); 10];
         for (speed, commits) in [(300, false), (200, true)] {
             let mut t = tuned(400, 30, speed);

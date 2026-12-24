@@ -21,10 +21,9 @@ use crate::{
     textedit::{Caret, TextEdit},
 };
 
-/// The cell of `grid` over `area` an answer landing `name` at `wanted` takes: `wanted` unless
-/// another icon is laid out there (`cells` runs parallel to `entries`; those off `area` stand on
-/// another output), a widget covers it (`blocked`) or an earlier answer landed there since the
-/// last read, else the free cell nearest it. A late answer never evicts an icon.
+/// `wanted`, unless an icon is laid out there, a widget covers it (`blocked`) or an earlier answer
+/// landed there since the last read; else the free cell nearest it. `cells` runs parallel to
+/// `entries`; those off `area` stand on another output.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn landing_cell(
     grid: desktop::Cell,
@@ -47,9 +46,8 @@ pub(super) fn landing_cell(
     desktop::free_cell_near(grid, area, &taken, wanted)
 }
 
-/// Everything a cell's pixels depend on besides the theme (`drawn_theme`). Equal
-/// keys mean equal pixels. Built borrowed and stored owned, so an unchanged cell
-/// costs no allocation.
+/// Equal keys mean equal pixels under one `drawn_theme`. Built borrowed and stored owned, so an
+/// unchanged cell costs no allocation.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct CellKey<'a> {
     pub(super) label: Cow<'a, str>,
@@ -440,9 +438,9 @@ impl State {
                 let Some(theme) = themes.get(&scale) else {
                     continue;
                 };
-                // Icon files are decoded by the desktop's read, never here: one not decoded at
-                // this size (the scale changed, or the cache dropped it) shows no picture until
-                // a read decodes it. A theme icon still decoding draws its cell again on landing.
+                // Icon files are decoded by the desktop's read, never here: one not decoded at this
+                // size shows no picture until then. A theme icon still decoding draws its cell
+                // again on landing.
                 let mut icon = if let Some(p) = &r.picture {
                     Some(p.clone())
                 } else if r.icon.starts_with('/') {
@@ -494,7 +492,6 @@ impl State {
                 };
                 let origin = (r.cell.x + dx, r.cell.y + dy);
                 self.scene.set_position(r.node, origin.0, origin.1);
-                // The rename box goes on top of its neighbours.
                 if editing.is_some() {
                     self.scene.raise_to_top(r.node);
                     spot = Some((canvas.take_spot(), origin, scale));
@@ -576,8 +573,7 @@ impl State {
         }
     }
 
-    /// Forget what the cells were drawn from, so the next relayout redraws them all
-    /// (a new icon cache or text renderer, which `CellKey` cannot see).
+    /// For a new icon cache or text renderer, which `CellKey` cannot see.
     pub fn invalidate_desktop(&mut self) {
         if let Some(view) = self.desktop.as_mut() {
             view.drawn.clear();
@@ -629,9 +625,8 @@ impl State {
             view.save();
             return;
         }
-        // Before the first read converts the older build's cells (a file job answering first),
-        // the cell joins them as one: the conversion maps it back, and each of them compares as
-        // the cell it converts into.
+        // Before the first read converts the older build's cells, the cell joins them as one: the
+        // conversion maps it back, and each of them compares as the cell it converts into.
         let unconverted = view.unconverted;
         let held = |c: (i32, i32)| match unconverted {
             true => desktop::from_saved(grid, c),
@@ -694,10 +689,9 @@ impl State {
             .collect()
     }
 
-    /// Pin `name`, which an answer from the file jobs just put on the desktop, to `wanted`, the
-    /// cell picked when the job was asked, or to the free cell nearest it on that output when an
-    /// icon took it while the answer was pending. An output gone meanwhile keeps the cell asked
-    /// for, to take once it is back.
+    /// `wanted` is the cell picked when the job was asked; the icon takes the free cell nearest it
+    /// when another took it meanwhile. An output gone meanwhile keeps the cell asked for, to take
+    /// once it is back.
     pub(crate) fn land_icon(&mut self, name: &str, wanted: DeskCell) {
         let grid = self.desktop_grid();
         let desks = self.desks();

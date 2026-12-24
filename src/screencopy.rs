@@ -1,9 +1,8 @@
-//! wlr-screencopy-unstable-v1, the protocol side: frames of an output or
-//! a region of it, into a client's shm or dmabuf buffer. `capture` does
-//! the rendering; a frame here is failed if it is dropped unsubmitted.
+//! wlr-screencopy-unstable-v1, the protocol side; `capture` does the rendering. A frame is failed
+//! if it is dropped unsubmitted.
 //!
-//! Follows niri's `src/protocols/screencopy.rs` (GPL-3.0-or-later),
-//! without its screencast tracking: frames go straight to the handler.
+//! Follows niri's `src/protocols/screencopy.rs` (GPL-3.0-or-later), without its screencast
+//! tracking: frames go straight to the handler.
 
 use std::sync::{
     Arc,
@@ -31,7 +30,7 @@ use smithay::{
 
 const VERSION: u32 = 3;
 
-/// The stride of an Xrgb8888 shm buffer `size` wide, as offered.
+/// Of an Xrgb8888 buffer, as offered.
 fn shm_stride(size: Size<i32, Physical>) -> i32 {
     size.w * 4
 }
@@ -72,14 +71,13 @@ where
     }
 }
 
-/// What a frame captures: the output, the region's top-left in its
-/// physical pixels, the buffer size and whether the pointer is drawn.
+/// `region_loc` is the region's top-left in the output's physical pixels.
 #[derive(Clone)]
 pub struct FrameInfo {
-    /// The manager the frame came from: its copies of one view share a damage tracker.
+    /// Its copies of one view share a damage tracker.
     pub manager: ZwlrScreencopyManagerV1,
     pub output: Output,
-    /// The region asked for, output-local logical; None for the whole output.
+    /// Output-local logical; None for the whole output.
     pub region: Option<Rectangle<i32, Logical>>,
     pub region_loc: Point<i32, Physical>,
     pub buffer_size: Size<i32, Physical>,
@@ -186,10 +184,8 @@ where
     }
 }
 
-/// Takes the frames clients asked to have copied.
 pub trait ScreencopyHandler {
-    /// Fill `screencopy` now or keep it for the output's next frame; a
-    /// dropped one fails.
+    /// Fill `screencopy` now or keep it for the output's next frame; a dropped one fails.
     fn screencopy_frame(&mut self, screencopy: Screencopy);
 
     /// The client destroyed `frame`, or went: a copy of it still kept is dropped.
@@ -294,9 +290,8 @@ impl Drop for Screencopy {
 }
 
 impl Screencopy {
-    /// Tell the client the buffer holds the frame presented at `time`
-    /// (monotonic), which changed since the buffer last held a frame where `damage` lies (buffer
-    /// pixels).
+    /// The buffer holds the frame presented at `time` (monotonic). `damage`, in buffer pixels, is
+    /// what changed since the buffer last held a frame.
     pub fn submit(mut self, time: Duration, damage: &[Rectangle<i32, BufferCoords>]) {
         if self.with_damage {
             for r in damage {
@@ -315,7 +310,6 @@ impl Screencopy {
         self.frame.is_alive()
     }
 
-    /// Whether this is a copy of `frame`.
     pub fn is(&self, frame: &ZwlrScreencopyFrameV1) -> bool {
         self.frame == *frame
     }

@@ -37,7 +37,7 @@ use watcher::{Published, Watcher, resolve_registration, split_service};
 /// The programs `ActivationFor` mints for: Explorer's FileManager1 and the single-instance
 /// programs, which hand a later start's request to the running copy.
 const MINTS_FOR_CALLERS: [&str; 3] = ["reprise-explorer", "reprise-settings", "reprise-notes"];
-/// The programs `Launch` starts for: Explorer, for the files and programs it opens.
+/// For `Launch`: Explorer, for the files and programs it opens.
 const STARTS_FOR_CALLERS: [&str; 1] = ["reprise-explorer"];
 const WATCHER_NAME: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
@@ -58,7 +58,7 @@ const DBUS_IFACE: &str = "org.freedesktop.DBus";
 const NOTIFY_NAME: &str = "org.freedesktop.Notifications";
 const NOTIFY_PATH: &str = "/org/freedesktop/Notifications";
 
-/// Cap on every method call. Calls run beside the loop, so a hung tray app holds up only its own.
+/// Calls run beside the loop, so a hung tray app holds up only its own.
 const METHOD_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn wake(eventfd: RawFd) {
@@ -101,12 +101,12 @@ impl Responding {
         self.watchers.insert(sender.to_string()) && self.watchers.len() == 1
     }
 
-    /// `name` left the bus: whether it was the last to follow the list.
+    /// Whether `name` was the last to follow the list.
     fn left(&mut self, name: &str) -> bool {
         self.watchers.remove(name) && self.watchers.is_empty()
     }
 
-    /// The sender of an End Task close, noted so its leaving is told: its name.
+    /// Returns the sender's name, noted so its leaving is told.
     fn ending(&mut self, hdr: &Header<'_>) -> Option<String> {
         let name = hdr.sender()?.to_string();
         self.ending.insert(name.clone());
@@ -115,7 +115,7 @@ impl Responding {
 }
 
 impl Shell {
-    /// `CloseWindows`: the windows of the processes `pids`, each asked to close.
+    /// For `CloseWindows`: asks each window of `pids` to close.
     async fn windows_of(
         &self,
         conn: &Connection,
@@ -134,8 +134,7 @@ impl Shell {
         Ok(answer.recv().await.unwrap_or(0))
     }
 
-    /// `ToggleScreenRecording`, `ToggleMagnifier` and `ShowScreenshotPicker`: `act` on this
-    /// compositor's screen when logind session `session` is its own.
+    /// Runs `act` only when logind session `session` is this compositor's own.
     async fn on_screen(
         &self,
         conn: &Connection,
@@ -154,8 +153,7 @@ impl Shell {
         Ok(answer.recv().await.unwrap_or(false))
     }
 
-    /// `CloseWindow`, `EndTaskWindow`, `ActivateWindow`, `MinimizeWindow` and `MaximizeWindow`:
-    /// `act` on the window `TaskWindows` lists as `id`.
+    /// `id` is as `TaskWindows` lists it.
     async fn on_window(
         &self,
         conn: &Connection,
@@ -211,8 +209,7 @@ impl Shell {
         Ok(())
     }
 
-    /// Whether the log off of logind session `session` began: not while the desktop is locked,
-    /// nor for a session this compositor does not run in.
+    /// False while the desktop is locked, or for a session this compositor does not run in.
     async fn log_off(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -229,8 +226,8 @@ impl Shell {
         Ok(answer.recv().await.unwrap_or(false))
     }
 
-    /// Whether logind session `session` went to the login screen: not while the desktop is
-    /// locked or has none, nor for a session this compositor does not run in.
+    /// False while the desktop is locked or has no login screen, or for a session this compositor
+    /// does not run in.
     async fn disconnect(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -247,7 +244,7 @@ impl Shell {
         Ok(answer.recv().await.unwrap_or(false))
     }
 
-    /// Asks to empty the Recycle Bin, as its desktop icon's menu does.
+    /// As its desktop icon's menu does.
     async fn empty_recycle_bin(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -258,8 +255,7 @@ impl Shell {
         Ok(())
     }
 
-    /// Writes where pointer and keyboard input goes now to the compositor's log and answers
-    /// with the same lines ([`crate::inputdump`]).
+    /// Where pointer and keyboard input goes now ([`crate::inputdump`]), also written to the log.
     async fn dump_input(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -271,8 +267,7 @@ impl Shell {
         Ok(answer.recv().await.unwrap_or_default())
     }
 
-    /// Starts or stops a recording of the screen under the pointer, as the record-screen bind
-    /// does: the Screen Recorder. False when it started or stopped no recording, or for a logind
+    /// As the record-screen bind does. False when it started or stopped no recording, or for a
     /// `session` this compositor does not run in.
     async fn toggle_screen_recording(
         &self,
@@ -283,8 +278,8 @@ impl Shell {
         self.on_screen(conn, &hdr, session, ScreenAct::Record).await
     }
 
-    /// Turns the magnifier on the output under the pointer on at 2x, or off: the Magnifier entry.
-    /// False while locked, or for a logind `session` this compositor does not run in.
+    /// On the output under the pointer, at 2x. False while locked, or for a `session` this
+    /// compositor does not run in.
     async fn toggle_magnifier(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -295,8 +290,8 @@ impl Shell {
             .await
     }
 
-    /// Opens the screenshot picker, as the screenshot-region bind does: the Screenshot entry.
-    /// False while locked, or for a logind `session` this compositor does not run in.
+    /// As the screenshot-region bind does. False while locked, or for a `session` this compositor
+    /// does not run in.
     async fn show_screenshot_picker(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -307,8 +302,8 @@ impl Shell {
             .await
     }
 
-    /// Opens the Run box as Create New Task over the caller's window, or as Start's Run... does
-    /// when the caller shows none.
+    /// As Create New Task over the caller's window, or as Start's Run... when the caller shows
+    /// none.
     async fn show_run(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -335,7 +330,7 @@ impl Shell {
         Ok(())
     }
 
-    /// Answers once the layout holding the new primary is on disk.
+    /// Answers once the layout is on disk.
     async fn set_primary(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -397,7 +392,7 @@ impl Shell {
         self.windows_of(conn, &hdr, pids).await
     }
 
-    /// The window `TaskWindows` lists as `id` asked to close; false when none is mapped.
+    /// `id` as `TaskWindows` lists it; false when no such window is mapped.
     async fn close_window(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -407,8 +402,7 @@ impl Shell {
         self.on_window(conn, &hdr, id, WindowAct::Close).await
     }
 
-    /// That window asked to close with no End Program if it does not answer: the caller offers
-    /// End Now itself. False when none is mapped.
+    /// No End Program if it does not answer: the caller offers End Now itself.
     async fn end_task_window(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -418,7 +412,7 @@ impl Shell {
         self.on_window(conn, &hdr, id, WindowAct::EndTask).await
     }
 
-    /// That window focused and raised, restored when minimized; false when none is mapped.
+    /// Restores it when minimized.
     async fn activate_window(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -428,7 +422,6 @@ impl Shell {
         self.on_window(conn, &hdr, id, WindowAct::Activate).await
     }
 
-    /// That window minimized; false when none is mapped.
     async fn minimize_window(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -438,7 +431,6 @@ impl Shell {
         self.on_window(conn, &hdr, id, WindowAct::Minimize).await
     }
 
-    /// That window maximized; false when none is mapped.
     async fn maximize_window(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -448,7 +440,7 @@ impl Shell {
         self.on_window(conn, &hdr, id, WindowAct::Maximize).await
     }
 
-    /// Every mapped window, by app id and client pid (0 when unknown).
+    /// With app id and client pid (0 when unknown).
     #[zbus(name = "TaskWindows")]
     async fn windows_by_app(
         &self,
@@ -462,9 +454,8 @@ impl Shell {
         (answer.recv().await).map_err(|_| zbus::fdo::Error::Failed("no window list".into()))
     }
 
-    /// A trusted activation token for the window FileManager1 opens, or a single-instance program
-    /// raises on a later start, for bus peer `caller` while its process holds the keyboard, else
-    /// empty. Only the installed [`MINTS_FOR_CALLERS`] may ask.
+    /// Empty unless `caller`'s process holds the keyboard. Only the installed [`MINTS_FOR_CALLERS`]
+    /// may ask.
     async fn activation_for(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -488,9 +479,8 @@ impl Shell {
         Ok(answer.recv().await.unwrap_or_default())
     }
 
-    /// Starts a program Explorer opens as Reprise starts its own ([`crate::State::start_asked`]),
-    /// answered once it started ([`reprisebus::tray::StartedWire`]). Only the installed
-    /// [`STARTS_FOR_CALLERS`] may ask.
+    /// As Reprise starts its own ([`crate::State::start_asked`]), answered once it started. Only
+    /// the installed [`STARTS_FOR_CALLERS`] may ask.
     #[allow(clippy::too_many_arguments)]
     async fn launch(
         &self,
@@ -522,7 +512,7 @@ impl Shell {
         (answer.recv().await).map_err(|_| zbus::fdo::Error::Failed("the compositor stopped".into()))
     }
 
-    /// The icon of the window playing a sound stream; see [`crate::streamwindow`].
+    /// Of the window playing a sound stream ([`crate::streamwindow`]).
     async fn window_icon(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -602,8 +592,7 @@ impl Shell {
     ) -> zbus::Result<()>;
 }
 
-/// The pid of the bus caller of `hdr` when it runs one of the installed `programs`; else
-/// `AccessDenied` saying `refused`.
+/// The pid of the caller when it runs one of `programs`, else `AccessDenied` saying `refused`.
 async fn installed_caller(
     conn: &Connection,
     hdr: &Header<'_>,
@@ -644,15 +633,14 @@ async fn uncached_proxy(
 
 type Icons = Arc<Mutex<IconCache>>;
 
-/// The app index as [`TrayCommand::Apps`] last sent it: desktop entries are looked up there,
-/// never read on this thread.
+/// As [`TrayCommand::Apps`] last sent it: desktop entries are never read on this thread.
 type Apps = Arc<Mutex<Arc<[reprisefs::apps::AppEntry]>>>;
 
-/// The px item icons are drawn at, which [`TrayCommand::IconSizes`] sets.
+/// Px, set by [`TrayCommand::IconSizes`].
 type Sizes = Arc<Mutex<Vec<i32>>>;
 
-/// `PreviewScreenSaver`'s saver as the compositor runs it: options clamped as config.toml's are,
-/// an empty folder the Pictures folder.
+/// As the compositor runs it: options clamped as config.toml's are, an empty folder the Pictures
+/// folder.
 fn saver_preview(
     p: reprisebus::tray::SaverPreview,
 ) -> Result<repriseconf::config::ScreensaverConfig, String> {
@@ -692,7 +680,7 @@ enum Wake {
         old_owner: String,
         new_owner: String,
     },
-    /// A read's item, and whether its named icons were decoded.
+    /// With whether its named icons were decoded.
     Fetched {
         key: String,
         fetch: u64,
@@ -704,10 +692,10 @@ enum Wake {
     Lost,
 }
 
-/// How long a change signal waits for its read, so a burst of them costs one read.
+/// A burst of change signals costs one read.
 const SETTLE: Duration = Duration::from_millis(50);
 
-/// When a read whose named icons weren't decoded is tried once more.
+/// After a read whose named icons weren't decoded; once.
 const RETRY_AFTER: Duration = Duration::from_secs(2);
 
 /// Change signals an item may send within [`CHANGE_WINDOW`]; past that its match rules are dropped
@@ -722,7 +710,7 @@ struct Changes {
 }
 
 impl Changes {
-    /// Counts one at `now`: whether the item is past [`MAX_CHANGES`] in its window.
+    /// Whether the item is now past [`MAX_CHANGES`] in its window.
     fn note(&mut self, now: Instant) -> bool {
         if now.duration_since(self.since) >= CHANGE_WINDOW {
             self.since = now;
@@ -764,11 +752,11 @@ struct Loop {
     /// Dropping an item's sender ends its signal streams, and their match rules with them.
     item_stops: HashMap<String, async_channel::Sender<()>>,
     changes: HashMap<String, Changes>,
-    /// Items whose signals are dropped for flooding, until their `Unmuted`.
+    /// Flooding items, until their `Unmuted`.
     muted: HashSet<String>,
     muted_for: Duration,
     published: Option<WatcherItems>,
-    /// The watcher's items and registrations while another process holds its name.
+    /// While another process holds the watcher's name.
     idle_watcher: Option<(WatcherItems, async_channel::Receiver<Wake>)>,
     screensaver: screensaver::Shared,
     view: view::Shared,
@@ -797,8 +785,7 @@ impl Loop {
         self.fetch(bus, path, Duration::ZERO, false);
     }
 
-    /// Subscribe to [`ITEM_SIGNALS`] on an item, unless already watching it; each fires
-    /// `ItemChanged`.
+    /// Each of [`ITEM_SIGNALS`] fires `ItemChanged`.
     async fn watch_item(&mut self, bus: &str, path: &str) {
         let key = format!("{bus}{path}");
         if self.item_stops.contains_key(&key) || self.muted.contains(&key) {
@@ -855,14 +842,13 @@ impl Loop {
         Some(iface.signal_emitter().to_owned().set_destination(name))
     }
 
-    /// Run `call` beside the loop, so a peer that never answers holds up only its own call.
+    /// So a peer that never answers holds up only its own call.
     fn spawn(&mut self, call: impl Future<Output = ()> + Send + 'static) {
         let done = futures_util::stream::once(call).filter_map(|()| std::future::ready(None));
         self.streams.push(pumped(done));
     }
 
-    /// Read the item after `settle`, unless a read of it is under way; `retry` marks the one
-    /// read again after a read whose named icons weren't decoded.
+    /// After `settle`, unless a read of the item is under way.
     fn fetch(&mut self, bus: String, path: String, settle: Duration, retry: bool) {
         let key = format!("{bus}{path}");
         if let Some(f) = self.fetching.get_mut(&key) {
@@ -946,7 +932,7 @@ impl Loop {
         }
     }
 
-    /// Store a read item and tell the compositor, unless it is unchanged.
+    /// Tells the compositor, unless the item is unchanged.
     fn show(&mut self, key: String, item: TrayItem) {
         if self.items.get(&key) == Some(&item) {
             return;
@@ -959,8 +945,7 @@ impl Loop {
         });
     }
 
-    /// A change signal from the item `key`: read it again, or stop listening to it for a while
-    /// when it sends too many.
+    /// Reads the item again, or mutes it for a while when it sends too many.
     fn item_changed(&mut self, key: String, now: Instant) {
         let changes = self.changes.entry(key.clone()).or_insert(Changes {
             since: now,
@@ -986,7 +971,7 @@ impl Loop {
         }
     }
 
-    /// Listen to a muted item again, and read it for what it changed meanwhile.
+    /// Reads the item for what it changed while muted.
     async fn unmuted(&mut self, key: String) {
         if !self.muted.remove(&key) {
             return;
@@ -999,8 +984,8 @@ impl Loop {
         }
     }
 
-    /// Items read before the first index named no program: they are read again with it.
-    /// Notifications whose `desktop-entry` hint came before it are named with it.
+    /// Items read and notifications sent before the first index named no program: they are named
+    /// with it.
     fn take_apps(&mut self, apps: Arc<[reprisefs::apps::AppEntry]>) {
         let first = !apps.is_empty() && lock(&self.apps).is_empty();
         *lock(&self.apps) = apps.clone();
@@ -1107,9 +1092,8 @@ impl Loop {
                 }
             }
             TrayCommand::GetLayout { id, parent } => {
-                // The main loop is waiting on this; an unreachable item or a
-                // menu we cannot read answers with an empty list rather than
-                // with silence.
+                // The main loop waits on this: an unreachable item or unreadable menu answers with
+                // an empty list rather than with silence.
                 let p = peer(&id);
                 let (conn, events, eventfd) =
                     (self.conn.clone(), self.events.clone(), self.eventfd);
@@ -1189,9 +1173,8 @@ impl Loop {
         true
     }
 
-    /// Ask again for every name not ours, without replacing a holder, so a session started
-    /// meanwhile keeps its own; a later one still replaces ours, the tray's own name only unless
-    /// [`Names::keeps_tray`].
+    /// Without replacing a holder, so a session started meanwhile keeps its names; a later one
+    /// still replaces ours, the tray's own name only unless [`Names::keeps_tray`].
     async fn retake_names(&mut self) {
         use zbus::fdo::{RequestNameFlags, RequestNameReply};
         let flags = retake_flags();
@@ -1222,8 +1205,8 @@ impl Loop {
         }
     }
 
-    /// One of the [`HOSTED`] names changed hands. A connection taking one of ours is logged, and
-    /// once it lets the name go, every name is asked for again.
+    /// For a [`HOSTED`] name. Once a connection that took one of ours lets it go, every name is
+    /// asked for again.
     async fn hosted_moved(&mut self, name: &str, old_owner: &str, new_owner: &str) {
         let ours = self
             .conn
@@ -1240,7 +1223,7 @@ impl Loop {
         }
     }
 
-    /// Reads every item again, for `IconPixmap` entries and named icons at `sizes`.
+    /// For `IconPixmap` entries and named icons at `sizes`.
     fn resize_icons(&mut self, sizes: Vec<i32>) {
         *lock(&self.sizes) = sizes;
         let keys: Vec<String> = self.items.keys().cloned().collect();
@@ -1249,7 +1232,7 @@ impl Loop {
         }
     }
 
-    /// Reads every item again, for named icons from the new theme.
+    /// For named icons from the new theme.
     fn retheme(&mut self, theme: Arc<IconTheme>) {
         *lock(&self.icons) = IconCache::sharing(theme);
         let keys: Vec<String> = self.items.keys().cloned().collect();
@@ -1258,7 +1241,7 @@ impl Loop {
         }
     }
 
-    /// `name` left the bus: drop what it registered, inhibited or watched.
+    /// Drops what `name` registered, inhibited or watched.
     async fn left(&mut self, name: &str) {
         self.remove_items_on(name).await;
         self.identities.forget(name);
@@ -1277,8 +1260,8 @@ impl Loop {
         }
     }
 
-    /// On a new connection, drop what peers that left while the tray was off the bus left
-    /// behind: the old connection never heard them go. On another bus, every peer is gone.
+    /// On a new connection: the old one never heard peers that left meanwhile go. On another bus
+    /// every peer is gone.
     async fn forget_gone(&mut self, same_bus: bool) {
         self.identities.clear();
         let mut names: HashSet<String> = self.screensaver.holders().into_iter().collect();
@@ -1300,8 +1283,8 @@ impl Loop {
         }
     }
 
-    /// Hosting the watcher again, take back the items registered with the old one; a client
-    /// that registers once at its start never registers them again.
+    /// Takes back the items registered with the old watcher: a client that registers once at its
+    /// start never does so again.
     fn readmit(&mut self, registered: Vec<Published>) {
         let Some(published) = &self.published else {
             return;
@@ -1364,7 +1347,7 @@ impl Loop {
     }
 }
 
-/// `item`'s named icons, where it would have decoded the same names as `old`, from `old`.
+/// From `old`, where `item` would have decoded the same names.
 fn keep_named(item: &mut TrayItem, old: &TrayItem) {
     if item.icon_theme_path != old.icon_theme_path {
         return;
@@ -1414,7 +1397,6 @@ fn pumped<T: Send + 'static>(
     .boxed()
 }
 
-/// The well-known names the tray asks for.
 const HOSTED: [&str; 5] = [
     NOTIFY_NAME,
     SETTINGS_NAME,
@@ -1423,9 +1405,8 @@ const HOSTED: [&str; 5] = [
     WATCHER_NAME,
 ];
 
-/// How the tray asks for its well-known names. A session that defers to another Reprise session
-/// of the user takes only names nobody holds and lets none go, so it never takes that session's
-/// notifications, tray or settings over.
+/// A session that defers to another Reprise session takes only names nobody holds and lets none go,
+/// so it never takes that session's notifications, tray or settings over.
 fn name_flags(defers: bool) -> zbus::fdo::RequestNameFlags {
     use zbus::fdo::RequestNameFlags;
     if defers {
@@ -1435,15 +1416,15 @@ fn name_flags(defers: bool) -> zbus::fdo::RequestNameFlags {
     }
 }
 
-/// How a session asks for its names again once the session it gave way to ended: only names
-/// nobody holds, and replaceable by a later session.
+/// For when the session given way to ended: only names nobody holds, replaceable by a later
+/// session.
 fn retake_flags() -> zbus::fdo::RequestNameFlags {
     use zbus::fdo::RequestNameFlags;
     RequestNameFlags::ALLOW_REPLACEMENT | RequestNameFlags::DO_NOT_QUEUE
 }
 
-/// `org.freedesktop.ScreenSaver` as [`name_flags`] asks for it, except that a session that doesn't
-/// defer queues for it, so it gets the name whenever its holder leaves.
+/// As [`name_flags`], except that a session that doesn't defer queues, so it gets the name whenever
+/// its holder leaves.
 fn screensaver_flags(defers: bool) -> zbus::fdo::RequestNameFlags {
     let flags = name_flags(defers);
     if defers {
@@ -1453,7 +1434,7 @@ fn screensaver_flags(defers: bool) -> zbus::fdo::RequestNameFlags {
     }
 }
 
-/// Serves `org.freedesktop.ScreenSaver` on both its paths and asks for the name.
+/// On both its paths, then asks for the name.
 async fn host_screensaver(
     conn: &Connection,
     shared: &screensaver::Shared,
@@ -1485,8 +1466,7 @@ pub(super) async fn own(
     }
 }
 
-/// What outlives a connection to the bus: the compositor's side, and what clients set up
-/// through the services.
+/// What outlives a connection to the bus.
 struct Kept {
     events: Sender<TrayEvent>,
     eventfd: RawFd,
@@ -1502,7 +1482,7 @@ struct Kept {
     apps: Apps,
     screensaver: screensaver::Shared,
     view: view::Shared,
-    /// The session's [`reprisebus::view::name`]; None outside a session of our own.
+    /// [`reprisebus::view::name`]; None outside a session of our own.
     view_name: Option<String>,
     /// So a notification's id is never reused by a later connection.
     next_id: Arc<AtomicU32>,
@@ -1510,7 +1490,7 @@ struct Kept {
     keeps_tray: bool,
 }
 
-/// Connect to the session bus, or the bus at `address`, and serve the tray's services on it.
+/// `address` None is the session bus.
 async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     let (events, eventfd) = (kept.events.clone(), kept.eventfd);
     let flags = name_flags(kept.defers);
@@ -1565,8 +1545,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         .at(WATCHER_PATH, watcher)
         .await
         .map_err(|e| format!("object server: {e}"))?;
-    // Also host the freedesktop notifications service; if another daemon owns
-    // the name we never get Notify calls.
+    // If another daemon owns the name we never get Notify calls.
     conn.object_server()
         .at(
             NOTIFY_PATH,
@@ -1718,8 +1697,8 @@ fn push_known_item(streams: &mut SelectAll<BoxStream<'static, Wake>>, bus: Strin
     streams.push(once.boxed());
 }
 
-/// Serve the tray on the session bus, or the bus at `address`, connecting again whenever the
-/// connection is lost, until a shutdown or a first connection that can't be set up.
+/// Connects again whenever the connection is lost, until a shutdown or a first connection that
+/// can't be set up.
 async fn serve(kept: &Kept, address: Option<&str>) {
     let mut pause = Duration::ZERO;
     let mut bus = None;
@@ -1751,18 +1730,17 @@ async fn serve(kept: &Kept, address: Option<&str>) {
     }
 }
 
-/// How the thread asks for its well-known names, and the session's own one.
+/// How the thread asks for its well-known names.
 pub struct Names {
-    /// The session defers to another Reprise session (`name_flags`).
+    /// To another Reprise session (`name_flags`).
     pub defers: bool,
-    /// Once asked for again, the tray's name stays with this session: a later Reprise session
-    /// replaces it only when false.
+    /// False lets a later Reprise session replace a retaken tray name.
     pub keeps_tray: bool,
-    /// The session's [`reprisebus::view::name`]; None outside a session of our own.
+    /// [`reprisebus::view::name`]; None outside a session of our own.
     pub view: Option<String>,
 }
 
-/// Start the D-Bus thread. `None` means it could not be spawned; a later bus failure arrives as
+/// None when the thread could not be spawned; a later bus failure arrives as
 /// `TrayEvent::Unavailable`.
 pub fn start(
     events: Sender<TrayEvent>,
@@ -1777,8 +1755,8 @@ pub fn start(
     let handle = std::thread::Builder::new()
         .name("tray-dbus".into())
         .spawn(move || {
-            // The thread owns its copy of the eventfd, so the loop side can close its own without
-            // waiting for a stalled peer.
+            // The thread's own copy, so the loop side can close its own without waiting for a stalled
+            // peer.
             let fd = eventfd.as_raw_fd();
             let kept = Kept {
                 events: events.clone(),

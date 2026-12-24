@@ -1,7 +1,6 @@
-//! Auto-rotation (`[display] auto_rotate`): while it is on, a thread claims iio-sensor-proxy's
-//! accelerometer and reports which way up the machine is held, and the built-in panels turn to
-//! keep the picture upright. Turning it off is the rotation lock: the screen stays as it is.
-//! The thread first starts once a built-in panel is there to turn.
+//! Auto-rotation (`[display] auto_rotate`): a thread claims iio-sensor-proxy's accelerometer and
+//! the built-in panels turn to keep the picture upright. Off is the rotation lock: the screen stays
+//! as it is. The thread first starts once there is a built-in panel.
 
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
 use reprisebus::sensorproxy::{self, Orientation};
@@ -22,7 +21,7 @@ pub struct AutoRotate {
 }
 
 impl AutoRotate {
-    /// The thread to claim the sensor, not started; it reports on `handle`'s loop.
+    /// The thread is not started yet.
     pub fn new(handle: &LoopHandle<'static, State>) -> AutoRotate {
         let (tx, rx) = channel::<Option<Orientation>>();
         let inserted = handle.insert_source(rx, |event, _, state| {
@@ -42,7 +41,6 @@ impl AutoRotate {
     }
 }
 
-/// The transform that keeps the picture upright on a panel held `o`.
 pub fn transform_for(o: Orientation) -> Transform {
     match o {
         Orientation::Normal => Transform::Normal,
@@ -52,7 +50,6 @@ pub fn transform_for(o: Orientation) -> Transform {
     }
 }
 
-/// Turn the built-in panels the way the machine is held, unless the rotation is locked.
 pub fn follow(state: &mut State) {
     if !state.config.auto_rotate {
         return;
@@ -62,8 +59,7 @@ pub fn follow(state: &mut State) {
     }
 }
 
-/// An output joined, or a saved layout was put back: turn a panel it brought or reset once the
-/// layout has settled.
+/// An output joined or a saved layout was put back: turns its panel once the layout has settled.
 pub fn outputs_changed(state: &mut State) {
     sync(state);
     if state.config.auto_rotate && state.auto_rotate.held.is_some() {
@@ -71,7 +67,7 @@ pub fn outputs_changed(state: &mut State) {
     }
 }
 
-/// Hold the sensor while the screen follows it. A panel that leaves (the lid closed) keeps it.
+/// A panel that leaves (the lid closed) keeps the sensor.
 fn sync(state: &mut State) {
     let on = state.config.auto_rotate;
     let mut outputs = state.scene.outputs().iter();
@@ -80,7 +76,7 @@ fn sync(state: &mut State) {
     }
 }
 
-/// Locking keeps the panels as they are turned, saved as their chosen transforms.
+/// Locking saves the panels' present turn as their chosen transforms.
 pub fn config_changed(state: &mut State) {
     sync(state);
     if !state.config.auto_rotate {
@@ -95,7 +91,6 @@ pub fn config_changed(state: &mut State) {
     }
 }
 
-/// The rotation lock key: lock the screen as it is, or follow the sensor again.
 pub fn toggle_lock(state: &mut State) {
     let on = !state.config.auto_rotate;
     state.config.auto_rotate = on;
@@ -110,7 +105,6 @@ enum Wake {
     Proxy(reprisebus::Signal),
 }
 
-/// Until `live` closes, which gives the sensor back.
 async fn run(live: async_channel::Receiver<()>, tx: Sender<Option<Orientation>>) {
     let conn = match zbus::Connection::system().await {
         Ok(c) => c,
@@ -158,7 +152,7 @@ async fn run(live: async_channel::Receiver<()>, tx: Sender<Option<Orientation>>)
     }
 }
 
-/// Take the sensor and report the orientation at once; false when there is none to take.
+/// False when there is no sensor to take.
 async fn claim(conn: &zbus::Connection, tx: &Sender<Option<Orientation>>) -> bool {
     if !sensorproxy::has_accelerometer(conn).await {
         log::info!("auto-rotate: no accelerometer reported; the screen does not turn");

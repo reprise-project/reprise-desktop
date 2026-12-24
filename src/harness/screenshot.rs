@@ -9,7 +9,6 @@ use super::input_client::reprise_area_pick_v1::{self, RepriseAreaPickV1};
 use super::input_client::reprise_input_v1::RepriseInputV1;
 use super::{ClientSide, TestClient};
 
-/// What an area pick or an active-window query heard, oldest first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heard {
     Picked(i32, i32, i32, i32),
@@ -20,7 +19,7 @@ pub enum Heard {
 pub type Log = Arc<Mutex<Vec<Heard>>>;
 
 impl TestClient {
-    /// Bind `reprise_input_v1` v13 and ask for an area for `app`, as the portal's Area target does.
+    /// As the portal's Area target does.
     pub fn pick_area(&self, app: &str) -> (RepriseAreaPickV1, Log) {
         let input: RepriseInputV1 = self.bind("reprise_input_v1", 13);
         let heard = Log::default();
@@ -28,8 +27,7 @@ impl TestClient {
         (pick, heard)
     }
 
-    /// Bind `reprise_input_v1` v13 and ask for the focused window, as the portal's Active Window
-    /// target does.
+    /// As the portal's Active Window target does.
     pub fn active_window(&self) -> Log {
         let input: RepriseInputV1 = self.bind("reprise_input_v1", 13);
         let heard = Log::default();

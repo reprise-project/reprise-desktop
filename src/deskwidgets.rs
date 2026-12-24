@@ -33,7 +33,6 @@ use crate::theme::Theme;
 
 pub use store::Store;
 
-/// `State::widgets`.
 #[derive(Default)]
 pub struct DeskWidgets {
     store: Store,
@@ -59,7 +58,6 @@ struct Shown {
     spot: Spot,
     /// The panel in layout coordinates.
     panel: Rect,
-    /// What the buffer shows, and the target it was drawn for.
     drawn: Option<(Content, Target)>,
 }
 
@@ -86,8 +84,7 @@ fn local_now() -> libc::tm {
     reprisefs::locale::localtime(since_epoch().as_secs() as i64)
 }
 
-/// The clock's content now: the analog face's hands, or the digital face's time and long date in
-/// the LC_TIME locale.
+/// The digital face's date is in the LC_TIME locale.
 fn clock_now(store: &Store) -> Clock {
     let tm = local_now();
     let field = |v: i32| v.max(0) as u32;
@@ -117,7 +114,6 @@ fn calendar_now() -> Calendar {
     cal
 }
 
-/// The rows of a widget's menu: its options, then Remove.
 pub fn widget_menu(kind: Kind, store: &Store) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand as Dc;
     let radio = |label: &str, on: bool| entry(label).radio(true).checked(on);
@@ -159,7 +155,6 @@ pub fn widget_menu(kind: Kind, store: &Store) -> (Vec<MenuItem>, Vec<Option<Desk
     rows.into_iter().unzip()
 }
 
-/// The desktop menu's Widgets submenu: a check box row per widget.
 pub fn widgets_menu(on: &[Kind]) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     Kind::ALL
         .into_iter()
@@ -170,7 +165,6 @@ pub fn widgets_menu(on: &[Kind]) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>)
         .unzip()
 }
 
-/// The cells widgets standing at `spots` cover.
 pub fn covered(spots: impl IntoIterator<Item = Spot>) -> HashSet<(i32, i32)> {
     spots.into_iter().flat_map(Spot::cells).collect()
 }
@@ -210,7 +204,6 @@ pub fn arrange(
 }
 
 impl DeskWidgets {
-    /// The widgets as `store` keeps them; they come with the first layout.
     pub fn new(store: Store) -> DeskWidgets {
         DeskWidgets {
             meter: Meter::new(store.meter),
@@ -219,7 +212,6 @@ impl DeskWidgets {
         }
     }
 
-    /// Has the next layout draw every widget again, as after a theme change.
     pub fn redraw_all(&mut self) {
         self.drawn_theme = None;
     }
@@ -244,7 +236,6 @@ fn saved_on<'a, V>(
 }
 
 impl State {
-    /// Read the store again; the widgets come with the next layout.
     #[cfg(test)]
     pub fn setup_widgets(&mut self) {
         self.take_widgets(Store::load_from(&store::path()).unwrap_or_default());
@@ -282,15 +273,12 @@ impl State {
         }
     }
 
-    /// Whether the desktop under `output` is hidden: locked, the screen saver running, or a
-    /// fullscreen window over it.
     fn desktop_covered(&self, output: &Output) -> bool {
         let b = self.layout_box(Some(output));
         self.locked_on(output) || crate::saverview::running(self) || self.fullscreen_on(b)
     }
 
-    /// Bring the widgets in line with `desktop_widgets`, the outputs and the store, and redraw what
-    /// changed. `relayout_desktop` runs it first, so the icons see where the widgets stand.
+    /// `relayout_desktop` runs it first, so the icons see where the widgets stand.
     pub fn lay_out_widgets(&mut self) {
         let wanted = self.config.desktop_widgets.clone();
         let gone: Vec<usize> = (self.widgets.shown.iter().enumerate())
@@ -358,7 +346,6 @@ impl State {
         self.arm_widget_timer();
     }
 
-    /// Put `kind`'s tree at `panel` on `out`, making it if it is not standing yet.
     fn stand_widget(&mut self, kind: Kind, out: &Output, spot: Spot, panel: Rect) {
         let at = self.widgets.shown.iter().position(|s| s.kind == kind);
         let i = match at {
@@ -399,7 +386,6 @@ impl State {
         }
     }
 
-    /// The glass pane under widget `i`'s panel of `size` under a look with glass, else none.
     fn place_widget_glass(&mut self, i: usize, size: (i32, i32)) {
         let pane = match self.config.theme.glass() {
             Some(g) if crate::glass::wanted(&self.config) => Some(Pane {
@@ -427,8 +413,6 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Redraw each standing widget whose content or target changed since it was drawn, its
-    /// desktop showing.
     fn refresh_widgets(&mut self) {
         for i in 0..self.widgets.shown.len() {
             let (kind, out) = {
@@ -463,8 +447,6 @@ impl State {
         }
     }
 
-    /// Read `/proc` for the meter when it stands on a showing desktop and the last sample is
-    /// [`SAMPLE`] old.
     fn sample_meter(&mut self) {
         let showing = (self.widgets.shown.iter())
             .find(|s| s.kind == Kind::Meter)
@@ -495,8 +477,7 @@ impl State {
         w.meter.push(cpu, memory);
     }
 
-    /// A lock, the screen saver or a window may have covered or bared a widget's desktop: draw
-    /// what it missed and tick as what shows needs.
+    /// Draws what a widget missed while covered, and ticks as what shows needs.
     pub fn widgets_cover_changed(&mut self) {
         if self.widgets.shown.is_empty() {
             return;
@@ -505,9 +486,8 @@ impl State {
         self.arm_widget_timer();
     }
 
-    /// Tick each second while a meter or a clock's seconds show, else each minute, covered
-    /// desktops included: a cover change redraws at once (`widgets_cover_changed`), and the
-    /// minute bounds what one missed would leave stale. A timer that already ticks so is kept.
+    /// Covered desktops count too: a cover change redraws at once (`widgets_cover_changed`), and
+    /// the minute tick bounds what one missed would leave stale.
     fn arm_widget_timer(&mut self) {
         let showing = (self.widgets.shown.iter()).any(|s| !self.desktop_covered(&s.output));
         let each_second = showing
@@ -561,8 +541,7 @@ impl State {
             .collect()
     }
 
-    /// Show or take away `kind`, saving `desktop_widgets`. One added from the desktop menu stands
-    /// on the output under the menu.
+    /// One added from the desktop menu stands on the output under the menu.
     pub fn toggle_widget(&mut self, kind: Kind) {
         let list = &mut self.config.desktop_widgets;
         if let Some(i) = list.iter().position(|&k| k == kind) {
@@ -590,7 +569,6 @@ impl State {
         self.relayout_desktop();
     }
 
-    /// Change the clock's face or seconds, or the meter's style, from a widget's menu.
     pub fn widget_option(&mut self, cmd: &DesktopCommand) {
         let store = &mut self.widgets.store;
         match *cmd {
@@ -621,7 +599,6 @@ impl State {
             .map(|s| s.panel)
     }
 
-    /// A left press on `kind` at `pos` holds it for a drag.
     pub fn widget_press(&mut self, kind: Kind, pos: (f64, f64)) {
         let Some(p) = self.widget_panel(kind) else {
             return;
@@ -634,7 +611,6 @@ impl State {
         });
     }
 
-    /// The held widget follows the pointer, once it has gone `desktop::DRAG_PX`.
     pub fn widget_drag(&mut self, pos: (f64, f64)) {
         let crate::input::Interaction::WidgetDrag(held) = &mut self.interaction else {
             return;
@@ -656,8 +632,8 @@ impl State {
         self.redraw_nodes(was, &[tree.into()]);
     }
 
-    /// Land the held widget on the grid cell nearest its corner on the output under the pointer, off
-    /// the other widgets there; the icons make way. A press that never moved changes nothing.
+    /// Lands on the grid cell nearest its corner, off the other widgets; the icons make way. A
+    /// press that never moved changes nothing.
     pub fn widget_drop(&mut self, held: Held, pos: (f64, f64)) {
         if !held.moved {
             return;
@@ -728,7 +704,6 @@ impl State {
         !self.widgets.shown.is_empty()
     }
 
-    /// The widgets as a reader sees them, while any stands.
     pub fn widgets_access(&self) -> Option<Tree> {
         if self.widgets.shown.is_empty() {
             return None;

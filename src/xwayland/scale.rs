@@ -1,12 +1,10 @@
-//! The scale X11 programs draw at. Off (`[display] xwayland_native_scale = false`) it is 1 and X11
+//! The scale X11 programs draw at. With `[display] xwayland_native_scale` off it is 1 and X11
 //! coordinates are layout coordinates. On, Xwayland's client scale is the largest whole output
-//! scale: Smithay's window manager, seat and outputs then map every X11 position and size through
-//! it, the X screen is in device pixels, and `Xft.dpi` in `RESOURCE_MANAGER` and XSETTINGS
-//! (`xsettings`) tell toolkits to draw that much larger. X has one screen, so a lower-scale
-//! output shows X11 programs scaled down, as it does everything Reprise draws at the next whole
-//! scale. X11 programs size their cursor from `XCURSOR_SIZE`, which Wayland programs share, so
-//! Xwayland's cursor is drawn at its buffer size in layout pixels ([`cursor_scale`]), as with the
-//! key off.
+//! scale: Smithay maps every X11 position and size through it, the X screen is in device pixels,
+//! and `Xft.dpi` and XSETTINGS (`xsettings`) tell toolkits to draw that much larger. X has one
+//! screen, so a lower-scale output shows X11 programs scaled down. Programs size their cursor from
+//! `XCURSOR_SIZE`, which Wayland programs share, so Xwayland's cursor is drawn at its buffer size
+//! in layout pixels ([`cursor_scale`]).
 
 use std::sync::Mutex;
 
@@ -44,13 +42,11 @@ pub(super) fn told(scale: f64) -> Option<u32> {
     (scale != 1.0).then(|| scale.round() as u32)
 }
 
-/// `Xft.dpi` at whole scale `scale`.
 pub(super) fn xft_dpi(scale: u32) -> u32 {
     BASE_DPI.saturating_mul(scale)
 }
 
-/// An `Xft.dpi` resource value in 1024ths of a dpi, as XSETTINGS carry it; None unless it is a
-/// number from 1 to 4096.
+/// In 1024ths of a dpi, as XSETTINGS carry it; None unless `value` is a number from 1 to 4096.
 pub(super) fn dpi_in_1024ths(value: &str) -> Option<i32> {
     let dpi: f64 = value.trim().parse().ok()?;
     (1.0..=4096.0)
@@ -79,8 +75,7 @@ pub(super) fn with_xft_dpi(resources: &str, value: Option<&str>) -> (String, Opt
 /// and the surface size through the scale of that moment, so a later change must not regrow them.
 struct CursorScale(Mutex<f64>);
 
-/// Keeps Xwayland's client scale on `image` when it is Xwayland's cursor surface; call it each
-/// time a client sets its cursor.
+/// Does nothing for other cursors than Xwayland's; call it each time a client sets its cursor.
 pub(crate) fn hold_cursor_scale(image: &CursorImageStatus) {
     let CursorImageStatus::Surface(surface) = image else {
         return;
@@ -119,7 +114,6 @@ fn set_client_scale(client: &Client, scale: f64) -> Option<f64> {
 }
 
 impl State {
-    /// [`wanted`] for the outputs in the layout and the config.
     pub(crate) fn x11_scale(&self) -> f64 {
         wanted(
             self.config.xwayland_native_scale,
@@ -133,10 +127,9 @@ impl State {
         self.xwayland.client = Some(client.clone());
     }
 
-    /// Brings a running Xwayland to [`State::x11_scale`]: outputs are resent in client pixels,
-    /// managed windows keep their X size (fitted ones get their layout size once the new XSETTINGS
-    /// are out) and their layout place, and open menus keep their X position. Republishes the
-    /// session's `QT_FONT_DPI` when the scale X11 programs are told crosses 1.
+    /// Outputs are resent in client pixels. Managed windows keep their X size (fitted ones get
+    /// their layout size once the new XSETTINGS are out) and layout place, open menus their X
+    /// position. Republishes the session's `QT_FONT_DPI` when the told scale crosses 1.
     pub(crate) fn sync_x11_scale(&mut self) {
         self.toplevels.dirty = true;
         let scale = self.x11_scale();
@@ -203,9 +196,8 @@ impl State {
         }
     }
 
-    /// Sends `w` the client size its X program asked for. A commit at the X size a scale change
-    /// kept ([`crate::window::Window::x11_kept`]) that crosses the ask is still no size of its
-    /// own, so the kept size outlasts the ask.
+    /// A commit at the X size a scale change kept ([`crate::window::Window::x11_kept`]) that
+    /// crosses the ask is still no size of its own, so the kept size outlasts the ask.
     pub(super) fn x11_asks(&mut self, w: WindowId, (cw, ch): (i32, i32)) {
         let kept = self.win(w).and_then(|x| x.x11_kept);
         self.request_size_kept(w, cw, ch);
@@ -304,7 +296,6 @@ mod tests {
         h
     }
 
-    /// The X window under Reprise window `w`.
     fn xid(h: &Harness, w: WindowId) -> u32 {
         (h.state.win(w))
             .and_then(|w| w.x11())

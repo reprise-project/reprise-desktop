@@ -87,7 +87,6 @@ fn expand_home(entry: &str, home: Option<&Path>) -> Option<PathBuf> {
     }
 }
 
-/// The first theme an `index.theme`'s `Inherits=` line names.
 fn inherits(index: &str) -> Option<String> {
     let sep = |c: char| c.is_whitespace() || c == ';' || c == ',';
     index

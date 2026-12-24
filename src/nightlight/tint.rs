@@ -1,8 +1,6 @@
-//! The night light on an output whose CRTC has no gamma table (a virtual
-//! GPU): a last pass multiplies each channel by its gain, which is what a
-//! linear ramp does (`color::ramp`). The pass sits in front of everything,
-//! so screenshots and recordings of such an output carry the tint. Gains
-//! live in the output's user data, where `render` finds them.
+//! The night light on an output whose CRTC has no gamma table (a virtual GPU): a last pass
+//! multiplies each channel by its gain. It sits in front of everything, so screenshots and
+//! recordings of such an output carry the tint.
 
 use crate::mutex::lock;
 use std::sync::Mutex;
@@ -37,7 +35,7 @@ fn with<T>(output: &Output, f: impl FnOnce(&mut Tint) -> T) -> T {
     f(&mut lock(tint))
 }
 
-/// Tint `output` by `gains` (red, green, blue, 0 to 1), or stop with None. Returns whether anything changed.
+/// Gains are red, green, blue, 0 to 1. Returns whether anything changed.
 pub fn set(output: &Output, gains: Option<[f32; 3]>) -> bool {
     with(output, |t| {
         if t.gains == gains {
@@ -130,7 +128,7 @@ impl RenderElement<GlesRenderer> for TintElement {
     }
 }
 
-/// The gains a client's ramp asks for: each channel's last entry. Exact for linear ramps, the usual kind, nearest multiply otherwise.
+/// Each channel's last entry: exact for a linear ramp, the usual kind, else the nearest multiply.
 pub fn gains_of(ramp: &[u16]) -> Option<[f32; 3]> {
     let size = ramp.len() / 3;
     if size == 0 {

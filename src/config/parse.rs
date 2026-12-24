@@ -1,5 +1,5 @@
-//! Reading `config.toml` into the compositor's [`Config`]: [`repriseconf::config::Config`]
-//! validates the shared keys, this the ones built from the compositor's types.
+//! [`repriseconf::config::Config`] validates the shared keys, this the ones built from the
+//! compositor's types.
 
 use super::{
     Action, Config, Keybind, MenuEntry, MenuTarget, QuickLaunchEntry, WORKSPACES_MAX,
@@ -17,7 +17,7 @@ pub(crate) fn keeps_settings() -> String {
     tr!("misc-config-keeps-settings")
 }
 
-/// A balloon about the config file. A click on an `edit` one opens the file in the text editor.
+/// A click on an `edit` one opens the file in the text editor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     pub body: String,
@@ -35,21 +35,19 @@ impl Config {
         repriseconf::config_path()
     }
 
-    /// The whole file or an error.
     #[cfg(test)]
     pub fn parse(text: &str) -> Result<Config, String> {
         Config::from_file(toml::from_str(text).map_err(|e| e.to_string())?)
     }
 
-    /// `text` with every key that fails on its own left at its default; see
-    /// [`repriseconf::config::lenient`].
+    /// Keys that fail take their default; see [`repriseconf::config::lenient`].
     #[cfg(test)]
     pub fn parse_lenient(text: &str) -> Result<(Config, Vec<(String, String)>), String> {
         repriseconf::config::lenient(text, Config::from_file)
     }
 
-    /// `text` with every key that fails on its own kept at its value in `base`, the table the
-    /// running config was built from; see [`repriseconf::config::lenient_over`].
+    /// Keys that fail keep their value in `base`, the table the running config was built from; see
+    /// [`repriseconf::config::lenient_over`].
     pub fn parse_over(
         text: &str,
         base: &toml::Table,
@@ -57,7 +55,6 @@ impl Config {
         repriseconf::config::lenient_over(text, base, Config::from_file)
     }
 
-    /// The config `table` (as [`Config::parse_over`] returns it) builds.
     pub fn from_table(table: toml::Table) -> Result<Config, String> {
         Config::from_file(
             table
@@ -155,15 +152,13 @@ impl Config {
         Ok(cfg)
     }
 
-    /// Whether what [`Config::load`] returned is all the user's file says: it was there and read
-    /// without a notice.
+    /// Whether what [`Config::load`] returned is all the user's file says.
     pub fn read_whole(notice: Option<&Notice>, table: &toml::Table) -> bool {
         notice.is_none() && !table.is_empty()
     }
 
-    /// Load for startup. A key that does not parse is dropped to its
-    /// default and a non-TOML file yields all defaults. Returns a notice when anything was dropped,
-    /// and the table read, the base of the first reload.
+    /// For startup. A key that does not parse takes its default, and a non-TOML file yields all
+    /// defaults. The table is the base of the first reload.
     pub fn load(path: Option<&Path>) -> (Config, Option<Notice>, toml::Table) {
         let path = path
             .map(Path::to_path_buf)
@@ -216,8 +211,8 @@ impl Config {
     }
 }
 
-/// Logs the `[[startmenu_changes]]` rows the menu built from `table` puts at its end. Once per
-/// read, which builds the menu more than once.
+/// Logs the `[[startmenu_changes]]` rows the menu puts at its end. Once per read, which builds the
+/// menu more than once.
 pub(crate) fn warn_stray_rows(table: &toml::Table) {
     if table.contains_key("startmenu") {
         return;
@@ -346,9 +341,8 @@ fn window_rule(f: FileWindowRule, at: &str) -> Result<WindowRule, String> {
     })
 }
 
-/// The notice after a read that built `cfg`: the colour scheme its interface lacks, the other
-/// keys it dropped, then the `[glass]` keys it read in `[appearance]`'s stead. None when there is
-/// none of them.
+/// The colour scheme `cfg`'s interface lacks, the other keys the read dropped, then the `[glass]`
+/// keys it read in `[appearance]`'s stead.
 pub(crate) fn read_notice(
     cfg: &Config,
     dropped: &[repriseconf::config::DroppedKey],
@@ -384,7 +378,7 @@ pub(crate) fn read_notice(
 /// The most of a scheme name from config.toml a notice shows.
 const SCHEME_CHARS: usize = 64;
 
-/// The scheme `cfg`'s interface wears, for the interfaces that read `color_scheme`.
+/// None for an interface that does not read `color_scheme`.
 fn scheme_in_use(cfg: &Config) -> Option<&str> {
     match cfg.interface {
         Interface::Classic if cfg.dark && !cfg.classic_high_contrast() => {
@@ -397,8 +391,7 @@ fn scheme_in_use(cfg: &Config) -> Option<&str> {
     }
 }
 
-/// The notice naming the keys a read dropped, saying which kept their previous values and which
-/// took their defaults.
+/// Says which of the dropped keys kept their previous values and which took their defaults.
 pub(crate) fn dropped_notice(dropped: &[repriseconf::config::DroppedKey]) -> String {
     let keys: Vec<&str> = dropped.iter().map(|d| d.key.as_str()).collect();
     let keys_where = |kept: bool| -> Vec<&str> {
@@ -421,15 +414,15 @@ pub(crate) fn dropped_notice(dropped: &[repriseconf::config::DroppedKey]) -> Str
     tr!("misc-config-dropped", keys = keys.join(", "), what = what)
 }
 
-/// Why a config file was refused whole: where toml stopped reading it (1-based line, column in
-/// characters) and its message, or no place for TOML that builds no config.
+/// Where toml stopped reading a config file (1-based line, column in characters) and its message;
+/// no place for TOML that builds no config.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ParseError {
     pub at: Option<(usize, usize)>,
     pub message: String,
 }
 
-/// The [`ParseError`] for `text`, which [`Config::parse_over`] refused with `error`.
+/// For `text` that [`Config::parse_over`] refused with `error`.
 pub(crate) fn parse_error(text: &str, error: &str) -> ParseError {
     let Err(e) = toml::from_str::<toml::Table>(text) else {
         return ParseError {
@@ -446,7 +439,7 @@ pub(crate) fn parse_error(text: &str, error: &str) -> ParseError {
     }
 }
 
-/// The 1-based line and column of byte `at` of `text`, numbered as toml's own error message does.
+/// 1-based line and column of byte `at`, numbered as toml's own error message does.
 fn position(text: &str, at: usize) -> (usize, usize) {
     let bytes = text.as_bytes();
     let Some(last) = bytes.len().checked_sub(1) else {
@@ -460,7 +453,7 @@ fn position(text: &str, at: usize) -> (usize, usize) {
     (line + 1, column + at - index + 1)
 }
 
-/// The notice for the config file at `path` that `e` refused; `then` says what Reprise runs with.
+/// `then` says what Reprise runs with.
 pub(crate) fn broken_notice(path: &Path, e: &ParseError, then: &str) -> Notice {
     let name = file_name(path);
     let at = match e.at {
@@ -483,7 +476,7 @@ pub(crate) fn broken_notice(path: &Path, e: &ParseError, then: &str) -> Notice {
     }
 }
 
-/// The notice for the config file at `path`, there but unreadable with `e`, on a reload.
+/// For a file that is there but not readable on a reload.
 pub(crate) fn unreadable_notice(path: &Path, e: &std::io::Error) -> Notice {
     Notice::plain(tr!(
         "misc-config-unreadable",

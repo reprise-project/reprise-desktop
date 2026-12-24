@@ -472,8 +472,7 @@ fn request(id: &str, node: i32, depth: usize, row: usize) -> SubmenuRequest {
 fn submenu_reply_is_accepted_only_for_the_node_still_wanted() {
     let mut s = Submenus::default();
     s.request(request("a", 5, 0, 2));
-    // A reply for the row the pointer has already left: dropped, and the
-    // request in flight survives it.
+    // A reply for the row the pointer has left: the request in flight survives it.
     assert_eq!(s.accept("a", 9), None);
     assert_eq!(s.accept("b", 5), None);
     assert_eq!(s.accept("a", 5), Some((0, 2)));
@@ -887,9 +886,8 @@ fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
     );
 }
 
-/// Customize's System icons opens the list as Customize's child. Its OK writes `icons_off`
-/// (keeping a name this build does not know) and takes the Volume item off the bar, the reload
-/// of the written file keeps it there, and a state file read later still notes the item.
+/// `icons_off` keeps a name this build does not know, and a state file read later still notes the
+/// item.
 #[test]
 fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
     use crate::dialog::Outcome;
@@ -1434,9 +1432,8 @@ fn pixmap_to_source_rejects_short_or_empty_buffers() {
 
 #[test]
 fn pixmap_to_source_rejects_oversized_claims_regardless_of_buffer_len() {
-    // A hostile peer claiming 60000x60000 must be rejected before the
-    // `w * h * 4` byte length is even computed, whether the buffer it
-    // sent is short (a few bytes) or actually that large.
+    // 60000x60000 is rejected before `w * h * 4` is computed, whether the buffer is short or really
+    // that large.
     assert!(pixmap_to_source(60_000, 60_000, &[0; 16]).is_none());
     let huge = vec![0u8; 60_000 * 4];
     assert!(pixmap_to_source(60_000, 1, &huge).is_none());

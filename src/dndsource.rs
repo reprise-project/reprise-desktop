@@ -1,9 +1,7 @@
-//! The desktop and the Start menu as the source of a drag into any program.
-//!
-//! Over the desktop's own targets the drag has no client focus and Reprise answers for itself
-//! ([`answer`]); a release there ends the drag without any client seeing a drop, and the desktop's
-//! own drop runs from an idle once the grab has let go of the pointer. The source never deletes
-//! anything: a program that takes a drop as a move moves the files itself.
+//! The desktop and the Start menu as the source of a drag into any program. Over the desktop's own
+//! targets the drag has no client focus and Reprise answers for itself ([`answer`]); a drop there
+//! runs from an idle, once the grab has let go of the pointer. The source never deletes anything: a
+//! program that takes a drop as a move moves the files itself.
 
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -31,7 +29,6 @@ const ASK: DndAction = DndAction::Ask;
 
 type Offer = (String, Arc<[u8]>);
 
-/// Reprise's source for the desktop's drag on the seat.
 pub struct OwnSource {
     offers: Vec<Offer>,
     mimes: Vec<String>,
@@ -104,9 +101,8 @@ pub fn offers(paths: &[PathBuf]) -> Vec<Offer> {
         .collect()
 }
 
-/// The mimes a drag with `offers` names, best first: the portal key ahead of them when `portal`
-/// (the document portal is on the bus), and then the mark that the URI list names the files
-/// themselves, last.
+/// Best first: the portal key when `portal` (the document portal is on the bus), and last the mark
+/// that the URI list names the files themselves.
 pub fn mimes(offers: &[Offer], portal: bool) -> Vec<String> {
     let key = portal.then(|| FILE_TRANSFER.to_string());
     let host = portal.then(|| HOST_FILES.to_string());
@@ -116,9 +112,8 @@ pub fn mimes(offers: &[Offer], portal: bool) -> Vec<String> {
         .collect()
 }
 
-/// Reprise's answer to its own drag of `grabbed` (and what rides with it) over `target`, held with
-/// `button` and the given modifiers; None refuses the drop there. A zip or a launcher takes a copy
-/// whatever is held.
+/// Reprise's answer to its own drag of `grabbed` (and what rides with it) over `target`; None
+/// refuses it. A zip or a launcher takes a copy whatever is held.
 pub fn answer(
     grabbed: &DragSource,
     target: &DropTarget,
@@ -212,8 +207,6 @@ impl State {
         self.dnd.running() && self.drags.armed.as_ref().is_some_and(|d| d.seat)
     }
 
-    /// The desktop's own drag is over Reprise's drawing at `pos`: find the target there (never one
-    /// of the dragged icons), answer for it and draw the folder icon under it selected.
     /// Reprise's own target for the desktop's drag over `hit` at `pos`, as [`State::own_over`]
     /// finds it.
     pub(crate) fn own_target_on(&self, hit: &Hit, pos: Point<f64, Logical>) -> Option<DropTarget> {
@@ -251,8 +244,7 @@ impl State {
         answer.map(|a| a.cursor())
     }
 
-    /// The drag left Reprise's drawing for a client's surface: the target it was over shows plain
-    /// again.
+    /// The drag left for a client's surface: the target it was over shows plain again.
     pub fn own_left(&mut self) {
         if self.own_drag() {
             self.drags.over = None;
@@ -260,9 +252,9 @@ impl State {
         }
     }
 
-    /// The seat's drag ended (under the pointer's lock: no pointer calls): let go (`released`)
-    /// or cancelled, and `dropped` on Reprise's own drawing. A program dragged out of a menu
-    /// leaves the menus as they were when the drag is cancelled.
+    /// Runs under the pointer's lock (no pointer calls). `released` or cancelled, and `dropped` on
+    /// Reprise's own drawing. A program dragged out of a menu leaves the menus as they were when
+    /// cancelled.
     pub fn own_drag_ended(&mut self, released: bool, dropped: bool) {
         let Some(mut d) = self.drags.armed.take_if(|d| d.seat) else {
             return;

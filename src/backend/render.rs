@@ -46,10 +46,9 @@ use super::{
     screen_of, surface_mut,
 };
 
-/// The flags a frame renders with. A full-output client buffer may take the primary plane in any
-/// format the plane scans (a 10-bit video over the 8-bit swapchain); Smithay's test commit rejects
-/// what the plane cannot show. While a YUV buffer is shown it may not, so it never changes colour
-/// encoding between plane and frame (`reprisescene::plane_format`).
+/// A full-output client buffer may take the primary plane in any format the plane scans (a 10-bit
+/// video over the 8-bit swapchain); Smithay's test commit rejects what it cannot show. Not while a
+/// YUV buffer is shown, which would change colour encoding between plane and frame.
 pub(super) fn frame_flags(yuv_shown: bool) -> FrameFlags {
     match yuv_shown {
         true => FrameFlags::DEFAULT,
@@ -57,8 +56,7 @@ pub(super) fn frame_flags(yuv_shown: bool) -> FrameFlags {
     }
 }
 
-/// Whether any of `elements` shows a client buffer in a format [`reprisescene::plane_format`]
-/// keeps off planes.
+/// Whether a client buffer has a format [`reprisescene::plane_format`] keeps off planes.
 fn shows_yuv(renderer: &mut GlesRenderer, elements: &[OutputElement]) -> bool {
     use smithay::backend::{
         allocator::Buffer,
@@ -73,14 +71,13 @@ fn shows_yuv(renderer: &mut GlesRenderer, elements: &[OutputElement]) -> bool {
         })
 }
 
-/// Whether the screen offers its surfaces to overlay planes: with `[display] overlay_planes`, and
-/// not while a window is dragged or resized, which would move and retest the plane every frame.
+/// Not while a window is dragged or resized, which would move and retest the plane every frame.
 pub(super) fn offers_planes(overlay_planes: bool, dragging: bool) -> bool {
     overlay_planes && !dragging
 }
 
-/// Whether a frame sends its surfaces dma-buf feedback: not while a drag withholds the overlay
-/// planes, which would send every window the default feedback and the scanout one after it.
+/// Not while a drag withholds the overlay planes, which would send every window the default
+/// feedback and the scanout one after it.
 pub(super) fn sends_feedback(overlay_planes: bool, dragging: bool) -> bool {
     offers_planes(overlay_planes, dragging) == overlay_planes
 }
@@ -109,7 +106,6 @@ pub(super) fn vblank(state: &mut State, head: Head, meta: Option<&DrmEventMetada
     }
 }
 
-/// The frame queued on `head` reached the screen at `flip`.
 pub(super) fn flipped(state: &mut State, head: Head, (time, seq, kind): Flip) {
     let counting = state.config.debug.overlay;
     let Some(s) = surface_mut(state, head) else {
@@ -166,8 +162,7 @@ pub(super) fn render(state: &mut State, head: Head) {
         asked_at = s.asked_at.take();
         pointer_only = std::mem::take(&mut s.pointer_only);
         if pointer_only && let Some(ended) = pointer_frame(state, head, &output, started) {
-            // A queued cursor frame finishes on its `Done` (`committed`), at once when main
-            // committed it.
+            // A queued cursor frame finishes on its `Done` (`committed`).
             if let Some(ended) = ended {
                 finish(state, head, &output, ended, None, started);
             }
@@ -418,8 +413,8 @@ pub(super) fn render(state: &mut State, head: Head) {
     watch(state);
 }
 
-/// A frame for `output`, which copies `source` at another size (`mirror::elements`): no cursor
-/// plane, no glass of its own and no presentation feedback, its bands black.
+/// A frame that copies `source` at another size (`mirror::elements`): no cursor plane, glass or
+/// presentation feedback, its bands black.
 fn render_copy(
     state: &mut State,
     head: Head,
@@ -525,7 +520,6 @@ fn render_copy(
     watch(state);
 }
 
-/// Step what animates on `output` to the frame about to be drawn.
 pub(crate) fn advance(state: &mut State, output: &Output) {
     state.window_anims_frame(output);
     state.switch_anim_frame(output);
@@ -543,7 +537,7 @@ pub(crate) fn advance(state: &mut State, output: &Output) {
     crate::lockview::frame(state, output);
 }
 
-/// Apply the commits timed to show by the refresh this frame lands on.
+/// Applies the commits timed for the refresh this frame lands on.
 fn release_timed(state: &mut State, head: Head, output: &Output) {
     let Some(s) = surface_mut(state, head) else {
         return;
@@ -567,9 +561,8 @@ fn own_cursor(
     }
 }
 
-/// A frame asked for by pointer motion alone (`Ask::Pointer`): when the last
-/// frame put the pointer on its own plane, move the plane and queue that.
-/// None when the frame must be drawn normally, else as `cursor_moved`.
+/// Pointer motion alone (`Ask::Pointer`): moves the pointer's plane and queues that. Returns as
+/// `cursor_moved`.
 pub(super) fn pointer_frame(
     state: &mut State,
     head: Head,
@@ -638,8 +631,7 @@ pub(super) fn pointer_frame(
     ended
 }
 
-/// Commit a cursor-only flip on main (`commit::main_commits`), as the thread would; the caller
-/// finishes it with `committed`. A slow one sends the output's cursor flips to its thread.
+/// Commits a cursor-only flip on main; the caller finishes it with `committed`.
 fn flip_here(s: &mut Surface, kind: commit::Kind, flight: InFlight) -> commit::Done<Out> {
     s.flight = Some(flight);
     let done = commit::commit_here(&mut s.track, &mut lock(&s.compositor), kind);
@@ -654,8 +646,8 @@ fn flip_here(s: &mut Surface, kind: commit::Kind, flight: InFlight) -> commit::D
     done
 }
 
-/// How a pointer-only frame showing captures `drew` goes after its plane `moved`: None when it
-/// must be drawn normally, Some(None) once `flip` queued it, else how it ended here.
+/// None when the frame must be drawn normally, Some(None) once `flip` queued it, else how it ended
+/// here.
 pub(super) fn cursor_moved(
     moved: CursorMove,
     drew: Drew,
@@ -668,7 +660,6 @@ pub(super) fn cursor_moved(
     }
 }
 
-/// What a pointer-only frame shows captures: the scene while they are owed it, else the pointer.
 pub(super) fn pointer_drew(captures_owed: bool) -> Drew {
     match captures_owed {
         true => Drew::Scene,
@@ -676,8 +667,7 @@ pub(super) fn pointer_drew(captures_owed: bool) -> Drew {
     }
 }
 
-/// Hand the frame `compositor` has ready to the output's commit thread; false when the thread
-/// is gone. The frame finishes on its `Done` (`committed`).
+/// False when the commit thread is gone. The frame finishes on its `Done` (`committed`).
 fn send_flip(s: &mut Surface, modeset: bool, flight: InFlight) -> bool {
     if !send_job(s, commit::Kind::Flip { modeset }, Work::None) {
         return false;
@@ -686,7 +676,7 @@ fn send_flip(s: &mut Surface, modeset: bool, flight: InFlight) -> bool {
     true
 }
 
-/// Hand `kind` to the output's commit thread; false when the thread is gone.
+/// False when the commit thread is gone.
 pub(super) fn send_job(s: &mut Surface, kind: commit::Kind, work: Work) -> bool {
     s.track.sent(kind, std::time::Instant::now());
     if !s.thread.send(commit::Job::Run(kind, work)) {
@@ -697,7 +687,6 @@ pub(super) fn send_job(s: &mut Surface, kind: commit::Kind, work: Work) -> bool 
     true
 }
 
-/// A disabled output's thread dropped its compositor and ended.
 pub(super) fn retired(state: &mut State, head: Head) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -713,7 +702,7 @@ pub(super) fn retired(state: &mut State, head: Head) {
     render_waiting(state);
 }
 
-/// The commit thread, or main itself (`flip_here`), finished `done` on `head`.
+/// The commit thread, or main itself (`flip_here`), finished `done`.
 pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) {
     let overlay = state.config.debug.overlay;
     let Some(s) = surface_mut(state, head) else {
@@ -828,8 +817,8 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
     watch(state);
 }
 
-/// Let go of the swapchain of `head`, whose CRTC was just cleared, and of its wallpaper's fluid: the
-/// next frame after a power on allocates again and draws whole.
+/// Drops the swapchain of `head`, whose CRTC was just cleared, and its wallpaper's fluid. The next
+/// frame allocates again and draws whole.
 fn free_buffers(state: &mut State, head: Head) {
     let Some(s) = state.backend.as_ref().and_then(|b| b.surfaces.get(&head)) else {
         return;
@@ -839,7 +828,7 @@ fn free_buffers(state: &mut State, head: Head) {
     state.free_textures();
 }
 
-/// Render every output that asked for a frame while something held them all.
+/// Renders the outputs whose frames were held.
 pub(super) fn render_waiting(state: &mut State) {
     let waiting: Vec<Head> = state
         .backend
@@ -853,8 +842,7 @@ pub(super) fn render_waiting(state: &mut State) {
     }
 }
 
-/// Where a frame's asks changed what lies under glass (`asked`): water that `stepped` this frame
-/// changed it anywhere, whatever asked.
+/// Water that `stepped` changed what lies under glass anywhere, whatever asked.
 pub(super) fn glass_under(asked: Under, stepped: bool) -> Under {
     match stepped {
         true => Under::Anywhere,
@@ -862,8 +850,7 @@ pub(super) fn glass_under(asked: Under, stepped: bool) -> Under {
     }
 }
 
-/// What a frame `hold`ing for a wait keeps of the last blur, what lies under glass having changed
-/// at `under`.
+/// What a frame that holds its glass keeps of the last blur.
 pub(super) fn glass_hold(hold: Option<Duration>, under: Under) -> Hold {
     match hold {
         None => Hold::No,
@@ -871,8 +858,8 @@ pub(super) fn glass_hold(hold: Option<Duration>, under: Under) -> Hold {
     }
 }
 
-/// After a frame on `head` that `ended` so, with its glass `held` for a wait: pace the next
-/// render, send the frame callbacks and tell the captures.
+/// Paces the next render, sends the frame callbacks and tells the captures. `held`: how long the
+/// frame's glass waits.
 fn finish(
     state: &mut State,
     head: Head,
@@ -905,8 +892,8 @@ fn finish(
     }
 }
 
-/// What captures may find new in a frame: only the pointer when only it asked, they have seen the
-/// scene as it is (`scene_kept`) and the water kept still.
+/// Captures find only the pointer new when nothing else asked and they have seen the scene as it is
+/// (`scene_kept`).
 pub(super) fn capture_drew(pointer_only: bool, scene_kept: bool, water: &Stepped) -> Drew {
     match pointer_only && scene_kept && !water.moved && !water.fell {
         true => Drew::Pointer,
@@ -958,7 +945,7 @@ fn held_back(state: &mut State, head: Head) -> bool {
 /// How often a head away from its session answers its clients' frame callbacks.
 pub(super) const INACTIVE_CALLBACK: Duration = Duration::from_secs(1);
 
-/// Whether a head renders now, later, or not before its session comes back (`Away`).
+/// Whether a head renders now, later, or once its session comes back (`Away`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Due {
     Now,
@@ -966,8 +953,7 @@ pub(super) enum Due {
     Away,
 }
 
-/// A head `ready` (its frame and every commit done, no device return pending) renders while the
-/// session is `active`; an `Away` head answers its clients on the callback timer instead.
+/// `ready`: the head's frame and every commit are done and no device return is pending.
 pub(super) fn due_now(gone: bool, off: bool, active: bool, ready: bool) -> Due {
     if gone || off {
         Due::Wait
@@ -980,7 +966,7 @@ pub(super) fn due_now(gone: bool, off: bool, active: bool, ready: bool) -> Due {
     }
 }
 
-/// The pace of a head's frame callbacks, its refresh being `refresh` mHz.
+/// `refresh` is in mHz.
 pub(super) fn callback_interval(refresh: i32, active: bool) -> Duration {
     if active {
         crate::framepace::interval(refresh)
@@ -1122,9 +1108,8 @@ pub(super) fn callbacks_after_a_frame(state: &mut State, head: Head, shown: bool
     }
 }
 
-/// A commit since asked for a frame: its callback waits for that frame, or the client would
-/// draw again before the screen showed its last. An output off, held or away from its session
-/// shows no frame, so its callbacks go out on the timer.
+/// When a commit since `asked` for a frame, its callback waits for that frame, or the client would
+/// draw again before the screen showed its last. Else callbacks go out on the timer.
 pub(super) fn waits_for_frame(asked: bool, off: bool, held: bool, active: bool) -> bool {
     asked && !off && !held && active
 }

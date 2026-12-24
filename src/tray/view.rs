@@ -1,7 +1,6 @@
-//! `reprise.View` on the compositor's bus connection under the session's own name
-//! (`reprisebus::view::name`): who sees the desktop and whether that view is locked
-//! ([`State::view`](crate::compositor::State::view)), for the network secret agent, and the agent's
-//! arm for the keyring's prompt.
+//! `reprise.View`, under the session's own name ([`reprisebus::view::name`]): who sees the desktop
+//! and whether that view is locked, for the network secret agent, and the agent's arm for the
+//! keyring's prompt.
 
 use super::{KeyringCall, TrayEvent};
 use crate::mutex::lock;
@@ -53,7 +52,6 @@ impl ViewObject {
         self.keyring_grant(conn, &hdr, KeyringCall::Arm).await
     }
 
-    /// Ends grant `serial`, once reprise-netagent's prompt is over.
     async fn disarm_keyring_prompt(
         &self,
         #[zbus(connection)] conn: &Connection,
@@ -125,7 +123,6 @@ pub async fn host(conn: &Connection, object: ViewObject, name: &str) -> Result<(
     Ok(())
 }
 
-/// Publishes `view`: `PropertiesChanged` for each property that changed.
 pub async fn set(conn: &Connection, shared: &Shared, view: View) {
     let was = std::mem::replace(&mut *lock(shared), view);
     let iface = (conn.object_server())

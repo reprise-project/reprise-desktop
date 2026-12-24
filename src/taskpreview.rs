@@ -1,34 +1,20 @@
-//! The task button's preview panel on the scene graph. With `[previews] taskbar` on, resting the
-//! pointer on a task button for the tooltip delay opens a `reprisekit::controls::taskpreview` panel on
-//! the menu layer, its edge on the taskbar's on the screen side, with each window behind the button
-//! shown live (`livepreview`). It replaces the button's text tip. The panel stays while the pointer is
-//! on the button, the panel or the bar between them, moves at once to another task button the
-//! pointer reaches, over the bar's empty rows and the gaps between buttons too, and goes when the
-//! pointer leaves them or anything is pressed. The hovered cell shows a close button: a left click on
-//! it closes that window, elsewhere on a cell it activates the window. The popup is laid out and drawn
-//! in the look's own way (`interfaces::task_preview_grid`, `interfaces::draw_task_preview`); under
-//! glass its canvas reaches over a shadow round the panel and the panel shows the blurred backdrop
-//! (`glass::Backdrop`). Resting on a cell peeks at its window (`peek`); the peek holds across the gaps
-//! between cells and ends when the pointer leaves the panel. The lock hides it, and none opens while locked.
-//! The taskbar's keyboard focus (`barkeys`) on a task button shows its panel after the same delay, and that panel stays
-//! until the focus moves on, whatever the pointer does. Enter on a group opens the panel at once with the arrows
-//! (`open_keys`): they move the hot cell, Enter brings its window up, Delete closes it, Escape goes back to the button.
-//! Closing a window (its close box or Delete) keeps the panel up: it shows the button's other windows once the
-//! window goes, and goes with the last one, when no one button holds the rest (`when_full` split the group), or when a
-//! window of its program maps while one it closed is still here, as a save prompt does.
-//! Under Onyx (`interfaces::onyx_previews`) the panel is sized to its window's picture and leaves the title out; a
-//! one-window panel shows the title in a tip over it once it has stayed up `TITLE_TIP_MS`.
-//! A window with a media player (`previewmedia`) gets Previous, Play or Pause, and Next under its picture, greyed where
-//! the player can't; a click presses the player and the panel stays. With the arrows, Tab steps through the hot
-//! cell's buttons, Enter and Space press the one focused and Escape goes back to the cell. On a one-window panel shown
-//! for the bar's focus, Tab from the button steps onto its buttons (`tab_in`), and Tab past the last goes on along the
-//! bar. The buttons follow the
-//! players while the panel is up, and a window gaining its first player or losing its last lays the panel out again.
-//! With `[effects] preview_fade` the panel fades in as it opens and out as it goes, its pictures still live. Moving to
-//! another button on the same screen glides it there (`GlideFrame`): one frame moves and resizes from the drawn place and
-//! size to the new panel's, the old cells fading out inside it as the new ones fade in, each centred in the frame and
-//! cut to it. The new panel takes the pointer at its own place from the start. A panel going takes no input and stays
-//! on the scene until it has faded (`leaving`).
+//! The task button's live preview panel (`[previews] taskbar`), on the menu layer; the look lays it
+//! out and draws it (`interfaces::task_preview_grid`, `interfaces::draw_task_preview`).
+//!
+//! It opens after the tooltip delay on a button, moves at once to another button the pointer
+//! reaches, and goes when the pointer leaves the button, the panel and the bar between them.
+//! Resting on a cell peeks at its window (`peek`) until the pointer leaves the panel. The lock
+//! hides it.
+//!
+//! The bar's keyboard focus (`barkeys`) opens it the same way, and it then stays until the focus
+//! moves on. Enter on a group gives the panel the arrows (`open_keys`).
+//!
+//! Closing a window keeps the panel up for the button's other windows, unless no one button holds
+//! the rest or a window of the closing program maps, as a save prompt does.
+//!
+//! With `[effects] preview_fade` a move to another button on the same screen glides one frame there
+//! (`GlideFrame`) with both panels' cells cut to it. The new panel takes the pointer at its own
+//! place from the start; the old one takes none and stays until it has faded (`leaving`).
 
 use std::time::{Duration, Instant};
 
@@ -64,50 +50,48 @@ use crate::{
 
 const SHOW_MS: u64 = reprisekit::controls::tooltip::SHOW_MS as u64;
 const TITLE_TIP_MS: u64 = 1500;
-/// Between Onyx's title tip and the top of its panel.
+/// From Onyx's title tip to its panel.
 const TITLE_TIP_GAP: i32 = 2;
 const SMALL_ICON: i32 = 16;
 const WELL_ICON: i32 = 32;
 const FADE_IN_MS: u32 = 150;
 const FADE_OUT_MS: u32 = 150;
-/// The frame's glide to the next button's panel, and the cross-fade of the cells in it.
+/// The frame's glide, and the cross-fade of the cells in it.
 const GLIDE_MS: u32 = 160;
 const GLIDE_EASE: Ease = Ease::OutCubic;
 
 #[derive(Default)]
 pub struct TaskPreviewView {
     timer: Option<RegistrationToken>,
-    /// Shows the shown panel's title tip (`TITLE_TIP_MS`).
+    /// For the title tip (`TITLE_TIP_MS`).
     tip_timer: Option<RegistrationToken>,
     /// The task button waiting for its panel: its bar and index.
     pending: Option<(TreeId, usize)>,
     shown: Option<Panel>,
     peeking: bool,
-    /// The windows of the `pending` button a live picture showed when it armed (a closing overview
-    /// or 3D switcher): they stay awake (`State::mark_suspended`) until the panel shows them or the
-    /// wait ends.
+    /// Windows of the `pending` button that a closing overview or 3D switcher showed live: they
+    /// stay awake (`State::mark_suspended`) until the panel shows them or the wait ends.
     awake: Vec<WindowId>,
     /// The pictures `hold` took out of the panel and the windows it kept awake, until `release`.
     held: Vec<ThumbId>,
     held_awake: Vec<WindowId>,
     /// The panel tree `held` was drawn in.
     held_from: Option<TreeId>,
-    /// The task button last pressed with the pointer, by its bar and key so it is followed through any
-    /// change to the row: its panel waits until the pointer leaves it.
+    /// The button last pressed with the pointer: its panel waits until the pointer leaves it. By
+    /// key, to follow it through a changed row.
     pressed: Option<(TreeId, TaskKey<WindowId>)>,
-    /// The pending or shown panel follows the taskbar's keyboard focus (`focus`): the pointer leaving
-    /// takes it down no more.
+    /// The panel follows the bar's keyboard focus: the pointer leaving does not take it down.
     keyed: bool,
     leaving: Vec<Leaving>,
     frame: Option<GlideFrame>,
-    /// Windows the panel asked to close that are still here: a box one of them maps (a save
-    /// prompt) takes the panel down. Cleared when the panel goes.
+    /// Windows the panel asked to close that are still here: a box one of them maps (a save prompt)
+    /// takes the panel down.
     closing: Vec<WindowId>,
-    /// Windows [`window_gone`] took off the shown panel, until the bars redraw ([`bars_redrawn`]).
+    /// Windows gone from the shown panel, until the bars redraw ([`bars_redrawn`]).
     gone: Vec<WindowId>,
 }
 
-/// A panel taken down and fading out, its pictures live until it has faded.
+/// Its pictures stay live until it has faded.
 struct Leaving {
     tree: TreeId,
     inner: TreeId,
@@ -116,12 +100,12 @@ struct Leaving {
     windows: Vec<WindowId>,
     fade: HoverFade,
     thumbs: Vec<ThumbId>,
-    /// Its cells ride in the frame: `fade` is theirs, under the frame's.
+    /// Its cells ride in the frame; `fade` is theirs.
     framed: bool,
 }
 
-/// The panel's frame while it glides between buttons: its glass and edge, drawn afresh at each
-/// size and scale it passes, under the framed panels' cells. Its fade is the whole panel's.
+/// The panel's glass and edge while it glides between buttons, drawn afresh at each size and scale
+/// it passes, under the framed panels' cells.
 struct GlideFrame {
     tree: TreeId,
     glass_tree: TreeId,
@@ -132,7 +116,6 @@ struct GlideFrame {
     /// Where it glides to, edge by edge, so edges two panels share hold still.
     to: Rect,
     glide: RectGlide,
-    /// The rect and scale last drawn.
     drawn: Option<(Rect, i32)>,
     fade: HoverFade,
 }
@@ -146,7 +129,6 @@ impl GlideFrame {
         self.glide.settled(now)
     }
 
-    /// Glides from `from` to `to`, starting at `now`.
     fn aim(&mut self, from: Rect, to: Rect, now: Instant) {
         self.to = to;
         self.glide = RectGlide::new(anim::edges(from), now, GLIDE_MS, GLIDE_EASE);
@@ -154,17 +136,16 @@ impl GlideFrame {
 }
 
 struct Panel {
-    /// The bar (`Bar::tree`) and button it belongs to, and the bar's output.
+    /// `Bar::tree`.
     bar: TreeId,
     button: usize,
     output: Output,
     windows: Vec<WindowId>,
     layout: TaskPreviewLayout,
-    /// In `layers.menu`, tagged `SceneOwner::TaskPreview`, at the panel's top-left: `inner`, then Onyx's title tip,
-    /// or while framed the node taking the pointer (`input`).
+    /// At the panel's top-left, in `layers.menu`: holds `inner`, then the title tip, or `input`
+    /// while framed.
     tree: TreeId,
-    /// The glass tree (when drawn translucent), the canvas, then the pictures; offset and taking no input while
-    /// framed.
+    /// The glass tree, the canvas, then the pictures; offset and taking no input while framed.
     inner: TreeId,
     glass_tree: TreeId,
     buffer: BufferId,
@@ -172,22 +153,22 @@ struct Panel {
     hot: Option<usize>,
     /// The panel has the arrows (`open_keys`), `hot` the keyboard's cell.
     keys: bool,
-    /// The keyboard reached the one window's media buttons with Tab from its task button (`tab_in`):
-    /// keys past them go back to the bar.
+    /// The keyboard came by Tab from the task button (`tab_in`): keys past the buttons go back to
+    /// the bar.
     media_only: bool,
-    /// Each window's player by bus name, and what its buttons show.
+    /// By bus name, with what its buttons show.
     players: Vec<Option<(String, NowPlaying)>>,
     /// The media button the pointer is on or holds, by cell.
     ptr: Pointer<(usize, Transport)>,
     /// The hot cell's media button with the keyboard, after Tab.
     media_focus: Option<Transport>,
-    /// Onyx's title tip over a one-window panel, once shown.
+    /// Onyx's title tip, once shown.
     tip: Option<BufferId>,
-    /// The whole panel's fade, or while `framed` its cells' under the frame's.
+    /// The whole panel's, or while `framed` its cells'.
     fade: HoverFade,
     /// Its cells ride in the gliding frame, drawn without glass or edge.
     framed: bool,
-    /// While framed and shown: the node taking the pointer on the panel's own place.
+    /// While framed: takes the pointer on the panel's own place.
     input: Option<RectId>,
 }
 
@@ -198,7 +179,7 @@ impl Panel {
             .collect()
     }
 
-    /// The media button under the pointer at `at`, in layout coordinates.
+    /// `at` is in layout coordinates.
     fn media_at(&self, at: (f64, f64)) -> Option<(usize, Transport)> {
         let r = self.layout.rect;
         let (x, y) = (at.0.floor() as i32 - r.x, at.1.floor() as i32 - r.y);
@@ -206,13 +187,14 @@ impl Panel {
     }
 }
 
-/// The pointer is over `hit` on bar `bar`. Between a shown panel and its button (`bridged`) the panel stays, whatever button the pointer crosses there. Elsewhere a task button starts the delay, or takes over a panel at once, except the one just pressed (`pressed`); anything else on the bar takes it down, but for the bar's empty rows along the task buttons (`open_along`).
+/// Another button takes a shown panel over at once, except the one just pressed (`pressed`).
+/// Between a panel and its button (`bridged`), and on the bar's empty rows along the buttons
+/// (`open_along`), the panel stays.
 pub fn hover(state: &mut State, bar: TreeId, hit: TaskbarHit) {
     arm(state, bar, hit, false);
 }
 
-/// The taskbar's keyboard focus moved to `at` on bar `bar`: a task button arms its panel as a resting
-/// pointer does; anything else takes the panel down.
+/// The bar's keyboard focus moved: a task button arms its panel as a resting pointer does.
 pub fn focus(state: &mut State, bar: TreeId, at: TaskbarHit) {
     state.task_preview.pressed = None;
     match at {
@@ -221,19 +203,17 @@ pub fn focus(state: &mut State, bar: TreeId, at: TaskbarHit) {
     }
 }
 
-/// The task button whose panel shows or waits to show.
+/// Also while its panel waits to show.
 #[cfg(test)]
 pub(crate) fn armed_for(state: &State) -> Option<(TreeId, usize)> {
     let v = &state.task_preview;
     v.shown.as_ref().map(|p| (p.bar, p.button)).or(v.pending)
 }
 
-/// The window of `cell` on the shown panel.
 pub(crate) fn cell_window(state: &State, cell: usize) -> Option<WindowId> {
     (state.task_preview.shown.as_ref()).and_then(|p| p.windows.get(cell).copied())
 }
 
-/// The screen point at the centre of `w`'s cell on the shown panel.
 #[cfg(test)]
 pub(crate) fn cell_centre(state: &State, w: WindowId) -> Option<(f64, f64)> {
     let p = state.task_preview.shown.as_ref()?;
@@ -322,7 +302,7 @@ fn arm(state: &mut State, bar: TreeId, hit: TaskbarHit, keys: bool) {
     }
 }
 
-/// The rest timer ran out: the pending button's panel shows.
+/// The rest timer ran out.
 fn rested(state: &mut State) {
     let awake = std::mem::take(&mut state.task_preview.awake);
     if let Some((bar, i)) = state.task_preview.pending.take() {
@@ -331,8 +311,8 @@ fn rested(state: &mut State) {
     resuspend(state, awake);
 }
 
-/// With a pointer's panel shown on bar `bar`, where the pointer lies along its task buttons, so the
-/// pointer crossing the bar's empty rows or a gap to the next button switches the panel at once.
+/// Where the pointer lies along the buttons, so crossing the bar's empty rows or a gap to the next
+/// button switches the panel at once.
 fn open_along(state: &State, bar: TreeId) -> Option<AlongTasks> {
     let v = &state.task_preview;
     v.shown.as_ref().filter(|p| p.bar == bar && !v.keyed)?;
@@ -342,8 +322,7 @@ fn open_along(state: &State, bar: TreeId) -> Option<AlongTasks> {
         .along_tasks(at.x.floor() as i32 - o.x, at.y.floor() as i32 - o.y)
 }
 
-/// Whether the pointer is on bar `bar` between the shown panel's button and the panel
-/// (`TaskPreviewLayout::bridges`), with the panel following the pointer.
+/// Whether the pointer is between the shown panel's button and the panel it opened.
 pub(crate) fn bridged(state: &State, bar: TreeId) -> bool {
     let at = state.drag_point();
     let v = &state.task_preview;
@@ -389,7 +368,7 @@ fn disarm(state: &mut State) {
     }
 }
 
-/// Under Onyx, show the shown one-window panel's title in a tip over it after `TITLE_TIP_MS`.
+/// Only for Onyx's one-window panel.
 fn arm_title_tip(state: &mut State) {
     let one = (state.task_preview.shown.as_ref()).is_some_and(|p| p.windows.len() == 1);
     if !one || !interfaces::onyx_previews(&state.config.theme, &state.config.glass) {
@@ -409,8 +388,7 @@ fn arm_title_tip(state: &mut State) {
     }
 }
 
-/// The shown panel's title tip, centred over the panel (under it below a top bar), drawn again
-/// for a new title.
+/// Centred over the panel, or under it below a top bar.
 fn draw_title_tip(state: &mut State) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
@@ -458,8 +436,8 @@ pub fn hit(state: &State, lx: f64, ly: f64) -> Option<usize> {
     taskpreview::hit(&p.layout, lx.floor() as i32 - r.x, ly.floor() as i32 - r.y)
 }
 
-/// A left press on the panel, on `cell`: a media button holds until the release (`media_release`), a greyed one
-/// does nothing; its close button closes its window as [`pick`] does, elsewhere activates it and the panel goes.
+/// A left press. A media button holds until the release (`media_release`); a close box closes its
+/// window; elsewhere it activates the cell's window.
 pub fn clicked(state: &mut State, cell: Option<usize>) {
     if media_press(state) {
         return;
@@ -479,7 +457,7 @@ pub fn clicked(state: &mut State, cell: Option<usize>) {
     pick(state, w, on_close);
 }
 
-/// A left press on a media button: true when the pointer is on one, which holds it if its player can do what it does.
+/// True when the pointer is on a media button, which holds only if its player can do what it does.
 fn media_press(state: &mut State) -> bool {
     let at = state.pointer_location();
     let Some(p) = state.task_preview.shown.as_mut() else {
@@ -495,7 +473,7 @@ fn media_press(state: &mut State) -> bool {
     true
 }
 
-/// The pointer moved with a media button held: it draws pushed while the pointer is on it.
+/// A held button draws pushed while the pointer is on it.
 pub fn media_drag(state: &mut State) {
     let at = state.pointer_location();
     let Some(p) = state.task_preview.shown.as_mut() else {
@@ -528,8 +506,7 @@ pub fn media_cancel(state: &mut State) {
     }
 }
 
-/// The players changed: the panel's buttons follow, and a panel whose windows gained their first player or lost
-/// their last is laid out again.
+/// A window gaining its first player or losing its last lays the panel out again.
 pub fn players_changed(state: &mut State) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
@@ -558,8 +535,8 @@ pub fn players_changed(state: &mut State) {
     redraw(state);
 }
 
-/// Lay the shown panel out again on the same button, keeping its hot cell and keyboard; its pictures are held over
-/// as `pick` holds them.
+/// On the same button, keeping its hot cell and keyboard; its pictures are held over as `pick`
+/// holds them.
 fn reshow(state: &mut State) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
@@ -583,8 +560,7 @@ fn reshow(state: &mut State) {
     release(state);
 }
 
-/// Close `w`, the panel staying up until it goes ([`window_gone`]); or take the panel down and
-/// bring `w` up.
+/// With `close` the panel stays up until `w` goes ([`window_gone`]); else it goes and `w` comes up.
 pub(crate) fn pick(state: &mut State, w: WindowId, close: bool) {
     if close {
         state.task_preview.closing.push(w);
@@ -601,9 +577,8 @@ pub(crate) fn pick(state: &mut State, w: WindowId, close: bool) {
     release(state);
 }
 
-/// Window `w` mapped: while the shown panel waits on a window it asked to close, a managed
-/// window of that window's program (a save prompt) takes the panel down. An override-redirect
-/// popup or another program's window leaves it up.
+/// While the panel waits on a window it asked to close, a managed window of that program (a save
+/// prompt) takes it down; an override-redirect popup or another program's window leaves it up.
 pub fn window_mapped(state: &mut State, w: WindowId) {
     let managed = (state.win(w)).is_some_and(|x| x.mapped && !x.override_redirect);
     if managed && closing_program(state, w) {
@@ -611,8 +586,7 @@ pub fn window_mapped(state: &mut State, w: WindowId) {
     }
 }
 
-/// End Program opens over `w`, a window that did not answer its close: the box belongs to the
-/// closing program, so it takes the panel down as its save prompt would.
+/// The box over a `w` that did not answer its close takes the panel down as its save prompt would.
 pub fn end_program_opened(state: &mut State, w: WindowId) {
     if closing_program(state, w) {
         hide(state);
@@ -627,8 +601,8 @@ fn closing_program(state: &State, w: WindowId) -> bool {
     })
 }
 
-/// `w` went away, inside [`State::hold_taskbars`]: a panel showing it goes with its last window,
-/// else waits for the bars to redraw ([`bars_redrawn`]).
+/// Inside [`State::hold_taskbars`]. The panel goes with its last window, else waits for
+/// [`bars_redrawn`].
 pub fn window_gone(state: &mut State, w: WindowId) {
     state.task_preview.closing.retain(|&c| c != w);
     let v = &mut state.task_preview;
@@ -644,8 +618,8 @@ pub fn window_gone(state: &mut State, w: WindowId) {
     }
 }
 
-/// The bars redrew: a panel that lost windows ([`window_gone`]) shows the rest over the button now
-/// holding them all, or goes when no one button does (`when_full` split the group).
+/// A panel that lost windows shows the rest over the button now holding them all, or goes when no
+/// one button does.
 pub fn bars_redrawn(state: &mut State) {
     let gone = std::mem::take(&mut state.task_preview.gone);
     let Some(p) = state
@@ -684,8 +658,8 @@ pub fn bars_redrawn(state: &mut State) {
     hover_panel(state, cell);
 }
 
-/// Enter on group button `i` of bar `bar`: its panel shows at once and takes the arrows, `start`'s
-/// cell hot. False when no panel shows.
+/// Shows group button `i`'s panel at once with the arrows, `start`'s cell hot. False when no panel
+/// shows.
 pub fn open_keys(state: &mut State, bar: TreeId, i: usize, start: Option<WindowId>) -> bool {
     let shown = state.task_preview.shown.as_ref().map(|p| (p.bar, p.button));
     if shown != Some((bar, i)) {
@@ -705,13 +679,12 @@ pub fn open_keys(state: &mut State, bar: TreeId, i: usize, start: Option<WindowI
     true
 }
 
-/// Whether the panel has the arrows (`open_keys`).
 pub fn has_keys(state: &State) -> bool {
     (state.task_preview.shown.as_ref()).is_some_and(|p| p.keys)
 }
 
-/// Tab from the taskbar's focus on a task button whose shown panel holds one window with a player: the
-/// keyboard steps onto the first media button it can press. False when there is none.
+/// Tab from a task button whose panel holds one window with a player, onto the first media button
+/// it can press. False when there is none.
 pub fn tab_in(state: &mut State) -> bool {
     let v = &state.task_preview;
     let Some(p) = (v.shown.as_ref()).filter(|p| v.keyed && !p.keys && p.windows.len() == 1) else {
@@ -732,7 +705,7 @@ pub fn tab_in(state: &mut State) -> bool {
     true
 }
 
-/// The keyboard leaves the media buttons `tab_in` reached for their task button.
+/// Back to the task button from the buttons `tab_in` reached.
 fn tab_out(state: &mut State) {
     if let Some(p) = state.task_preview.shown.as_mut() {
         p.keys = false;
@@ -744,7 +717,7 @@ fn tab_out(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// Key `sym` for the panel with the arrows; false when it has none, and the taskbar takes the key.
+/// False when the panel has no arrows: the bar takes the key.
 pub fn key(state: &mut State, sym: u32) -> bool {
     let Some(p) = state.task_preview.shown.as_ref().filter(|p| p.keys) else {
         return false;
@@ -782,9 +755,8 @@ pub fn key(state: &mut State, sym: u32) -> bool {
     true
 }
 
-/// Key `sym` on the media buttons `tab_in` reached: Enter and Space press the one focused, Tab and
-/// Shift+Tab step, Escape or Shift+Tab before the first goes back to the button. Tab past the last
-/// and any other key go back to the bar, which takes the key (false).
+/// On the buttons `tab_in` reached. False for Tab past the last and any other key: the bar takes
+/// them.
 fn media_key(state: &mut State, sym: u32) -> bool {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return false;
@@ -832,9 +804,8 @@ fn set_media_focus(state: &mut State, t: Option<Transport>) {
     }
 }
 
-/// Take the panel's pictures, and the windows a pending panel keeps awake, out of it before
-/// something that takes it down and may bring one of its windows up; `release` drops them after,
-/// so a minimized window is never suspended in between.
+/// Before something that takes the panel down and may bring one of its windows up; `release` drops
+/// the pictures after, so a minimized window is never suspended in between.
 pub fn hold(state: &mut State) {
     release(state);
     let v = &mut state.task_preview;
@@ -858,7 +829,7 @@ pub fn release(state: &mut State) {
     resuspend(state, awake);
 }
 
-/// `windows` stopped waiting for the panel: each nothing else shows is suspended again.
+/// Suspends each that nothing else shows.
 fn resuspend(state: &mut State, windows: Vec<WindowId>) {
     for w in windows {
         if state.mark_suspended(w) {
@@ -867,8 +838,8 @@ fn resuspend(state: &mut State, windows: Vec<WindowId>) {
     }
 }
 
-/// A pointer press on task button `i` of bar `bar`: its panel stays down until the pointer has
-/// left the button, so a pointer resting where it clicked brings none back.
+/// Its panel stays down until the pointer has left the button, so one resting where it clicked
+/// brings none back.
 pub fn pressed(state: &mut State, bar: TreeId, i: usize) {
     let key = state
         .bar(bar)
@@ -876,8 +847,7 @@ pub fn pressed(state: &mut State, bar: TreeId, i: usize) {
     state.task_preview.pressed = key.map(|k| (bar, k));
 }
 
-/// The pointer is off the task buttons and the panel: as `hide`, and the pressed button shows its
-/// panel again on the next rest. A panel the taskbar's keyboard focus armed stays.
+/// The pointer is off the buttons and the panel. A panel the bar's keyboard focus armed stays.
 pub fn leave(state: &mut State) {
     state.task_preview.pressed = None;
     if !state.task_preview.keyed {
@@ -888,8 +858,7 @@ pub fn leave(state: &mut State) {
     }
 }
 
-/// Take the panel down and forget a button waiting for one. `leave` calls it on every pointer motion
-/// off the task buttons, so with no panel, button or peek it touches nothing.
+/// Runs on every pointer motion off the buttons (`leave`), so with nothing up it touches nothing.
 pub fn hide(state: &mut State) {
     take_down(state, Down::Fade);
 }
@@ -897,13 +866,13 @@ pub fn hide(state: &mut State) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Down {
     AtOnce,
-    /// Fading out while `preview_fade` is on.
+    /// At once with `preview_fade` off.
     Fade,
     /// Its cells fading out in the frame, which glides on to the next panel.
     Glide,
 }
 
-/// `hide`, the panel going as `down` says; on an output that is gone, at once.
+/// At once on an output that is gone.
 fn take_down(state: &mut State, down: Down) {
     state.task_preview.closing.clear();
     state.task_preview.gone.clear();
@@ -968,7 +937,7 @@ fn take_down(state: &mut State, down: Down) {
     crate::autohideview::poke(state);
 }
 
-/// (in, out) of the panel's fade: both 0, at once, while `preview_fade` is off.
+/// (in, out); both 0 with `preview_fade` off.
 fn fade_ms(state: &State) -> (u32, u32) {
     if state.config.effects.preview_fade {
         (FADE_IN_MS, FADE_OUT_MS)
@@ -984,9 +953,8 @@ fn drop_leaving(state: &mut State, l: Leaving) {
     state.destroy_redrawn(l.tree);
 }
 
-/// The fade of a panel opening at `rect` on `output` for `windows`, taking `ms` each way: on from
-/// the same panel fading out, which it returns for the caller to drop once its own pictures exist,
-/// else from nothing.
+/// On from the same panel fading out, else from nothing. Returns that panel, for the caller to drop
+/// once its own pictures exist.
 fn fade_in(
     state: &mut State,
     output: &Output,
@@ -1003,7 +971,6 @@ fn fade_in(
     (fade, old)
 }
 
-/// Whether showing button `i` of `bar` glides the shown panel there rather than fading it out.
 fn glides(state: &State, bar: TreeId, i: usize) -> bool {
     let output = state.bar(bar).map(|b| &b.output);
     let elsewhere = |p: &Panel| Some(&p.output) == output && (p.bar, p.button) != (bar, i);
@@ -1012,8 +979,7 @@ fn glides(state: &State, bar: TreeId, i: usize) -> bool {
         && output.is_some_and(|o| state.scene.outputs().contains(o))
 }
 
-/// Glides the shown panel to button `i`'s: its cells fade out in the frame, from where the frame
-/// is drawn, as the new panel's fade in.
+/// The old cells fade out in the frame, from where it is drawn, as the new ones fade in.
 fn glide(state: &mut State, bar: TreeId, i: usize) {
     let now = Instant::now();
     let unframed = (state.task_preview.shown.as_ref()).is_some_and(|p| !p.framed);
@@ -1037,8 +1003,7 @@ fn glide(state: &mut State, bar: TreeId, i: usize) {
     state.animate(crate::animclock::Anim::PreviewFade);
 }
 
-/// Puts the shown panel's cells in a new frame at its place, which takes over its glass, edge and
-/// fade. A frame still fading out from an earlier glide goes first.
+/// The new frame takes over the panel's glass, edge and fade.
 fn enframe(state: &mut State, now: Instant) {
     end_frame(state);
     let Some(p) = state.task_preview.shown.as_mut() else {
@@ -1080,8 +1045,8 @@ fn enframe(state: &mut State, now: Instant) {
     redraw(state);
 }
 
-/// Draws the frame where its glide has reached at `now` and centres each framed panel's cells in
-/// it; the frame's level, if there is one.
+/// At `now`, with each framed panel's cells centred in it. Returns the frame's fade level, if there
+/// is one.
 fn pose_frame(state: &mut State, now: Instant) -> Option<f32> {
     let mut f = state.task_preview.frame.take()?;
     let r = f.at(now);
@@ -1111,7 +1076,6 @@ fn pose_frame(state: &mut State, now: Instant) -> Option<f32> {
     Some(level)
 }
 
-/// The frame's glass and edge at `r`'s size and output scale `scale`.
 fn draw_frame(state: &mut State, f: &mut GlideFrame, r: Rect, scale: i32) {
     let theme = state.config.theme.scaled(scale);
     let layout = TaskPreviewLayout {
@@ -1135,7 +1099,7 @@ fn draw_frame(state: &mut State, f: &mut GlideFrame, r: Rect, scale: i32) {
         .set(&mut state.scene, &state.glass, f.glass_tree, pane);
 }
 
-/// Takes the frame down with every panel whose cells ride in it.
+/// With every panel whose cells ride in it.
 fn end_frame(state: &mut State) {
     let Some(f) = state.task_preview.frame.take() else {
         return;
@@ -1151,8 +1115,7 @@ fn end_frame(state: &mut State) {
     state.destroy_redrawn(f.tree);
 }
 
-/// The glide has ended: the shown panel draws its own glass and edge again at its place, with the
-/// frame's fade, and the frame goes.
+/// The glide has ended: the panel draws its own glass and edge again, with the frame's fade.
 fn settle(state: &mut State) {
     let fade = state.task_preview.frame.as_ref().map(|f| f.fade);
     let Some((p, fade)) = state.task_preview.shown.as_mut().zip(fade) else {
@@ -1175,7 +1138,7 @@ fn settle(state: &mut State) {
     end_frame(state);
 }
 
-/// One step of the panels' fades and of the frame's glide; whether one still moves.
+/// Whether anything still moves.
 pub(crate) fn fade_step(state: &mut State, now: Instant) -> bool {
     let whole = pose_frame(state, now);
     let v = &state.task_preview;
@@ -1210,7 +1173,7 @@ pub(crate) fn fade_step(state: &mut State, now: Instant) -> bool {
     v.frame.is_some() || fades.into_iter().any(|f| !f.settled(now))
 }
 
-/// `w`'s title, app id or icon changed: a panel showing it draws it again.
+/// Its title, app id or icon changed.
 pub fn retitled(state: &mut State, w: WindowId) {
     let Some(p) = state.task_preview.shown.as_ref() else {
         return;
@@ -1224,7 +1187,7 @@ pub fn retitled(state: &mut State, w: WindowId) {
     }
 }
 
-/// `w` is leaving the screen (another desktop, a minimized owner): a panel showing it goes too.
+/// `w` is leaving the screen (another desktop, a minimized owner).
 pub fn forget_window(state: &mut State, w: WindowId) {
     if state
         .task_preview
@@ -1236,7 +1199,7 @@ pub fn forget_window(state: &mut State, w: WindowId) {
     }
 }
 
-/// The output the panel is on, or the one the bar of the button waiting for one is on.
+/// Also while a button waits for its panel.
 pub fn open_on(state: &State) -> Option<Output> {
     let v = &state.task_preview;
     match (v.shown_on(), v.pending) {
@@ -1246,7 +1209,6 @@ pub fn open_on(state: &State) -> Option<Output> {
     }
 }
 
-/// The glass under a panel `w` x `h`: the whole panel, its corners rounded as the grid's `corner` cuts them.
 fn panel_pane(w: i32, h: i32, corner: &'static [i32]) -> Pane {
     Pane {
         shapes: vec![PaneShape {
@@ -1261,7 +1223,7 @@ fn panel_pane(w: i32, h: i32, corner: &'static [i32]) -> Pane {
     }
 }
 
-/// The part of output box `b` on the screen side of bar `p`: where the preview panel may go.
+/// The part of output box `b` on the screen side of bar `p`.
 fn preview_bounds(b: Rect, p: &BarPlacement) -> Rect {
     let edge = p.screen_side();
     match p.edge {
@@ -1272,7 +1234,7 @@ fn preview_bounds(b: Rect, p: &BarPlacement) -> Rect {
     }
 }
 
-/// Opens button `i`'s panel, fading in, in place of any shown, which glides there or fades out.
+/// In place of any shown, which glides there or fades out.
 fn show(state: &mut State, bar: TreeId, i: usize) {
     if glides(state, bar, i) {
         glide(state, bar, i);
@@ -1291,7 +1253,6 @@ enum Opening {
     Framed,
 }
 
-/// Opens button `i`'s panel with no panel shown, as `how` says.
 fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
     if state.desktop_locked() {
         return;
@@ -1406,12 +1367,10 @@ fn open(state: &mut State, bar: TreeId, i: usize, how: Opening) {
     }
 }
 
-/// Icon files landed: the open preview draws its windows' icons again.
 pub(crate) fn icons_landed(state: &mut State) {
     redraw(state);
 }
 
-/// The fonts changed: the open preview and its title tip draw again.
 pub(crate) fn refont(state: &mut State) {
     redraw(state);
     if (state.task_preview.shown.as_ref()).is_some_and(|p| p.tip.is_some()) {
@@ -1495,8 +1454,7 @@ fn redraw(state: &mut State) {
 }
 
 impl TaskPreviewView {
-    /// The Quick Launch pins were put in `order` (old indices in new order): a pressed pinned
-    /// button keeps its mark under its new pin index.
+    /// `order` holds the pins' old indices in new order.
     pub fn pins_reordered(&mut self, order: &[usize]) {
         self.pressed =
             (self.pressed).and_then(|(b, k)| Some((b, crate::taskbar::pin_renamed(k, order)?)));
@@ -1512,7 +1470,6 @@ impl TaskPreviewView {
         self.shown.is_some()
     }
 
-    /// Whether `w` stays awake for a panel about to show it.
     pub fn keeps_awake(&self, w: WindowId) -> bool {
         self.awake.contains(&w) || self.held_awake.contains(&w)
     }
@@ -1522,8 +1479,7 @@ impl TaskPreviewView {
     }
 }
 
-/// The panel's tree: a button per window named by its title, the hovered one with its close button, and the media
-/// buttons of a window with a player.
+/// A button per window, the hovered one with its close button, and the media buttons.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let p = state.task_preview.shown.as_ref()?;
@@ -1724,7 +1680,7 @@ mod tests {
         }
     }
 
-    /// The index of `w`'s task button on the first bar and the screen point at its centre.
+    /// The index of `w`'s button and the screen point at its centre.
     fn centre(h: &crate::harness::Harness, w: WindowId) -> (usize, f64, f64) {
         let bar = &h.state.bars[0];
         let i = (bar.slots.iter().position(|s| s.windows == [w])).expect("a task button");
@@ -1737,8 +1693,7 @@ mod tests {
         (s.task_preview.shown.as_ref()).is_some_and(|p| p.button == i)
     }
 
-    /// Ends an armed rest as its timer would, then checks `done`. A real rest runs in
-    /// `the_taskbars_focus_on_a_task_button_shows_its_panel_after_the_hover_delay`.
+    /// Ends an armed rest as its timer would, then checks `done`.
     fn rest(h: &mut crate::harness::Harness, what: &str, done: impl Fn(&State) -> bool) {
         if let Some(t) = h.state.task_preview.timer.take() {
             h.state.handle.remove(t);
@@ -1748,15 +1703,14 @@ mod tests {
         assert!(done(&h.state), "{what}");
     }
 
-    /// A turn of the loop, then no panel shows and no rest is armed to show one.
+    /// After a turn of the loop.
     fn no_panel_coming(h: &mut crate::harness::Harness) -> bool {
         h.dispatch();
         let v = &h.state.task_preview;
         !v.is_shown() && v.timer.is_none() && v.pending.is_none()
     }
 
-    /// A bar of `rows` rows with 40 one-window buttons and then a group of two, the group's panel
-    /// shown by a rest on its button; returns the group's button.
+    /// 40 one-window buttons, then a group of two whose panel shows; returns the group's button.
     fn group_panel_on_rows(
         rows: i32,
     ) -> (crate::harness::Harness, crate::harness::TestClient, usize) {
@@ -1781,7 +1735,6 @@ mod tests {
         (h, c, gi)
     }
 
-    /// The screen point at (`x`, `y`) in the first bar's layout.
     fn on_bar(h: &crate::harness::Harness, x: i32, y: i32) -> (f64, f64) {
         let o = h.state.bar_drawn(&h.state.bars[0].output).shown;
         (f64::from(o.x + x), f64::from(o.y + y))
@@ -1956,9 +1909,8 @@ mod tests {
         }
     }
 
-    /// A minimized window shown live by the overview or the 3D switcher, which then closes with
-    /// the pointer resting on the window's task button; with the count of configures the window
-    /// heard before the close.
+    /// Minimized, shown live by the overview or the 3D switcher, which closes with the pointer
+    /// resting on its task button. With the count of configures it heard before the close.
     fn closed_over_its_button(
         view: &str,
     ) -> (
@@ -2058,7 +2010,7 @@ mod tests {
         }
     }
 
-    /// The shown panel's fade as if it had finished: the tests step ahead of the clock.
+    /// The tests step ahead of the clock.
     fn faded_in(h: &mut crate::harness::Harness) {
         let mut whole = HoverFade::default();
         whole.set(true, Instant::now(), 0, 0);
@@ -2118,9 +2070,8 @@ mod tests {
         assert!(!h.state.live_previews.shows(a.id), "with its picture");
     }
 
-    /// A "test.app" button with two windows, then a "test.other" and a "test.third" button with
-    /// one each, under combined buttons in `look` ("onyx" is Glass's Onyx style) on an output at
-    /// `scale`; their button indices.
+    /// "test.app" with two windows, "test.other" and "test.third" with one each, combined, in
+    /// `look` ("onyx" is Glass's Onyx style); their button indices.
     fn three_buttons(
         look: &str,
         fade: bool,
@@ -2176,13 +2127,12 @@ mod tests {
         Duration::from_millis(u64::from(n))
     }
 
-    /// Where the frame glides from and to, read off its edges.
     fn aim(f: &GlideFrame, at: Instant) -> (Rect, Rect) {
         (f.at(at), f.at(at + Duration::from_secs(3600)))
     }
 
-    /// Shows button `i` over a panel already open, the glide and the cells' fades started at
-    /// `start` rather than when the call ran.
+    /// Over a panel already open, the glide and fades started at `start` rather than when the call
+    /// ran.
     fn glide_at(h: &mut crate::harness::Harness, i: usize, start: Instant) {
         let bar = h.state.bars[0].tree;
         show(&mut h.state, bar, i);
@@ -2373,7 +2323,7 @@ mod tests {
         assert_eq!(h.state.scene.position(p.inner), Some((0, 0).into()));
     }
 
-    /// The frame's glide as if it had started at `at`, before the call that started it.
+    /// As if the glide had started at `at`.
     fn reaim(h: &mut crate::harness::Harness, at: Instant) {
         let f = h.state.task_preview.frame.as_mut().expect("a glide");
         let (from, to) = aim(f, at);
@@ -2637,7 +2587,8 @@ mod tests {
 
     #[test]
     fn the_popups_glass_rounds_its_corners_above_scale_1_as_its_chrome_does() {
-        // Above scale 1 the popup's chrome draws its corners round over 7 px; the glass under it is one shape rounded over as many.
+        // The popup's chrome rounds its corners over 7 px; the glass under it is one shape rounded
+        // over as many.
         use reprisekit::glass::{Material, preview};
         let p = panel_pane(235, 166, preview::GRID.corner);
         let whole = vec![(Rect::new(0, 0, 235, 166), [7.0; 4])];
@@ -2663,8 +2614,8 @@ mod tests {
         h.dispatch();
     }
 
-    /// Two "test.app" windows on one button and a "test.other" window on the next, under
-    /// `[taskbar] pinned` and combined buttons, the taskbar's keyboard on the group.
+    /// Two "test.app" windows on one pinned, combined button and a "test.other" window on the next,
+    /// the bar's keyboard on the group.
     fn group_with_keys(
         previews: bool,
     ) -> (
@@ -2676,7 +2627,7 @@ mod tests {
         group_with_keys_as(previews, None)
     }
 
-    /// [`group_with_keys`], its windows' client claiming `pid`.
+    /// Its windows' client claims `pid`.
     fn group_with_keys_as(
         previews: bool,
         pid: Option<i32>,
@@ -2985,8 +2936,8 @@ mod tests {
         );
     }
 
-    /// A Combine or when_full bar with three `test.app` windows, the panel shown on the button
-    /// holding them all, and `others` more programs' windows. With `rows`, the bar takes that many.
+    /// Three `test.app` windows on one button with the panel shown on it, and `others` more
+    /// programs' windows.
     fn group_of_three(
         buttons: crate::config::TaskbarButtons,
         rows: Option<i32>,
@@ -3217,7 +3168,7 @@ mod tests {
 
     const PLAYER: &str = "org.mpris.MediaPlayer2.mpv";
 
-    /// One player, `status`, with Previous live as `previous` says.
+    /// `previous` is whether Previous is live.
     fn player(about: reprisebus::mpris::About, status: &str, previous: bool) -> Players {
         let mut p = Players::default();
         p.add(
@@ -3235,7 +3186,6 @@ mod tests {
         }
     }
 
-    /// The screen point at the middle of the shown panel's cell `i` media button `t`.
     fn media_point(h: &crate::harness::Harness, i: usize, t: Transport) -> (f64, f64) {
         let p = h.state.task_preview.shown.as_ref().expect("the panel");
         let b = taskpreview::media_button(&p.layout, i, t).expect("a media row");
@@ -3439,8 +3389,8 @@ mod tests {
         assert_eq!(h.state.focused, None);
     }
 
-    /// Two windows on their own task buttons on a 1920x1080 output in `look`, `text`% and `scale`,
-    /// the pointer resting on the first until its panel shows; returns both buttons and the panel.
+    /// On a 1920x1080 output, two windows on their own buttons, the pointer resting on the first
+    /// until its panel shows; returns both buttons and the panel.
     fn resting_on_the_first_button(
         look: &str,
         text: u32,
@@ -3570,7 +3520,7 @@ mod tests {
         }
     }
 
-    /// Walks the pointer from `from` to `to` in steps of `step`, along x then y.
+    /// In steps of `step`, along x then y.
     fn walk_to(h: &mut crate::harness::Harness, from: (f64, f64), to: (f64, f64), step: f64) {
         let (mut x, mut y) = from;
         let toward = |v: f64, end: f64| {

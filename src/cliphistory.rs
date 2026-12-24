@@ -1,6 +1,6 @@
-//! The clipboard history: every new selection is recorded in memory, newest first, for the Super+V popup (`clipview`).
-//! A selection is read over a pipe one MIME type at a time; a `secret` password-manager hint ends the read with nothing kept.
-//! A newer selection abandons the read in flight. Nothing is recorded while locked or with `[clipboard] history = false`.
+//! The clipboard history behind the Super+V popup (`clipview`), in memory, newest first. A
+//! selection is read over a pipe one MIME type at a time; a `secret` password-manager hint ends the
+//! read with nothing kept, and a newer selection abandons it.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -28,8 +28,7 @@ pub const MAX_BYTES: usize = 10 << 20;
 const EXTRA_MAX: usize = 64 << 10;
 const MAX_EXTRAS: usize = 8;
 const STEP_TIMEOUT: Duration = Duration::from_secs(2);
-/// A password manager's mark on a selection; the value `secret` keeps it
-/// out of the history.
+/// A password manager's mark on a selection; the value `secret` keeps it out.
 const HINT: &str = "x-kde-passwordManagerHint";
 const PNG: &str = "image/png";
 const THUMB_MAX_SIDE: u32 = 8192;
@@ -41,12 +40,12 @@ pub enum Kind {
         width: u32,
         height: u32,
     },
-    /// Copied files, at least one.
+    /// At least one.
     Files(Vec<PathBuf>),
 }
 
 impl Kind {
-    /// What the popup's filter searches beside the row's text, which can cut the names.
+    /// For the popup's filter: the row's text can cut the names.
     pub fn searched(&self) -> Vec<String> {
         match self {
             Kind::Files(paths) => paths.iter().take(SEARCHED).map(|p| shown_name(p)).collect(),
@@ -54,8 +53,7 @@ impl Kind {
         }
     }
 
-    /// The row's text, its files' names kept to what `fits`; `twin` when another entry has files
-    /// of the same names.
+    /// Files' names are kept to what `fits`; `twin`: another entry has files of the same names.
     fn label(&self, twin: bool, fits: impl Fn(&str) -> bool) -> String {
         match self {
             Kind::Files(paths) => files_label(paths, twin, fits),
@@ -75,8 +73,7 @@ pub struct Entry {
     primary: Arc<[u8]>,
     pub offers: Vec<Offer>,
     pub thumb: Option<Canvas>,
-    /// Who set the selection: a sandboxed program's mark holds its file list to the sandbox rule
-    /// when the entry is offered again.
+    /// Who set the selection, kept so an entry offered again is held to the same sandbox rule.
     pub mark: Mark,
 }
 
@@ -116,8 +113,7 @@ impl History {
         self.entries.iter()
     }
 
-    /// The entries newest first, each with its row's text, which `fits` tells of the names of
-    /// copied files.
+    /// Newest first, each with its row's text.
     pub fn labelled(&self, fits: impl Fn(&str) -> bool) -> Vec<(&Entry, String)> {
         let names = |e: &Entry| match &e.kind {
             Kind::Files(paths) => Some(
@@ -209,11 +205,11 @@ pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
-/// The most names a row of copied files lists.
+/// Listed in a row of copied files.
 const NAMES: usize = 3;
 /// The most names of copied files the filter searches.
 const SEARCHED: usize = 32;
-/// The most characters of a name a row takes; a program can offer one of any length.
+/// In characters; a program can offer a name of any length.
 const NAME_MAX: usize = 255;
 
 fn shown_name(path: &Path) -> String {
@@ -242,7 +238,7 @@ fn files_label(paths: &[PathBuf], twin: bool, fits: impl Fn(&str) -> bool) -> St
             return whole;
         }
     }
-    // One name, its middle and the folder's cut to the most characters the row holds.
+    // One name: it and the folder are cut to the most characters the row holds.
     let cut = |n: usize| label(&cut_middle(&names[0], n), 1, &cut_middle(&folder, n));
     let (mut kept, mut over) = (1, names[0].chars().count().max(folder.chars().count()));
     while kept + 1 < over {
@@ -256,7 +252,7 @@ fn files_label(paths: &[PathBuf], twin: bool, fits: impl Fn(&str) -> bool) -> St
     cut(kept)
 }
 
-/// `name` in at most `most` characters, an ellipsis in its middle.
+/// At most `most` characters, an ellipsis in the middle.
 fn cut_middle(name: &str, most: usize) -> String {
     let chars: Vec<char> = name.chars().collect();
     if chars.len() <= most {
@@ -348,7 +344,7 @@ impl Got {
         got
     }
 
-    /// The files among the extras, none for a list past [`EXTRA_MAX`].
+    /// None for a list past [`EXTRA_MAX`].
     fn files(&self) -> Vec<PathBuf> {
         use reprisefs::fileclip;
         let mimes: Vec<&str> = self.extras.iter().map(|(m, _)| m.as_str()).collect();
@@ -393,13 +389,13 @@ impl Got {
 #[derive(Default)]
 pub struct Recorder {
     pub history: History,
-    /// The entry the seat's clipboard was recorded as, which outlives its owner.
+    /// The entry the seat's clipboard was recorded as.
     live: Option<u64>,
     capture: Option<Capture>,
-    /// Bumped by every capture, so a watch or timer of an abandoned one
-    /// that still fires finds nothing to act on.
+    /// Bumped by every capture, so a late watch or timer of an abandoned one finds nothing to act
+    /// on.
     generation: u64,
-    /// A thumbnail decode is running; one runs at a time.
+    /// One decode runs at a time.
     thumbing: bool,
     /// Picture entries waiting for their thumbnail, newest last. Each is in the history when
     /// queued, so the list holds at most [`MAX_ENTRIES`].
@@ -418,11 +414,10 @@ impl Recorder {
     }
 }
 
-/// A selection being read, one type at a time. The selection stays the
-/// seat's while it lives: any change abandons it first.
+/// A selection being read. Any change of the selection abandons it first.
 struct Capture {
     generation: u64,
-    /// The selection's mark when the read began: the entry keeps it whatever holds the seat by its end.
+    /// As the read began: the entry keeps it whatever holds the seat by its end.
     mark: Mark,
     steps: VecDeque<Step>,
     step: Option<Step>,
@@ -478,8 +473,7 @@ impl State {
         self.next_history_step();
     }
 
-    /// Put entry `id` back on the clipboard, held by Reprise and marked as its program's was.
-    /// False when the entry is gone.
+    /// Marked as its program's was. False when the entry is gone.
     pub(crate) fn clip_offer_entry(&mut self, id: u64) -> bool {
         let Some((mut offers, mark)) = (self.panels.history.history)
             .get(id)
@@ -492,13 +486,12 @@ impl State {
         true
     }
 
-    /// The history entry the clipboard was recorded as.
     pub(crate) fn clip_live_entry(&self) -> Option<u64> {
         self.panels.history.live
     }
 
-    /// The client holding the clipboard destroyed its source without a new selection, which
-    /// Smithay tells no handler: the copy recorded of it stays on the clipboard.
+    /// The client holding the clipboard destroyed its source, which Smithay tells no handler: the
+    /// copy recorded of it stays on the clipboard.
     pub(crate) fn clip_keep_orphaned(&mut self) {
         if self.clip.offered.is_empty() || data_device_selection_alive(&self.seat) {
             return;
@@ -514,7 +507,7 @@ impl State {
         self.panels.history.history.clear();
     }
 
-    /// The selection changed: its read in flight stops before the loop turns again, so no step reads the new one.
+    /// Runs before the loop turns again, so no step reads the new selection.
     pub(crate) fn abandon_history_read(&mut self) {
         let Some(c) = self.panels.history.capture.take() else {
             return;
@@ -623,7 +616,7 @@ impl State {
             }
             Read::Done => {}
         }
-        // This watch goes with the return; the next step makes its own.
+        // This watch goes with the return.
         c.watch = None;
         let bytes = std::mem::take(&mut c.buf);
         match step {
@@ -658,8 +651,7 @@ impl State {
         self.next_thumb();
     }
 
-    /// Starts the decode of the newest waiting picture's thumbnail unless one is running. A
-    /// decode takes a while for a large picture, so it runs off the loop.
+    /// Decodes the newest waiting picture off the loop, unless a decode runs.
     fn next_thumb(&mut self) {
         let size = self.thumb_size();
         let r = &mut self.panels.history;
@@ -697,8 +689,8 @@ impl State {
         }
     }
 
-    /// Queues a fresh decode of each picture whose thumbnail is smaller than the outputs now
-    /// draw it, as after a scale went up; the popup shows the old one until it lands.
+    /// Decodes again each picture whose thumbnail is smaller than the outputs now draw it, as after
+    /// a scale went up.
     pub fn refresh_thumbs(&mut self) {
         let size = self.thumb_size();
         let r = &mut self.panels.history;
@@ -714,8 +706,7 @@ impl State {
         self.next_thumb();
     }
 
-    /// The box a picture's thumbnail is decoded to: an image row's picture at the largest
-    /// output scale, so no row draws it grown.
+    /// An image row's picture at the largest output scale, so no row draws it grown.
     fn thumb_size(&self) -> (u32, u32) {
         let scale = (self.scene.outputs().iter())
             .map(|o| self.draw_scale_at(Some(o)))
@@ -771,7 +762,7 @@ fn thumbnail(png: &[u8], size: (u32, u32)) -> Option<Canvas> {
         .ok()
 }
 
-/// `w` x `h` shrunk to fit a `bw` x `bh` box, aspect kept; never grown.
+/// Aspect kept; never grown.
 pub fn fit(w: u32, h: u32, (bw, bh): (u32, u32)) -> (u32, u32) {
     if w <= bw && h <= bh {
         return (w.max(1), h.max(1));
@@ -1175,8 +1166,8 @@ mod tests {
         assert_eq!(got.extras.len(), 1);
     }
 
-    /// The types a copied password is offered as: KeePassXC's through Qt's data device, Firefox's
-    /// through GTK 3's, and the Bitwarden desktop app's through arboard's data control source.
+    /// The types a copied password is offered as: KeePassXC's through Qt, Firefox's through GTK 3,
+    /// Bitwarden's through arboard.
     const QT: &[&str] = &["text/plain", HINT];
     const GTK3: &[&str] = &[
         "UTF8_STRING",
@@ -1196,7 +1187,7 @@ mod tests {
         HINT,
     ];
 
-    /// A client's copy of `mimes`, the hint answering `hint` and every other type `text`.
+    /// The hint answers `hint`, every other type `text`.
     fn copy_hinted(
         c: &mut crate::harness::TestClient,
         mimes: &[&str],
@@ -1214,7 +1205,6 @@ mod tests {
         }
     }
 
-    /// Turns the loop until the history has read what it reads of `c`'s selection.
     fn read_over(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient) {
         let end = std::time::Instant::now() + Duration::from_secs(3);
         loop {

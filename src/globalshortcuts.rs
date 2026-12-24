@@ -1,10 +1,6 @@
-//! Global shortcuts, the compositor's half: a `reprise_shortcuts_v1` object
-//! per portal session, created for one app id. While an app holds one, the
-//! chords of its `[[global_shortcuts]]` entries are taken from the focused
-//! window (`keyroute`, after `[[keybinds]]`) and reported to every object
-//! of that app. reprise-portal writes the entries and relays the events to
-//! the program over D-Bus. A shortcut's key coming up sends deactivated
-//! (`heldkeys::Owner::Global`).
+//! Global shortcuts, the compositor's half: one `reprise_shortcuts_v1` object per portal session.
+//! While an app holds one, the chords of its `[[global_shortcuts]]` entries are taken from the
+//! focused window and reported to all its objects.
 
 use smithay::reexports::wayland_server::Resource;
 
@@ -12,10 +8,8 @@ use crate::config::GlobalShortcut;
 use crate::inputproto::proto::reprise_shortcuts_v1::RepriseShortcutsV1;
 use crate::keyroute::{GlobalBind, GlobalHit};
 
-/// Objects one client may hold; the portal makes one per session. One
-/// more is a `too_many` protocol error that ends the client's whole
-/// `reprise_input_v1`, so reprise-portal refuses a session past its
-/// `inputlink::MAX_SHORTCUTS`, which must stay equal to this (or lower).
+/// One more is a protocol error that ends the client's whole `reprise_input_v1`, so
+/// reprise-portal's `inputlink::MAX_SHORTCUTS` must not be higher.
 pub const MAX_PER_CLIENT: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,13 +48,11 @@ impl ShortcutsState {
             .count()
     }
 
-    /// The chords of `entries` whose app holds an object.
     pub fn live(&self, entries: &[GlobalShortcut]) -> Vec<GlobalBind> {
         live_binds(entries, |app| self.objects.iter().any(|o| o.app == app))
     }
 
-    /// Send activated (`pressed`) or deactivated for `hit` to every object
-    /// of its app.
+    /// To every object of the app.
     pub fn send(&self, hit: &GlobalHit, pressed: bool, time: u32) {
         for o in self.objects.iter().filter(|o| o.app == hit.app) {
             if pressed {
@@ -71,8 +63,7 @@ impl ShortcutsState {
         }
     }
 
-    /// The config is about to go from `old` to `new`: `changed` to every
-    /// object whose app's entries differ.
+    /// `changed` to every object whose app's entries differ.
     pub fn configured(&self, old: &[GlobalShortcut], new: &[GlobalShortcut]) {
         let apps = changed_apps(old, new);
         for o in self.objects.iter().filter(|o| apps.contains(&o.app)) {
@@ -81,8 +72,7 @@ impl ShortcutsState {
     }
 }
 
-/// The chords of `entries` whose app `held` says holds an object; an
-/// entry without a chord binds nothing.
+/// An entry without a chord binds nothing.
 fn live_binds(entries: &[GlobalShortcut], held: impl Fn(&str) -> bool) -> Vec<GlobalBind> {
     entries
         .iter()
@@ -99,8 +89,6 @@ fn live_binds(entries: &[GlobalShortcut], held: impl Fn(&str) -> bool) -> Vec<Gl
         .collect()
 }
 
-/// Apps whose entries (ids, descriptions, keys, in order) differ between
-/// two configs, each once, in the order first seen in `old` then `new`.
 pub fn changed_apps(old: &[GlobalShortcut], new: &[GlobalShortcut]) -> Vec<String> {
     let of = |list: &[GlobalShortcut], app: &str| -> Vec<(String, String, String)> {
         list.iter()

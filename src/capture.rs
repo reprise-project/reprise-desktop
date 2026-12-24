@@ -1,28 +1,23 @@
-//! Output and window capture for ext-image-copy-capture-v1 and
-//! wlr-screencopy-v1: an output's elements, or a window's client surface
-//! tree, rendered into the client's shm or dmabuf buffer. A session's frame is filled at once when
-//! its source changed since the session's last delivered frame (and for the first, and the one
-//! after a frame the client withdrew while it waited); otherwise it waits for the output's next
-//! drawn frame or the window's next commit that shows something new, and a `copy_with_damage`
-//! waits likewise while its buffer holds the latest picture, so an idle screen or window costs a
-//! screencast nothing. An output frame that would put nothing new in its
-//! buffer waits on, undrawn, and a drawn frame only the pointer asked for ([`Drew::Pointer`])
-//! reaches only captures that draw the pointer.
+//! Output and window capture for ext-image-copy-capture-v1 and wlr-screencopy-v1: an output's
+//! elements, or a window's client surface tree, rendered into the client's shm or dmabuf buffer. A
+//! session's frame is filled at once when its source changed since the last delivered one;
+//! otherwise it waits for the source's next change, so an idle screen or window costs a screencast
+//! nothing. A `copy_with_damage` waits likewise while its buffer holds the latest picture. A frame
+//! only the pointer asked for ([`Drew::Pointer`]) reaches only captures that draw the pointer.
 //!
-//! A stream (an ext session of an output or a window, or a wlr client's copies of one view) keeps a
-//! damage tracker and, for each buffer the client cycles, what changed since that buffer last held
-//! a frame of it. An ext frame reports what changed since the session's previous frame and draws,
-//! into its buffer, that buffer's own damage plus what the client says it damaged
-//! (`damage_buffer`). A wlr frame is drawn whole, as its client may touch the buffer between copies
-//! and has no request to say so, and reports its buffer's own damage, so two consumers sharing a
-//! manager never take each other's. A buffer not seen, a new size, scale, transform or clear
-//! colour, a frame that never reached the client and a frame of another stream, a framed window or
-//! the pointer into the buffer make it whole; so does a wlr copy into a buffer whose earlier copy
-//! is still in flight, as that one may yet fail. A locked window's frames, blank, and those of a
-//! framed window or the pointer draw and report all.
-//! A pointer cursor session on an output copies the pointer's image and
-//! follows it over the output. A session is ongoing (a screencast, not a
-//! screenshot) from its second frame, one the portal casts to an app from its start.
+//! A stream (an ext session, or a wlr client's copies of one view) keeps a damage tracker and, for
+//! each buffer the client cycles, what changed since that buffer last held a frame of it. An ext
+//! frame reports what changed since the session's previous frame and draws its buffer's own damage
+//! plus what the client says it damaged (`damage_buffer`). A wlr client may touch the buffer
+//! between copies and has no request to say so: its frame is drawn whole and reports its buffer's
+//! own damage, so two consumers sharing a manager never take each other's. Whatever else may have
+//! written the buffer or changed the view makes it whole; so does a wlr copy into a buffer whose
+//! earlier copy is still in flight, as that one may yet fail. The frames of a locked window
+//! (blank), a framed window and the pointer draw and report all.
+//!
+//! A pointer cursor session copies the pointer's image and follows it over the output. A session is
+//! ongoing (a screencast, not a screenshot) from its second frame, one the portal casts to an app
+//! from its start.
 //!
 //! The shm copy follows niri's `render_to_shm` in
 //! `src/render_helpers/mod.rs` (GPL-3.0-or-later).
@@ -89,11 +84,11 @@ use crate::{
     window::WindowId,
 };
 
-/// The side of a cursor session's buffer, in logical pixels: room for
-/// the largest pointer image the themes ship.
+/// The side of a cursor session's buffer in logical pixels: the largest pointer image the themes
+/// ship.
 const CURSOR_BOX: i32 = 64;
 
-/// What a capture is drawn at: buffer size, scale and transform.
+/// Buffer size, scale and transform.
 type View = (Size<i32, Physical>, f64, Transform);
 
 /// The open ext sessions and the frames waiting for an output's next frame.
@@ -107,18 +102,18 @@ pub struct Captures {
     readbacks: Readbacks,
     /// Windows with a [`State::wake_window_soon`] timer armed.
     waking: Vec<WindowId>,
-    /// The captured windows a lock blanked at the last [`locks_changed`].
+    /// The captured windows blanked at the last [`locks_changed`].
     locked: Vec<WindowId>,
-    /// The wlr views copied lately, the least recent first.
+    /// The least recent first.
     wlr_streams: Vec<(WlrView, Rc<RefCell<SessionDamage>>)>,
     /// The glass caches of the ext sessions copied lately, the least recent first.
     effects: Vec<(SessionRef, Rc<RefCell<crate::glass::Effects>>)>,
-    /// Draws a test's captures, as a test has no backend.
+    /// A test has no backend to draw with.
     #[cfg(test)]
     pub renderer: Option<GlesRenderer>,
 }
 
-/// The renderer captures draw with, and the pool their shm frames are read back through.
+/// With the pool that shm frames are read back through.
 fn capture_renderer<'a>(
     backend: &'a mut Option<crate::backend::Backend>,
     captures: &'a mut Captures,
@@ -133,15 +128,12 @@ fn capture_renderer<'a>(
     Ok((&mut b.renderer, &mut captures.readbacks))
 }
 
-/// The most ext sessions whose glass caches (GPU textures) live from one frame to the next; another
-/// session's frame fills a fresh one.
+/// The most ext sessions whose glass caches (GPU textures) live from one frame to the next.
 const CACHED_SESSIONS: usize = 4;
 
-/// The most wlr views whose damage is kept.
 const WLR_VIEWS: usize = 8;
 
-/// What a wlr client's copies show: through one manager, one region of an output, with or without
-/// the pointer.
+/// One manager's copies of one region of an output, with or without the pointer.
 #[derive(PartialEq)]
 struct WlrView {
     manager: ZwlrScreencopyManagerV1,
@@ -190,7 +182,6 @@ enum Shown {
     Window(WindowId),
 }
 
-/// Whether `source` shows its window with the frame (`framedproto`).
 fn framed(source: &ImageCaptureSource) -> bool {
     source
         .user_data()
@@ -207,7 +198,7 @@ fn shown(source: &ImageCaptureSource) -> Option<Shown> {
 }
 
 impl Captures {
-    /// Whether a capture session shows `w`, which keeps it awake while hidden.
+    /// Captured windows stay awake while hidden.
     pub fn shows_window(&self, w: WindowId) -> bool {
         let w = Some(Shown::Window(w));
         self.sessions.iter().any(|s| shown(&s.source()) == w)
@@ -219,8 +210,8 @@ impl Captures {
         self.wlr_streams.retain(|(v, _)| v.output != *output);
     }
 
-    /// `buffer` now holds a frame of the stream `holder`, or of a capture of no stream: the other
-    /// streams forget it.
+    /// `buffer` now holds a frame of `holder`, or of a capture of no stream: the other streams
+    /// forget it.
     fn held(&self, buffer: &WlBuffer, holder: Option<&RefCell<SessionDamage>>) {
         let ext =
             (self.sessions.iter()).filter_map(|s| s.user_data().get::<RefCell<SessionDamage>>());
@@ -228,7 +219,6 @@ impl Captures {
         held_by(ext.chain(wlr), holder, buffer);
     }
 
-    /// The client destroyed `buffer`: no stream keeps it, nor the client's memory it maps.
     pub fn buffer_gone(&self, buffer: &WlBuffer) {
         let ext =
             (self.sessions.iter()).filter_map(|s| s.user_data().get::<RefCell<SessionDamage>>());
@@ -238,8 +228,8 @@ impl Captures {
         }
     }
 
-    /// Stop every session whose source `stops` holds for, failing its waiting frames and letting go
-    /// of its buffers and glass caches.
+    /// Fails the waiting frames and frees the buffers and caches of every session `stops` holds
+    /// for.
     fn stop(&mut self, stops: impl Fn(&Option<Shown>) -> bool) {
         self.waiting.retain(|w| !stops(&w.shows()));
         let stopped = self.take_sessions(|s| stops(&shown(&s.source())));
@@ -255,7 +245,7 @@ impl Captures {
         stopped
     }
 
-    /// Lets go of `stopped`'s buffers and glass caches; dropping a session then tells its client.
+    /// Dropping a session then tells its client.
     fn let_go(&mut self, stopped: &[Session]) {
         // smithay keeps a stopped session, with what its user data holds, until its client destroys it.
         for s in stopped {
@@ -267,8 +257,8 @@ impl Captures {
             .retain(|(s, _)| !stopped.iter().any(|x| x == s));
     }
 
-    /// Stop the sessions and cursor sessions of the connections sharing with `sharer`, failing
-    /// their waiting frames; whether one shared. Its other connections (one-shot captures) go on.
+    /// Stops the sessions of the connections sharing with `sharer`; whether one shared. Its other
+    /// connections (one-shot captures) go on.
     fn stop_ext_sharer(&mut self, sharer: &Sharer) -> bool {
         let sharing: Vec<ClientId> = (self.sessions.iter())
             .filter(|s| ongoing(s) && sharer_of(s).as_ref() == Some(sharer))
@@ -288,8 +278,7 @@ impl Captures {
         true
     }
 
-    /// The source `on` drew or committed what `drew` says: the next frames of its sessions that
-    /// show it are filled at once.
+    /// The next frames of the sessions on `on` that show what `drew` says are filled at once.
     fn changed(&self, on: &Option<Shown>, drew: Drew) {
         for s in self.sessions.iter().filter(|s| shown(&s.source()) == *on) {
             if drew.seen(s.draw_cursor()) {
@@ -298,21 +287,20 @@ impl Captures {
         }
     }
 
-    /// Whether a session or a waiting frame shows `output`.
     pub fn shows_output(&self, output: &Output) -> bool {
         let on = Some(Shown::Output(output.clone()));
         self.sessions.iter().any(|s| shown(&s.source()) == on)
             || self.waiting.iter().any(|w| w.shows() == on)
     }
 
-    /// Whether a session of the remote desktop server shows `output`.
+    /// Whether the remote desktop server captures `output`.
     pub fn streams_remotely(&self, output: &Output) -> bool {
         let on = Some(Shown::Output(output.clone()));
         (self.sessions.iter()).any(|s| for_remote_desktop(s) && shown(&s.source()) == on)
     }
 
-    /// What the ongoing ext sessions show, those for the remote desktop server only `with_remote`,
-    /// and those of the screen recorder's output `recorded` (an area of which it records) none.
+    /// What the ongoing ext sessions show. The remote desktop server's count only `with_remote`;
+    /// the screen recorder's output `recorded` never, as it records an area of it.
     pub fn targets(
         &self,
         with_remote: bool,
@@ -330,7 +318,7 @@ impl Captures {
             .collect()
     }
 
-    /// The wlr captures with a `copy_with_damage` frame waiting.
+    /// Those with a `copy_with_damage` frame waiting.
     pub fn wlr_waiting(&self) -> Vec<WlrKey> {
         self.waiting
             .iter()
@@ -342,7 +330,7 @@ impl Captures {
     }
 }
 
-/// `output` runs a new mode or transform: its sessions get the new buffer size.
+/// `output` has a new mode or transform.
 pub fn constraints_changed(state: &mut State, output: &Output) {
     let sessions: Vec<SessionRef> = state
         .captures
@@ -358,12 +346,11 @@ pub fn constraints_changed(state: &mut State, output: &Output) {
     }
 }
 
-/// What a drawn frame of an output may show new, as what asked for it says.
+/// What a drawn frame of an output may show new.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drew {
     /// Only the pointer moved or changed.
     Pointer,
-    /// Anything may have changed.
     Scene,
 }
 
@@ -374,8 +361,8 @@ impl Drew {
     }
 }
 
-/// How a monitor's frame ended, with what its asks changed: on the screen, drawn with nothing new
-/// for the screen, or lost on its way (a render error, a send or flip that failed).
+/// How a monitor's frame ended: on the screen, drawn with nothing new for the screen, or lost on
+/// its way (a render error, a send or flip that failed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     Shown(Drew),
@@ -383,8 +370,8 @@ pub enum Ended {
     Lost(Drew),
 }
 
-/// Fills `output`'s waiting captures unless the frame was lost; returns whether they are owed the
-/// scene after. An empty frame fills them too: a zoomed screen shows less than they do.
+/// Returns whether the waiting captures are owed the scene after. An empty frame fills them too: a
+/// zoomed screen shows less than they do.
 pub fn frame_ended(state: &mut State, output: &Output, owed: bool, ended: Ended) -> bool {
     let (drew, told) = match ended {
         Ended::Shown(drew) | Ended::Empty(drew) => (drew, true),
@@ -420,10 +407,9 @@ pub fn output_drawn(state: &mut State, output: &Output, drew: Drew) {
     }
 }
 
-/// A commit in `w`'s surface tree applied; it `drew` unless it showed nothing new. A drawn commit
-/// makes its sessions' next frames due. Once the window's whole state is `applied` (any commit but
-/// a synchronized subsurface's), a new size goes to its sessions as new constraints and its due
-/// frames are filled; the others keep waiting, and the client is asked for its next frame.
+/// `drew`: the commit showed something new. `applied`: the window's whole state applied (any commit
+/// but a synchronized subsurface's); only then a new size goes to its sessions and due frames are
+/// filled.
 pub fn window_committed(state: &mut State, w: WindowId, drew: bool, applied: bool) {
     if state.captures.sessions.is_empty() {
         return;
@@ -456,8 +442,8 @@ pub fn window_committed(state: &mut State, w: WindowId, drew: bool, applied: boo
     }
 }
 
-/// A lock may have gone up or down, or a window come under another side's: the captured windows it
-/// blanks or bares have a new picture, which their waiting frames get without a commit.
+/// A lock went up or down, or a window came under another side's. The windows it blanks or bares
+/// have a new picture, which their waiting frames get without a commit.
 pub fn locks_changed(state: &mut State) {
     let mut shown_now: Vec<WindowId> = Vec::new();
     for s in &state.captures.sessions {
@@ -485,8 +471,8 @@ pub fn window_gone(state: &mut State, w: WindowId) {
     crate::captureborder::refresh(state);
 }
 
-/// A capture frame waits for `output`'s next change. A monitor is asked for a pointer frame that
-/// shows captures the scene; a virtual screen, whose every tick counts as drawn, for none.
+/// A monitor is asked for a pointer frame that shows captures the scene; a virtual screen for none,
+/// as its every tick counts as drawn.
 fn wait_on(state: &mut State, output: &Output) {
     match crate::backend::is_virtual(output) {
         true => crate::virtualout::capture_waits(state, output),
@@ -502,8 +488,7 @@ fn take_waiting(state: &mut State, taken: impl Fn(&Waiting) -> bool) -> Vec<Wait
     now
 }
 
-/// The pointer moved or changed: tell each cursor session where it is on
-/// its output, or that it left.
+/// Tells each cursor session where the pointer is on its output, or that it left.
 pub fn pointer_moved(state: &mut State) {
     if state.captures.cursor_sessions.is_empty() {
         return;
@@ -538,7 +523,6 @@ impl<'a> Target<'a> {
     }
 }
 
-/// A frame of a stream: the stream's damage, the client's buffer and how it asked.
 struct Stream<'a> {
     damage: &'a RefCell<SessionDamage>,
     buffer: &'a WlBuffer,
@@ -546,22 +530,18 @@ struct Stream<'a> {
 }
 
 enum Ask {
-    /// An ext frame, with what the client says it damaged in its buffer and its session's glass
-    /// caches.
+    /// `asked` is what the client says it damaged in its buffer.
     Ext {
         asked: Vec<Rectangle<i32, Buffer>>,
         effects: Rc<RefCell<crate::glass::Effects>>,
     },
-    /// A wlr frame; one that `waits` (`copy_with_damage`) is not drawn while its buffer holds the
-    /// latest picture.
+    /// `waits` (`copy_with_damage`): not drawn while its buffer holds the latest picture.
     Wlr { waits: bool },
 }
 
-/// Render `output`'s picture from `origin` (physical pixels from its
-/// top-left), into a `size` buffer turned by `transform` from the layout,
-/// into `target`, as much of it as `stream` needs. None when the frame waits: its buffer holds the
-/// latest picture, and an ext client damaged nothing in it. The debug overlay shows only with
-/// `[debug] overlay_in_captures`.
+/// Renders `output`'s picture from `origin` (physical pixels from its top-left) into a `size`
+/// buffer. `transform` turns it from the layout. None when the frame waits, as its buffer holds the
+/// latest picture.
 fn render_into(
     state: &mut State,
     output: &Output,
@@ -604,8 +584,7 @@ fn render_scene_into(
     let cursor = crate::saverview::cursor(saver, cursor);
     let (renderer, readbacks) = capture_renderer(backend, captures)?;
     crate::gpufence::ready(renderer)?;
-    // A capture shows the blur its screen shows: one the screen held for `[glass] blur_rate` is
-    // kept, the rest drawn as it is now.
+    // A capture shows the blur its screen shows, also one held for `[glass] blur_rate`.
     let drawn_from = fitted.as_ref().unwrap_or(output);
     glass.begin(
         drawn_from,
@@ -638,8 +617,8 @@ fn render_scene_into(
     draw_stream(renderer, readbacks, at, (&elements, clear), target, stream)
 }
 
-/// Draws `elements` over `clear` into `target`, as much of them as `stream` needs, reporting what
-/// changed. None when the frame waits, as [`render_into`] says.
+/// Draws as much of `elements` as `stream` needs and reports what changed. None when the frame
+/// waits, as [`render_into`] says.
 fn draw_stream(
     renderer: &mut GlesRenderer,
     readbacks: &mut Readbacks,
@@ -686,8 +665,8 @@ fn draw_stream(
     Ok(Some(drawn))
 }
 
-/// `region` grown to cover whole each framebuffer effect among `elements` it reaches, until none
-/// reaches past it: such an effect reads everything beneath it.
+/// Grows `region` to cover whole each framebuffer effect it reaches: such an effect reads
+/// everything beneath it.
 fn grow_over_effects<E: Element>(
     region: &mut Vec<Rectangle<i32, Physical>>,
     elements: &[E],
@@ -711,8 +690,8 @@ fn grow_over_effects<E: Element>(
     }
 }
 
-/// What a capture of `output` draws from `origin`, and the colour around it: a copy of another
-/// size (`fitted`, the output it copies) shows that frame fitted on black, as its screen does.
+/// What a capture of `output` draws from `origin`, and the colour around it. `fitted` is the output
+/// it copies at another size, shown fitted on black.
 pub(crate) fn scene_elements(
     renderer: &mut GlesRenderer,
     frames: &mut crate::mirror::CopyFrames,
@@ -736,12 +715,11 @@ pub(crate) fn scene_elements(
     }
 }
 
-/// A capture rendered into its buffer, waiting for the GPU to finish.
-/// An shm buffer is filled once it has.
+/// Rendered, waiting for the GPU to finish; an shm buffer is filled after that.
 struct Drawn {
     sync: SyncPoint,
     shm: Option<ShmCopy>,
-    /// What the frame reports changed, in buffer pixels.
+    /// What the frame reports, in buffer pixels.
     damage: Vec<Rectangle<i32, Buffer>>,
 }
 
@@ -749,13 +727,12 @@ struct ShmCopy {
     buffer: WlBuffer,
     slot: Slot,
     size: Size<i32, Physical>,
-    /// The parts of the picture the client's buffer takes; the rest it holds already.
+    /// The parts of the picture the client's buffer lacks.
     copied: Vec<Rectangle<i32, Buffer>>,
-    /// Whether the read of the slot is queued.
+    /// The read of the slot is queued.
     queued: bool,
 }
 
-/// The rows of a `size` picture that `rects` reach.
 fn rows_of(rects: &[Rectangle<i32, Buffer>], size: Size<i32, Physical>) -> Range<i32> {
     let area = Rectangle::from_size((size.w, size.h).into());
     let reached = rects.iter().filter_map(|r| r.intersection(area));
@@ -807,11 +784,9 @@ fn draw<E: RenderElement<GlesRenderer>>(
     }
 }
 
-/// Draws `elements` into `target` where `region` (output pixels) lies, the rest of a dma-buf left
-/// as it was; the caches of the framebuffer effects drawn are `effects`. An shm buffer's frame is
-/// drawn into a pooled texture, and only `region` copied into the buffer: the texture's other
-/// pixels are never read, unless a framebuffer effect, which reads past its own place, is drawn,
-/// and then it is drawn whole.
+/// Draws `elements` where `region` (output pixels) lies. An shm buffer's frame is drawn into a
+/// pooled texture and only `region` copied out, so the texture's other pixels are never read. A
+/// framebuffer effect does read past its own place, so then the texture is drawn whole.
 fn draw_region(
     renderer: &mut GlesRenderer,
     readbacks: &mut Readbacks,
@@ -857,8 +832,8 @@ fn draw_region(
     }
 }
 
-/// A capture rendered into `copy`'s slot, its read queued behind the render, or left for
-/// `when_done` on a renderer that reads only once the render is done.
+/// Queues the read behind the render, or leaves it for `when_done` on a renderer that reads only
+/// once the render is done.
 fn shm_drawn(
     renderer: &mut GlesRenderer,
     mut copy: ShmCopy,
@@ -876,8 +851,7 @@ fn shm_drawn(
     })
 }
 
-/// Draws `elements` over `clear` into `fb` where `region` (output pixels) lies, each pixel once
-/// however many of its rectangles cover it.
+/// Draws each pixel of `region` (output pixels) once, however many of its rectangles cover it.
 fn paint<E: RenderElement<GlesRenderer>>(
     renderer: &mut GlesRenderer,
     fb: &mut GlesTarget<'_>,
@@ -896,8 +870,7 @@ fn paint<E: RenderElement<GlesRenderer>>(
     frame.finish().map_err(|e| e.to_string())
 }
 
-/// `rects` cut into rectangles that cover the same pixels without overlapping: an element is
-/// drawn once per rectangle, and a translucent one drawn twice over a pixel darkens it.
+/// The same pixels without overlaps: a translucent element drawn twice over a pixel darkens it.
 fn disjoint(rects: &[Rectangle<i32, Physical>]) -> Vec<Rectangle<i32, Physical>> {
     let mut out: Vec<Rectangle<i32, Physical>> = Vec::new();
     for r in rects {
@@ -907,7 +880,7 @@ fn disjoint(rects: &[Rectangle<i32, Physical>]) -> Vec<Rectangle<i32, Physical>>
     out
 }
 
-/// The fourcc of `buffer`, an shm buffer that must be `size`.
+/// Fails when `buffer` is not `size`.
 fn shm_fourcc(buffer: &WlBuffer, size: Size<i32, Physical>) -> Result<Fourcc, String> {
     shm::with_buffer_contents(buffer, |_, _, data| {
         if data.width != size.w || data.height != size.h {
@@ -936,7 +909,7 @@ impl ShmCopy {
             .bytes(renderer, rows, |bytes| self.copy(bytes, first))?
     }
 
-    /// Copies the picture's rows from `first` on, which `bytes` holds, into the buffer.
+    /// `bytes` holds the picture's rows from `first` on.
     fn copy(&self, bytes: &[u8], first: i32) -> Result<(), String> {
         let row = self.size.w as usize * 4;
         let rows = self.size.h as usize;
@@ -996,10 +969,8 @@ unsafe fn copy_rects(
     }
 }
 
-/// Runs `done` once the GPU has finished `drawn` and an shm buffer holds
-/// it, or with an error when the render is not done by the deadline. The
-/// loop goes on meanwhile. An shm read not queued yet is queued once the render is done, and
-/// waited for in turn.
+/// Runs `done` once the GPU has finished `drawn` and an shm buffer holds it, or with an error at
+/// the deadline. The loop goes on meanwhile.
 fn when_done<F>(state: &mut State, drawn: Drawn, done: F)
 where
     F: FnOnce(&mut State, Result<(), String>) + 'static,
@@ -1036,7 +1007,7 @@ where
     });
 }
 
-/// Queues the read of `copy`, whose render is done; the fence the read is done at.
+/// Returns the fence the read is done at.
 fn read_after_render(state: &mut State, copy: &mut ShmCopy) -> Result<SyncPoint, String> {
     let (renderer, _) = capture_renderer(&mut state.backend, &mut state.captures)?;
     copy.read(renderer)?;
@@ -1066,8 +1037,8 @@ fn keep(state: &mut State, slot: Slot) {
     }
 }
 
-/// Frees the pool's slots idle by `now`; when the next is due. Once the last is gone the driver gives
-/// their memory back too, but not under a recording or share, whose next frame takes a new slot.
+/// Returns when the next slot is due. Once the last is gone the driver gives its memory back too,
+/// but not under a recording or share, whose next frame takes a new slot.
 fn expire(state: &mut State, now: Instant) -> Option<Instant> {
     let next = match capture_renderer(&mut state.backend, &mut state.captures) {
         Ok((renderer, readbacks)) => readbacks.expire(renderer, now),
@@ -1088,18 +1059,17 @@ fn window_output(state: &State, w: WindowId) -> Option<smithay::output::Output> 
     state.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64)
 }
 
-/// The scale `w` is captured at: its [`window_output`]'s.
 fn window_scale(state: &State, w: WindowId) -> f64 {
     window_output(state, w).map_or(1.0, |o| o.current_scale().fractional_scale())
 }
 
-/// `w`'s frame as it shows, without a shadow its client draws inside it: what a framed capture
-/// pictures, in layout coordinates.
+/// What a framed capture pictures, in layout coordinates: no shadow the client draws inside its
+/// frame.
 fn frame_shown(win: &crate::window::Window) -> crate::raster::Rect {
     win.shown_frame(win.frame_rect())
 }
 
-/// The size of `w`'s client area, or with `framed` of its [`frame_shown`], at [`window_scale`].
+/// The client area's size, or with `framed` that of its [`frame_shown`].
 fn window_size(state: &State, w: WindowId, framed: bool) -> Option<Size<i32, Physical>> {
     let win = state.win(w).filter(|w| w.mapped)?;
     let (cw, ch) = match framed {
@@ -1116,9 +1086,8 @@ fn window_size(state: &State, w: WindowId, framed: bool) -> Option<Size<i32, Phy
     (size.w > 0 && size.h > 0).then_some(size)
 }
 
-/// Render `w`'s client surface tree, frame and popups left out, its geometry's top-left at 0,0,
-/// into `target`, as much of it as `stream` needs, or None as [`render_into`]; blank under its
-/// side's lock, as the screen shows the lock and not the window.
+/// Renders the client surface tree, frame and popups left out. Blank under its side's lock, as the
+/// screen shows the lock and not the window.
 fn render_window(
     state: &mut State,
     w: WindowId,
@@ -1160,9 +1129,8 @@ fn render_window(
     draw_stream(renderer, readbacks, at, drawing, target, stream)
 }
 
-/// Render `w`'s scene tree over its [`frame_shown`], as the screen draws it alone with the glass
-/// opaque: frame, client and popups, the shadow left out and the frame's round corners clear.
-/// Blank under its side's lock, as [`render_window`], and with no output to draw its glass for.
+/// Renders `w`'s scene tree over its [`frame_shown`] as the screen draws it alone, with opaque
+/// glass, no shadow and clear corners. Blank under its side's lock.
 fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<Drawn, String> {
     let size = window_size(state, w, true).ok_or("the window is not mapped")?;
     let scale = window_scale(state, w);
@@ -1224,8 +1192,8 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     draw(renderer, readbacks, at, &elements, clear, target)
 }
 
-/// `elements` drawn `size` large at `scale` and laid over the colour `under`, what they leave clear
-/// left clear: one element, for a view at scale 1.
+/// One element for a view at scale 1: `elements` drawn at `scale` over the colour `under`, what
+/// they leave clear left clear.
 fn over_colour(
     renderer: &mut GlesRenderer,
     elements: &[OutputElement],
@@ -1256,7 +1224,7 @@ fn over_colour(
     ))
 }
 
-/// Sends `c` to `session` when its size is not the one last sent.
+/// Sends `c` unless its size is the one last sent.
 fn advertise(session: &SessionRef, c: &BufferConstraints) {
     if session
         .current_constraints()
@@ -1329,9 +1297,8 @@ fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Fram
     );
 }
 
-/// Sends `frame` ready with its damage once `drawn` is done, or fails it
-/// if the render failed or does not finish; `then` runs first, told
-/// whether it went ready.
+/// Sends `frame` ready once `drawn` is done, or fails it. `then` runs first, told whether it went
+/// ready.
 fn complete(
     state: &mut State,
     drawn: Result<Drawn, String>,
@@ -1368,7 +1335,7 @@ fn window_constraints(state: &State, w: WindowId, framed: bool) -> Option<Buffer
     Some(constraints(state, (size.w, size.h).into()))
 }
 
-/// A `size` buffer in shm, or a dmabuf on the render node once there is one.
+/// In shm, or in a dmabuf on the render node once there is one.
 fn constraints(state: &State, size: Size<i32, smithay::utils::Buffer>) -> BufferConstraints {
     BufferConstraints {
         size,
@@ -1441,8 +1408,8 @@ fn fill_cursor(state: &mut State, session: &CursorSessionRef, frame: Frame) {
     );
 }
 
-/// Whether `buffer` is `size`. A frame asked before its source resized keeps the old size,
-/// which smithay lets through when it is larger.
+/// A frame asked before its source resized keeps the old size, which smithay lets through when it
+/// is larger.
 fn fits(buffer: &WlBuffer, size: Size<i32, Physical>) -> bool {
     smithay::backend::renderer::buffer_dimensions(buffer)
         .is_none_or(|b| (b.w, b.h) == (size.w, size.h))
@@ -1452,8 +1419,8 @@ fn cursor_side(output: &Output) -> i32 {
     CURSOR_BOX * output.current_scale().fractional_scale().ceil() as i32
 }
 
-/// An ext output capture's buffer size: the output upright, as laid out,
-/// so a consumer needs no transform. wlr-screencopy keeps the panel's.
+/// An ext output capture is upright, as laid out, so a consumer needs no transform. wlr-screencopy
+/// keeps the panel's.
 fn upright_size(output: &Output) -> Option<Size<i32, Physical>> {
     let mode = output.current_mode()?;
     Some(output.current_transform().transform_size(mode.size))
@@ -1523,7 +1490,7 @@ fn fill_ext(state: &mut State, output: &Output, session: &SessionRef, frame: Fra
     );
 }
 
-/// Fills `screencopy`, or hands it back when it waits for a change.
+/// Hands `screencopy` back when it waits for a change.
 fn fill_wlr(state: &mut State, screencopy: Screencopy) -> Option<Screencopy> {
     if !screencopy.is_alive() {
         return None;
@@ -1580,15 +1547,14 @@ fn fill_wlr(state: &mut State, screencopy: Screencopy) -> Option<Screencopy> {
     None
 }
 
-/// The damage of the wlr client's copies of `info`'s view through `info.manager`.
+/// The damage of the wlr client's copies of `info`'s view.
 fn wlr_stream(state: &mut State, info: &FrameInfo) -> Rc<RefCell<SessionDamage>> {
     let streams = &mut state.captures.wlr_streams;
     streams.retain(|(v, _)| v.manager.is_alive());
     recent(streams, WlrView::of(info), WLR_VIEWS)
 }
 
-/// The value `kept` holds for `key`, made if missing and moved last; past `cap` entries the first
-/// goes.
+/// The value for `key`, made if missing and moved last; past `cap` entries the first goes.
 fn recent<K: PartialEq, V: Clone + Default>(kept: &mut Vec<(K, V)>, key: K, cap: usize) -> V {
     let entry = match kept.iter().position(|(k, _)| *k == key) {
         Some(i) => kept.remove(i),
@@ -1603,15 +1569,14 @@ fn recent<K: PartialEq, V: Clone + Default>(kept: &mut Vec<(K, V)>, key: K, cap:
 }
 
 impl State {
-    /// The output `w`'s frame callbacks for a waiting capture go out on: where its frame's
-    /// centre lies.
+    /// Where `w`'s frame callbacks for a waiting capture go out: the output under its centre.
     fn wake_output(&self, w: WindowId) -> Option<Output> {
         let r = self.win(w)?.frame_rect();
         self.output_at((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64)
     }
 
-    /// Ask `w`'s client for a frame for a capture waiting on its commit;
-    /// one minimized, covered or off screen gets no frame callbacks otherwise.
+    /// Asks `w`'s client for the commit a capture waits on; minimized, covered or off screen it
+    /// gets no frame callbacks otherwise.
     fn wake_window(&mut self, w: WindowId) {
         let Some(output) = self.wake_output(w) else {
             return;
@@ -1628,8 +1593,8 @@ impl State {
         );
     }
 
-    /// [`State::wake_window`] one refresh from now, while a capture still waits on `w`: its
-    /// client committed nothing new, and asked again at once it would commit again at once.
+    /// [`State::wake_window`] one refresh from now: a client that committed nothing new would,
+    /// asked again at once, commit again at once.
     fn wake_window_soon(&mut self, w: WindowId) {
         let Some(output) = self.wake_output(w) else {
             return;
@@ -1678,12 +1643,12 @@ impl Fresh {
     }
 }
 
-/// How many frames a session asked for, counting to two.
+/// How many frames a session asked for, up to two.
 #[derive(Default)]
 struct Asked(AtomicU8);
 
 impl Asked {
-    /// Count a frame; true for the second, which makes the session ongoing.
+    /// True for the second frame, which makes the session ongoing.
     fn frame(&self) -> bool {
         let n = self.0.load(Ordering::Relaxed);
         if n < 2 {
@@ -1704,10 +1669,9 @@ fn asked(session: &SessionRef) -> &Asked {
     session.user_data().get::<Asked>().expect("inserted above")
 }
 
-/// On a session of a connection the portal captures on for an app (`ClientState::capture_app`).
+/// Marks a session the portal captures on for an app (`ClientState::capture_app`).
 struct AppCast;
 
-/// Whether `session` is the portal's cast for an app.
 fn is_app_cast(session: &SessionRef) -> bool {
     session.client().is_some_and(|c| {
         c.get_data::<ClientState>()
@@ -1724,23 +1688,22 @@ fn ongoing(session: &SessionRef) -> bool {
 /// Whom a capture session shares the screen with.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Sharer {
-    /// An app, by the app id the portal named for its connection (`reprise_input_v1.app_capture`);
-    /// empty for an app without one and for a client the portal did not name.
+    /// By the app id the portal named (`reprise_input_v1.app_capture`); empty for an app without
+    /// one and for a client the portal did not name.
     App(String),
-    /// Reprise's remote desktop server.
     RemoteDesktop,
 }
 
-/// A sharer, whether its sessions show a screen (or an area of one) and a window, and whether it
-/// controls this computer, which [`sharers`] leaves to `privacy::shares`.
+/// `screen` (whole or an area) and `window` are what the sharer's sessions show. Whether it
+/// controls this computer is left to `privacy::shares`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
     pub sharer: Sharer,
     pub screen: bool,
     pub window: bool,
     pub control: bool,
-    /// Whether a client the portal did not name is among its captures; only an app without an app
-    /// id has one.
+    /// A client the portal did not name is among its captures; only an app without an app id has
+    /// one.
     pub direct: bool,
 }
 
@@ -1761,14 +1724,13 @@ fn sharer_of_client(d: &ClientState) -> Option<Sharer> {
     }
 }
 
-/// Whether the portal did not name this client: a program capturing without it.
+/// Whether this client captures without the portal.
 fn is_direct(d: &ClientState) -> bool {
     let own = [&d.remote_capture, &d.recorder_capture];
     d.capture_app.get().is_none() && !own.iter().any(|mark| mark.load(Ordering::Relaxed))
 }
 
-/// Hands `each` the client of every ongoing ext session and wlr recording, and whether it shows a
-/// window.
+/// Hands `each` the client of every ongoing ext session and wlr recording; `true` for a window.
 fn each_ongoing(state: &State, mut each: impl FnMut(&ClientState, bool)) {
     for s in state.captures.sessions.iter().filter(|s| ongoing(s)) {
         if let Some(client) = s.client()
@@ -1785,8 +1747,8 @@ fn each_ongoing(state: &State, mut each: impl FnMut(&ClientState, bool)) {
     }
 }
 
-/// Whether the ongoing captures show a screen (or an area of one) and a window: those through the
-/// portal, then those of clients it did not name.
+/// Whether the ongoing captures show a screen and a window: those through the portal, then those of
+/// clients it did not name.
 pub fn shown_by(state: &State) -> [(bool, bool); 2] {
     let mut by = [(false, false); 2];
     each_ongoing(state, |d, window| {
@@ -1797,8 +1759,7 @@ pub fn shown_by(state: &State) -> [(bool, bool); 2] {
     by
 }
 
-/// Whom the ongoing ext sessions and the wlr recordings share the screen with, each once and
-/// sorted.
+/// Each sharer once, sorted.
 pub fn sharers(state: &State) -> Vec<Share> {
     let mut out: Vec<Share> = Vec::new();
     each_ongoing(state, |d, window| {
@@ -1826,8 +1787,8 @@ pub fn sharers(state: &State) -> Vec<Share> {
     out
 }
 
-/// Stop sharing with `sharer`: its ext sessions, and its wlr recordings, whose waiting frames
-/// fail as every later one of their connections does; whether one shared.
+/// Whether one shared. The waiting frames of its wlr recordings fail, as every later one of their
+/// connections does.
 pub fn stop_sharer(state: &mut State, sharer: &Sharer) -> bool {
     let mut stopped = state.captures.stop_ext_sharer(sharer);
     for (id, d) in wlr_recorders(state) {
@@ -1846,7 +1807,7 @@ pub fn stop_sharer(state: &mut State, sharer: &Sharer) -> bool {
     stopped
 }
 
-/// The connections of the wlr recordings live now (`captureborder::recorded_wlr`), each once.
+/// The connections of the wlr recordings live now, each once.
 fn wlr_recorders(state: &State) -> Vec<(ClientId, Arc<dyn ClientData>)> {
     let mut ids: Vec<ClientId> = Vec::new();
     for id in crate::captureborder::recorded_wlr(state)
@@ -1863,14 +1824,12 @@ fn wlr_recorders(state: &State) -> Vec<(ClientId, Arc<dyn ClientData>)> {
         .collect()
 }
 
-/// Whether `client`'s wlr recording was stopped from the sharing menu.
 fn screencopy_stopped(client: &Client) -> bool {
     client
         .get_data::<ClientState>()
         .is_some_and(|d| d.screencopy_stopped.load(Ordering::Relaxed))
 }
 
-/// Whether `session`'s client marked itself the remote desktop server's capture connection.
 fn for_remote_desktop(session: &SessionRef) -> bool {
     session.client().is_some_and(|c| {
         c.get_data::<ClientState>()
@@ -1878,7 +1837,6 @@ fn for_remote_desktop(session: &SessionRef) -> bool {
     })
 }
 
-/// Whether `session`'s client marked itself the screen recorder's capture connection.
 fn for_recorder(session: &SessionRef) -> bool {
     session.client().is_some_and(|c| {
         c.get_data::<ClientState>()
@@ -1898,18 +1856,17 @@ fn fresh(session: &SessionRef) -> &Fresh {
     session.user_data().get::<Fresh>().expect("inserted above")
 }
 
-/// The most buffers a stream keeps damage for; one cycled less recently is drawn whole.
+/// The most buffers a stream keeps damage for.
 const STREAM_BUFFERS: usize = 8;
 /// The most rectangles a buffer's damage keeps; past it, their bounding box.
 const BUFFER_RECTS: usize = 16;
 
-/// The damage of an output's or a window's stream, kept from one frame to the next.
+/// The damage of a stream, kept from one frame to the next.
 struct SessionDamage<B = WlBuffer> {
     tracked: Option<(View, Color32F, OutputDamageTracker)>,
-    /// The buffers seen, least recently filled first, each with what changed since, in output
-    /// pixels.
+    /// Least recently filled first, each with what changed since, in output pixels.
     buffers: Vec<(B, Vec<Rectangle<i32, Physical>>)>,
-    /// The buffers of wlr copies drawn and not yet landed, one entry per copy.
+    /// The buffers of wlr copies not yet landed, one entry per copy.
     in_flight: Vec<B>,
 }
 
@@ -1923,7 +1880,7 @@ impl<B> Default for SessionDamage<B> {
     }
 }
 
-/// A client's buffer as a stream keeps it.
+/// `WlBuffer`, or a number in tests.
 trait Kept: PartialEq + Clone {
     fn alive(&self) -> bool;
 }
@@ -1966,9 +1923,9 @@ impl<B: Kept> SessionDamage<B> {
         changed
     }
 
-    /// Where a `view` frame into `buffer` draws, in output pixels: what changed since it last held
-    /// a frame (all of it for a buffer not seen) and `asked`, what the client says changed in it
-    /// (buffer pixels; past [`BUFFER_RECTS`], their bounds). The buffer then holds the latest frame.
+    /// Where a frame into `buffer` draws, in output pixels: its damage (all of it for a buffer not
+    /// seen) and `asked`, what the client says changed in it, in buffer pixels. The buffer then
+    /// counts as holding the latest frame.
     fn take(
         &mut self,
         view: View,
@@ -1989,9 +1946,8 @@ impl<B: Kept> SessionDamage<B> {
         region
     }
 
-    /// What a wlr `view` frame into `buffer` reports, as [`SessionDamage::take`] gives it, or
-    /// whole while an earlier copy into it may yet fail; None, with nothing taken, when the frame
-    /// `waits` and the buffer holds the latest picture.
+    /// What a wlr frame into `buffer` reports: whole while an earlier copy into it may yet fail.
+    /// None, with nothing taken, when the frame `waits` and the buffer holds the latest picture.
     fn wlr_frame(
         &mut self,
         view: View,
@@ -2011,12 +1967,12 @@ impl<B: Kept> SessionDamage<B> {
         })
     }
 
-    /// A wlr copy into `buffer` was drawn and goes out once the GPU is done.
+    /// The copy goes out once the GPU is done.
     fn copying(&mut self, buffer: &B) {
         self.in_flight.push(buffer.clone());
     }
 
-    /// A wlr copy into `buffer` reached its client, or not when `sent` is false.
+    /// `sent`: the copy reached its client.
     fn landed(&mut self, buffer: &B, sent: bool) {
         if let Some(i) = self.in_flight.iter().position(|b| b == buffer) {
             self.in_flight.remove(i);
@@ -2026,27 +1982,24 @@ impl<B: Kept> SessionDamage<B> {
         }
     }
 
-    /// `buffer` holds no frame of this stream known: its next is drawn whole.
+    /// The next frame into `buffer` is drawn whole.
     fn lost(&mut self, buffer: &B) {
         self.buffers.retain(|(b, _)| b != buffer);
     }
 
-    /// The client destroyed `buffer`.
     fn gone(&mut self, buffer: &B) {
         self.lost(buffer);
         self.in_flight.retain(|b| b != buffer);
     }
 
-    /// The next frame is all damaged, in every buffer: the last never reached the client, or the
-    /// window is locked and blanked whole.
+    /// The next frame is all damaged, in every buffer.
     fn forget(&mut self) {
         self.tracked = None;
         self.buffers.clear();
     }
 }
 
-/// `buffer` now holds a frame of `holder`, or of no stream: every other of `streams` forgets
-/// it.
+/// `buffer` now holds a frame of `holder`, or of no stream: the others forget it.
 fn held_by<'a, B: Kept + 'a>(
     streams: impl IntoIterator<Item = &'a RefCell<SessionDamage<B>>>,
     holder: Option<&RefCell<SessionDamage<B>>>,
@@ -2059,7 +2012,6 @@ fn held_by<'a, B: Kept + 'a>(
     }
 }
 
-/// The parts of `rects` inside a `size` buffer.
 fn within(
     rects: &[Rectangle<i32, Buffer>],
     size: Size<i32, Physical>,
@@ -2074,7 +2026,7 @@ fn within(
     rects.iter().filter_map(cut).collect()
 }
 
-/// `changed` added to `stale`, kept to [`BUFFER_RECTS`] rectangles.
+/// Past [`BUFFER_RECTS`] rectangles, their bounding box.
 fn add<K>(stale: &mut Vec<Rectangle<i32, K>>, changed: &[Rectangle<i32, K>]) {
     stale.extend_from_slice(changed);
     if stale.len() > BUFFER_RECTS {
@@ -2084,13 +2036,11 @@ fn add<K>(stale: &mut Vec<Rectangle<i32, K>>, changed: &[Rectangle<i32, K>]) {
     }
 }
 
-/// The whole of a `view` capture, in output pixels.
 fn output_rect((size, _, transform): View) -> Rectangle<i32, Physical> {
     Rectangle::from_size(transform.transform_size(size))
 }
 
-/// `r`, in output pixels, in the pixels of a `view` capture's buffer, as DrmCompositor maps element
-/// geometry.
+/// From output pixels to the buffer's, as DrmCompositor maps element geometry.
 fn to_buffer(view: View, r: Rectangle<i32, Physical>) -> Rectangle<i32, Buffer> {
     let (size, _, transform) = view;
     let to_buffer = transform.invert();
@@ -2098,7 +2048,6 @@ fn to_buffer(view: View, r: Rectangle<i32, Physical>) -> Rectangle<i32, Buffer> 
     Rectangle::new((r.loc.x, r.loc.y).into(), (r.size.w, r.size.h).into())
 }
 
-/// [`to_buffer`] undone.
 fn from_buffer(view: View, r: Rectangle<i32, Buffer>) -> Rectangle<i32, Physical> {
     let (size, _, transform) = view;
     let to_buffer = transform.invert();
@@ -2115,7 +2064,7 @@ fn whole(size: Size<i32, Physical>) -> Rectangle<i32, Buffer> {
     Rectangle::from_size((size.w, size.h).into())
 }
 
-/// `session`'s frame drawn last never reached its client: its next is filled at once, and whole.
+/// The frame drawn last never reached its client: the next is filled at once, and whole.
 fn unseen(session: &SessionRef) {
     session_damage(session).borrow_mut().forget();
     fresh(session).mark();
@@ -2181,8 +2130,7 @@ impl ToplevelCaptureSourceHandler for State {
         &mut self.toplevels.capture
     }
 
-    /// A source over a listed window. One for a handle no longer listed
-    /// stays untagged, so its sessions stop at once.
+    /// A source for a handle no longer listed stays untagged, so its sessions stop at once.
     fn toplevel_source_created(
         &mut self,
         source: ImageCaptureSource,
@@ -2338,7 +2286,6 @@ impl ImageCopyCaptureHandler for State {
     }
 }
 
-/// The renderer's dmabuf render formats grouped by fourcc.
 fn dmabuf_formats(renderer: &GlesRenderer) -> Vec<(Fourcc, Vec<Modifier>)> {
     let mut out: Vec<(Fourcc, Vec<Modifier>)> = Vec::new();
     for f in renderer.egl_context().dmabuf_render_formats().iter() {
@@ -2399,12 +2346,11 @@ mod tests {
         )
     }
 
-    /// Whether `damage` covers every pixel of `r`.
     fn covers(damage: &[Rectangle<i32, Physical>], r: Rectangle<i32, Physical>) -> bool {
         Rectangle::subtract_rects_many([r], damage.iter().copied()).is_empty()
     }
 
-    /// The pixels of `damage`, each counted once.
+    /// Each pixel counted once.
     fn area(damage: &[Rectangle<i32, Physical>]) -> i32 {
         let mut seen: Rects = Vec::new();
         let mut n = 0;
@@ -2421,7 +2367,7 @@ mod tests {
         rect(r.x, r.y, r.width, r.height)
     }
 
-    /// One frame of `d` into `buffer` showing `elements`: what it reports and what it draws.
+    /// What the frame reports and what it draws.
     fn frame(
         d: &mut SessionDamage<u32>,
         view: View,
@@ -2600,7 +2546,6 @@ mod tests {
         }
     }
 
-    /// The elements of a capture of `output` as the harness shows it, the pointer drawn at `pointer`.
     fn capture_elements(
         renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
         h: &mut Harness,
@@ -2702,7 +2647,6 @@ mod tests {
         assert!(area(&damage) < 2 * 128 * 128, "and little else: {damage:?}");
     }
 
-    /// A `w`x`h` texture filled with `colour`, bound.
     fn filled(
         renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
         (w, h): (i32, i32),
@@ -2722,7 +2666,6 @@ mod tests {
         texture
     }
 
-    /// The RGBA bytes of `texture`.
     fn pixels(
         renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
         texture: &mut GlesTexture,
@@ -3031,7 +2974,7 @@ mod tests {
         );
     }
 
-    /// A harness whose captures draw; None without a renderer.
+    /// None without a renderer.
     fn drawing() -> Option<Harness> {
         let Ok(renderer) = reprisefx::headless::renderer() else {
             reprisekit::pins::skipped("no renderer");
@@ -3147,7 +3090,6 @@ mod tests {
         );
     }
 
-    /// Turns the loop until every capture drawn has reached its client.
     fn land(h: &mut Harness) {
         h.until("the captures drawn land", |s| {
             s.captures.drawing.is_empty()
@@ -3192,8 +3134,8 @@ mod tests {
         );
     }
 
-    /// A zoomed monitor shows part of the picture, so a change outside its view draws an empty
-    /// frame; a capture shows the whole picture.
+    /// A change outside a zoomed monitor's view draws an empty frame; a capture shows the whole
+    /// picture.
     #[test]
     fn an_empty_frame_fills_the_captures_waiting_on_its_monitor_and_a_lost_one_leaves_them_owed() {
         use super::{Drew, Ended, frame_ended};
@@ -3362,7 +3304,7 @@ mod tests {
         );
     }
 
-    /// A 64x48 remote screen, its first frames over.
+    /// 64x48, its first frames over.
     fn remote_screen(h: &mut Harness) -> smithay::output::Output {
         let spec = crate::virtualout::Spec {
             size: (64, 48),
@@ -3394,7 +3336,7 @@ mod tests {
         *feedback.lock().unwrap()
     }
 
-    /// Two whole-output copies that land at once, as a recorder's do.
+    /// Two copies that land at once, as a recorder's do.
     fn record_twice(h: &mut Harness, client: &mut crate::harness::CaptureClient) {
         for _ in 0..2 {
             let copy = client.wlr_copy_with_damage(h);
@@ -3412,7 +3354,6 @@ mod tests {
         refresh_ns: 1_000_000_000,
     });
 
-    /// Turns the loop past `captureborder::HOLD`, how long a wlr recording outlives its last frame.
     fn run_past_hold(h: &mut Harness) {
         h.run_for(crate::captureborder::HOLD.as_millis() as u64 + 50);
     }
@@ -3866,8 +3807,8 @@ mod tests {
         );
     }
 
-    /// Frames of one window into one buffer the client leaves as it was, but for pixels it
-    /// overwrites itself to see which ones a frame draws.
+    /// Frames of one window into one buffer; the test overwrites pixels in it to see which ones a
+    /// frame draws.
     struct WindowStream {
         h: Harness,
         app: crate::harness::TestClient,
@@ -3882,14 +3823,13 @@ mod tests {
     const MARK: u32 = 0xdead_beef;
 
     impl WindowStream {
-        /// A 200x100 window in 0x204060, its first frame landed.
+        /// A 200x100 window in 0x204060.
         fn new() -> Option<WindowStream> {
             let mut h = drawing()?;
             h.output("TEST-1", 1024, 768);
             Some(WindowStream::on(h))
         }
 
-        /// [`WindowStream::new`] on `h`'s desktop.
         fn on(mut h: Harness) -> WindowStream {
             let mut app = h.connect();
             let window = h.map_toplevel(&mut app, "test.app", 200, 100);
@@ -3913,7 +3853,7 @@ mod tests {
             s
         }
 
-        /// Asks for the next frame; the damage it reports, or None when it waits.
+        /// The damage the next frame reports, or None when it waits.
         fn frame(&mut self) -> Option<Vec<(i32, i32, i32, i32)>> {
             self.client
                 .ext_frame_clean_into(&mut self.h, &mut self.session, &self.buffer);
@@ -4221,7 +4161,7 @@ mod tests {
         assert!(!f.get());
     }
 
-    /// A wlr frame of `d` into `buffer` showing `elements`: what it reports, None while it waits.
+    /// What the frame reports, None while it waits.
     fn wlr(
         d: &mut SessionDamage<u32>,
         buffer: u32,
@@ -4383,7 +4323,6 @@ mod tests {
         assert!(Rc::ptr_eq(&zero, &kept[6].1), "0 kept its damage");
     }
 
-    /// The bounds of the pixels of a `w`x`h` RGBA picture that are red.
     fn red_bounds(px: &[u8], (w, h): (i32, i32)) -> Rectangle<i32, Buffer> {
         let mut bounds: Option<Rectangle<i32, Buffer>> = None;
         for y in 0..h {
@@ -4466,9 +4405,8 @@ mod tests {
         glass_drawn_in_part_as_whole(false);
     }
 
-    /// Three frames of glass over a moving patch, each drawn only where the buffer needs it, end
-    /// as the last drawn whole. The glass caches are `kept` from frame to frame, as for an ext
-    /// session among those copied last, or new each frame, as for one past them.
+    /// `kept`: the glass caches last from frame to frame, as for an ext session among those copied
+    /// last.
     fn glass_drawn_in_part_as_whole(kept: bool) {
         let Ok(mut renderer) = reprisefx::headless::renderer() else {
             reprisekit::pins::skipped("no renderer");

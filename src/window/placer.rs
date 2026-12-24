@@ -31,7 +31,6 @@ struct Plan {
     left: bool,
     /// It lands off where it started, so it is spaced from other windows along these axes.
     displaced: Option<(bool, bool)>,
-    /// The frame's chrome.
     chrome: (i32, i32),
     /// The client size to ask for, when it differs from the one it has or was last asked for.
     ask: Option<(i32, i32)>,
@@ -167,7 +166,6 @@ impl State {
         (r.right() - edge - bar / 2, r.y + edge + bar / 2)
     }
 
-    /// Whether `w` is drawn now: on the current desktop, not minimized, not a hidden tab.
     fn shown_now(&self, w: &Window) -> bool {
         !w.minimized && self.on_current_desktop(w.id) && !self.tabs.groups.is_hidden(w.id)
     }
@@ -266,8 +264,7 @@ impl State {
         Some(Way::of(r, client, text, laid, self.buttons(win, r)))
     }
 
-    /// Give `w`'s restore rect `i` a way against the layout of the last pass, as
-    /// [`State::note_way`] does for its frame.
+    /// [`State::note_way`] for `w`'s restore rect `i`.
     pub(crate) fn note_restore_way(&mut self, w: WindowId, i: usize) {
         let (laid, text) = self.laid_before();
         let way = self.kept_restore_way(w, i, &laid, text);
@@ -276,9 +273,8 @@ impl State {
         }
     }
 
-    /// The pass after a change of outputs, scales, work areas or look (module header of
-    /// [`super::way`]). Returns the xdg windows asked for a size, whose configure the caller
-    /// sends with their bounds.
+    /// The pass after a change of outputs, scales, work areas or look ([`super::way`]). Returns the
+    /// xdg windows asked for a size; the caller sends their configure.
     pub(crate) fn place_all(&mut self) -> Vec<WindowId> {
         fn boxes(l: &[Laid]) -> impl Iterator<Item = (&Screen, Rect)> {
             l.iter().map(|l| (&l.screen, l.b))
@@ -387,8 +383,7 @@ impl State {
         }
     }
 
-    /// Step `plan`'s displaced frame clear of the caption-button points in `held`
-    /// ([`way::spaced`]); it moves whole, so spacing asks no size.
+    /// Steps `plan`'s displaced frame clear of the caption buttons in `held` ([`way::spaced`]).
     fn space(&self, w: WindowId, plan: &mut Plan, held: &[(i32, i32)]) {
         let (Some(win), Some(axes)) = (self.win(w), plan.displaced) else {
             return;
@@ -400,9 +395,8 @@ impl State {
         plan.frame = spot;
     }
 
-    /// Where `w`, opening at `at` with frame `size` on the output with box `output` and work area
-    /// `area`, goes: a frame larger than the area, held at its top left, steps down clear of the
-    /// other windows' caption buttons as spacing steps one ([`way::spaced`]).
+    /// A frame larger than work area `area`, held at its top left, steps down clear of the other
+    /// windows' caption buttons as spacing steps one ([`way::spaced`]).
     pub(crate) fn opened_clear(
         &self,
         w: WindowId,
@@ -591,8 +585,7 @@ impl State {
         })
     }
 
-    /// Put `w` where `plan` says and keep `way` while it is off the user's place. Returns
-    /// whether an xdg size was asked.
+    /// Keeps `way` while `w` is off the user's place. Returns whether an xdg size was asked.
     fn apply(&mut self, w: WindowId, mut way: Way, plan: &Plan) -> bool {
         let Some(win) = self.win(w) else {
             return false;
@@ -620,8 +613,7 @@ impl State {
         asked
     }
 
-    /// One window placed outside a pass: spaced clear of the others' caption buttons, then
-    /// [`State::apply_now`].
+    /// Outside a pass: spaced clear of the others' caption buttons, then [`State::apply_now`].
     fn place_now(&mut self, w: WindowId, way: Way, mut plan: Plan) {
         if plan.displaced.is_some() {
             let held = self.held_buttons(&[w]);
@@ -639,9 +631,8 @@ impl State {
         self.send_placed(w, asked);
     }
 
-    /// Ask `w` for client size `size` for work area `area`, unless the last ask under that area
-    /// was the same one (a client that took another size keeps it). Returns whether an xdg
-    /// configure waits to be sent.
+    /// Asks nothing when the last ask under `area` was the same: a client that took another size
+    /// keeps it. Returns whether an xdg configure waits to be sent.
     fn ask_size(&mut self, w: WindowId, size: (i32, i32), area: Rect) -> bool {
         let Some(win) = self.win_mut(w) else {
             return false;
@@ -802,8 +793,7 @@ impl State {
         }
     }
 
-    /// Whether a state or arrangement holds `w`'s size: maximized, fullscreen, snapped, in a snap
-    /// group, a hidden tab or waiting for an output.
+    /// Whether a state or arrangement holds `w`'s size.
     pub(crate) fn layout_holds(&self, w: WindowId) -> bool {
         self.win(w)
             .is_some_and(|win| win.maximized || win.fullscreen || win.snapped.is_some())
@@ -812,10 +802,9 @@ impl State {
             || crate::console::homes::is_held(self, w)
     }
 
-    /// After `w` committed a size of its own: moved back where its way allows, never cut; one the
-    /// user is sizing, that a state fits or at its [`Window::x11_kept`] size stays. `was` is its
-    /// frame before the commit, `client` its client size then and `sized_at` its
-    /// [`Window::sized_at`].
+    /// After `w` committed a size of its own: moved back where its way allows, never cut, unless
+    /// the user is sizing it, a state fits it or it is at its [`Window::x11_kept`] size. `was`,
+    /// `client` and `sized_at` are from before the commit.
     pub(super) fn place_one(
         &mut self,
         w: WindowId,
@@ -836,9 +825,8 @@ impl State {
         self.place_own(w, was, client, sized_at, false);
     }
 
-    /// Ends the wait for the X sizes a scale change kept. A window still at its kept size, its
-    /// program drawing it as it is, is cut to the room as a layout change cuts and never grown to
-    /// an earlier cut's size; the others forget theirs.
+    /// Ends the wait for the X sizes a scale change kept. A window still at one is cut to the room
+    /// as a layout change cuts, never grown to an earlier cut's size.
     pub(crate) fn cut_kept(&mut self) {
         let mut kept = Vec::new();
         for x in &mut self.windows {
@@ -934,10 +922,9 @@ impl State {
         }
     }
 
-    /// The user ended a move or size of `w`: a press that moved or sized nothing keeps the way, a
-    /// move or size drops it; a way a change met mid-move keeps its home and the smaller overhang
-    /// per edge. The frame's size is the client's answer to the pass, which may differ from the
-    /// ask, unless the user sized it ([`Way::sized`]).
+    /// A press that moved or sized nothing keeps the way, a move or size drops it; one a change met
+    /// mid-move keeps its home and the smaller overhang per edge. The frame's size is the client's
+    /// answer to the pass, not the ask, unless the user sized it ([`Way::sized`]).
     pub(crate) fn user_placed(&mut self, w: WindowId) {
         let Some(win) = self.win_mut(w) else {
             return;

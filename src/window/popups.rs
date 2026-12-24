@@ -32,8 +32,7 @@ impl State {
                 Some(i) => old.swap_remove(i).1,
                 None => self.scene.surface_create(content, surface.clone()),
             };
-            // The content tree's origin is the window geometry origin, which popup offsets are
-            // from.
+            // Popup offsets are from the window geometry origin, the content tree's.
             let at = offset - popup.geometry().loc;
             self.scene.set_position(node, at.x, at.y);
             self.scene.raise_to_top(node);
@@ -53,9 +52,8 @@ impl State {
         self.window_for_surface(&root)
     }
 
-    /// Fits a popup's pending geometry to its positioner: a window's popups inside the area of
-    /// the output under their anchor point (the taskbar stacks above them), a panel's inside its
-    /// output.
+    /// A window's popups stay inside the area of the output under their anchor point (the taskbar
+    /// stacks above them), a panel's inside its output.
     pub fn unconstrain_popup(&self, popup: &PopupSurface) {
         let kind = PopupKind::Xdg(popup.clone());
         let parent = get_popup_toplevel_coords(&kind);

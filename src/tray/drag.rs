@@ -1,11 +1,7 @@
 //! A tray icon held by the left button, from the bar's row, the run a tray arrow opened, or the
-//! hidden icons' flyout. A release on it activates it, unless the pointer went `desktop::DRAG_PX`
-//! first (along the row from the bar, any way from the flyout): then the icon drags, drawn dimmed
-//! on its bar, with a line in the row's gap it drops into. The release on the row moves it there
-//! and keeps the new [`super::place::Order`]; a hidden icon dropped there shows from then on. A
-//! shown icon released on the ^ cell, the tray arrow or the open run hides from then on, as a Hide
-//! picked in Customize does. Escape, or a release anywhere else, leaves it where it was. Alt+Left
-//! and Alt+Right move a focused icon by one cell ([`step`]).
+//! hidden icons' flyout. Past the drag distance it drags, with a line in the gap it drops into. A
+//! drop on the row moves it there, and a hidden icon shows from then on; one on the ^ cell, the
+//! tray arrow or the open run hides it. Any other release leaves it where it was.
 
 use super::{Cell, MAX_ITEMS, Tray, cell_at, row_of};
 use crate::compositor::State;
@@ -18,8 +14,8 @@ use reprisescene::TreeId;
 use smithay::utils::{Logical, Point};
 use std::ops::Range;
 
-/// The item a left press holds, where it was pressed, and whether it was hidden then: a drop
-/// shows or hides what the press took, even if the item's status changes during the drag.
+/// Whether it was hidden is as of the press: a drop shows or hides what the press took, even if the
+/// item's status changes during the drag.
 pub struct Held {
     id: String,
     from: Source,
@@ -28,12 +24,11 @@ pub struct Held {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// A cell of the bar: the row, or the run a tray arrow opened.
+    /// The row, or the run a tray arrow opened.
     Bar,
     Flyout,
 }
 
-/// What a release does with the held item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Drop {
     /// Into the row before tray cell `gap`.
@@ -41,7 +36,6 @@ enum Drop {
     Hide,
 }
 
-/// The left press on item `id`, in a cell of `bar` or of the flyout over it.
 pub fn press(state: &mut State, bar: TreeId, id: String, from: Source) {
     let Some(tray) = state.tray.as_mut() else {
         return;
@@ -56,8 +50,7 @@ pub fn press(state: &mut State, bar: TreeId, id: String, from: Source) {
     };
 }
 
-/// The pointer moved while an icon is held: past the drag distance the drag starts, and the line
-/// follows the gap under the pointer.
+/// Past the drag distance the drag starts, and the line follows the gap under the pointer.
 pub fn moved(state: &mut State, bar: TreeId, p0: (f64, f64), dragging: bool) {
     let p = state.pointer_location();
     let Some(b) = state.bar(bar) else {
@@ -86,9 +79,8 @@ pub fn moved(state: &mut State, bar: TreeId, p0: (f64, f64), dragging: bool) {
     }
 }
 
-/// What bar `b` draws of a drag: the held icon's cell and the gap under the pointer, while the
-/// left button drags an icon over `b`. Each draw takes it again, so the line and the dimmed icon
-/// follow a row that changes under a still pointer.
+/// Taken again at each draw, so the line and the dimmed icon follow a row that changes under a
+/// still pointer.
 pub fn drawn(state: &State, b: &Bar) -> Option<TrayDrag> {
     let p = dragging_over(state, b)?;
     let id = &state.tray.as_ref()?.held.as_ref()?.id;
@@ -102,12 +94,12 @@ pub fn drawn(state: &State, b: &Bar) -> Option<TrayDrag> {
     })
 }
 
-/// Whether a release now would hide the icon dragged over bar `b`: its ^ cell or arrow draws held.
+/// A release now would hide the dragged icon: the ^ cell or arrow draws held.
 pub fn hides(state: &State, b: &Bar) -> bool {
     dragging_over(state, b).is_some_and(|p| target(state, b, p) == Some(Drop::Hide))
 }
 
-/// The pointer, while the left button drags an icon over bar `b`.
+/// None unless the left button drags an icon over `b`.
 fn dragging_over(state: &State, b: &Bar) -> Option<Point<f64, Logical>> {
     match state.interaction {
         Interaction::TrayPress {
@@ -119,8 +111,7 @@ fn dragging_over(state: &State, b: &Bar) -> Option<Point<f64, Logical>> {
     }
 }
 
-/// The left button let go: a drag drops the icon where the pointer is, else the icon activates if
-/// the pointer is still on it.
+/// A drag drops the icon; else it activates if the pointer is still on it.
 pub fn release(state: &mut State, bar: TreeId, dragging: bool) {
     let p = state.pointer_location();
     let to = state.bar(bar).and_then(|b| target(state, b, p));
@@ -145,7 +136,7 @@ pub fn release(state: &mut State, bar: TreeId, dragging: bool) {
     }
 }
 
-/// A release that did not drag: the item activates if the pointer is still on its cell.
+/// Only if the pointer is still on the item's cell.
 fn activate(state: &mut State, bar: TreeId, held: Held, p: Point<f64, Logical>) {
     if held.from == Source::Flyout {
         crate::trayflyout::release(state, &held.id);
@@ -164,14 +155,13 @@ fn activate(state: &mut State, bar: TreeId, held: Held, p: Point<f64, Logical>) 
     }
 }
 
-/// Escape, another button or the bar going away ends the press: nothing moves or activates.
+/// On Escape, another button or the bar going away.
 pub fn cancel(state: &mut State, bar: TreeId) {
     end(state, bar);
 }
 
-/// Alt+Left (`by` -1) or Alt+Right (+1) on tray cell `cell` of `bar`, which has the keyboard:
-/// an item's icon, with the icons sharing its key, moves past the next other icon. None if `cell`
-/// shows no item; else the cell the icon is in, moved or at the end of the row, or `cell` once it
+/// Alt+Left (`by` -1) or Alt+Right (+1) moves an item's icon, with the icons sharing its key, past
+/// the next other icon. None if `cell` shows no item; else the icon's cell, or `cell` once it
 /// folded for want of room.
 pub fn step(state: &mut State, bar: TreeId, cell: usize, by: isize) -> Option<usize> {
     let Some(Cell::Item(i)) = cell_at(state, bar, cell) else {
@@ -192,7 +182,7 @@ pub fn step(state: &mut State, bar: TreeId, cell: usize, by: isize) -> Option<us
     cell_of(state, state.bar(bar)?, &id).or(Some(cell))
 }
 
-/// Ends the press on `bar`, taking its line down. The held item, if one was held.
+/// Returns the held item, if any.
 fn end(state: &mut State, bar: TreeId) -> Option<Held> {
     let held = state.tray.as_mut()?.held.take();
     if (state.bar(bar)).is_some_and(|b| b.tray_drag.is_some() || b.tray_drop_hides) {
@@ -218,16 +208,15 @@ fn shown_gap(state: &State, b: &Bar, gap: usize) -> usize {
     }
 }
 
-/// The cell of bar `b` showing item `id`, in the row or the open run.
+/// In the row or the open run.
 fn cell_of(state: &State, b: &Bar, id: &str) -> Option<usize> {
     let tray = state.tray.as_ref()?;
     let row = row_of(state, &b.layout);
     (0..b.layout.tray.len()).find(|&c| tray.item_at(&row, c).is_some_and(|i| i.id == id))
 }
 
-/// What a release at `p` over bar `b` does with the held item. With overflow on, a shown item hides
-/// on the ^ cell, the tray arrow or a cell of the open run; any item drops into a gap of the row,
-/// except the gaps either side of a shown item's own cell, where a drop moves nothing.
+/// With overflow on, a shown item hides on the ^ cell, the tray arrow or the open run. The gaps
+/// either side of a shown item's own cell are none, as a drop there moves nothing.
 fn target(state: &State, b: &Bar, p: Point<f64, Logical>) -> Option<Drop> {
     let tray = state.tray.as_ref()?;
     let held = tray.held.as_ref()?;
@@ -256,9 +245,8 @@ fn target(state: &State, b: &Bar, p: Point<f64, Logical>) -> Option<Drop> {
     (own.is_none_or(|c| gap != c && gap != c + 1)).then_some(Drop::Gap(gap))
 }
 
-/// Whether bar `b` offers its ^ cell or tray arrow for the drag alone (`TaskbarCounts::hide_offer`):
-/// a shown icon of its row is dragged with overflow on, so a drop there can hide it even while
-/// nothing is hidden yet.
+/// Whether `b` shows its ^ cell or tray arrow for the drag alone (`TaskbarCounts::hide_offer`), so
+/// a shown icon can hide there while nothing is hidden yet.
 pub fn offers_hide(state: &State, b: &Bar) -> bool {
     let held = state.tray.as_ref().and_then(|t| t.held.as_ref());
     super::overflow_enabled(&state.config)
@@ -266,8 +254,7 @@ pub fn offers_hide(state: &State, b: &Bar) -> bool {
         && held.is_some_and(|h| !h.hidden)
 }
 
-/// Drops item `id` into gap `gap` of the shown items (0 before the first) and keeps the order. An
-/// item that was `hidden` shows from then on.
+/// `gap` 0 is before the first shown item. A `hidden` item shows from then on.
 fn drop_at(state: &mut State, id: &str, gap: usize, hidden: bool) {
     let Some(tray) = state.tray.as_mut() else {
         return;
@@ -293,8 +280,8 @@ fn pick(state: &mut State, id: &str, b: Behaviour) {
     super::customize::pick(state, key, b);
 }
 
-/// [`drop_at`]'s move on the tray alone: item `id`, on the row or not, goes between the shown
-/// items either side of gap `gap`. True if the order changed.
+/// Item `id`, on the row or not, goes between the shown items either side of `gap`. True if the
+/// order changed.
 pub(super) fn reorder(tray: &mut Tray, id: &str, gap: usize) -> bool {
     let shown = &tray.items[..tray.items.len().min(MAX_ITEMS)];
     let from = shown.iter().position(|i| i.id == id);

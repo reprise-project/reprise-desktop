@@ -491,7 +491,7 @@ fn dropping_the_portal_connection_ends_lock_mode_and_keeps_the_lock() {
     assert!(h.state.console_locked(), "the console lock stays");
 }
 
-/// eDP-1 at 1920x1080 and, in lock mode, one 1280x720 Remote output at x 1920.
+/// eDP-1 at 1920x1080 and one 1280x720 Remote output at x 1920.
 pub(crate) fn in_lock_mode() -> (Harness, TestClient, crate::harness::LockScreen) {
     in_lock_mode_with(crate::config::Config::default())
 }
@@ -684,7 +684,7 @@ pub(crate) fn lock_input(h: &Harness) -> String {
         .to_owned()
 }
 
-/// Type into the lock screen, then click its Cancel button, which clears what was typed.
+/// Types into the lock screen, then clicks its Cancel button, which clears that.
 pub(crate) fn click_lock_cancel(h: &mut Harness) {
     let l = h.state.lock.console.as_mut().expect("locked");
     l.set_input("secret");
@@ -774,7 +774,7 @@ fn disconnect_is_offered_on_the_remote_side_and_off_the_seat_with_a_client() {
     assert!(!disconnect_offered(&h.state), "off the seat with no client");
 }
 
-/// Press the top dialog's first button, Disconnect, and apply it.
+/// Disconnect is the top dialog's first button.
 fn press_disconnect(h: &mut Harness) {
     let outcome = (h.state.dialogs.views.last_mut().expect("a dialog").dialog).press(0);
     assert_eq!(outcome, crate::dialog::Outcome::Disconnect);

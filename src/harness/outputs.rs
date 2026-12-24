@@ -1,5 +1,4 @@
-//! A client's side of wlr-output-management and `reprise_output_trial_v1` for tests, as
-//! Settings' Display page and wlr-randr use them.
+//! A client's side of wlr-output-management and `reprise_output_trial_v1`.
 
 use std::sync::{Arc, Mutex};
 
@@ -56,10 +55,10 @@ impl Seen {
     }
 }
 
-/// A configuration's answer once heard: "succeeded", "failed" or "cancelled".
+/// "succeeded", "failed" or "cancelled", once heard.
 pub type Answer = Arc<Mutex<Option<&'static str>>>;
 
-/// What a trial heard, oldest first: "started", then "kept", "reverted", "failed" or "busy".
+/// Oldest first: "started", then "kept", "reverted", "failed" or "busy".
 pub type Heard = Arc<Mutex<Vec<&'static str>>>;
 
 pub struct Trial {
@@ -74,21 +73,20 @@ impl Trial {
 }
 
 impl TestClient {
-    /// Bind `zwlr_output_manager_v1` v4; the heads it announces land in [`ClientSide::output_mgmt`].
+    /// The heads it announces land in [`ClientSide::output_mgmt`].
     pub fn manage_outputs(&mut self) {
         let manager = self.bind("zwlr_output_manager_v1", 4);
         self.side.output_mgmt.manager = Some(manager);
     }
 
-    /// Apply `name` in its `w`x`h` mode against the heads last heard, as `wlr-randr --output
-    /// NAME --mode WxH` does.
+    /// As `wlr-randr --output NAME --mode WxH` does, against the heads last heard.
     pub fn apply_mode(&self, name: &str, w: i32, h: i32) -> Answer {
         let (conf, answer) = self.mode_configuration(name, w, h);
         conf.apply();
         answer
     }
 
-    /// [`TestClient::apply_mode`], the configuration covered by `trial` before its apply.
+    /// [`TestClient::apply_mode`], covered by `trial` before its apply.
     pub fn apply_mode_covered(&self, trial: &Trial, name: &str, w: i32, h: i32) -> Answer {
         let (conf, answer) = self.mode_configuration(name, w, h);
         trial.object.cover(&conf);
@@ -111,7 +109,7 @@ impl TestClient {
         answer
     }
 
-    /// A configuration setting `name` to its `w`x`h` mode, not yet applied.
+    /// `name` in its `w`x`h` mode, not yet applied.
     pub fn mode_configuration(
         &self,
         name: &str,
@@ -133,7 +131,7 @@ impl TestClient {
         (conf, answer)
     }
 
-    /// Begin a trial of `seconds` through `reprise_output_trial_manager_v1`.
+    /// Of `seconds`.
     pub fn begin_trial(&self, seconds: u32) -> Trial {
         let manager: RepriseOutputTrialManagerV1 = self.bind("reprise_output_trial_manager_v1", 1);
         let heard = Heard::default();

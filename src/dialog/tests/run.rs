@@ -4,7 +4,6 @@ use reprisekit::controls::form::{Event, Hit, Light, Part};
 use reprisekit::controls::pathcomplete::Entry;
 use reprisekit::textedit::TextEdit;
 
-/// `d` fitted to the default look as a host shows it, and its layout.
 fn shown(mut d: Dialog) -> (Dialog, Laid) {
     let l = laid(&Theme::default(), &text(), &mut d);
     (d, l)
@@ -18,18 +17,15 @@ fn px() -> u32 {
     Theme::default().fonts.size_px
 }
 
-/// Run over `history`, fitted.
 fn run(history: &[String]) -> Dialog {
     shown(Dialog::run(history)).0
 }
 
-/// The id of the control with the keyboard.
 fn focused(d: &Dialog) -> Option<&'static str> {
     let form = &d.form()?.form;
     form.focus().map(|i| form.items[i].id)
 }
 
-/// The field's line.
 fn edit(d: &Dialog) -> TextEdit {
     field_combo(d)
         .and_then(|c| c.edit.clone())
@@ -40,24 +36,20 @@ fn mid(r: Rect) -> (i32, i32) {
     (r.x + r.width / 2, r.y + r.height / 2)
 }
 
-/// What `l` has at (`x`, `y`).
 fn at(d: &Dialog, l: &Laid, (x, y): (i32, i32)) -> Option<DialogHit> {
     l.hit(d, x, y, &text(), px())
 }
 
-/// A left press at (`x`, `y`).
 fn click_at(d: &mut Dialog, l: &Laid, p: (i32, i32)) -> Outcome {
     let hit = at(d, l, p);
     d.click(hit, false)
 }
 
-/// Button `i` pressed from the keyboard or the pointer: what it answers.
 fn press(d: &mut Dialog, i: usize) -> Outcome {
     let f = d.form_mut().expect("a form");
     f.event(Event::Pressed(BUTTON_IDS[i]))
 }
 
-/// The field's index on the form.
 fn field_item(d: &Dialog) -> usize {
     let form = &d.form().expect("a form").form;
     form.items
@@ -147,8 +139,6 @@ fn run_s_error_box_centres_on_run_and_stays_on_screen() {
     );
 }
 
-/// A command longer than the box scrolls with the caret; the draw keeps the combo's `first` in
-/// step.
 #[test]
 fn a_long_run_command_scrolls_instead_of_overflowing_the_field() {
     let theme = Theme::default();
@@ -534,8 +524,8 @@ fn the_run_field_hides_its_selection_while_run_lacks_the_keyboard() {
     );
 }
 
-/// The open drop list's bottom frame pixel sits under the third row:
-/// it is no row, rather than the hidden fourth one.
+/// The open list's bottom frame pixel sits under the third row: it is no row, not the hidden
+/// fourth one.
 #[test]
 fn the_run_lists_bottom_frame_row_hits_no_row() {
     let (mut d, l) = shown(run_squeezed());
@@ -822,8 +812,6 @@ fn run_writes_a_completed_name_with_a_space_escaped_and_runs_it_as_one_word() {
     );
 }
 
-/// A press off the field, on the dialog or on Browse..., while the typed folder is still being
-/// read: the listing that lands after leaves the list shut, and the next key opens it.
 #[test]
 fn a_press_off_runs_field_while_its_folder_reads_keeps_the_late_list_shut() {
     for (on, button) in [("the dialog", None), ("Browse...", Some(2))] {
@@ -923,7 +911,6 @@ fn rename_desktop_takes_a_name_with_a_no_break_space() {
     );
 }
 
-/// Whether `field`'s inside holds any of `theme`'s highlight.
 fn shows_selection(c: &Canvas, field: Rect, theme: &Theme) -> bool {
     let inner = field.inset(3 * c.scale());
     let hl = theme.colors.hilight.argb();

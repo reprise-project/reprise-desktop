@@ -1,5 +1,5 @@
-//! The lock screen's PAM password check, run in a helper child beside the fingerprint's, and what
-//! a fingerprint line does to the screen. The verifier zeroes the copies of the password it owns.
+//! The lock screen's PAM password check, run in a helper child, and what a fingerprint line does to
+//! the screen. The verifier zeroes the copies of the password it owns.
 
 use reprisekit::logon::Logon;
 use reprisekit::tr;
@@ -11,28 +11,25 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
-/// Shown after PAM rejects the password without saying why.
+/// When PAM rejects the password without saying why.
 pub fn incorrect() -> String {
     tr!("lock-incorrect")
 }
 
-/// Shown when the password could not be checked at all (the helper did not start, died or hung).
+/// The check did not run: the helper did not start, died or hung.
 pub fn unavailable() -> String {
     tr!("lock-unavailable")
 }
 
-/// The notice's summary after an unlock with a password that must be changed.
 pub fn expired_summary() -> String {
     tr!("lock-expired-summary")
 }
 
-/// The notice's body after an unlock with a password that must be changed.
 pub fn expired_body() -> String {
     tr!("lock-expired-body")
 }
 
-/// Shown when the fingerprint conversation ended with PAM_MAXTRIES: too
-/// many fingers did not match.
+/// On PAM_MAXTRIES: too many fingers did not match.
 pub fn finger_too_many() -> String {
     tr!("lock-finger-too-many")
 }
@@ -43,9 +40,8 @@ pub const INPUT_CAPACITY: usize = reprisekit::logon::UNLOCK_MAX;
 
 pub use reprisekit::logon::Prompt;
 
-/// Apply one line of the fingerprint conversation to the lock screen `m`. Returns true only for
-/// PAM's success, which unlocks. The typed password is left alone: a finger that did not match
-/// says nothing about it.
+/// True only for PAM's success, which unlocks. The typed password is left alone: a finger that did
+/// not match says nothing about it.
 pub fn finger(m: &mut Logon, line: crate::lockfinger::Line) -> bool {
     use crate::lockfinger::Line;
     match line {
@@ -65,19 +61,19 @@ pub fn finger(m: &mut Logon, line: crate::lockfinger::Line) -> bool {
     false
 }
 
-/// A verifier's answer: `Ok` to unlock, or `Err` with the text PAM sent with the rejection (empty
-/// for a plain wrong password), cleaned by `repriselogin::add_prompt_lines`.
+/// `Err` holds the text PAM sent with the rejection (empty for a plain wrong password), cleaned by
+/// `repriselogin::add_prompt_lines`.
 pub type Verdict = Result<Passed, Vec<String>>;
 
-/// A right password; `Expired` when the account step says it must be changed at the next login.
+/// `Expired`: a right password that the account step says must be changed at the next login.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Passed {
     Current,
     Expired,
 }
 
-/// Answers a PAM prompt after the password: its text and whether it
-/// echoes, to the answer, or None to end the conversation.
+/// Answers a PAM prompt after the password, given its text and whether it echoes; None ends the
+/// conversation.
 pub type Ask<'a> = dyn FnMut(&str, bool) -> Option<Zeroizing<String>> + 'a;
 
 pub trait Verifier {
@@ -92,15 +88,13 @@ pub fn failure_text(notices: &[String]) -> String {
     }
 }
 
-/// Failed checks before the back-off starts, its longest wait, and how long after its last
-/// failure it is forgotten.
+/// Failed checks before the back-off starts, and how long after its last failure it is forgotten.
 const FREE_FAILURES: u32 = 3;
 const MAX_WAIT: Duration = Duration::from_secs(60);
 const FORGET: Duration = Duration::from_secs(1200);
 
 /// Failed remote unlock checks (the console's are PAM's to throttle): after the fourth each next
-/// check waits, from 2 s doubling up to `MAX_WAIT`,
-/// until a success or `FORGET` without a failure. A check counts as failed from its start.
+/// check waits, from 2 s doubling up to `MAX_WAIT`. A check counts as failed from its start.
 #[derive(Debug, Default)]
 pub struct Backoff {
     failures: u32,
@@ -108,7 +102,6 @@ pub struct Backoff {
 }
 
 impl Backoff {
-    /// How long the next check still waits at `now`.
     pub fn wait(&self, now: Instant) -> Duration {
         let Some(last) = self.last.filter(|&l| now.duration_since(l) < FORGET) else {
             return Duration::ZERO;
@@ -136,24 +129,21 @@ fn wait_after(failures: u32) -> Duration {
     }
 }
 
-/// Shown when a check is refused for `wait`, rounded up to whole seconds.
 pub fn backoff_text(wait: Duration) -> String {
     let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     tr!("lock-backoff", seconds = secs)
 }
 
-/// PAM through libpam with `service`; with `account`, its account stack too, which passes a
-/// password that must be changed as [`Passed::Expired`].
+/// With `account` its account stack too, which passes a password that must be changed as
+/// [`Passed::Expired`].
 pub struct PamVerifier {
     pub service: &'static str,
     pub account: bool,
 }
 
 impl PamVerifier {
-    /// The lock screen's service: `reprise` when our own file is installed
-    /// under `/etc/pam.d`, otherwise `login`, which every distribution
-    /// ships, so an unpackaged build can still be unlocked (on Arch that
-    /// stack runs pam_nologin in `auth`, so /run/nologin blocks it).
+    /// `login` without our own file: every distribution ships it, so an unpackaged build can still
+    /// be unlocked. On Arch that stack runs pam_nologin in `auth`, so /run/nologin blocks it.
     pub fn lock_service() -> &'static str {
         if Path::new("/etc/pam.d/reprise").exists() {
             "reprise"
@@ -165,8 +155,8 @@ impl PamVerifier {
 
 impl Verifier for PamVerifier {
     fn verify(&self, user: &str, password: &str, ask: &mut Ask<'_>) -> Verdict {
-        // The console's unlock runs no account stack: an expired password, /run/nologin or a time
-        // rule would fail after the right password and leave the live session behind it unreachable.
+        // No account stack for the console's unlock: an expired password, /run/nologin or a time
+        // rule would leave the live session behind it unreachable.
         let mut creds = Credentials::new(user, password, ask);
         let checked = match Pam::start(self.service, user, Box::new(&mut creds)) {
             Ok(mut pam) => {
@@ -184,8 +174,7 @@ impl Verifier for PamVerifier {
     }
 }
 
-/// `authenticated`, then with `account` `acct_mgmt`: the first failure, or the password's
-/// standing.
+/// The first failure, or the password's standing.
 fn authenticate_then_account(
     account: bool,
     authenticated: Result<(), PamError>,
@@ -203,16 +192,13 @@ fn authenticate_then_account(
     }
 }
 
-/// What the conversation answers with, across every round of one `pam_authenticate`. The
-/// password is zeroed with it. `notices` collects the error and info text PAM sends for the
-/// screen.
+/// Lives across every round of one `pam_authenticate`. The password is zeroed with it; `notices`
+/// collects the error and info text for the screen.
 struct Credentials<'a> {
     user: String,
     password: Zeroizing<String>,
     notices: Vec<String>,
-    /// A prompt has been answered.
     prompted: bool,
-    /// The password has been handed out.
     password_sent: bool,
     ask: &'a mut Ask<'a>,
 }
@@ -229,9 +215,8 @@ impl<'a> Credentials<'a> {
         }
     }
 
-    /// The answer to the next prompt: the login name for a login prompt
-    /// that comes first, the password for the first blind one, and `ask`'s
-    /// answer to any further one (a one-time code, a second password).
+    /// The login name for a login prompt that comes first, the password for the first blind one,
+    /// and `ask`'s answer to any further one (a one-time code, a second password).
     fn answer(&mut self, echo: bool, text: &str) -> Option<Zeroizing<String>> {
         let first = !std::mem::replace(&mut self.prompted, true);
         if echo && first && is_login_prompt(text) {
@@ -262,11 +247,8 @@ impl Converse for Credentials<'_> {
     }
 }
 
-/// Login name of the user running the compositor: the passwd entry for
-/// the uid, else `$USER`, else `$LOGNAME`, else "". The lookup may block on
-/// nsswitch, so `run` makes it at startup and a name found is kept for
-/// every later call. An empty name means PAM can never accept anything, so
-/// `lockview::lock` logs it as an error before engaging.
+/// The lookup may block on nsswitch, so `run` makes it at startup, and a name found is kept. With
+/// an empty name PAM can never accept anything.
 pub fn current_user() -> String {
     static FOUND: OnceLock<String> = OnceLock::new();
     if let Some(name) = FOUND.get() {
@@ -283,8 +265,7 @@ pub fn current_user() -> String {
     name
 }
 
-/// The stock pictures Blue shows for accounts without a picture of their own. In tests only what
-/// each user name gives.
+/// In tests only what each user name gives.
 pub fn stock_pictures() -> repriselogin::stock::Stock {
     #[cfg(test)]
     return repriselogin::stock::Stock::default();
@@ -292,8 +273,7 @@ pub fn stock_pictures() -> repriselogin::stock::Stock {
     repriselogin::stock::Stock::stored()
 }
 
-/// The full name the lock and Start show ([`reprisefs::sysinfo::own_name`]), which is read again
-/// with the user's picture. Empty when there is none.
+/// Read again with the user's picture ([`reprisefs::sysinfo::own_name`]). Empty when there is none.
 pub fn real_name() -> String {
     reprisefs::sysinfo::own_name().unwrap_or_default()
 }
@@ -315,17 +295,15 @@ fn pick_user(passwd: Option<String>, user: Option<String>, logname: Option<Strin
         .unwrap_or_default()
 }
 
-/// The uid's login name from the passwd database. The buffer grows on
-/// ERANGE (a long LDAP entry) up to 64 KiB.
+/// From the passwd database. The buffer grows on ERANGE (a long LDAP entry) up to 64 KiB.
 fn passwd_name() -> Option<String> {
     let mut buf = vec![0u8; 1024];
     loop {
         // SAFETY: `libc::passwd` is a plain C struct, all-zeroes is a valid value.
         let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
         let mut result: *mut libc::passwd = std::ptr::null_mut();
-        // SAFETY: getpwuid_r only writes through the three pointers we pass,
-        // each of which points at a live local. `buf` outlives the
-        // `pwd.pw_name` read below, which points into it.
+        // SAFETY: getpwuid_r only writes through the three pointers, each to a live local. `buf`
+        // outlives the `pwd.pw_name` read below, which points into it.
         let rc = unsafe {
             libc::getpwuid_r(
                 libc::getuid(),
@@ -525,7 +503,6 @@ mod tests {
         assert_eq!(m.password.text(), "hunter", "too many fingers leave it too");
     }
 
-    /// The screen with "hunter" typed into its field.
     fn typed_screen() -> Logon {
         let mut m = screen();
         m.password
@@ -563,7 +540,7 @@ mod tests {
         None
     }
 
-    /// One round of the shared conversation callback over `msgs`: its code and the answers.
+    /// The code and the answers.
     fn ask(creds: &mut Credentials<'_>, msgs: &[(c_int, &str)]) -> (c_int, Vec<Option<String>>) {
         match reprisepam::run_conversation(creds, msgs) {
             Ok(a) => {
@@ -574,8 +551,6 @@ mod tests {
         }
     }
 
-    /// The conversation answers an echo prompt with the login, a blind
-    /// one with the password, and keeps error and info text unanswered.
     #[test]
     fn converse_answers_the_prompts_and_keeps_the_notices() {
         let mut none = no_answer;
@@ -614,9 +589,6 @@ mod tests {
         assert_eq!(asked, [("Verification code:".to_string(), true)]);
     }
 
-    /// A prompt after the password that `ask` has no answer for ends the
-    /// conversation with PAM_CONV_ERR instead of getting the password or
-    /// the login name.
     #[test]
     fn converse_refuses_a_prompt_after_the_password_without_an_answer() {
         for second in [ffi::PAM_PROMPT_ECHO_OFF, ffi::PAM_PROMPT_ECHO_ON] {
@@ -629,7 +601,6 @@ mod tests {
             assert_eq!(rc, ffi::PAM_CONV_ERR);
             assert_eq!(answers, []);
         }
-        // Within one round too, and after the login name.
         let mut none = no_answer;
         let mut creds = creds(&mut none);
         let msgs = [
@@ -639,8 +610,6 @@ mod tests {
         assert_eq!(ask(&mut creds, &msgs), (ffi::PAM_CONV_ERR, Vec::new()));
     }
 
-    /// Each prompt after the password goes to `ask` with its text and echo,
-    /// and gets `ask`'s answer.
     #[test]
     fn converse_asks_for_each_further_prompt() {
         let mut asked = Vec::new();

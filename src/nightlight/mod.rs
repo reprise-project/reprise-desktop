@@ -30,24 +30,20 @@ pub use color::NEUTRAL;
 
 const SETTINGS: [&str; 3] = ["reprise-settings", "--page", "night-light"];
 
-/// The entries per channel a client's ramp has on an output with no gamma
-/// table: the size wlr-gamma-control clients usually use.
+/// For an output with no gamma table: the size wlr-gamma-control clients usually use.
 const TINT_RAMP_SIZE: u32 = 256;
 
 struct OutputGamma {
     output: Output,
     applied: Option<u32>,
-    /// Apply again even if `applied` matches: the output came back on, or
-    /// a client let go.
+    /// Apply even if `applied` matches: the output came back on, or a client let go.
     dirty: bool,
-    /// Said once in the log: tinted by the frame pass, or the CRTC
-    /// refused the ramp.
+    /// Logged already.
     told_tint: bool,
     told_refused: bool,
-    /// The `icc_profile` read for the output and its calibration curves.
     profile: Option<PathBuf>,
     curves: Option<reprisefs::icc::Vcgt>,
-    /// The profile file's modification time and size when `curves` were read.
+    /// Of `profile` when `curves` were read.
     stamp: Option<Stamp>,
     /// A read of `profile` is on a file job; the ramp waits for it.
     reading: bool,
@@ -69,7 +65,7 @@ pub struct NightLight {
     told_no_place: bool,
     outputs: Vec<OutputGamma>,
     pub control: GammaControlState,
-    /// The minute tick, armed while [`ticks`] holds.
+    /// Armed while [`ticks`] holds.
     timer: Option<RegistrationToken>,
 }
 
@@ -117,12 +113,11 @@ fn to_next_minute() -> std::time::Duration {
     std::time::Duration::from_secs((60 - now().rem_euclid(60)).max(1) as u64)
 }
 
-/// Work out the first temperature. Runs once the backend drives its outputs.
+/// Runs once the backend drives its outputs.
 pub fn setup(state: &mut State) {
     update(state);
 }
 
-/// Whether the minute tick has work: a schedule to follow, or a ramp an output has yet to take.
 fn ticks(nl: &NightLight) -> bool {
     nl.cfg.enabled || nl.outputs.iter().any(|o| o.dirty)
 }
@@ -158,7 +153,6 @@ pub struct Zone {
 }
 
 impl Zone {
-    /// Where sunset is worked out for: `location` when set, else the time zone's city.
     fn place(&mut self, location: Option<(f64, f64)>) -> Option<(f64, f64)> {
         if location.is_some() {
             return location;
@@ -178,8 +172,7 @@ impl Zone {
     }
 }
 
-/// The plan `cfg` asks for, whether or not night light is on. Sunset without a place falls back to
-/// the fixed times; `told` is whether that was said in the log already.
+/// Sunset without a place falls back to the fixed times; `told`: the log has said so.
 pub fn plan_of(cfg: &NightLightConfig, zone: &mut Zone, told: &mut bool) -> Plan {
     let fixed = Plan::Fixed {
         from: cfg.from,
@@ -207,8 +200,7 @@ fn plan(nl: &mut NightLight) -> Plan {
     plan_of(&nl.cfg, &mut nl.zone, &mut nl.told_no_place)
 }
 
-/// Work out the temperature for now and put it on every output that does
-/// not have it yet. Also takes a changed `[night_light]` section in.
+/// Also takes a changed `[night_light]` section in.
 pub fn update(state: &mut State) {
     let now = now();
     let cfg = state.config.night_light.clone();
@@ -263,13 +255,12 @@ fn apply_all(state: &mut State) {
     }
 }
 
-/// [`apply_now`], then the minute tick to try again if the ramp did not go on.
+/// The minute tick tries again if the ramp did not go on.
 fn apply(state: &mut State, output: &Output) {
     apply_now(state, output);
     arm(state);
 }
 
-/// Put the current temperature on `output` unless it has it already or a client holds its gamma.
 /// A virtual screen gets none: its remote client warms its own picture.
 fn apply_now(state: &mut State, output: &Output) {
     if crate::backend::is_virtual(output) || state.night.control.held(output) {
@@ -368,8 +359,7 @@ fn apply_now(state: &mut State, output: &Output) {
     }
 }
 
-/// What goes into `output`'s gamma table of `size` entries: its calibration curves under the warmth
-/// now; None for a straight table.
+/// The calibration curves under the warmth now; None for a straight table.
 fn ramp_for(nl: &NightLight, output: &Output, size: usize) -> Option<Vec<u16>> {
     let curves = (nl.outputs.iter())
         .find(|o| &o.output == output)
@@ -380,7 +370,7 @@ fn ramp_for(nl: &NightLight, output: &Output, size: usize) -> Option<Vec<u16>> {
 /// A profile read off the loop: None when its file is as `known` says, else its stamp and curves.
 type Read = Option<(Option<Stamp>, Option<reprisefs::icc::Vcgt>)>;
 
-/// Read the profile at `path` for output `name` unless its stamp is still `known`. Blocking.
+/// Blocking.
 fn read_profile(name: &str, path: &Path, known: Option<Stamp>) -> Read {
     use std::os::unix::fs::MetadataExt;
     let stamp = (std::fs::metadata(path).ok()).map(|m| (m.mtime(), m.mtime_nsec(), m.size()));
@@ -390,7 +380,6 @@ fn read_profile(name: &str, path: &Path, known: Option<Stamp>) -> Read {
     Some((stamp, curves_of(name, path)))
 }
 
-/// A read of `output`'s profile at `path` landed: take its curves unless the profile moved since.
 fn profile_read(state: &mut State, output: &Output, path: &Path, read: Read) {
     let nl = &mut state.night;
     let Some(o) = (nl.outputs.iter_mut()).find(|o| &o.output == output) else {
@@ -406,15 +395,12 @@ fn profile_read(state: &mut State, output: &Output, path: &Path, read: Read) {
     apply(state, output);
 }
 
-/// Stat every output's profile again on its next apply; a rewritten file is read anew.
 pub fn recheck_profiles(state: &mut State) {
     for o in &mut state.night.outputs {
         o.recheck = true;
     }
 }
 
-/// The calibration curves of the profile at `path` for output `name`; None, said in the log, when
-/// it has none or can't be read.
 fn curves_of(name: &str, path: &Path) -> Option<reprisefs::icc::Vcgt> {
     match reprisefs::icc::read(path) {
         Ok(p) if p.vcgt.is_some() => {
@@ -465,7 +451,6 @@ pub fn outputs_changed(state: &mut State) {
     apply_all(state);
 }
 
-/// How long a pause from the displays cell's menu lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pause {
     Hour,
@@ -473,7 +458,6 @@ pub enum Pause {
     Tomorrow,
 }
 
-/// When a `pause` taken at `now` ends, given the schedule's `nights`.
 fn pause_end(pause: Pause, now: i64, nights: &[(i64, i64)], clock: &dyn LocalClock) -> i64 {
     match pause {
         Pause::Hour => now + 3600,
@@ -481,8 +465,7 @@ fn pause_end(pause: Pause, now: i64, nights: &[(i64, i64)], clock: &dyn LocalClo
     }
 }
 
-/// Pause for `pause`'s span from now; nothing while night light is off. A pause outlives a
-/// reload that keeps `enabled` and `schedule`, never a restart.
+/// A pause outlives a reload that keeps `enabled` and `schedule`, never a restart.
 pub fn pause(state: &mut State, pause: Pause) {
     let now = now();
     let nl = &mut state.night;
@@ -507,7 +490,6 @@ pub fn resume(state: &mut State) {
     }
 }
 
-/// Resume, else pause until tomorrow: the keybind and the displays panel's check box.
 pub fn toggle_pause(state: &mut State) {
     if state.night.paused_until.is_some() {
         resume(state);
@@ -516,7 +498,6 @@ pub fn toggle_pause(state: &mut State) {
     }
 }
 
-/// Pause (`paused` true) or resume; nothing while night light is off or already so.
 pub fn set_paused(state: &mut State, paused: bool) {
     let nl = &state.night;
     if nl.cfg.enabled && nl.paused_until.is_some() != paused {
@@ -528,7 +509,6 @@ pub fn enabled(nl: &NightLight) -> bool {
     nl.cfg.enabled
 }
 
-/// Enabled, not paused, and the screen warmer than neutral now.
 pub fn warming(nl: &NightLight) -> bool {
     nl.cfg.enabled && nl.paused_until.is_none() && nl.kelvin.is_some()
 }
@@ -546,7 +526,6 @@ pub fn panel_night(nl: &NightLight) -> reprisekit::controls::displaypanel::Night
     }
 }
 
-/// The text beside the panel's check box: off, the pause's end, the warming's end, else the next start.
 fn panel_text(
     enabled: bool,
     paused_until: Option<i64>,
@@ -572,8 +551,6 @@ pub enum Row {
     Settings,
 }
 
-/// The displays cell's menu rows: while paused, Resume and the time it resumes by itself; else the
-/// two pauses; Settings... last. Settings... alone while night light is off.
 fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<Row>>) {
     if !enabled {
         return (
@@ -612,8 +589,7 @@ fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<
     (items, rows)
 }
 
-/// The displays cell's menu (`menu`), opened from `cell` (layout coordinates) on `output` on the
-/// screen side of the bar.
+/// `cell` is in layout coordinates; the menu opens on the screen side of the bar.
 pub fn open_menu(state: &mut State, output: &Output, cell: Rect) {
     if state.layout_box(Some(output)).width <= 0 {
         return;
@@ -657,8 +633,6 @@ pub fn tip(nl: &NightLight) -> String {
     tip_text(nl.paused_until, nl.kelvin, nl.next_start)
 }
 
-/// The tooltip for a pause ending at `paused_until`, else the schedule's
-/// `kelvin` now, else its next start.
 fn tip_text(paused_until: Option<i64>, kelvin: Option<u32>, next_start: Option<i64>) -> String {
     if let Some(t) = paused_until {
         return tr!(
@@ -800,7 +774,6 @@ mod tests {
         assert_eq!(h.state.night.paused_until, None, "nothing pauses while off");
     }
 
-    /// A v2 display profile whose `vcgt` table runs red 0 to 0.8, green 0 to 1, blue 0 to 0.5.
     #[test]
     fn the_minute_tick_runs_only_while_night_light_is_on() {
         let mut h = crate::harness::Harness::new();

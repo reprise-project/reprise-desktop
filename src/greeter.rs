@@ -1,5 +1,5 @@
-//! `reprise --greeter`: the compositor with the login screen and nothing of a session, run by
-//! reprise-login as `reprise-greeter`. It exits 0 after a login or SIGTERM and 1 on a lost link.
+//! `reprise --greeter`: the compositor with only the login screen, run by reprise-login as
+//! `reprise-greeter`. Exits 0 after a login or SIGTERM, 1 on a lost link.
 
 use std::error::Error;
 use std::os::fd::OwnedFd;
@@ -90,8 +90,8 @@ fn run(link: GreeterLink, greeting: Greeting, socket: bool) -> Result<bool, Box<
     Ok(state.greeter.lost)
 }
 
-/// The login screen's state, with no config file: the greeting carries what it follows. Only
-/// with `socket` does it listen, since any process of its user could connect.
+/// No config file: the greeting carries what it follows. Listens only with `socket`, since any
+/// process of its user could connect.
 fn display(
     config: Config,
     event_loop: &EventLoop<'static, State>,
@@ -111,8 +111,8 @@ fn display(
     }
 }
 
-/// Takes logind's power, suspend and hibernate keys for the greeter's life: the power key opens
-/// the screen's Turn Off, and no key sleeps the machine unasked.
+/// logind's, for the greeter's life: the power key opens the screen's Turn Off, and no key sleeps
+/// the machine unasked.
 fn hold_power_keys() {
     static HELD: OnceLock<OwnedFd> = OnceLock::new();
     let spawned = std::thread::Builder::new()
@@ -148,9 +148,8 @@ fn hold_power_keys() {
     }
 }
 
-/// The defaults, in the interface and colour scheme the greeting has the login screen wear
-/// ([`worn`]), its keyboard layout and outputs, with no idle lock: the login screen is what a
-/// lock would cover, over the greeting's background or its default look.
+/// The defaults plus what the greeting carries. No idle lock: the login screen is what a lock would
+/// cover.
 pub fn config_from(g: &Greeting) -> Config {
     let (interface, scheme) = worn(g);
     let shown = background(g);
@@ -195,9 +194,8 @@ pub fn config_from(g: &Greeting) -> Config {
     }
 }
 
-/// Puts `base` in scheme `name` as the session's `[appearance] color_scheme` would: any Classic
-/// scheme, a Blue scheme on Blue, a High Contrast scheme on Glass. False, leaving `base` as it
-/// was, when its interface has no scheme by that name.
+/// As the session's `[appearance] color_scheme` would. False, leaving `base` as it was, when its
+/// interface has no scheme `name`.
 fn wear(base: &mut repriseconf::config::Config, name: &str) -> bool {
     use reprisekit::interface::Interface as Kit;
     match base.interface {
@@ -226,12 +224,11 @@ fn wear(base: &mut repriseconf::config::Config, name: &str) -> bool {
     true
 }
 
-/// The scheme the login screen's High Contrast switch puts on.
 const SWITCHED_ON: Contrast = Contrast::Black;
 
-/// The interface ([`Greeting::worn_interface`]) and scheme name the login screen wears for `g`.
-/// The High Contrast switch outranks `color_scheme`: on, the login screen wears High Contrast
-/// Black; off, a High Contrast `color_scheme` gives way to the default.
+/// The interface and scheme name the login screen wears. The High Contrast switch outranks
+/// `color_scheme`: on, it is High Contrast Black; off, a High Contrast `color_scheme` gives way to
+/// the default.
 pub fn worn(g: &Greeting) -> (reprisekit::interface::Interface, Option<&str>) {
     let i = interface(g.worn_interface());
     match g.high_contrast {
@@ -244,14 +241,12 @@ pub fn worn(g: &Greeting) -> (reprisekit::interface::Interface, Option<&str>) {
     }
 }
 
-/// Whether the login screen wears a High Contrast scheme for `g`.
 fn high_contrast(g: &Greeting) -> bool {
     let (interface, scheme) = worn(g);
     wears_high_contrast(interface, scheme)
 }
 
-/// Whether the login screen in `interface` wears a High Contrast scheme under `scheme`: Classic
-/// and Glass have them.
+/// Classic and Glass have such schemes.
 pub fn wears_high_contrast(
     interface: reprisekit::interface::Interface,
     scheme: Option<&str>,
@@ -260,8 +255,8 @@ pub fn wears_high_contrast(
         && scheme.and_then(Contrast::named).is_some()
 }
 
-/// The greeting's background as a wallpaper path; None without one, under a High Contrast scheme
-/// (whose flat backdrop the lock keeps too), or for a built-in this build does not draw.
+/// As a wallpaper path. None also under High Contrast, whose flat backdrop the lock keeps too, and
+/// for a built-in this build does not draw.
 pub fn background(g: &Greeting) -> Option<PathBuf> {
     if high_contrast(g) {
         return None;
@@ -269,7 +264,6 @@ pub fn background(g: &Greeting) -> Option<PathBuf> {
     background_path(g.background.as_ref()?)
 }
 
-/// `b` as a wallpaper path, as [`background`].
 pub fn background_path(b: &Background) -> Option<PathBuf> {
     match b {
         Background::Picture => Some(BACKGROUND_PICTURE.into()),
@@ -280,8 +274,7 @@ pub fn background_path(b: &Background) -> Option<PathBuf> {
     }
 }
 
-/// What the login screen lies over without a background: Glass's default wallpaper, and
-/// nothing on Classic and Blue, whose backdrop is a colour.
+/// Classic and Blue have none: their backdrop is a colour.
 pub fn default_wallpaper(interface: reprisekit::interface::Interface) -> Option<PathBuf> {
     (interface == reprisekit::interface::Interface::Glass)
         .then(|| reprisekit::interfaces::default_wallpaper(interface))
@@ -294,8 +287,7 @@ fn drawn(b: reprisekit::wallpapers::Builtin) -> PathBuf {
     PathBuf::from(reprisekit::interfaces::resolve_wallpaper(b, &glass).uri())
 }
 
-/// The scale the login screen runs `mode` at when asked for `scale`: 1 when the asked mode is
-/// `missing` or `scale` leaves the screen under `LOGIN_SCREEN_MIN`.
+/// 1 when the asked mode is `missing` or `scale` leaves the screen under `LOGIN_SCREEN_MIN`.
 pub fn login_scale(mode: &crate::output::ModeInfo, missing: bool, scale: f32) -> f32 {
     let side = |v: i32| u32::try_from(v).unwrap_or(0);
     let quarters = (scale * 4.0).round().clamp(4.0, 16.0) as u8;
@@ -306,7 +298,6 @@ pub fn login_scale(mode: &crate::output::ModeInfo, missing: bool, scale: f32) ->
     }
 }
 
-/// A greeting's output as the `[[outputs]]` table the session's own outputs take.
 fn output(o: &LoginOutput) -> crate::config::OutputConfig {
     crate::config::OutputConfig {
         name: o.name.clone(),

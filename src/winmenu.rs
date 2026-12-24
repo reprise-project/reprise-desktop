@@ -1,6 +1,5 @@
-//! The window (system) menu, shown on Alt+Space, the caption icon, and a
-//! right click of the title bar or taskbar button. Pure row logic; the
-//! compositor opens it and acts on the picked row.
+//! The window (system) menu: Alt+Space, the caption icon, a right click of the title bar or taskbar
+//! button. Row logic only; the compositor opens it and acts on the picked row.
 
 use crate::startmenu::{MenuGlyph, MenuItem};
 use crate::text::{escape_mnemonic, split_mnemonic};
@@ -21,19 +20,15 @@ pub enum WindowMenuRow {
     /// Opens or closes the window's mini view (`miniview`).
     MiniView,
     AllDesktops,
-    /// Opens `move_to_menu`, does nothing itself.
     MoveToMenu,
     MoveTo(usize),
-    /// Opens `move_to_screen_menu`, does nothing itself.
     ScreenMenu,
     /// Carries the window to the output at this index of the scene's outputs.
     MoveToScreen(usize),
-    /// Opens `tabs_of_menu`, does nothing itself.
     TabsOfMenu,
     TabsOf(crate::window::WindowId),
     LeaveTabs,
     Close,
-    /// Opens the program's recent files (`State::recent_menu`), does nothing itself.
     RecentMenu,
 }
 
@@ -53,7 +48,6 @@ pub struct TabRows {
     pub grouped: bool,
 }
 
-/// The Always Open Here row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenHereState {
     /// A dialog: no row.
@@ -71,8 +65,7 @@ pub struct WindowMenuState {
     pub minimized: bool,
     /// Snapped into a zone: Restore gives back its size from before the snap.
     pub snapped: bool,
-    /// Opened from the taskbar button: the bold default row is then Maximize
-    /// (or Restore); from the caption it is Close.
+    /// Opened from the taskbar button: the bold default row is Maximize (or Restore), not Close.
     pub from_taskbar: bool,
     /// The title bar has Minimize (`Window::can_minimize`); a dialog without it greys Restore,
     /// Size, Minimize and Maximize regardless of state.
@@ -84,7 +77,7 @@ pub struct WindowMenuState {
     pub open_here: OpenHereState,
     /// Mini View is checked: the window has one open.
     pub mini: bool,
-    /// The window can have a mini view (`miniview::offered`); else Mini View is greyed but to
+    /// The window can have one (`miniview::offered`); else Mini View is greyed but to
     /// close an open one.
     pub mini_view: bool,
     pub desktops: usize,
@@ -94,13 +87,11 @@ pub struct WindowMenuState {
     pub screens: usize,
     /// The tab group rows, after the desktop rows; None for a window that cannot be a tab.
     pub tabs: Option<TabRows>,
-    /// Whether the window is rolled up, for the Roll Up/Roll Down row after Maximize; None for a
-    /// window that cannot roll up at all (no frame of ours, or in a tab group).
+    /// Whether it is rolled up, for the row after Maximize; None for one that cannot roll up.
     pub shade: Option<bool>,
 }
 
-/// `close_keys` is the accelerator shown after Close ("Alt+F4"). Returns the
-/// drawable rows and, parallel to them, what each does (None at the separator).
+/// Returns the rows and, parallel to them, what each does (None at the separator).
 pub fn window_menu(
     state: WindowMenuState,
     close_keys: Option<&str>,
@@ -252,8 +243,7 @@ pub fn window_menu(
     (items, actions)
 }
 
-/// A task button's window menu `items` and `rows` with Recent Files, the submenu of the
-/// program's recent files, on top.
+/// `items` and `rows` with the submenu of the program's recent files on top.
 pub fn with_recent(
     (items, rows): (Vec<MenuItem>, Vec<Option<WindowMenuRow>>),
 ) -> (Vec<MenuItem>, Vec<Option<WindowMenuRow>>) {
@@ -269,7 +259,6 @@ pub fn with_recent(
     (items, rows)
 }
 
-/// The window menu's and a group's window list's row of the program's recent files.
 pub fn recent_files() -> String {
     tr!("start-win-recent-files")
 }
@@ -303,9 +292,8 @@ pub fn move_to_menu<R>(
         .unzip()
 }
 
-/// The Move to Screen submenu: a row per output in `screens` (its index in the scene's outputs,
-/// its display number as Display settings and Identify count it, if it has one, and its label),
-/// each carrying the window there.
+/// `screens`: each output's index in the scene's outputs, its display number as Display settings
+/// and Identify count it, if it has one, and its label.
 pub fn move_to_screen_menu(
     screens: Vec<(usize, Option<usize>, String)>,
 ) -> (Vec<MenuItem>, Vec<Option<WindowMenuRow>>) {
@@ -329,7 +317,6 @@ pub fn move_to_screen_menu(
         .unzip()
 }
 
-/// Window title `title` cut at 48 characters, as a menu row or a tip lists it.
 pub fn short_title(title: String) -> String {
     match title.char_indices().nth(48) {
         Some((i, _)) => format!("{}...", &title[..i]),

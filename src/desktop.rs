@@ -1,6 +1,5 @@
-//! Desktop icons: entries from the desktop directory, the system icons,
-//! names and clipboard rules. The grid, the cell drawing and the rename box
-//! live in `reprisekit::controls::iconview`.
+//! Desktop icons: entries from the desktop directory, the system icons, names and clipboard rules.
+//! The grid, the cell drawing and the rename box are `reprisekit::controls::iconview`'s.
 
 use reprisefs::apps::{self, AppEntry};
 use reprisefs::program::Program;
@@ -256,9 +255,9 @@ impl ArrangeBy {
     }
 }
 
-/// The indices of `entries` in the order the icons flow down the columns under `by`: the places
-/// first as listed, then the files by Explorer's key for the column ([`shellview::SortBy`]),
-/// folders first. Ties keep the listing's order, which is by name.
+/// `entries`' indices in the order the icons flow down the columns: places first as listed, then
+/// files by Explorer's key for `by`, folders first. Ties keep the listing's order, which is by
+/// name.
 pub fn arrange_order(entries: &[DesktopEntry], by: ArrangeBy) -> Vec<usize> {
     let mut order: Vec<usize> = (0..entries.len()).collect();
     order.sort_by_cached_key(|&i| {
@@ -274,7 +273,6 @@ pub fn arrange_order(entries: &[DesktopEntry], by: ArrangeBy) -> Vec<usize> {
     order
 }
 
-/// A zip on the desktop, as the scan found it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Zip {
     /// Files dropped onto it go in ([`reprisefs::zipwrite::takes_writes`]).
@@ -284,9 +282,8 @@ pub struct Zip {
     pub locked: bool,
 }
 
-/// A folder's picture ([`reprisefs::meta::folder_picture`]) and, for one inside the folder, its
-/// modification and change times and size. One elsewhere may sit on a mount that never answers: no stamp.
-/// Or an AppImage, whose thumbnail is its icon.
+/// A folder's picture ([`reprisefs::meta::folder_picture`]), or an AppImage, whose thumbnail is its
+/// icon. One outside the folder may sit on a mount that never answers, so it has no stamp.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderPicture {
     pub path: PathBuf,
@@ -412,11 +409,8 @@ pub fn place(name: &str) -> Option<DesktopEntry> {
     }
 }
 
-/// The argument vector that opens a system icon's place, run with no
-/// shell. `reprise-explorer` is the file manager, and it takes either a
-/// directory or one of its special names ("Computer", "Recycle Bin"),
-/// which is what the GVfs URIs on these entries stand for. It ships in the same package as the compositor, so there is
-/// no fallback. None for a place whose path is not UTF-8, which no
+/// `reprise-explorer` takes a directory or one of its special names ("Computer", "Recycle Bin"),
+/// which the GVfs URIs on these entries stand for. None for a path that is not UTF-8, which no
 /// `Exec=` line can hold.
 pub fn place_argv(entry: &DesktopEntry) -> Option<Vec<String>> {
     let explorer = |place: &str| vec!["reprise-explorer".to_string(), place.to_string()];
@@ -471,8 +465,7 @@ pub fn shell_place(kind: &Kind) -> Option<reprisefs::places::ShellPlace> {
     })
 }
 
-/// What a reader hears icon `e` is, after its name: a system folder, else the Type the scan
-/// read for it as Explorer's Type column gives it.
+/// The kind a reader hears after the icon's name: a system folder, or Explorer's Type text.
 pub fn kind_text(e: &DesktopEntry) -> String {
     match e.kind {
         Kind::RecycleBin | Kind::Place(_) => tr!("desk-kind-system-folder"),
@@ -491,9 +484,8 @@ pub fn document_tip(icon: &str) -> Option<String> {
     })
 }
 
-/// Whether Allow Launching applies to a file at `path` opening `target`: shown as a plain file,
-/// it holds a displayable application ([`apps::Launchable::Asks`]). Reads the file, so a host
-/// asks it off its event loop.
+/// Whether a file shown as plain holds a displayable application ([`apps::Launchable::Asks`]).
+/// Reads the file, so a host asks it off its event loop.
 pub fn can_allow_launching_at(path: &Path, target: &Target) -> bool {
     matches!(target, Target::Open(_)) && matches!(apps::launchable(path), apps::Launchable::Asks(_))
 }
@@ -562,7 +554,6 @@ pub fn file_target(path: &Path) -> Target {
     }
 }
 
-/// What opening a file that is no shortcut does: runs a program, opens anything else.
 fn plain_target(path: &Path, meta: &std::fs::Metadata) -> Target {
     match reprisefs::program::program(path, meta) {
         Some(program) => Target::Run(path.to_path_buf(), program),
@@ -577,9 +568,9 @@ fn shortcut_target(sc: apps::Shortcut) -> Target {
     }
 }
 
-/// What opening a file's `target` runs, with no shell: a launcher's plan ([`apps::LaunchPlan`])
-/// in its app scope and folder, which stats its program's path. A program's is its bare path:
-/// hosts start a [`Target::Run`] through `run_program`, which may put a script in a terminal.
+/// The plan opening `target` runs, with no shell. It stats a launcher's program. A program's is its
+/// bare path: hosts start a [`Target::Run`] through `run_program`, which may put a script in a
+/// terminal.
 pub fn opening(
     target: &Target,
     mime: &apps::MimeDb,
@@ -604,9 +595,8 @@ pub fn opening(
     })
 }
 
-/// `dir`'s files as desktop icons, hidden ones only with `show_hidden`. It reads the files, so a
-/// host runs it off its event loop; a plain file wears its type's generic icon until
-/// [`wear_file_icons`] picks the theme's best.
+/// `dir`'s files as desktop icons. It reads the files, so a host runs it off its event loop. A
+/// plain file wears its type's generic icon until [`wear_file_icons`].
 pub fn scan(
     dir: &Path,
     globs: &reprisefs::apps::MimeDb,
@@ -667,23 +657,19 @@ fn scan_with(
             files.push(e);
         }
     }
-    // Ties (two launchers with one Name=, names differing only in case)
-    // break on the file name: read_dir's order is the filesystem's hash
-    // order and differs from one machine to the next.
+    // Ties break on the file name: read_dir's order differs from one machine to the next.
     folders.sort_by_cached_key(|e| (e.name.to_lowercase(), e.name.clone()));
     files.sort_by_cached_key(|e| (e.shortcut_base().to_lowercase(), e.name.clone()));
     folders.extend(files);
     folders
 }
 
-/// Everything a desktop icon reads through a symlink, so all that may wait on another file system
-/// runs where [`scan`] follows links. The default is a link that is dangling or whose target
-/// never answered.
+/// What an icon reads through a symlink: all of it may wait on another file system, so it runs
+/// where [`scan`] follows links. The default is a link that dangles or never answered.
 #[derive(Default)]
 struct Followed {
     /// A file system is mounted here; nothing inside it is read, as it may never answer.
     mount_root: bool,
-    /// Nothing is at the end of the link.
     gone: bool,
     meta: Option<std::fs::Metadata>,
     /// A folder's own icon and picture ([`reprisefs::meta::folder_look`]).
@@ -737,9 +723,8 @@ impl Followed {
     }
 }
 
-/// The icon for `path` as `followed` describes it; a link without metadata shows as a plain file
-/// and reads nothing through it. `path` keeps a name that is not UTF-8; only `name` and the label
-/// show it lossily.
+/// A link without metadata shows as a plain file, and nothing is read through it. `path` keeps a
+/// name that is not UTF-8; only `name` and the label show it lossily.
 fn entry_with(
     followed: Followed,
     path: PathBuf,
@@ -928,8 +913,8 @@ mod tests {
         }
     }
 
-    /// Holds a test's follow of a dead link, as a lookup on a stopped mount does, until its
-    /// [`Opens`] drops or a minute passes, so no follow thread outlives its test for long.
+    /// Holds a test's follow of a dead link, as a stopped mount does, until its [`Opens`] drops or
+    /// a minute passes.
     struct Gate {
         open: std::sync::Mutex<bool>,
         opened: std::sync::Condvar,
@@ -1603,9 +1588,6 @@ mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// A .desktop is a launcher only when executable and trusted; without
-    /// either it is a plain file, shown under its file name and opened by
-    /// xdg-open, never run.
     #[test]
     fn a_desktop_file_is_a_launcher_only_when_executable_and_trusted() {
         use std::os::unix::fs::PermissionsExt;
@@ -1804,7 +1786,6 @@ mod tests {
         );
     }
 
-    /// The label of `archive.tar.gz` and its rename box under Show, at scale 1.
     #[test]
     fn a_shown_extension_pins_the_label_and_the_rename_box() {
         reprisekit::pins::fonts();
@@ -1907,9 +1888,7 @@ mod tests {
         assert_eq!(stamps()[1], ("Trip".into(), Some(5)), "saved over");
     }
 
-    /// An executable FIFO named `*.desktop` would block `open(2)` forever,
-    /// and a launcher past 64 KiB is not read at all: both show as plain
-    /// files.
+    /// An executable FIFO named `*.desktop` would block `open(2)` forever.
     #[test]
     fn scan_shows_a_fifo_and_an_oversized_launcher_as_plain_files() {
         let dir = fixture("fifo");

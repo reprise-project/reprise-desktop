@@ -1,8 +1,7 @@
-//! `reprise_input_v1`, the private global reprise-portal binds. Glue only: each request calls
-//! `eis`, `inputcapture`, `globalshortcuts`, `remotekeys`, `toplevels`, `colorpickview`, `regionview`, `screenshot`, `xdgforeign` or `console`.
+//! `reprise_input_v1`, the private global reprise-portal binds. Glue only: each request calls the
+//! module that does the work.
 //!
-//! Protocol objects carry ids, not the objects themselves: a resource whose
-//! object the compositor already dropped finds nothing behind its id.
+//! Protocol objects carry ids: one whose object the compositor already dropped finds nothing.
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -40,8 +39,7 @@ use proto::reprise_x11_export_v1::{self, RepriseX11ExportV1};
     clippy::all
 )]
 pub mod proto {
-    // The scanner macros open the XML with File::open, which leaves cargo no
-    // dependency edge; this keeps an edit to the protocol rebuilding us.
+    // The scanner macros give cargo no dependency edge to the XML; this adds it.
     const _: &[u8] = include_bytes!("../protocols/reprise-input-v1.xml");
 
     use smithay::reexports::wayland_server;
@@ -70,22 +68,19 @@ pub struct InputProto {
     pub keys: crate::remotekeys::KeysState,
     /// Where the input being handled comes from.
     pub source: InputSource,
-    /// The app's session the input being handled is from; None for input of any other source, and
-    /// where the session is not known.
+    /// None for input of no app's session, or where the session is not known.
     pub session: Option<AppSession>,
-    /// The portal's prompts, as `describe_prompt` told them.
     prompts: Vec<ReprisePromptV1>,
     /// Buttons whose press a consent prompt refused (`State::consent_refuses_button`).
     pub consent_held: Vec<u32>,
-    /// The portal's `reprise_input_v1` objects of version 11 or later, which hear
-    /// `recorder_granted` and `app_stopped`.
+    /// Of version 11 or later, which hear `recorder_granted`.
     pub inputs: Vec<RepriseInputV1>,
     /// Apps stopped while no portal heard it, told to the next one as it binds.
     unheard_stops: BTreeSet<String>,
 }
 
-/// Where the input being handled comes from. In lock mode the computer's own goes to the
-/// console's lock (`console::physical`); the rest follows the desktop side.
+/// In lock mode the computer's own input goes to the console's lock (`console::physical`); the rest
+/// follows the desktop side.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InputSource {
     /// The backend's devices.
@@ -93,8 +88,7 @@ pub enum InputSource {
     /// Reprise's own remote desktop server: the portal's `remote_session` sender, which it makes
     /// only for a session `reprise-rdp` started (`crates/portal/src/trusted.rs`).
     Remote,
-    /// An app's RemoteDesktop session: a plain sender or a keys object. It drives the desktop
-    /// as `Remote` does, but reaches only the consent prompts the person let it answer
+    /// An app's RemoteDesktop session. It reaches only the consent prompts the person let it answer
     /// (`crate::consent`).
     App,
     /// Virtual keyboards, virtual pointers and the compositor's own moves.
@@ -102,8 +96,7 @@ pub enum InputSource {
     Other,
 }
 
-/// An app's RemoteDesktop session, by the object its input comes through. What the portal said of
-/// it is looked up as it is used, so a session that ended has no name and no rights.
+/// Looked up as it is used, so a session that ended has no name and no rights.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppSession {
     Eis(EisId),
@@ -131,7 +124,7 @@ impl InputProto {
         self.capture.active.is_some()
     }
 
-    /// The app id of the app's session the input being handled is from, "" for an unnamed app.
+    /// "" for an unnamed app, and for input of no app's session.
     pub fn controlling_app(&self) -> &str {
         match self.session {
             Some(AppSession::Eis(id)) => self.eis.get(id).map(|c| c.app()),
@@ -141,8 +134,7 @@ impl InputProto {
         .unwrap_or_default()
     }
 
-    /// The app id of the session the input being handled is from, when that session may answer
-    /// permission prompts.
+    /// None unless the session has a named app and may answer permission prompts.
     pub fn answering_app(&self) -> Option<&str> {
         let may = match self.session? {
             AppSession::Eis(id) => self.eis.get(id)?.answers_prompts(),
@@ -151,10 +143,9 @@ impl InputProto {
         Some(self.controlling_app()).filter(|app| may && !app.is_empty())
     }
 
-    /// The app that asks in the permission prompt of process `pid`, which a session that may
-    /// answer prompts reaches unless it is that app's. None for a prompt only the person
-    /// answers: a remote control or input capture one, one the portal did not describe or gave no
-    /// app for, and one with two descriptions.
+    /// The app that asks in the permission prompt of process `pid`. None for a prompt only the
+    /// person answers: remote control, input capture, one with no app, not described or described
+    /// twice.
     pub fn permission_asker(&self, pid: i32) -> Option<&str> {
         let mut of_pid = (self.prompts.iter())
             .filter_map(|r| r.data::<PromptData>())
@@ -163,24 +154,22 @@ impl InputProto {
         (prompt.permission && !prompt.app.is_empty()).then_some(prompt.app.as_str())
     }
 
-    /// Whether the input being handled goes to the capture's receiver instead of
-    /// this desktop. A RemoteDesktop sender's injected input drives this desktop
-    /// even while a capture holds the physical devices (a machine in a Deskflow
-    /// chain is both a client and a server).
+    /// The input being handled goes to the capture's receiver, not to this desktop. RemoteDesktop
+    /// input never does: a machine in a Deskflow chain is both a client and a server.
     pub fn gated(&self) -> bool {
         self.captured() && !matches!(self.source, InputSource::Remote | InputSource::App)
     }
 }
 
 impl State {
-    /// Whether an app's RemoteDesktop input is held back because the side it lands on (the remote
-    /// one in lock mode) is locked; only releases of what it holds still go.
+    /// The side the input lands on (the remote one in lock mode) is locked. Releases of what it
+    /// holds still go.
     pub fn app_input_locked(&self) -> bool {
         self.desktop_locked() || crate::sessionlock::holds_input(self)
     }
 
-    /// Tell the portal that recorder `pid` serves a recording the user asked for, so its
-    /// ScreenCast session starts without a dialog.
+    /// Recorder `pid` serves a recording the user asked for: the portal starts its ScreenCast
+    /// session without a dialog.
     pub fn grant_recorder(&mut self, pid: u32) {
         let inputs = &mut self.inputproto.inputs;
         inputs.retain(|i| i.is_alive());
@@ -192,8 +181,8 @@ impl State {
         }
     }
 
-    /// Tell the portal that the user stopped sharing with app `app_id`, so it lets the app go on
-    /// with none of its shares.
+    /// The user stopped sharing with app `app_id`; the portal lets it go on with none of its
+    /// shares.
     pub fn app_share_stopped(&mut self, app_id: &str) {
         let inputs = &mut self.inputproto.inputs;
         inputs.retain(|i| i.is_alive());
@@ -207,12 +196,10 @@ impl State {
         }
     }
 
-    /// Run `f` with `source` as the input being handled, then put the last one back.
     pub fn with_source<R>(&mut self, source: InputSource, f: impl FnOnce(&mut State) -> R) -> R {
         self.with_session(source, None, f)
     }
 
-    /// [`State::with_source`] for the input of `session`, an app's.
     pub fn with_session<R>(
         &mut self,
         source: InputSource,
@@ -230,11 +217,9 @@ impl State {
     }
 }
 
-/// Where installed Reprise programs live; both are root-owned, so a match
-/// means root put the binary there.
+/// Both are root-owned, so a match means root put the binary there.
 const INSTALL_DIRS: &[&str] = &["/usr/bin/", "/usr/local/bin/"];
 
-/// Whether `exe`, a `/proc/<pid>/exe` target, is `program` in `INSTALL_DIRS`.
 /// The kernel appends " (deleted)" once an upgrade replaces the file.
 pub fn is_installed_exe(exe: &[u8], program: &str) -> bool {
     let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
@@ -244,8 +229,7 @@ pub fn is_installed_exe(exe: &[u8], program: &str) -> bool {
     })
 }
 
-/// Whether process `pid` runs the installed `program`: its own binary, or the installed
-/// multi-call binary started as `program`.
+/// Its own binary, or the installed multi-call binary started as `program`.
 pub fn runs_installed(pid: i32, program: &str) -> bool {
     use std::os::unix::ffi::OsStrExt;
     let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) else {
@@ -430,7 +414,6 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
     }
 }
 
-/// What a connect_eis or connect_app_sender asks for, besides its object, fd and capture.
 struct EisAsk {
     kind: crate::eis::Kind,
     present: bool,
@@ -476,8 +459,7 @@ fn connect_eis(
     match state.eis_connect(fd, kind, present, cap, devices, app) {
         Ok(ec) => {
             if let Some(c) = cap {
-                // A capture has one receiver; a second replaces the first, and disconnecting
-                // the old one releases the capture if active.
+                // Disconnecting the old receiver releases the capture if active.
                 let old = state.inputproto.capture.get(c).and_then(|c| c.receiver);
                 if let Some(old) = old {
                     state.eis_disconnect(old);
@@ -490,8 +472,7 @@ fn connect_eis(
         }
         Err(e) => {
             log::warn!("connect_eis: {e}");
-            // A live resource with no client behind it: the portal still owns it and
-            // destroys it when it gives up.
+            // The portal still owns the object and destroys it when it gives up.
             data_init.init(id, EisClientData(None));
         }
     }
@@ -499,11 +480,10 @@ fn connect_eis(
 
 #[derive(Default)]
 pub struct LockScreenData {
-    /// Set once `ended` went: the object does nothing more.
     ended: AtomicBool,
 }
 
-/// Send `r` `ended(reason)`; its later requests do nothing.
+/// Later requests of `r` do nothing.
 pub fn send_ended(r: &RepriseLockScreenV1, reason: reprise_lock_screen_v1::Reason) {
     if let Some(d) = r.data::<LockScreenData>() {
         d.ended.store(true, Ordering::Relaxed);
@@ -703,14 +683,12 @@ impl Dispatch2<RepriseKeysV1, State> for KeysData {
     }
 }
 
-/// What a pick of the portal's knows: the app id `asker` gave, once.
 #[derive(Default)]
 pub struct PickData {
     asker: OnceLock<String>,
 }
 
 impl PickData {
-    /// The app that asked for the pick of `r`; None when the portal gave none.
     pub fn asker_of(r: &impl Resource) -> Option<&str> {
         let app = r.data::<PickData>()?.asker.get()?;
         Some(app.as_str()).filter(|a| !a.is_empty())
@@ -757,7 +735,6 @@ impl Dispatch2<RepriseAreaPickV1, State> for PickData {
     }
 }
 
-/// What `describe_prompt` said of a prompt.
 pub struct PromptData {
     pid: u32,
     permission: bool,

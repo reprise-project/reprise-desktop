@@ -1,6 +1,4 @@
-//! The size the user last gave a file dialog and the place they last moved one to, per app:
-//! toplevels tagged `file-dialog` each keep a [`Geometry`] under their app's table in
-//! `repriseconf::filedialog`'s file.
+//! The size and place the user last gave a file dialog (a toplevel tagged `file-dialog`), per app.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,18 +12,16 @@ use smithay::output::Output;
 
 use crate::window::{Window, WindowId};
 
-/// The app id Run's Browse... dialog keeps its folder, view and geometry under.
+/// Run's Browse... dialog.
 pub const OWN_APP: &str = "reprise";
 
-/// Each app's geometry, read at start and after Settings
-/// imported the file (`State::reload_remembered`): the compositor is their only other writer.
+/// The compositor is the file's only writer besides Settings' import (`State::reload_remembered`).
 pub struct Kept {
     pub path: PathBuf,
     pub geometry: BTreeMap<String, Geometry>,
 }
 
 impl Kept {
-    /// What `text`, the file at `path`, keeps.
     pub fn parse(path: PathBuf, text: &str) -> Kept {
         let sections = repriseconf::filedialog::sections(text);
         Kept {
@@ -36,8 +32,6 @@ impl Kept {
         }
     }
 
-    /// Keeps `g` for `app` and writes it on the state writer thread, once it differs from the
-    /// last.
     fn store(&mut self, app: String, g: Geometry) {
         if self.geometry.get(&app) == Some(&g) {
             return;
@@ -62,25 +56,22 @@ impl Kept {
     }
 }
 
-/// Where the screens are for [`opening`]: each output's layout box and work area, and the work
-/// area of the output a dialog opens on when the kept place is off all of them.
+/// `outputs` pairs each output's layout box with its work area; `fallback` is the work area used
+/// when the kept place is off all of them.
 pub struct Screens {
     pub outputs: Vec<(Rect, Rect)>,
     pub fallback: Rect,
 }
 
-/// A file dialog opening from the kept geometry: its client size and, when the kept place
-/// keeps its title bar on an output, its frame's top-left.
+/// `at` is the frame's top-left, None when the kept place puts the title bar on no output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Opening {
     pub client: (i32, i32),
     pub at: Option<(i32, i32)>,
 }
 
-/// How a dialog of client `size` and minimum `min`, a frame `pad` larger than its client and a
-/// title bar `caption` high opens, moved to `at` before: the size held between `min` and the work
-/// area of the output its title bar lands on (else `screens.fallback`), at `at` moved inside that
-/// work area when its title bar lands on one of `screens`.
+/// `size` is held between `min` and the work area of the output the title bar lands on; `pad` is
+/// how much the frame is larger than the client.
 pub fn opening(
     at: Option<(i32, i32)>,
     (w, h): (i32, i32),
@@ -104,8 +95,7 @@ pub fn opening(
 }
 
 impl State {
-    /// What `file-dialog` toplevel `w` opens over, and that one's output: its owner, else the
-    /// Reprise dialog it browses for.
+    /// Its owner, else the Reprise dialog it browses for.
     fn file_dialog_over(&self, w: WindowId) -> Option<(Rect, Output)> {
         if let Some(p) = self.owner(w) {
             let frame = self.win(p)?.frame_rect();
@@ -116,16 +106,14 @@ impl State {
         Some((v.rect(), v.output.clone()))
     }
 
-    /// What is kept for `file-dialog` toplevel `w`'s app.
     fn file_dialog_kept(&self, w: WindowId) -> Option<Geometry> {
         (self.wm.file_dialog.geometry)
             .get(&self.file_dialog_app(w))
             .copied()
     }
 
-    /// [`opening`] of `file-dialog` toplevel `w` from its kept geometry, at its own size when the
-    /// user gave none. A dialog over a window or a Reprise dialog keeps its place only on that one's
-    /// output and fits that output; any other fits the pointer's when its place is on no output.
+    /// A dialog over a window or a Reprise dialog keeps its place only on that one's output; any
+    /// other falls back to the pointer's output.
     fn file_dialog_opening(&self, w: WindowId, win: &Window) -> Option<Opening> {
         let g = self.file_dialog_kept(w)?;
         let over = self.file_dialog_over(w).map(|(_, o)| o);
@@ -149,30 +137,25 @@ impl State {
         ))
     }
 
-    /// The frame around a toplevel's client under `chrome`.
     fn frame_pad(&self, chrome: Chrome) -> (i32, i32) {
         let total = FrameGeometry::layout(&self.config.theme.metrics, 0, 0, false, chrome).total;
         (total.0, total.1)
     }
 
-    /// The app a `file-dialog` toplevel `w` keeps its geometry under: its owner's, so a portal's
-    /// dialog counts as the app's that asked for it, else its own.
+    /// The owner's, so a portal's dialog counts as the app's that asked for it.
     fn file_dialog_app(&self, w: WindowId) -> String {
         let owner = self.parent_window(w).and_then(|p| self.win(p));
         owner.or(self.win(w)).map(Window::app).unwrap_or_default()
     }
 
-    /// The client size a `file-dialog` toplevel `w` asks first: the one the user gave the last
-    /// one, else none, so the program picks its own.
+    /// None when the user gave none, so the program picks its own.
     pub fn file_dialog_size(&self, w: WindowId) -> Option<(i32, i32)> {
         let win = self.win(w).filter(|x| x.file_dialog && x.is_resizable())?;
         self.file_dialog_kept(w)?.size?;
         Some(self.file_dialog_opening(w, win)?.client)
     }
 
-    /// Where a `file-dialog` toplevel `w` with frame size `total` maps: the kept place while
-    /// [`State::file_dialog_opening`] keeps it, else centred over what it opens over inside
-    /// that one's output, or in `out`'s work area.
+    /// The kept place, else centred over what it opens over, or in `out`'s work area.
     pub fn file_dialog_position(
         &self,
         w: WindowId,
@@ -190,7 +173,6 @@ impl State {
         Some(crate::window::centre_on(over, total, area))
     }
 
-    /// Keeps where the user moved `file-dialog` toplevel `w` for the next one.
     pub fn remember_file_dialog_place(&mut self, w: WindowId) {
         self.remember_file_dialog(w, |g, win, _| Geometry {
             at: Some((win.normal_frame().x, win.normal_frame().y)),
@@ -198,7 +180,6 @@ impl State {
         });
     }
 
-    /// Keeps the normal client size the user gave `file-dialog` toplevel `w` for the next one.
     pub fn remember_file_dialog_size(&mut self, w: WindowId) {
         self.remember_file_dialog(w, |g, win, config| {
             let frame = win.normal_frame();
@@ -258,7 +239,7 @@ mod tests {
     use crate::harness::Harness;
     use crate::window::{FILE_DIALOG_TAG, WindowId};
 
-    /// Drags `w` by its caption so its frame's top-left lands at `to`.
+    /// By the caption, so the frame's top-left lands at `to`.
     fn drag(h: &mut Harness, w: WindowId, to: (i32, i32)) {
         let f = h.state.win(w).unwrap().frame_rect();
         let grab = (f.width / 2, 10);
@@ -280,7 +261,6 @@ mod tests {
         (f.x, f.y)
     }
 
-    /// Where `w` opens centred over `owner` on a one-output harness.
     fn over(h: &Harness, w: WindowId, owner: WindowId) -> (i32, i32) {
         let f = h.state.win(w).unwrap().frame_rect();
         let o = h.state.win(owner).unwrap().frame_rect();

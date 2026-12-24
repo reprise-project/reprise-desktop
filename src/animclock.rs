@@ -1,5 +1,5 @@
-//! Shell animations posed on the frame clock: each running one steps in every frame's `advance`
-//! at that frame's time and asks the next frame on the outputs it moves on, until it settles.
+//! Shell animations on the frame clock: each running one steps at every frame's time and asks the
+//! next frame on the outputs it moves on, until it settles.
 
 use std::time::{Duration, Instant};
 
@@ -12,9 +12,8 @@ use smithay::reexports::calloop::{
 
 use crate::compositor::State;
 
-/// How long the running animations go without a frame before a timer steps them, so one still
-/// ends while its outputs render nothing (switched off, away, or showing none of it). The harness
-/// draws no frames, so in tests the timer stands in for them at about a frame's pace.
+/// Without a frame for this long a timer steps the running animations, so one still ends while its
+/// outputs render nothing. Tests draw no frames, so there the timer stands in at a frame's pace.
 const FALLBACK: Duration = Duration::from_millis(if cfg!(test) { 16 } else { 250 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,10 +26,9 @@ pub enum Anim {
     TrayReveal,
     /// Menus fading or unrolling in (`menuview`).
     MenuOpen,
-    /// The Start panel fading or unrolling in, and its pictures crossfading (`startpanelview`).
+    /// The Start panel opening, and its pictures crossfading (`startpanelview`).
     StartPanel,
-    /// Closed menus, Start panel and tray flyout fading out, and the flyout fading in
-    /// (`popupfade`).
+    /// Menus, the Start panel and the tray flyout closing, and the flyout opening (`popupfade`).
     PopupFade,
     /// Notification balloons sliding and Droplet beads in motion (`notifyview`).
     Notify,
@@ -53,8 +51,7 @@ pub enum Anim {
 }
 
 impl Anim {
-    /// Poses `self` at `now` and, while it moves, asks the next frame on the outputs it is on;
-    /// whether it still moves.
+    /// Asks the next frame where `self` moves; whether it still moves.
     fn step(self, state: &mut State, now: Instant) -> bool {
         match self {
             Anim::Hover => state.hover_step(now),
@@ -81,7 +78,6 @@ pub struct AnimClock {
     running: Vec<Anim>,
     stepped: Option<Instant>,
     fallback: Option<RegistrationToken>,
-    /// A step is queued for the loop's next turn.
     kicked: bool,
 }
 
@@ -93,8 +89,7 @@ impl AnimClock {
 }
 
 impl State {
-    /// `a` steps on the loop's next turn, which asks its first frame, and then on every frame
-    /// until it settles.
+    /// Runs `a` from the loop's next turn until it settles.
     pub fn animate(&mut self, a: Anim) {
         if !self.anim_clock.running.contains(&a) {
             self.anim_clock.running.push(a);
@@ -110,7 +105,6 @@ impl State {
     }
 }
 
-/// Steps every running animation at the frame's time: from `backend::advance`.
 pub fn frame(state: &mut State) {
     step(state, now());
 }
@@ -120,7 +114,7 @@ thread_local! {
     static CLOCK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
-/// The time an animation starts, turns or steps at; a test may hold it ([`hold_clock`]).
+/// The time animations go by; a test may hold it ([`hold_clock`]).
 pub fn now() -> Instant {
     #[cfg(test)]
     if let Some(t) = CLOCK.get() {
@@ -129,33 +123,28 @@ pub fn now() -> Instant {
     Instant::now()
 }
 
-/// Stops [`now`] on this thread, so a test's animations sit at the times it sets however slow
-/// it runs; [`pass`] moves it on.
+/// Stops [`now`] on this thread, so a slow host changes nothing; [`pass`] moves it on.
 #[cfg(test)]
 pub fn hold_clock() {
     CLOCK.set(Some(Instant::now()));
 }
 
-/// Holds [`now`] at `t` on this thread.
 #[cfg(test)]
 pub fn hold_clock_at(t: Instant) {
     CLOCK.set(Some(t));
 }
 
-/// Lets [`now`] run with the wall clock again.
 #[cfg(test)]
 pub fn release_clock() {
     CLOCK.set(None);
 }
 
-/// Moves the held clock on by `ms`.
 #[cfg(test)]
 pub fn pass(ms: u64) {
     let t = CLOCK.get().expect("the clock is held");
     CLOCK.set(Some(t + Duration::from_millis(ms)));
 }
 
-/// Steps every running animation at `now` and keeps those still moving.
 pub fn step(state: &mut State, now: Instant) {
     if state.anim_clock.running.is_empty() {
         return;
@@ -183,7 +172,6 @@ pub fn pose_fades(
     fades.iter().any(|(_, _, f)| !f.settled(now))
 }
 
-/// [`pose_fades`] with each tree's opacity given.
 pub fn pose_levels(state: &mut State, levels: &[(TreeId, Output, f32)]) {
     let mut moved = Vec::new();
     let mut on: Vec<Output> = Vec::new();
@@ -226,10 +214,8 @@ fn arm_fallback(state: &mut State) {
     }
 }
 
-/// Asserts that `a` runs, that a frame at `from`, a time before its end, asks the next one on
-/// exactly the outputs named `on`, and that a frame at `end` settles it, leaving nothing to ask on
-/// the frame after. `from` is a time the test took, so a slow host cannot step past the end. The
-/// other running animations hold still.
+/// Asserts that `a` runs, asks the next frame on exactly the outputs `on` at `from`, and settles at
+/// `end`. `from` is a time the test took, so a slow host cannot step past the end.
 #[cfg(test)]
 pub fn assert_steps_until(state: &mut State, a: Anim, on: &[&str], from: Instant, end: Instant) {
     assert!(state.anim_clock.running(a), "{a:?} runs");
@@ -255,7 +241,6 @@ pub fn assert_steps_until(state: &mut State, a: Anim, on: &[&str], from: Instant
     );
 }
 
-/// A fade fading in from nothing at `at`.
 #[cfg(test)]
 pub fn fading_in(at: Instant, in_ms: u32, out_ms: u32) -> reprisekit::anim::HoverFade {
     let mut f = reprisekit::anim::HoverFade::default();
@@ -263,8 +248,7 @@ pub fn fading_in(at: Instant, in_ms: u32, out_ms: u32) -> reprisekit::anim::Hove
     f
 }
 
-/// A fade half way, toward lit when `lit`, that holds still until an hour from now: a test
-/// stepping before then sees it at 0.5 however slow the host is.
+/// A fade that stays at 0.5 for an hour, so a slow host sees it half way too.
 #[cfg(test)]
 pub fn half_fade(lit: bool, in_ms: u32, out_ms: u32) -> reprisekit::anim::HoverFade {
     let later = Instant::now() + Duration::from_secs(3600);
@@ -275,7 +259,6 @@ pub fn half_fade(lit: bool, in_ms: u32, out_ms: u32) -> reprisekit::anim::HoverF
     f
 }
 
-/// Steps `a` alone at `now`, if it runs.
 #[cfg(test)]
 fn step_one(state: &mut State, a: Anim, now: Instant) {
     let Some(n) = state.anim_clock.running.iter().position(|&r| r == a) else {

@@ -1,9 +1,10 @@
-//! The application launcher on the scene: one `reprisekit::controls::launcher` panel centred on the output the input that opened it came from (`State::input_output`), on the menu layer, fed every key press while open. On every change of the typed text it works out the calculator's answer (`search::calc_row`), ranks the Start menu's app index (`State::app_index`, by `search::rank_apps`: by name, keyword and desktop file id, each named by `reprisefs::apps::shown_names`) and finds settings pages (`search::rank_settings`), above the programs when `search::settings_first` puts them there. Enter on the answer copies it; a program starts as from the Start menu; a settings row opens the settings program on its page.
-//! From two typed characters it also finds files through `search::FileSearch`, by name in the home folder and, with `[launcher] contents` on, by contents through localsearch, unless `[launcher] search_files` is off, and asks the programs' search providers turned on (`search::providers`); Enter opens a program's result in it, Ctrl+Enter the program's own search.
-//! Unless `[launcher] windows` is off it finds open windows on every desktop by title or program name (`search::rank_windows`); Enter brings one up as its task button would.
-//! The panel's tree in `layers.menu` is tagged `SceneOwner::Launcher` and holds the glass tree (its `Backdrop` under a glass look), then the buffer, which takes the pointer on the panel only: its shadow lets the pointer through.
-//! A right press or the menu key on a program or file row opens its context menu (`open_launcher_context`); picking a row of it closes the panel.
-//! `Action::Launcher` (Super+Space by default) opens it and its own bind closes it; `KeyRoute::Launcher` hands it every other press. Locking closes it.
+//! The application launcher: one `reprisekit::controls::launcher` panel on the output the input
+//! that opened it came from (`State::input_output`). Each change of the text ranks the programs,
+//! settings and open windows and asks `search::FileSearch` for the rest.
+//!
+//! Its tree in `layers.menu` holds the glass tree, then the buffer, which takes the pointer on the
+//! panel only: its shadow lets the pointer through. `KeyRoute::Launcher` hands it every press but
+//! its own bind.
 
 use reprisekit::tr;
 use std::path::Path;
@@ -32,7 +33,7 @@ use crate::window::WindowId;
 pub struct LauncherView {
     pub model: Launcher,
     matches: Vec<usize>,
-    /// The windows the window rows show, in order.
+    /// In row order.
     windows: Vec<WindowId>,
     /// The answer the calculator's row copies, while it is shown.
     answer: Option<String>,
@@ -41,7 +42,6 @@ pub struct LauncherView {
     pub search: FileSearch,
     area: Rect,
     at: (i32, i32),
-    /// The output it opened on; None with no output.
     output: Option<Output>,
     pub(crate) tree: TreeId,
     glass_tree: TreeId,
@@ -51,9 +51,7 @@ pub struct LauncherView {
     picked_waits: bool,
 }
 
-/// The launcher's key for a press the filter caught: Enter (Ctrl+Enter
-/// for a file row's folder), Escape, the arrows, the menu key or
-/// Shift+F10, or an edit key for the field; None for a key it does not use.
+/// None for a key it does not use.
 fn key_of(k: &DialogKey) -> Option<Key> {
     let mods = k.mods & !(keys::MOD_CAPS | keys::MOD_MOD2);
     let ctrl = mods & keys::MOD_CTRL != 0;
@@ -74,13 +72,12 @@ pub fn open_on(state: &State) -> Option<Output> {
     state.launcher.as_ref()?.output.clone()
 }
 
-/// The panel's top: a fifth of the way down the work area, so the field keeps its place while
-/// the list below it grows and shrinks.
+/// A fifth of the way down the work area, so the field keeps its place while the list grows and
+/// shrinks.
 fn panel_top(area: Rect) -> i32 {
     area.y + area.height / 5
 }
 
-/// The panel's top-left, centred across the work area under [`panel_top`].
 fn panel_origin(area: Rect, width: i32) -> (i32, i32) {
     let x = area.x + (area.width - width) / 2;
     (x.max(area.x), panel_top(area))
@@ -151,8 +148,7 @@ impl State {
         let Some(key) = key_of(k) else {
             return;
         };
-        // Copy and Cut offer the field's selection; Paste asks for the
-        // clipboard's text, which lands in `launcher_paste`.
+        // Copy and Cut offer the field's selection; Paste's text lands in `launcher_paste`.
         if let Key::Char(e) = &key {
             self.clip_edit_key(e);
         }
@@ -177,7 +173,7 @@ impl State {
         self.apply_launcher(event);
     }
 
-    /// Text dropped on the field becomes the query (`dialogdrop`); `true` when it went in.
+    /// From `dialogdrop`; true when the text went in.
     pub fn launcher_dropped(&mut self, text: &str) -> bool {
         let Some(v) = self.launcher.as_mut() else {
             return false;
@@ -226,7 +222,7 @@ impl State {
         }
     }
 
-    /// The pointer at layout (`lx`, `ly`) with the list's scrollbar held.
+    /// At layout (`lx`, `ly`), with the list's scrollbar held.
     pub fn launcher_drag(&mut self, lx: f64, ly: f64) {
         let Some(v) = self.launcher.as_mut() else {
             return;
@@ -243,7 +239,6 @@ impl State {
         }
     }
 
-    /// The wheel over the panel scrolls a list cut to the work area.
     pub fn launcher_wheel(&mut self, discrete: i32, continuous: f64) {
         let rows = self.panels.wheel.lines(discrete, continuous);
         let Some(v) = self.launcher.as_mut() else {
@@ -254,7 +249,7 @@ impl State {
         }
     }
 
-    /// A reader's focus on row `p`: it takes the highlight, and nothing starts.
+    /// For a reader's focus: nothing starts.
     pub fn launcher_highlight(&mut self, p: Pick) {
         if let Some(v) = self.launcher.as_mut()
             && v.model.highlight(p)
@@ -263,7 +258,6 @@ impl State {
         }
     }
 
-    /// A right press on the panel: a program or file row opens its menu.
     pub fn launcher_right_clicked(&mut self, hit: Hit) {
         let Hit::Row(p) = hit else {
             return;
@@ -275,9 +269,7 @@ impl State {
         self.apply_launcher(event);
     }
 
-    /// Row `pick`'s context menu: a program row's is the Start menu's, a
-    /// file row's `filemenu`'s. It opens at the pointer when that is on the
-    /// row, else under the row.
+    /// At the pointer when that is on the row, else under the row.
     fn open_launcher_context(&mut self, pick: Pick) {
         self.redraw_launcher();
         let Some(v) = self.launcher.as_ref() else {
@@ -313,7 +305,7 @@ impl State {
         self.push_context_menu(at, items, kind, MenuFrom::Elsewhere);
     }
 
-    /// Row `row` of found section `section`, as Enter on it would.
+    /// As Enter on it would.
     pub(crate) fn launcher_open_found(&mut self, section: usize, row: usize) {
         self.apply_launcher(Event::Launch(Pick::Found(section, row)));
     }
@@ -385,9 +377,7 @@ impl State {
         self.draw_scale_at(out.as_ref()).max(1)
     }
 
-    /// The app index was rescanned (`appindex`): rank the typed text
-    /// against the new one, so `matches` never points into an index that
-    /// is gone.
+    /// `matches` must never point into an index that is gone (`appindex`).
     pub fn launcher_index_changed(&mut self) {
         if self.launcher.is_some() {
             self.rerank_launcher();
@@ -395,10 +385,8 @@ impl State {
         }
     }
 
-    /// Work out the answer, rank the app index and find the settings for
-    /// the typed text, and hand the rows to the model. The rows' icons are
-    /// loaded at the scale of the panel's output; a scale change
-    /// mid-typing is picked up by the next key.
+    /// The icons are loaded at the scale of the panel's output; a scale change mid-typing is picked
+    /// up by the next key.
     fn rerank_launcher(&mut self) {
         let px = self.launcher_row_icon_px();
         let candidates = if self.config.launcher_windows {
@@ -485,8 +473,7 @@ impl State {
         v.model.set_rows(rows);
     }
 
-    /// Icons landed or names turned out to decode at no size: every row looks its icon up again
-    /// (a file row picks its name again), and the panel draws again if one changed.
+    /// Also when names turned out to decode at no size: a file row then picks its name again.
     pub(crate) fn launcher_icons_landed(&mut self) {
         let px = self.launcher_row_icon_px();
         let State {
@@ -543,7 +530,6 @@ impl State {
         }
     }
 
-    /// The text changed: [`State::file_query_changed`], and show the found rows it keeps.
     fn launcher_query_changed(&mut self) {
         let Some(v) = self.launcher.as_ref() else {
             return;
@@ -553,7 +539,6 @@ impl State {
         self.show_launcher_found();
     }
 
-    /// Hands the model the search's sections as they stand.
     pub(crate) fn show_launcher_found(&mut self) {
         let px = self.launcher_row_icon_px();
         let State {
@@ -673,8 +658,7 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// The windows the launcher can find, the most recently focused first: those
-    /// with a task button on any desktop.
+    /// The most recently focused first: those with a task button on any desktop.
     fn launcher_window_candidates(&self) -> Vec<WindowId> {
         let listed = |w: &crate::window::Window| self.has_task_button(w);
         let recent = self.focus_order.iter().rev().copied();
@@ -702,8 +686,7 @@ impl State {
     }
 }
 
-/// The big icon beside the field at `px`: the picked row's, else the search glass; None draws
-/// the fallback glyph.
+/// The picked row's, else the search glass; None draws the fallback glyph.
 fn picked_icon(
     v: &LauncherView,
     icons: &mut crate::icontheme::IconCache,
@@ -740,7 +723,7 @@ fn picked_icon(
     unread(icons, name.as_deref().unwrap_or("system-search"), px)
 }
 
-/// Icon `name` for a launcher row, its file never read on the loop ([`crate::icon::unread`]).
+/// Its file is never read on the loop ([`crate::icon::unread`]).
 fn unread(
     icons: &mut crate::icontheme::IconCache,
     name: &str,
@@ -885,7 +868,6 @@ mod tests {
         );
     }
 
-    /// `[launcher] contents` decides whether a launcher has a Contents section, read as it opens.
     #[test]
     fn the_contents_section_follows_the_config_from_the_next_launcher_on() {
         let mut h = crate::harness::Harness::new();
@@ -954,7 +936,6 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// Programs "Notes 1" to "Notes 8".
     fn notes_apps() -> Vec<reprisefs::apps::AppEntry> {
         (1..=8)
             .map(|i| reprisefs::apps::AppEntry {
@@ -1006,8 +987,6 @@ mod tests {
         }
     }
 
-    /// At 200% text in every look, on 720x450 and 960x540 screens at scale 1 and 2, the panel
-    /// opens inside the work area and the last program row scrolls into it.
     #[test]
     fn at_200_percent_the_panel_fits_a_short_screens_work_area() {
         use smithay::output::Scale;
@@ -1144,13 +1123,12 @@ mod tests {
         }
     }
 
-    /// The launcher panel's bottom edge in layout coordinates.
+    /// In layout coordinates.
     fn v_bottom(h: &crate::harness::Harness) -> i32 {
         let v = h.state.launcher.as_ref().unwrap();
         v.at.1 + launcher::layout(&v.model, &h.state.config.theme).height
     }
 
-    /// The calculator row's icon.
     fn calc_row_icon(h: &crate::harness::Harness) -> crate::raster::Canvas {
         let m = &h.state.launcher.as_ref().expect("the launcher").model;
         assert_eq!(m.pick(0), Some(Pick::Calc));

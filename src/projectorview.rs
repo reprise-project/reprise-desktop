@@ -17,7 +17,6 @@ use crate::keys;
 use crate::output::upload_scaled;
 use crate::raster::Rect;
 
-/// `State::projector`: the open switcher.
 #[derive(Default)]
 pub struct ProjectorView {
     shown: Option<Shown>,
@@ -46,7 +45,6 @@ impl ProjectorView {
     }
 }
 
-/// Where the panel of `size` goes on `area`: its middle.
 fn place(area: Rect, size: (i32, i32)) -> (i32, i32) {
     (
         area.x + (area.width - size.0) / 2,
@@ -54,8 +52,7 @@ fn place(area: Rect, size: (i32, i32)) -> (i32, i32) {
     )
 }
 
-/// The `display-switcher` bind, its modifiers `mods`: open the switcher, or move to the next
-/// choice while open.
+/// `mods` are the bind's modifiers. Opens the switcher, or moves to the next choice while open.
 pub fn bind(state: &mut State, mods: u32) {
     if state.projector.shown.is_some() {
         if let Some(s) = state.projector.shown.as_mut() {
@@ -126,7 +123,6 @@ pub fn hide(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// The outputs changed: a switcher whose output left closes.
 pub fn open_on(state: &State) -> Option<Output> {
     Some(state.projector.shown.as_ref()?.output.clone())
 }
@@ -159,7 +155,7 @@ pub(crate) fn redraw(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// The tile at layout point (`lx`, `ly`), when the switcher is open there.
+/// At a layout point, while the switcher is open there.
 pub fn hit(state: &State, lx: f64, ly: f64) -> Option<usize> {
     let s = state.projector.shown.as_ref()?;
     let x = (lx - f64::from(s.at.0)).floor() as i32;
@@ -184,7 +180,7 @@ pub fn press(state: &mut State, tile: Option<usize>, button: u32) {
     }
 }
 
-/// A press the switcher took (`KeyRoute::Projector`), by its first keysym.
+/// By its first keysym (`KeyRoute::Projector`).
 pub fn key(state: &mut State, sym: u32) {
     let key = match sym {
         keys::KEY_Left | keys::KEY_KP_Left | keys::KEY_Up | keys::KEY_KP_Up => Key::Prev,

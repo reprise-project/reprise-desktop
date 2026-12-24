@@ -18,7 +18,6 @@ use crate::menuview::MenuKind;
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuLayout};
 
-/// What a path was found to be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Found {
     File,
@@ -28,7 +27,7 @@ enum Found {
 
 type Stat = fn(&Path) -> io::Result<std::fs::Metadata>;
 
-/// The paths a check asked about: what a landing check keeps in `found`.
+/// What a landing check keeps in `found`.
 type Asked = HashSet<PathBuf>;
 
 pub struct RecentDocs {
@@ -36,7 +35,7 @@ pub struct RecentDocs {
     xbel: Option<PathBuf>,
     /// None while a read job has it.
     files: Option<RecentFiles>,
-    /// The bookmarks the last read found, newest first.
+    /// Newest first.
     marks: Vec<Bookmark>,
     /// The xbel changed while a read was out: read again when it answers.
     reread: bool,
@@ -50,17 +49,15 @@ pub struct RecentDocs {
     statting: Arc<Mutex<HashSet<PathBuf>>>,
     /// The checks in flight: one at a time until it is stuck, then a newer one may start.
     checks: Reads,
-    /// A check was asked for while one ran: check again when one answers or may start.
+    /// Check again when one answers or may start.
     recheck: bool,
-    /// A timer waits to start the check `recheck` asks for.
+    /// For the check `recheck` asks for.
     retry_armed: bool,
-    /// The document folders with their icon names as the last check read them from
-    /// `user-dirs.dirs`, whether or not they exist.
+    /// From `user-dirs.dirs` with their icon names, whether or not they exist.
     dirs: Vec<(PathBuf, &'static str)>,
-    /// `user-dirs.dirs` as the last check read it, not read before one landed.
+    /// As the last check read it.
     user_dirs: UserDirs,
-    /// Wakes for `user-dirs.dirs`, the document folders and the files open lists show
-    /// (`recentwatch`).
+    /// For `user-dirs.dirs`, the document folders and the files open lists show (`recentwatch`).
     pub(crate) folder_watch: Option<crate::dirwatch::DirWatch>,
     /// Wakes for `recently-used.xbel` being replaced (`recentwatch`).
     pub(crate) xbel_watch: crate::dirwatch::JobWatch,
@@ -92,7 +89,6 @@ impl RecentDocs {
         }
     }
 
-    /// Reads `xbel` as its `recently-used.xbel`.
     #[cfg(test)]
     pub(crate) fn reading(xbel: PathBuf) -> RecentDocs {
         RecentDocs::at(Some(xbel))
@@ -102,8 +98,7 @@ impl RecentDocs {
         self.found.lock().ok()?.get(path).copied()
     }
 
-    /// The newest `limit` bookmarks `keep` takes that were not found missing or a folder, a file
-    /// two bookmarks spell differently listed once.
+    /// Not those found missing or a folder; a file two bookmarks spell differently is listed once.
     fn pick(&self, limit: usize, keep: impl Fn(&Bookmark) -> bool) -> Vec<PathBuf> {
         let found = lock(&self.found);
         let mut seen = HashSet::new();
@@ -120,28 +115,27 @@ impl RecentDocs {
         self.pick(limit, |_| true)
     }
 
-    /// `current`, keeping only the files the application `entry` used: its jump list.
+    /// The jump list of `entry`.
     pub fn for_app(&self, limit: usize, entry: &AppEntry) -> Vec<PathBuf> {
         self.pick(limit, |b| reprisefs::recent::used_by_entry(b, entry))
     }
 
-    /// The document folders that were not found missing; none before the first check.
+    /// Not those found missing; none before the first check.
     pub fn document_dirs(&self) -> Vec<(PathBuf, &'static str)> {
         self.found_dirs(self.dirs.clone())
     }
 
-    /// The document folders the last check read, found or not.
+    /// Found or not.
     pub fn document_dir_paths(&self) -> Vec<PathBuf> {
         self.dirs.iter().map(|(d, _)| d.clone()).collect()
     }
 
-    /// The user's folders for the names a list writes them by ([`UserDirs::shown`]): the loop never
-    /// reads them itself, as the home folder may be on a mount that does not answer.
+    /// The loop never reads them itself, as the home folder may be on a mount that does not answer.
     pub fn user_dirs(&self) -> &UserDirs {
         &self.user_dirs
     }
 
-    /// Whether `path` is one of the document folders, found or not.
+    /// Found or not.
     pub fn is_document_dir(&self, path: &Path) -> bool {
         self.dirs.iter().any(|(d, _)| d == path)
     }
@@ -173,7 +167,7 @@ impl RecentDocs {
         true
     }
 
-    /// Takes what a read found; true when the bookmarks changed.
+    /// True when the bookmarks changed.
     fn take_read(&mut self, files: RecentFiles, marks: Vec<Bookmark>) -> bool {
         self.files = Some(files);
         let changed = self.marks != marks;
@@ -182,8 +176,7 @@ impl RecentDocs {
     }
 }
 
-/// What a check job works with: the shared `found` and `statting`, the mount points, and how
-/// it stats.
+/// The shared `found` and `statting`, the mount points, and how to stat.
 struct Probe<'a> {
     found: &'a Mutex<HashMap<PathBuf, Found>>,
     statting: &'a Mutex<HashSet<PathBuf>>,
@@ -191,9 +184,8 @@ struct Probe<'a> {
     stat: Stat,
 }
 
-/// Reads the document folders, then [`check`]s them and `paths`; returns the folders read and
-/// every path asked about. Runs off the loop: `user-dirs.dirs` lives in the home folder, which
-/// may be a network mount.
+/// Returns the folders read and every path asked about. Runs off the loop: `user-dirs.dirs` lives
+/// in the home folder, which may be a network mount.
 fn check_with_dirs(
     paths: Vec<PathBuf>,
     probe: &Probe,
@@ -205,8 +197,7 @@ fn check_with_dirs(
     (dirs, asked.into_iter().collect())
 }
 
-/// Stats `paths` in order into `found`, skipping a path on a mount another check is statting
-/// on: it keeps what was found before.
+/// Skips a path on a mount another check is statting on: it keeps what was found before.
 fn check(paths: &[PathBuf], probe: &Probe) {
     for p in paths {
         let mount = mount_of(p, probe.mounts).to_path_buf();
@@ -228,8 +219,8 @@ fn check(paths: &[PathBuf], probe: &Probe) {
     }
 }
 
-/// The mount point of `mounts` holding `path` by its spelling (a symlink is not followed, as
-/// that could wait on the mount), or `path` itself when none does.
+/// By `path`'s spelling (following a symlink could wait on the mount), or `path` itself when none
+/// holds it.
 fn mount_of<'a>(path: &'a Path, mounts: &'a [PathBuf]) -> &'a Path {
     (mounts.iter())
         .filter(|m| path.starts_with(m))
@@ -276,8 +267,7 @@ impl State {
         });
     }
 
-    /// Takes `path` off the recent files of program `entry` in `recently-used.xbel` on a file
-    /// job, then reads them again.
+    /// Off the list of program `entry`, on a file job.
     pub fn forget_recent(&mut self, path: PathBuf, entry: AppEntry) {
         let Some(xbel) = self.recent.xbel.clone() else {
             return;
@@ -290,8 +280,7 @@ impl State {
         });
     }
 
-    /// Takes `path` off the recent files of every program in `recently-used.xbel` on a file job,
-    /// then reads them again.
+    /// Off the lists of every program, on a file job.
     pub fn remove_recent(&mut self, path: PathBuf) {
         let Some(xbel) = self.recent.xbel.clone() else {
             return;
@@ -304,8 +293,7 @@ impl State {
         });
     }
 
-    /// Empties `recently-used.xbel` and the places programs keep for recent files on a file
-    /// job, then reads it again.
+    /// Also the places programs keep for recent files, on a file job.
     pub fn clear_recent(&mut self) {
         let Some(xbel) = self.recent.xbel.clone() else {
             return;
@@ -328,7 +316,7 @@ impl State {
         self.read_recent();
     }
 
-    /// Reads `recently-used.xbel` off the loop, or once more after the read under way.
+    /// Off the loop, or once more after the read under way.
     pub fn read_recent(&mut self) {
         let Some(mut files) = self.recent.files.take() else {
             self.recent.reread = true;
@@ -352,8 +340,7 @@ impl State {
         }
     }
 
-    /// Checks the bookmarks and document folders off the loop, or once more after the check
-    /// under way.
+    /// Off the loop, or once more after the check under way.
     pub fn check_recent(&mut self) {
         let (files, now) = (self.config.recent_files, Instant::now());
         let Some((id, paths)) = self.recent.start_check(now, files) else {
@@ -390,7 +377,7 @@ impl State {
         });
     }
 
-    /// Starts the check `recheck` asks for after `wait`, when the running ones may be stuck.
+    /// `wait`: until the running checks may be stuck.
     fn recheck_recent_in(&mut self, wait: std::time::Duration) {
         use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
         if std::mem::replace(&mut self.recent.retry_armed, true) {
@@ -411,8 +398,7 @@ impl State {
         }
     }
 
-    /// Relists the open Documents menus and jump lists, the Start panel's included, from the last
-    /// read and check.
+    /// The open Documents menus and jump lists, the Start panel's included.
     fn relist_recent(&mut self) {
         let mut depth = 0;
         while depth < self.menus.len() {
@@ -530,9 +516,7 @@ mod tests {
         std::fs::File::open(p)?.metadata()
     }
 
-    /// The menus read only the bookmarks and what the check found: with the check blocked on a
-    /// path that does not answer, they list at once, a path not checked yet included, and drop
-    /// a missing file and a folder as soon as the check has passed them.
+    /// The check blocks on a path that does not answer.
     #[test]
     fn recent_files_list_while_the_check_hangs() {
         use std::os::unix::fs::OpenOptionsExt;
@@ -596,9 +580,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A check stuck on a dead mount lets a newer one start once it is stuck; the newer one
-    /// skips that mount's paths, drops a file deleted elsewhere, and the stuck one landing
-    /// later is stale.
+    /// The stuck check landing later is stale.
     #[test]
     fn a_check_stuck_on_a_dead_mount_lets_a_newer_check_drop_a_deleted_file() {
         use std::os::unix::fs::OpenOptionsExt;
@@ -708,9 +690,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
-    /// The document folders come from the check's own read of `user-dirs.dirs`: none before
-    /// the first check answers, then the ones it read that exist, and the list follows a folder
-    /// moved in `user-dirs.dirs` at the next check.
+    /// None before the first check answers; a folder moved in `user-dirs.dirs` shows at the next
+    /// check.
     #[test]
     fn the_document_folders_are_read_by_the_check_not_on_the_loop() {
         let home = std::env::temp_dir().join(format!("reprise-userdirs-{}", std::process::id()));

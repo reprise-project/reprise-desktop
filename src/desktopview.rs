@@ -1,12 +1,7 @@
-//! Desktop icons on every output (`desks` has the rules): one scene buffer per entry of the
-//! desktop directory and each system icon, click and marquee selection, double-click
-//! opening, the desktop's and icons' right-click menus, the drop menu, and an
-//! inotify watch that rescans on change. Dragging icons is `dragview`'s, other
-//! programs' drops are `dnddrop`'s; rename, the file clipboard and icon keys are
-//! `iconedit`'s; Delete, Properties, Open With and Empty Recycle Bin are
-//! `desktopfiles`'. Send To lists its destinations as the submenu opens,
-//! from what the desktop read and the drive stats found (`sendto::Drives::send_to_rows`), then
-//! the phones KDE Connect reaches (`sendto::phone_rows`).
+//! Desktop icons on every output (`desks` has the rules): selection, opening, the right-click and
+//! drop menus, and an inotify watch that rescans on change. Dragging is `dragview`'s, other
+//! programs' drops `dnddrop`'s, rename and icon keys `iconedit`'s, Delete and Properties
+//! `desktopfiles`'.
 
 mod commands;
 mod desks;
@@ -65,13 +60,8 @@ pub struct DesktopView {
     /// Lives in `layers.background`, above the wallpaper's buffers.
     tree: TreeId,
     nodes: Vec<BufferId>,
-    /// Which entries are selected, with the focus ring's index; the model Explorer's
-    /// view holds.
     pub selection: Selection,
-    /// The letters typed on the icons in a row ([`State::type_ahead_icon`]).
     pub(crate) typed: TypeAhead,
-    /// What the left button, held since `desktop_press`, is doing: a press lands
-    /// either on an icon or on the desktop.
     pub press: Option<Press>,
     band_nodes: [BufferId; 4],
     /// The marquee under a look with a selection box (Glass): its fill and four
@@ -93,12 +83,10 @@ pub struct DesktopView {
     /// it ([`State::desktop_point`]) until it fires.
     point: Option<usize>,
     point_timer: Option<RegistrationToken>,
-    /// The icon under the pointer.
     pub(crate) hot: Option<usize>,
     /// Whether the desktop had the keyboard when the icons were last drawn, under a look with
     /// its own desktop box (None under any other).
     pub(crate) keyed: Option<bool>,
-    /// An in-progress inline rename: the icon index and the edit.
     pub rename: Option<(usize, TextEdit)>,
     /// Which rename `rename` is, unique for the run (`PasteTarget::Rename`).
     pub rename_serial: u64,
@@ -107,7 +95,6 @@ pub struct DesktopView {
     pub rename_ext: String,
     /// Whether the rename box was last drawn with the keyboard (`rename_has_keyboard`).
     pub(crate) rename_keyed: bool,
-    /// Left presses in the rename box, paired into the double click that selects a word.
     pub(crate) rename_clicks: DoubleClick<()>,
     /// Where a drag resting on the rename box would drop its text (`dialogdrop`): the box
     /// shows its caret there, without the selection, until the drag goes.
@@ -116,8 +103,7 @@ pub struct DesktopView {
     /// Re-armed on every inotify wakeup; the rescan runs when it fires, so an unpack
     /// costs one scan, not one per file.
     settle: Option<RegistrationToken>,
-    /// What each node was last drawn from, so `relayout_desktop` redraws only changed
-    /// cells.
+    /// `relayout_desktop` redraws only cells whose key changed.
     drawn: Vec<Option<CellKey<'static>>>,
     /// The config theme the cells were drawn from and its copies at each draw scale; a change
     /// to the theme clears `drawn`.
@@ -144,28 +130,23 @@ pub struct DesktopView {
     /// Saved cells of files gone from the folder this session, by name, never written
     /// ([`scan::keep_cells`]).
     pub(crate) parked: HashMap<String, (i32, i32)>,
-    /// The outputs of those files, as `parked` keeps their cells.
     pub(crate) parked_screens: HashMap<String, crate::outputset::MonitorId>,
-    /// The first read with a whole listing checked the cells loaded at start for an older
-    /// build's system-icon name keys ([`scan::migrate_system_keys`]); a name key saved since is a
-    /// file's.
+    /// The first whole listing checked the start's cells for an older build's system-icon name keys
+    /// ([`scan::migrate_system_keys`]); a name key saved since is a file's.
     system_keys_checked: bool,
     pub auto_arrange: bool,
-    /// The order the icons flow in, as Arrange Icons By last set it.
     pub(crate) sort: desktop::ArrangeBy,
     pub(crate) system_names: BTreeMap<String, String>,
     pub(crate) mime: std::sync::Arc<apps::MimeDb>,
     /// A rescan is reading the folder off the loop; `rescan_again` asks for one more after it.
     scanning: bool,
     rescan_again: bool,
-    /// The desktop's own renames running, and whether the read running when one began is to be
-    /// dropped ([`State::desktop_rename_started`]). An Undo asked meanwhile waits in
-    /// `queued_undo`.
+    /// The desktop's own renames running; `stale` drops the read that ran when one began
+    /// ([`State::desktop_rename_started`]). An Undo asked meanwhile waits in `queued_undo`.
     pub(crate) renaming: usize,
     stale: bool,
-    /// The icon sizes the last read decoded the icon files at, one per draw scale of the outputs,
-    /// and the icon cache's `file_drops` after it put them in: a change in either means a read
-    /// again.
+    /// The icon sizes the last read decoded the icon files at, one per draw scale, and the icon
+    /// cache's `file_drops` after it: a change in either means a read again.
     icons_read: (Vec<i32>, u64),
     /// Cells answers pinned since the last read finished, which `cells` does not show yet.
     landed: Vec<DeskCell>,
@@ -173,10 +154,9 @@ pub struct DesktopView {
     pub(crate) send_dirs: sendto::Dirs,
     pub(crate) drives: sendto::Drives,
     pub(crate) bins: DriveBins,
-    /// The session's undo history, which Explorer's windows and file jobs share: a desktop New or
-    /// inline rename pushes to it, and a file action from the desktop that records no entry
-    /// clears it ([`State::desktop_history`]). The loop only reads it; every edit runs on a file
-    /// action's thread through a clone, since an edit may wait on another process's lock.
+    /// The session's undo history, shared with Explorer's windows and file jobs. The loop only
+    /// reads it: every edit runs on a file action's thread, since it may wait on another process's
+    /// lock.
     pub(crate) undos: reprisefs::undo::SharedUndo,
     /// A desktop Undo runs on a file action; Ctrl+Z waits for it.
     pub(crate) undoing: bool,
@@ -185,9 +165,7 @@ pub struct DesktopView {
     pub(crate) queued_undo: Option<(reprisefs::undo::EntryId, bool)>,
     /// The item New just made: once a scan lists it, it is selected and its rename begins.
     made: Option<String>,
-    /// New's template rows: the Templates folder's files as the last scan read them.
     pub(crate) templates: Vec<reprisefs::templates::Template>,
-    /// The folders' pictures the icons wear.
     pictures: pictures::Pictures,
 }
 
@@ -204,9 +182,9 @@ impl DesktopView {
         }
     }
 
-    /// Turn an older build's saved 100% cells into the cells the icons `names` showed in at grid
-    /// `grid` over `area` round `blocked`, at the text size this session has
-    /// ([`desktop::convert_saved`]), and save them under the new key. Once per view.
+    /// Turns an older build's saved 100% cells into the cells the icons `names` showed in at this
+    /// session's text size ([`desktop::convert_saved`]), and saves them under the new key. Once per
+    /// view.
     pub(crate) fn convert_old_cells(
         &mut self,
         grid: desktop::Cell,
@@ -244,9 +222,8 @@ impl DesktopView {
     }
 }
 
-/// A rubber-band selection in progress: the press point, the selection as it
-/// stood then (what a Ctrl-drag toggles against) and the band once the pointer
-/// has travelled `desktop::DRAG_PX`, in layout px.
+/// `base` is the selection at the press, which a Ctrl-drag toggles against; `band` comes once the
+/// pointer travelled `desktop::DRAG_PX`. In layout px.
 #[derive(Clone, Debug)]
 pub struct Marquee {
     pub origin: (i32, i32),
@@ -257,9 +234,8 @@ pub struct Marquee {
 
 #[derive(Clone, Debug)]
 pub enum Press {
-    /// A plain press on an icon of a multi-selection: the set stays for a drag of
-    /// all of them, and collapses to this icon only if the button comes up without
-    /// one (`settle_click`).
+    /// A plain press on an icon of a multi-selection: it collapses to this icon only if the button
+    /// comes up without a drag (`settle_click`).
     Icon(usize),
     Marquee(Marquee),
 }
@@ -271,7 +247,6 @@ pub enum DesktopCommand {
     NewFolder,
     NewShortcut,
     NewTextDocument,
-    /// New > Compressed (zipped) Folder: an empty zip.
     NewCompressedFolder,
     /// New > a template: a copy of this file from the Templates folder.
     NewFrom(PathBuf),
@@ -280,19 +255,14 @@ pub enum DesktopCommand {
     Open,
     /// Open on a lone disk image: its program, past the Mount default.
     OpenInProgram,
-    /// Mount on a lone disk image.
     Mount,
-    /// Disk Usage on the folder under the menu.
     DiskUsage,
-    /// Compress to: the icons aimed at into a new zip beside them.
     Compress,
     /// Rotate Clockwise (true) or Counterclockwise on the pictures aimed at.
     Rotate(bool),
-    /// Play on the songs or videos aimed at.
     Play,
     /// Add to Playlist on the songs or videos aimed at.
     Enqueue,
-    /// The paths of the icons aimed at as text.
     CopyAsPath,
     /// Run or Run in terminal on a script, standing in for Open.
     Run(reprisefs::program::ScriptOpen),
@@ -301,15 +271,12 @@ pub enum DesktopCommand {
     AllowLaunching,
     CreateShortcut,
     Explore,
-    /// The terminal in the folder under the menu, or in the desktop's own folder.
     OpenTerminal,
     /// Pin to Places (true) or Unpin from Places on the folder under the menu.
     Pin(bool),
     OpenFileLocation,
     OpenWith,
-    /// An archive's Extract All..., Extract Here or Extract to.
     Extract(reprisefs::extract::ExtractAt),
-    /// A zip's Add a Password..., Remove Password... or Change Password....
     ZipPassword(reprisefs::zipwrite::Rekey),
     SendTo,
     SendToDest(usize),
@@ -323,7 +290,6 @@ pub enum DesktopCommand {
     EditText,
     /// Add to Start Menu (true) or Remove from Start Menu.
     StartMenu(bool),
-    /// Set as Desktop Background on a lone picture.
     SetBackground,
     OpenWithApp(reprisefs::apps::DesktopId),
     ChooseProgram,
@@ -331,7 +297,6 @@ pub enum DesktopCommand {
     Copy,
     Paste,
     PasteShortcut,
-    /// Undo of the entry the row names.
     Undo(reprisefs::undo::EntryId),
     PasteInto,
     /// Paste on a launcher: the clipboard's files open in its program.
@@ -344,10 +309,8 @@ pub enum DesktopCommand {
     DropMove,
     DropShortcut,
     DropCancel,
-    /// The Widgets submenu, and its check box rows.
     Widgets,
     ToggleWidget(reprisekit::controls::deskwidget::Kind),
-    /// A widget's menu: the clock's face and seconds, the meter's look, and Remove.
     ClockFace(reprisekit::controls::deskwidget::Face),
     ClockSeconds,
     MeterLook(reprisekit::controls::deskwidget::MeterStyle),
@@ -367,11 +330,9 @@ impl DesktopCommand {
     }
 }
 
-/// Create the desktop's tree and watch, then list the icons; does nothing
-/// without a home directory. Runs once at startup. The desktop folder's name,
-/// the type globs and the saved positions are read on a file job, since home
-/// can sit on a mount that stopped answering, so the outputs and the desk
-/// widgets may come first.
+/// Runs once at startup; does nothing without a home directory. The desktop folder's name, the type
+/// globs and the saved positions are read on a file job, since home can sit on a mount that stopped
+/// answering: the outputs and the desk widgets may come first.
 pub fn setup(state: &mut State) {
     state.spawn_fs_job(|| {
         let read = (
@@ -396,8 +357,7 @@ fn set_up(
         log::info!("desktop icons: no home directory; disabled");
         return;
     };
-    // The watches themselves are added by the rescan, and again whenever a
-    // watched folder is deleted and made anew.
+    // The rescan adds the watches, and again when a watched folder is made anew.
     let watch = match DirWatch::new() {
         Ok(w) => {
             watch_on_loop(state, &w);
@@ -563,9 +523,8 @@ fn gvfs_on_loop(state: &mut State) {
     }
 }
 
-/// Rescan on each mount or unmount, so a drive mounted later has its trash
-/// watched. `/proc/self/mounts` wakes its pollers on every mount change and is
-/// always readable, so only edge mode tells the changes apart.
+/// A drive mounted later has its trash watched. `/proc/self/mounts` wakes its pollers on every
+/// mount change and is always readable, so only edge mode tells the changes apart.
 fn mounts_on_loop(state: &mut State) {
     let file = match std::fs::File::open("/proc/self/mounts") {
         Ok(f) => f,
@@ -637,9 +596,8 @@ impl State {
         self.desktop.as_ref().is_some_and(shows) && self.first_output().is_some()
     }
 
-    /// The desktop's icons as a reader hears them (`desktop::access`), while they show
-    /// ([`State::desktop_access_shown`]), placed over the usable areas of every output. A reader's
-    /// Click on an icon opens it ([`crate::access`]).
+    /// The icons as a reader hears them, over the usable areas of every output. A reader's Click on
+    /// an icon opens it ([`crate::access`]).
     pub(crate) fn desktop_access(&self) -> Option<reprisekit::access::Tree> {
         if !self.desktop_access_shown() {
             return None;

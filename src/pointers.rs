@@ -1,8 +1,6 @@
-//! The pointer devices and protocols: `[mouse]` and `[touchpad]` are pushed to
-//! libinput (a pointer that can tap is a touchpad), every pointer is kept for
-//! config reloads. Gestures go to the surface with pointer focus; a swipe with
-//! `[gestures] fingers` is the compositor's own. Cursor shapes land in
-//! `SeatHandler::cursor_image`.
+//! The pointer devices and protocols: `[mouse]` and `[touchpad]` are pushed to libinput (a pointer
+//! that can tap is a touchpad). Gestures go to the surface with pointer focus; a swipe with
+//! `[gestures] fingers` is the compositor's own.
 
 use smithay::{
     backend::input::{
@@ -292,8 +290,7 @@ fn apply(cfg: &Config, d: &mut Device) {
     );
 }
 
-/// What a scroll from `source` is multiplied by: a finger's is the touchpad's `scroll_speed`, a
-/// wheel's or a button scroll's the mouse's.
+/// A finger's scroll takes the touchpad's `scroll_speed`, a wheel's or a button scroll the mouse's.
 pub fn scroll_speed(cfg: &Config, source: AxisSource) -> f64 {
     match source {
         AxisSource::Finger => cfg.touchpad.pointer.scroll_speed,
@@ -342,8 +339,7 @@ impl V120Carry {
 }
 
 impl State {
-    /// Turn the touchpad on or off (`None` flips it): live at once, in config.toml when it
-    /// changed, and in the on-screen panel.
+    /// `None` flips it. Live at once, in config.toml when it changed, and in the on-screen panel.
     pub fn set_touchpad(&mut self, on: Option<bool>) {
         let was = self.config.touchpad.enabled;
         let on = on.unwrap_or(!was);
@@ -465,7 +461,7 @@ impl State {
         }
     }
 
-    /// End the gesture a client is in, as cancelled.
+    /// Ends it as cancelled.
     pub fn cancel_client_gesture(&mut self) {
         let Some(kind) = self.pointers.client_gesture.take() else {
             return;
@@ -504,8 +500,8 @@ impl State {
         }
     }
 
-    /// Take `event` when it belongs to a swipe the compositor keeps (begun with
-    /// `[gestures] fingers`, nothing holding the input); false for events that go to the client.
+    /// Takes a swipe begun with `[gestures] fingers` and nothing holding the input; false for
+    /// events that go to the client.
     fn keep_swipe<B: InputBackend>(&mut self, event: &InputEvent<B>) -> bool {
         match event {
             InputEvent::GestureSwipeBegin { event } => {

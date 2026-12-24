@@ -56,7 +56,6 @@ struct Exported {
 #[derive(Clone, Debug, PartialEq)]
 enum Target {
     Surface(WlSurface),
-    /// An X11 window, by its id.
     X11(u32),
 }
 
@@ -65,7 +64,6 @@ enum Target {
 #[derive(Default)]
 struct X11Parent(Mutex<Option<u32>>);
 
-/// The X11 window an import made toplevel `surface`'s parent.
 pub fn x11_parent(surface: &WlSurface) -> Option<u32> {
     compositor::with_states(surface, |states| {
         (states.data_map.get::<X11Parent>()).and_then(|p| *lock(&p.0))
@@ -93,8 +91,7 @@ fn new_handle() -> String {
     // SAFETY: `bytes` is a live buffer of the length passed.
     let n = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
     if n != bytes.len() as isize {
-        // getrandom on a 16-byte buffer does not come up short; fall back
-        // to the clock rather than a fixed handle.
+        // getrandom does not come up short on 16 bytes; the clock still beats a fixed handle.
         let t = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -104,7 +101,6 @@ fn new_handle() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Why an import could not parent a child.
 enum Refused {
     NotToplevel,
     /// The parent would close a cycle, or is no longer a toplevel.
@@ -169,8 +165,7 @@ impl State {
         handle
     }
 
-    /// A handle for X11 window `xid`, None unless Reprise has a window for it whose X client is
-    /// process `pid`.
+    /// None unless Reprise has a window for `xid` whose X client is process `pid`.
     pub fn export_x11(&mut self, xid: u32, pid: u32) -> Option<String> {
         let w = self.window_for_x11_id(xid)?;
         if self.client_pid(w) != Some(i32::try_from(pid).ok()?) {
@@ -202,8 +197,7 @@ impl State {
         }
     }
 
-    /// Make the window exported as `handle` the parent of `child`, on behalf of import `by`.
-    /// A handle no longer exported is ignored, as its import has been told `destroyed`.
+    /// For import `by`. A handle no longer exported is ignored: its import was told `destroyed`.
     fn import_parent_of(
         &mut self,
         handle: &str,
@@ -228,8 +222,7 @@ impl State {
         Ok(())
     }
 
-    /// Drop the parent `handle`'s import set: any import's when `by` is None (the export
-    /// went away), else only import `by`'s.
+    /// With `by` None (the export went away) any import's parent goes, else only `by`'s.
     fn unparent_foreign(&mut self, handle: &str, by: Option<&ObjectId>) {
         let Some(e) = self.foreign.exported.get_mut(handle) else {
             return;
@@ -285,8 +278,7 @@ impl Dispatch2<ZxdgExporterV1, State> for Global {
         data_init: &mut DataInit<'_, State>,
     ) {
         if let zxdg_exporter_v1::Request::Export { id, surface } = request {
-            // v1 has no error for it: a surface that is not a toplevel is
-            // never given a handle.
+            // v1 has no error for a surface that is not a toplevel: it is never sent a handle.
             if compositor::get_role(&surface) != Some(XDG_TOPLEVEL_ROLE) {
                 data_init.init(id, Handle(String::new()));
                 return;
@@ -406,8 +398,7 @@ impl Dispatch2<ZxdgImportedV1, State> for Handle {
         _data_init: &mut DataInit<'_, State>,
     ) {
         if let zxdg_imported_v1::Request::SetParentOf { surface } = request {
-            // v1 has no error for it: a child that is not a toplevel, or a
-            // parent that would make a cycle, is left alone.
+            // v1 has no error for a child that is no toplevel or a parent that would make a cycle.
             let _ = state.import_parent_of(&self.0, surface, resource.id());
         }
     }

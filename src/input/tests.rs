@@ -93,8 +93,7 @@ fn a_cancel_on_another_window_keeps_the_caption_click_pairing() {
 
 #[test]
 fn a_drop_restores_to_the_rect_from_before_the_drag() {
-    // Grabbed far right and dropped at the left edge: the frame at
-    // the release starts at -700.
+    // Dropped at the left edge, the frame starts at -700.
     let found = Rect::new(400, 300, 800, 600);
     let free = MoveStart {
         rect: found,
@@ -350,8 +349,7 @@ fn resize_rect_right_edge_min_width_keeps_x() {
     assert_eq!(r.width, 300 + 2 * m.frame_width);
 }
 
-/// A Classic window on TEST-1 of two outputs with its close button held down; the asks made so
-/// far are taken.
+/// Classic on TEST-1 of two outputs, its close button held down; the asks so far are taken.
 fn held_close() -> (
     crate::harness::Harness,
     crate::harness::TestClient,
@@ -502,8 +500,8 @@ fn two_outputs(config: crate::config::Config) -> crate::harness::Harness {
     h
 }
 
-/// Glass, whose taskbars combine one app's windows into one button: a focus change between two
-/// windows of one app redraws no bar.
+/// Its taskbars combine one app's windows into one button, so a focus change between them redraws
+/// no bar.
 fn glass(extra: &str) -> crate::config::Config {
     crate::config::Config::parse(&format!("[appearance]\ninterface = \"glass\"\n{extra}"))
         .expect("config")
@@ -586,8 +584,8 @@ fn a_focus_change_asks_the_outputs_of_the_shades_it_moves() {
     }
 }
 
-/// A caption press and release on TEST-1 under `fast_drag` glass, TEST-2 at `two_scale`: the
-/// outputs each asks a frame of.
+/// The outputs each of press and release asks a frame of, under `fast_drag` glass with TEST-2 at
+/// `two_scale`.
 fn caption_drag_asks(two_scale: f64) -> (Vec<String>, Vec<String>) {
     let config = glass("");
     assert!(config.glass.fast_drag);
@@ -684,7 +682,6 @@ fn the_window_menu_spells_a_rebound_close_as_the_key_sheet_does() {
     );
 }
 
-/// Open `w`'s window menu at (`x`, `y`) and press and release the left button on row `label`.
 fn click_window_menu_row(
     h: &mut crate::harness::Harness,
     w: WindowId,
@@ -850,10 +847,8 @@ fn a_button_held_on_a_client_keeps_its_cursor_off_the_window_until_released() {
     );
 }
 
-/// Over each device pixel across a window's client area and a subsurface at an odd offset, at a
-/// fractional scale with the window at a layout x that lands between device pixels: the surface
-/// the pointer is sent to is the one drawn there, and the point it is sent floors to the buffer
-/// pixel drawn there.
+/// Over each device pixel, with the window between device pixels: the pointer goes to the surface
+/// drawn there, and the point it is sent floors to the buffer pixel drawn there.
 #[test]
 fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
     use smithay::backend::renderer::element::{Element, Id};
@@ -934,9 +929,8 @@ fn at_a_fractional_scale_a_client_is_sent_the_pixel_drawn_under_the_pointer() {
     }
 }
 
-/// A 101x103 window at 1.25 and 1.75 draws its client a device pixel short of its layout box on
-/// one axis at some places: the last pixel of the box still goes to the client, and a pointer
-/// confined to the client stays on it when pushed past either far edge.
+/// The 101x103 window's client draws a device pixel short of its layout box on one axis at some
+/// places.
 #[test]
 fn at_a_fractional_scale_a_client_keeps_its_layout_box_and_its_confined_pointer() {
     for scale in [1.25, 1.75] {
@@ -1103,8 +1097,8 @@ fn a_pointer_confined_from_a_window_s_extra_device_column_still_moves_up_and_dow
     );
 }
 
-/// Presses `pressed`'s client area, moves `lag` px right, has `mover` ask to move from that press,
-/// moves 140 px further right, and returns how far `mover`'s frame went.
+/// Presses `pressed`, moves `lag` px right, has `mover` ask to move from that press, moves 140 px
+/// further, and returns how far `mover`'s frame went.
 fn client_move_after_lag(
     h: &mut crate::harness::Harness,
     c: &mut crate::harness::TestClient,
@@ -1290,8 +1284,8 @@ fn a_window_menu_opened_under_a_resting_pointer_takes_the_click_from_the_window_
     );
 }
 
-/// A captured 1000x700 virtual screen, drawn only by `tick_now`, with a 300x200 window whose left
-/// or right edge a resize holds; the pointer rests there.
+/// A captured virtual screen drawn only by `tick_now`, with a window whose left or right edge a
+/// resize holds; the pointer rests there.
 fn sizing(
     edge: Edges,
 ) -> (
@@ -1320,7 +1314,7 @@ fn sizing(
     (h, c, t, o)
 }
 
-/// A captured 1000x700 virtual screen that only `tick_now` draws.
+/// 1000x700, virtual, drawn only by `tick_now`.
 pub(crate) fn captured_screen(h: &mut crate::harness::Harness) -> smithay::output::Output {
     use crate::virtualout::{Kind, Spec, create, tick_now};
     let spec = Spec {
@@ -1342,7 +1336,7 @@ pub(crate) fn captured_screen(h: &mut crate::harness::Harness) -> smithay::outpu
     o
 }
 
-/// Move the pointer `n` pixels right, one per motion.
+/// One motion per pixel.
 fn nudge(h: &mut crate::harness::Harness, n: i32) {
     for _ in 0..n {
         let p = h.state.pointer_location();

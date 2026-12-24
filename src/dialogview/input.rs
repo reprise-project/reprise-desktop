@@ -74,7 +74,6 @@ impl State {
         }
     }
 
-    /// One blink for the top dialog's label tip: it redraws when the tip came or went.
     fn dialog_tip_tick(&mut self) -> TimeoutAction {
         let top = self.dialogs.views.len().checked_sub(1);
         let page = top
@@ -95,9 +94,8 @@ impl State {
         }
     }
 
-    /// A wheel frame over `over` on dialog `index` (`discrete` in 120ths of a notch, else
-    /// `continuous` travel). The tray list scrolls a row a notch and ignores it while a combo is
-    /// open; others take `WHEEL_ROWS` a notch. True when a dialog is there.
+    /// `discrete` in 120ths of a notch, else `continuous` travel. The tray list ignores it while a
+    /// combo is open. True when a dialog is there.
     pub fn dialog_wheel(
         &mut self,
         index: usize,
@@ -138,8 +136,7 @@ impl State {
         hit(v, lx, ly, &self.text, &self.config.theme)
     }
 
-    /// Moves dialog `index` to `(x, y)`; the output under its title bar becomes its own, for its
-    /// work area, scale and lifetime.
+    /// The output under its title bar becomes its own, for its work area, scale and lifetime.
     pub fn move_dialog(&mut self, index: usize, x: i32, y: i32) {
         let Some(v) = self.dialogs.views.get(index) else {
             return;
@@ -177,9 +174,9 @@ impl State {
         }
     }
 
-    /// A left press on dialog `index` at `hit` (`None` for the bare body). A dialog under the top one is
-    /// raised first; one with another dialog or a window opened over it raises that one instead.
-    /// One waiting on a Browse child takes a press on Cancel alone.
+    /// `hit` is None for the bare body. A dialog under the top one is raised first; one with a
+    /// dialog or window over it raises that instead. One waiting on a Browse child takes a press on
+    /// Cancel alone.
     pub fn dialog_press(&mut self, index: usize, hit: Option<DialogHit>, time_msec: u32) {
         self.stir_dialog_pulse(index);
         let Some(v) = self.dialogs.views.get(index) else {
@@ -293,21 +290,18 @@ impl State {
         self.clip_paste_primary(crate::clipboard::PasteTarget::Dialog(id));
     }
 
-    /// A left press at the pointer for double-click pairing, in the theme's double-click time.
     fn dialog_click(&self, time_msec: u32) -> reprisekit::pointer::Click {
         let p = self.pointer_location();
         let (x, y) = (p.x.floor() as i32, p.y.floor() as i32);
         self.config.theme.metrics.click(x, y, time_msec)
     }
 
-    /// The font size dialogs are set in.
     fn top_dialog_px(&self) -> u32 {
         self.config.theme.fonts.size_px
     }
 
-    /// A left press elsewhere on the top dialog: the dialog clicks `hit` (Shift extends a field's
-    /// selection), double-click on a repeat press on the same field or list row. A held thumb,
-    /// field sweep or form button keeps the pointer until release.
+    /// Shift extends a field's selection; a repeat press on the same field or list row
+    /// double-clicks. A held thumb, field sweep or form button keeps the pointer until release.
     fn press_dialog_body(&mut self, hit: Option<DialogHit>, time_msec: u32) -> Outcome {
         use reprisekit::controls::{form::Part, listbox};
         let at = self.dialog_click(time_msec);
@@ -358,8 +352,7 @@ impl State {
         out
     }
 
-    /// Tick dialog `id` while an arrow of the tray's Customize page is held:
-    /// the page steps as the arrow repeats.
+    /// Steps the tray's Customize page while one of its arrows is held.
     fn tick_page(&mut self, id: u64) {
         let every = reprisekit::controls::scrollbar::REPEAT_EVERY;
         let added = self
@@ -385,7 +378,7 @@ impl State {
         }
     }
 
-    /// The pointer, held since a field or thumb press, is at (`lx`, `ly`): extend the selection or drive the thumb.
+    /// The pointer is held since a field or thumb press: extends the selection or drives the thumb.
     pub fn dialog_drag_field(&mut self, lx: f64, ly: f64) {
         let px = self.top_dialog_px();
         let State { dialogs, text, .. } = self;
@@ -453,7 +446,6 @@ impl State {
         self.apply_dialog(outcome);
     }
 
-    /// The pointer let go after a push button press: acts only on the pressed button.
     pub fn dialog_release_button(&mut self) {
         let pos = self.pointer_location();
         let Some(i) = self.dialogs.views.len().checked_sub(1) else {
@@ -494,7 +486,6 @@ impl State {
         self.apply_dialog(outcome);
     }
 
-    /// The pointer is taken away mid-press: the top dialog lets go without acting.
     pub fn dialog_cancel_press(&mut self) {
         let outcome = match self.dialogs.views.last_mut() {
             Some(v) => v.dialog.cancel_press(),

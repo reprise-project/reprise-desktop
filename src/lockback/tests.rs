@@ -4,7 +4,7 @@ use super::*;
 use crate::harness::Harness;
 use crate::lockview;
 
-/// A scratch folder holding `toml` as login.toml and a 4x4 red PNG as the background picture.
+/// `toml` as login.toml and a 4x4 red PNG as the background picture.
 fn scratch(name: &str, toml: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("reprise-lockback-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -16,13 +16,12 @@ fn scratch(name: &str, toml: &str) -> PathBuf {
     dir
 }
 
-/// Locked under `interface` with login.toml and the picture read from `dir`, under reprise-login
-/// when `linked` (the daemon's end of the link returned), once the background read has landed.
+/// Under reprise-login when `linked`, the daemon's end of the link returned. The background read
+/// has landed.
 fn locked(interface: &str, dir: &Path, linked: bool) -> (Harness, Option<UnixStream>) {
     locked_with(interface, "", dir, linked)
 }
 
-/// As [`locked`], `extra` added to the `[appearance]` config.
 fn locked_with(
     interface: &str,
     extra: &str,
@@ -60,7 +59,7 @@ fn over_picture(h: &Harness) -> bool {
         .over_picture
 }
 
-/// Each cover's wall, if it has one, and whether it holds pixels.
+/// Whether each cover's wall holds pixels, None without one.
 fn walls(h: &Harness) -> Vec<Option<bool>> {
     let l = h.state.lock.console.as_ref().unwrap();
     (l.view.covers.iter())
@@ -190,7 +189,7 @@ fn the_login_screens_high_contrast_switch_outranks_its_scheme_for_the_picture() 
     );
 }
 
-/// Waits until the background read the daemon's last reply started has landed.
+/// Waits for the background read that the daemon's reply starts.
 fn told(h: &mut Harness, daemon: &mut UnixStream, high_contrast: Option<bool>) {
     let reply = repriselogin::session::SessionReply::LoginScreen { high_contrast };
     repriselogin::frame::write_msg(daemon, &reply).unwrap();

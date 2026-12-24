@@ -1,8 +1,6 @@
-//! What the launcher and the Glass Start menu's search box share: the calculator
-//! row, fuzzy app ranking, settings rows and the debounced search for files and programs'
-//! results, one section per [`Source`]. Every text change cancels the search in flight and
-//! takes a new generation from one process-wide counter, so a late answer for older text, or
-//! for a closed box, is dropped.
+//! What the launcher and the Glass Start menu's search box share. A text change cancels the search
+//! in flight and takes a new generation from one process-wide counter, so a late answer for older
+//! text, or for a closed box, is dropped.
 
 use reprisekit::calc;
 use reprisekit::i18n::Separators;
@@ -41,10 +39,8 @@ fn next_generation() -> u64 {
     GENERATIONS.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// The shown entries `query` finds, best first, at most `max`: those it word-starts a name of,
-/// then those it finds by a keyword or their desktop file id ([`with_terms`]), then the rest whose
-/// names hold its letters in order. Entries sharing a name all show; a NoDisplay entry opens files
-/// but is not offered to launch.
+/// Best first: names `query` starts a word of, then keywords and ids ([`with_terms`]), then names
+/// that only hold its letters in order. A NoDisplay entry is left out.
 pub fn rank_apps(
     query: &str,
     apps: &[AppEntry],
@@ -64,8 +60,7 @@ pub fn rank_apps(
     )
 }
 
-/// Whether [`rank_apps`] found every one of `programs` only by letters scattered over a name, from
-/// no word's start on ([`reprisekit::fuzzy::from_word_start`]).
+/// Whether every one of `programs` was found only by letters scattered over a name.
 pub fn only_loose(
     query: &str,
     apps: &[AppEntry],
@@ -79,9 +74,8 @@ pub fn only_loose(
     })
 }
 
-/// The entries `query` finds by one of their `names`, best first. Of equally good matches
-/// ([`reprisekit::fuzzy::tier`]) an entry named just `query` leads, then Reprise's own, then the
-/// shorter name.
+/// Of equally good matches an entry named just `query` leads, then Reprise's own, then the shorter
+/// name.
 pub(crate) fn rank_programs<'a, N: Iterator<Item = &'a str>>(
     query: &str,
     apps: &[AppEntry],
@@ -101,9 +95,8 @@ pub(crate) fn rank_programs<'a, N: Iterator<Item = &'a str>>(
     found
 }
 
-/// The shown entries of `by_names`, then those `query` word-starts a keyword or the desktop file
-/// id of ([`terms`]), then those of `after`, each once, at most `max`. Of entries sharing a name,
-/// the one the menus list first ([`reprisefs::apps::one_per_name`]) leads, so Enter starts it.
+/// `by_names`, then what `query` finds by [`terms`], then `after`, each once. Of entries sharing a
+/// name the one the menus list first leads, so Enter starts it.
 pub(crate) fn with_terms(
     by_names: impl Iterator<Item = usize>,
     after: impl Iterator<Item = usize>,
@@ -121,13 +114,13 @@ pub(crate) fn with_terms(
     let found = (by_names.chain(by_terms).chain(after))
         .filter(|&i| apps[i].shown && !std::mem::replace(&mut seen[i], true))
         .collect();
-    // Reordered before the cap, so a pair across it keeps the menus' first.
+    // Before the cap, so a pair across it keeps the menus' first.
     let mut found = listed_first(found, apps);
     found.truncate(max);
     found
 }
 
-/// `found` with each entry the menus list first moved before the others of its name.
+/// Moves each entry the menus list first before the others of its name.
 fn listed_first(found: Vec<usize>, apps: &[AppEntry]) -> Vec<usize> {
     let listed = reprisefs::apps::one_per_name(apps);
     let leads: HashMap<&str, usize> = (found.iter())
@@ -147,11 +140,9 @@ fn listed_first(found: Vec<usize>, apps: &[AppEntry]) -> Vec<usize> {
     ordered
 }
 
-/// A query shorter than this finds no program by its desktop file id.
 const ID_MIN_QUERY: usize = 3;
 
-/// What else a search finds `a` by besides its names: its generic names and keywords, the words for
-/// its kind ([`JOBS`]), then (`with_id`) its desktop file id as [`id_words`] gives it.
+/// What finds `a` besides its names.
 fn terms<'a>(
     a: &'a AppEntry,
     file: Option<&'a EntryFile>,
@@ -169,10 +160,8 @@ fn terms<'a>(
 /// Code forges whose reverse-DNS ids name the host, then the user (`io.github.user.App`).
 const FORGES: [&str; 4] = ["github", "gitlab", "codeberg", "sourceforge"];
 
-/// The part of `id` a search matches: the stem without Reprise's `reprise-` prefix, and for a
-/// reverse-DNS id (three segments or more) without the parts many ids share: the first segment
-/// (`org.`, `com.`), and on a forge its host and user too. A stem of one or two segments
-/// (`python3.12`) stays whole.
+/// The part of `id` a search matches. A reverse-DNS id (three segments or more) goes without the
+/// parts many ids share: the first segment, and on a forge its host and user too.
 fn id_words(id: &DesktopId) -> &str {
     let stem = id.stem();
     let stem = stem.strip_prefix("reprise-").unwrap_or(stem);
@@ -189,15 +178,13 @@ fn id_words(id: &DesktopId) -> &str {
     &stem[at..]
 }
 
-/// An open window as the launcher finds it: its title and its program's name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowName {
     pub title: String,
     pub app: String,
 }
 
-/// How well a query finds a name: whether it is the whole name, then its
-/// [`reprisekit::fuzzy::tier`].
+/// Whether the query is the whole name, then its [`reprisekit::fuzzy::tier`].
 pub type Tier = (bool, u32);
 
 pub fn name_tier(query: &str, name: &str) -> Option<Tier> {
@@ -205,9 +192,7 @@ pub fn name_tier(query: &str, name: &str) -> Option<Tier> {
     Some((fold(query.trim()) == fold(name), tier))
 }
 
-/// The windows `query` finds, best first, at most `max`, each with its tier
-/// ([`name_tier`]): the better of its title's and its program's.
-/// Ties keep `wins`' order.
+/// Best first, by the better tier of title and program; ties keep `wins`' order.
 pub fn rank_windows(query: &str, wins: &[WindowName], max: usize) -> Vec<(usize, Tier)> {
     let tier = |n: &str| name_tier(query, n);
     let mut hits: Vec<(usize, Tier)> = (wins.iter().enumerate())
@@ -218,9 +203,8 @@ pub fn rank_windows(query: &str, wins: &[WindowName], max: usize) -> Vec<(usize,
     hits
 }
 
-/// Whether the window rows go above the program rows: the best window matches at
-/// least as well as the best program, so Enter goes back to a program already open. A program's
-/// whole name starts it before another window that only mentions it, as a web page does.
+/// A window that matches as well as the best program goes first, so Enter goes back to a program
+/// already open.
 pub fn windows_first(best_window: Option<Tier>, best_app: Option<Tier>) -> bool {
     match (best_window, best_app) {
         (Some(w), Some(a)) => w >= a,
@@ -228,10 +212,9 @@ pub fn windows_first(best_window: Option<Tier>, best_app: Option<Tier>) -> bool 
     }
 }
 
-/// Whether the settings rows go above the program rows: the first of `settings` is an [`Act`], the
-/// Recycle Bin or found by its own name, and `query` finds none of `programs` by name, only by a
-/// keyword, generic name or id. A query that asks to uninstall and nothing more finds
-/// [`Setting::Uninstall`] above all programs.
+/// Settings lead when the first row is found by its own name, or is an [`Act`], the Recycle Bin or
+/// [`Setting::Uninstall`], and `query` starts no word of a program's name. A query that asks only
+/// to uninstall leads regardless.
 pub fn settings_first(
     query: &str,
     apps: &[AppEntry],
@@ -253,8 +236,7 @@ pub fn settings_first(
 /// The `Categories` a program has all of, and the words for it.
 type Job = (&'static [&'static str], fn() -> String);
 
-/// Everyday words for what a kind of program is for, by the `Categories` that make it one: "movie"
-/// finds a video player though no entry says so.
+/// Everyday words for a kind of program: "movie" finds a video player though no entry says so.
 const JOBS: [Job; 5] = [
     (&["Game"], || tr!("start-search-words-game")),
     (&["Email"], || tr!("start-search-words-email")),
@@ -263,7 +245,6 @@ const JOBS: [Job; 5] = [
     (&["WordProcessor"], || tr!("start-search-words-writing")),
 ];
 
-/// The words of [`JOBS`] that fit `a`.
 fn job_words(a: &AppEntry) -> impl Iterator<Item = &str> {
     static WORDS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
     let words = WORDS.get_or_init(|| {
@@ -280,8 +261,6 @@ pub(crate) const SETTINGS_PROGRAM: &str = "reprise-settings";
 pub const CALC_ICONS: [&str; 2] = ["accessories-calculator", "applications-accessories"];
 pub const PAGE_ICON: &str = "preferences-system";
 
-/// The calculator row's icon at `px`: the first of [`CALC_ICONS`] that draws
-/// ([`crate::icon::unread_first`]).
 pub fn calc_icon(
     icons: &mut crate::icontheme::IconCache,
     px: i32,
@@ -292,17 +271,16 @@ pub fn calc_icon(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     Page(Page),
-    /// A control on the page, by the id `--focus` takes.
+    /// By the id `--focus` takes.
     Control(Page, &'static str),
     App(usize),
-    /// The list of what can be uninstalled, for a query that asks ([`asks_uninstall`]).
+    /// The list of what can be uninstalled.
     Uninstall,
     Act(Act),
-    /// The Recycle Bin, which is no program entry.
     Bin,
 }
 
-/// What Start's Shut down options do, offered to a query that is all of what people type for it.
+/// Start's Shut down options, found only by a whole label or phrase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     Restart,
@@ -341,8 +319,8 @@ impl Act {
         }
     }
 
-    /// Whether `query` is its label or one of its phrases, whole: Lock and Switch User act on Enter
-    /// at once, so the start of a word finds nothing.
+    /// Whole phrases only: Lock and Switch User act on Enter at once, so the start of a word finds
+    /// nothing.
     fn asked(self, query: &str) -> bool {
         let phrases = match self {
             Act::Restart => tr!("start-search-words-restart"),
@@ -378,8 +356,7 @@ impl Setting {
         }
     }
 
-    /// What `query` found it by beyond its name, for the row's grey detail: the label of the
-    /// control it focuses, else the keyword; for [`Setting::Uninstall`], what it opens.
+    /// For the row's grey detail: what `query` matched beyond the name.
     pub fn detail(self, query: &str, apps: &[AppEntry]) -> Option<String> {
         let found = match self {
             Setting::Page(p) => p.keyword_for(query),
@@ -394,7 +371,7 @@ impl Setting {
     }
 }
 
-/// What a query asking how to uninstall a program starts, or begins with before more words.
+/// A query starts one of these, or begins with one before more words.
 const UNINSTALL_WORDS: [&str; 4] = [
     "uninstall",
     "remove programs",
@@ -402,17 +379,13 @@ const UNINSTALL_WORDS: [&str; 4] = [
     "add or remove programs",
 ];
 const UNINSTALL_MIN_CHARS: usize = 4;
-/// What a query for the list of programs is, or begins with before more words. Only whole: "install"
-/// asks for something else.
+/// As [`UNINSTALL_WORDS`], but only whole: "install" asks for something else.
 const LIST_WORDS: [&str; 2] = ["programs", "installed"];
 const UNINSTALL_ARGV: [&str; 2] = ["reprise-updates", "--uninstall"];
 const BIN_MIN_CHARS: usize = 3;
 const UPDATES: &str = "reprise-updates.desktop";
 const UNINSTALL_ICON: &str = "system-software-install";
 
-/// Whether `query` asks how to uninstall a program or what is installed: from
-/// [`UNINSTALL_MIN_CHARS`], it starts one of [`UNINSTALL_WORDS`], or it begins with one of them or of
-/// [`LIST_WORDS`], in any case and spacing.
 fn asks_uninstall(query: &str) -> bool {
     let q = plain_words(query);
     let begins = |w: &str| (q.strip_prefix(w)).is_some_and(|r| r.is_empty() || r.starts_with(' '));
@@ -423,19 +396,17 @@ fn asks_uninstall(query: &str) -> bool {
             || LIST_WORDS.iter().any(|w| begins(w)))
 }
 
-/// Whether `query` is one of [`UNINSTALL_WORDS`], of one program or of several.
+/// Whether `query` asks to uninstall and nothing more, one program or several.
 fn is_uninstall(query: &str) -> bool {
     let q = plain_words(query);
     (UNINSTALL_WORDS.iter()).any(|w| q == *w || w.strip_suffix('s') == Some(&q))
 }
 
-/// `query` in lower case with one space between its words.
 fn plain_words(query: &str) -> String {
     let words: Vec<_> = query.split_whitespace().collect();
     words.join(" ").to_lowercase()
 }
 
-/// Whether `query` starts a word of the Recycle Bin's name or of what else people call it.
 fn asks_bin(query: &str) -> bool {
     let words = tr!("start-search-words-recycle-bin");
     query.trim().chars().count() >= BIN_MIN_CHARS
@@ -444,8 +415,6 @@ fn asks_bin(query: &str) -> bool {
             .any(|w| word_starts(query, w))
 }
 
-/// The rows of the Settings group, at most `max`: the [`Act`]s `query` asks for, Switch User only
-/// when `switch_user`, the Recycle Bin, then what [`rank_settings`] finds.
 pub fn found_settings(
     query: &str,
     apps: &[AppEntry],
@@ -462,9 +431,7 @@ pub fn found_settings(
         .collect()
 }
 
-/// The settings pages and programs `query` finds, at most `max`: [`Setting::Uninstall`] when it
-/// asks, then the rest in [`Hit::rank`] order. What is not installed, and
-/// programs already in `programs`, is left out.
+/// What is not installed, or already in `programs`, is left out.
 pub fn rank_settings(
     query: &str,
     apps: &[AppEntry],
@@ -499,7 +466,7 @@ pub fn rank_settings(
         .collect()
 }
 
-/// [`Page::installed`]; under test the Login Manager is never installed, whatever the host has.
+/// Under test the Login Manager is never installed, whatever the host has.
 fn page_installed(p: Page) -> bool {
     match cfg!(test) {
         true => p != Page::LoginManager,
@@ -507,7 +474,7 @@ fn page_installed(p: Page) -> bool {
     }
 }
 
-/// The command that opens Settings on `page`, with `focus` (a control id) focused.
+/// `focus` is a control id.
 fn page_argv(page: Page, focus: Option<&str>) -> Vec<String> {
     let slug = page.slug();
     let mut argv = vec![SETTINGS_PROGRAM, "--page", &slug];
@@ -515,14 +482,13 @@ fn page_argv(page: Page, focus: Option<&str>) -> Vec<String> {
     argv.into_iter().map(String::from).collect()
 }
 
-/// The answer row's text and what Enter copies: a sum (`= 14`, `14`) or a unit conversion
-/// (`5 km = 3.10686 mi`, `3.10686`), numbers in both written with the locale's separators.
+/// The answer row's text and what Enter copies (`= 14` and `14`, `5 km = 3.10686 mi` and
+/// `3.10686`), in the locale's separators.
 pub fn calc_row(query: &str) -> Option<(String, String)> {
     calc_row_in(query, reprisekit::i18n::separators())
 }
 
-/// Whether `query` is a month or a day as people name files (`2026-12`, `2026-12-23`), which also
-/// reads as a sum.
+/// A month or day as people name files (`2026-12`, `2026-12-23`), which also reads as a sum.
 fn is_date(query: &str) -> bool {
     let number = |p: &str, digits: usize, of: std::ops::RangeInclusive<u32>| {
         let plain = p.len() == digits && p.bytes().all(|b| b.is_ascii_digit());
@@ -557,15 +523,13 @@ pub enum SearchOwner {
     StartPanel,
 }
 
-/// Where a section of found rows comes from, in the order the sections show.
+/// In the order the sections show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// Names under the home folder ([`reprisefs::search`]).
+    /// Names under the home folder.
     Names,
-    /// Text and metadata in localsearch's index ([`reprisebus::localsearch`]), when installed and
-    /// `[launcher] contents` is on.
+    /// Text and metadata in localsearch's index.
     Contents,
-    /// A program's search provider ([`reprisebus::searchprovider`]).
     Provider(Arc<Provider>),
 }
 
@@ -586,8 +550,7 @@ impl Source {
         }
     }
 
-    /// Whether it searches for `query`: from [`MIN_CHARS`], files only while `files` is on, and
-    /// names only for text without `*` or `?`, a pattern no fuzzy rank keeps a name for.
+    /// Names take no `*` or `?`: no fuzzy rank keeps a name for a pattern.
     fn searches(&self, query: &str, files: bool) -> bool {
         let pattern = matches!(self, Source::Names) && reprisekit::glob::is_name_glob(query);
         query.chars().count() >= MIN_CHARS
@@ -595,8 +558,7 @@ impl Source {
             && !pattern
     }
 
-    /// The paths it finds for `query` under `home`, best first, at most `max`; None when no tool
-    /// searches names there. Blocks: runs on a file job.
+    /// Best first; None when no tool searches names under `home`. Blocks: runs on a file job.
     fn find(
         &self,
         query: &str,
@@ -618,8 +580,7 @@ impl Source {
         })
     }
 
-    /// The rows `found` for older text that stay up for `query` until its own answer lands: names
-    /// that still match it, every content row and program result.
+    /// The rows found for older text that stay up until `query`'s own answer lands.
     fn kept(&self, query: &str, found: &[Found]) -> Vec<Found> {
         match self {
             Source::Names => (found.iter())
@@ -637,10 +598,10 @@ impl Source {
 
 const CONTENTS_ROWS: usize = 5;
 const PROVIDER_ROWS: usize = 3;
-/// How long a content search waits for the indexer's whole answer.
+/// For the indexer's whole answer.
 const CONTENTS_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// The local files localsearch finds holding `query`'s words; none when it is not installed.
+/// Empty when localsearch is not installed.
 fn contents(query: &str, max: usize, cancel: &AtomicBool) -> Vec<PathBuf> {
     let found = reprisebus::session()
         .map_err(|e| e.to_string())
@@ -656,7 +617,6 @@ fn contents(query: &str, max: usize, cancel: &AtomicBool) -> Vec<PathBuf> {
     }
 }
 
-/// The local path a `file://` URL names.
 fn file_path(url: &str) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     let rest = url.strip_prefix("file://")?;
@@ -665,8 +625,7 @@ fn file_path(url: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// A found row: a file, a result a program's search provider found, or a note that picks
-/// nothing (the Files section's [`reprisefs::search::no_tool`]).
+/// A note picks nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
     Path(PathBuf),
@@ -682,7 +641,7 @@ impl Found {
         }
     }
 
-    /// What it is called: the file's name, the result's. A row shows [`FileSearch::name`].
+    /// A row shows [`FileSearch::name`] instead.
     pub(crate) fn name(&self) -> String {
         match self {
             Found::Path(p) => (p.file_name())
@@ -693,8 +652,6 @@ impl Found {
         }
     }
 
-    /// What its row says after the name: a file's folder ([`UserDirs::shown`]), a result's
-    /// description.
     pub fn detail(&self, dirs: &UserDirs) -> String {
         match self {
             Found::Path(p) => p.parent().map(|d| dirs.shown(d)).unwrap_or_default(),
@@ -708,42 +665,38 @@ fn paths(found: Vec<PathBuf>) -> Vec<Found> {
     found.into_iter().map(Found::Path).collect()
 }
 
-/// A section: its source, the source's last answer, and what the section shows of it: the paths
-/// an earlier section shows left out.
+/// `shown` is the source's last answer without the paths an earlier section shows.
 #[derive(Debug)]
 struct Section {
     source: Source,
     found: Vec<Found>,
     shown: Vec<Found>,
-    /// The rows answer the text in the box, rather than being kept from older text.
+    /// Whether the rows answer the text in the box, not older text.
     fresh: bool,
 }
 
-/// A pick on a program's row kept from older text ([`FileSearch::open_now`]).
+/// See [`FileSearch::open_now`].
 struct Waiting {
     section: usize,
     row: usize,
     name: String,
 }
 
-/// One search box's found rows: each [`Source`]'s section, and what each found path is.
 #[derive(Default)]
 pub struct FileSearch {
     sections: Vec<Section>,
-    /// What each found path is, as the search's job read it: rows, menus and opening ask this
-    /// rather than the file system, which may not answer for a found file.
+    /// As the search's job read them: the loop never asks the file system, which may not answer for
+    /// a found file.
     facts: std::collections::HashMap<PathBuf, crate::desktop::FileFacts>,
     generation: u64,
     cancel: Option<Arc<AtomicBool>>,
-    /// Dropped to stop the providers' search in flight ([`providers::ask`]).
+    /// Dropped to stop the providers' search in flight.
     asking: Option<async_channel::Sender<()>>,
-    /// A program result picked while its section showed rows kept from older text: it opens from
-    /// that section's answer for the text now in the box when the same row still has its name.
     waiting: Option<Waiting>,
     timer: Option<RegistrationToken>,
 }
 
-/// A search row as picked, taken before its panel closes; [`State::run_search_pick`] runs it.
+/// Taken before its panel closes.
 pub enum Picked {
     Copy(String),
     App(Box<AppEntry>),
@@ -754,7 +707,7 @@ pub enum Picked {
 }
 
 impl State {
-    /// Runs `picked`, found for `query`, once its panel has closed.
+    /// Call it once the panel has closed.
     pub(crate) fn run_search_pick(&mut self, picked: Picked, query: &str) {
         match picked {
             Picked::Copy(answer) => self.clip_copy(&answer),
@@ -768,7 +721,6 @@ impl State {
 }
 
 impl FileSearch {
-    /// Files by name, by contents when `contents` is on, then each of `providers`.
     pub fn new(contents: bool, providers: Vec<Arc<Provider>>) -> Self {
         let sources = std::iter::once(Source::Names)
             .chain(contents.then_some(Source::Contents))
@@ -787,22 +739,20 @@ impl FileSearch {
         }
     }
 
-    /// Each section's source and the rows it shows, in order; a section may be empty.
+    /// A section may be empty.
     pub fn sections(&self) -> impl Iterator<Item = (&Source, &[Found])> {
         (self.sections.iter()).map(|s| (&s.source, s.shown.as_slice()))
     }
 
-    /// Row `row` of section `section`.
     pub fn found(&self, section: usize, row: usize) -> Option<&Found> {
         self.sections.get(section)?.shown.get(row)
     }
 
-    /// Row `row` of section `section`, when it is a file.
+    /// None when the row is no file.
     pub fn path(&self, section: usize, row: usize) -> Option<&Path> {
         self.found(section, row)?.path()
     }
 
-    /// Row `row` of section `section` as picked: a program's result or a file.
     pub fn picked(&self, section: usize, row: usize) -> Option<Picked> {
         match self.result(section, row) {
             Some((p, m)) => Some(Picked::Result(p.clone(), m.clone())),
@@ -810,7 +760,7 @@ impl FileSearch {
         }
     }
 
-    /// Row `row` of section `section`, when it is a program's result, with its provider.
+    /// None when the row is no program's result.
     pub fn result(&self, section: usize, row: usize) -> Option<(&Arc<Provider>, &Meta)> {
         let s = self.sections.get(section)?;
         match (&s.source, s.shown.get(row)?) {
@@ -823,12 +773,12 @@ impl FileSearch {
         self.facts.get(p).is_some_and(|f| f.is_dir)
     }
 
-    /// What found path `p` is; a plain file when the search did not read it.
+    /// A plain file when the search did not read it.
     pub fn facts_of(&self, p: &Path) -> crate::desktop::FileFacts {
         (self.facts.get(p).cloned()).unwrap_or_else(|| crate::desktop::FileFacts::plain(p))
     }
 
-    /// Section `section`'s answer: `found`, best first.
+    /// `found` is best first.
     pub(crate) fn set(&mut self, section: usize, found: Vec<Found>) {
         let Some(s) = self.sections.get_mut(section) else {
             return;
@@ -847,9 +797,8 @@ impl FileSearch {
         });
     }
 
-    /// Whether row `row` of section `section` opens now. A note never does, so its pick leaves
-    /// the panel up. A program's result kept from older text waits: its id is for other terms,
-    /// so the pick opens on the answer to the text in the box ([`FileSearch::landed`]).
+    /// Whether the row opens now. A note never does, so its pick leaves the panel up. A program's
+    /// result kept from older text waits for [`Self::landed`]: its id is for other terms.
     pub fn open_now(&mut self, section: usize, row: usize) -> bool {
         let Some(s) = self.sections.get(section) else {
             return true;
@@ -866,7 +815,6 @@ impl FileSearch {
         true
     }
 
-    /// Section `section`'s rows kept from older text ([`Source::kept`]).
     fn keep(&mut self, section: usize, kept: Vec<Found>) {
         self.set(section, kept);
         if let Some(s) = self.sections.get_mut(section) {
@@ -874,8 +822,8 @@ impl FileSearch {
         }
     }
 
-    /// Section `section`'s answer for the text in the box, and the row of a pick that waited for
-    /// it, which opens now when it still holds the result picked.
+    /// The section's answer for the text in the box. Returns the row of a pick that waited for it
+    /// and still finds the result picked.
     pub(crate) fn landed(&mut self, section: usize, found: Vec<Found>) -> Option<usize> {
         self.set(section, found);
         if let Some(s) = self.sections.get_mut(section) {
@@ -896,7 +844,6 @@ impl FileSearch {
         self.generation
     }
 
-    /// The sections a search for `query` asks, with their sources.
     fn asked(&self, query: &str, files: bool) -> Vec<(usize, Source)> {
         (self.sections.iter().enumerate())
             .filter(|(_, s)| s.source.searches(query, files))
@@ -919,8 +866,7 @@ impl FileSearch {
     }
 }
 
-/// The folder file searches look in: `$HOME`; in tests the test process's own, so no test
-/// finds the user's files.
+/// In tests the process's own, so no test finds the user's files.
 fn search_root() -> Option<PathBuf> {
     #[cfg(test)]
     return Some(crate::harness::scratch());
@@ -946,8 +892,7 @@ fn file_icon_name(
     reprisefs::icons::pick_icon(m.as_deref(), &|n| icons.has_unread(n))
 }
 
-/// The icon a file row shows for `p` at `px`: an AppImage's own once it is in the Start menu, else
-/// its type's ([`crate::icon::unread_first`]).
+/// An AppImage's own icon once it is in the Start menu, else its type's.
 pub(crate) fn file_row_icon(
     p: &Path,
     is_dir: bool,
@@ -961,7 +906,7 @@ pub(crate) fn file_row_icon(
     crate::icon::unread_first(icons, names, px).map(std::sync::Arc::unwrap_or_clone)
 }
 
-/// The icon file of the AppImage `p`'s Start menu entry, which may not be there.
+/// The file may not be there.
 fn entry_icon(p: &Path, is_dir: bool) -> Option<String> {
     let image = !is_dir && reprisefs::appimage::has_ending(p);
     let icon = image
@@ -971,8 +916,7 @@ fn entry_icon(p: &Path, is_dir: bool) -> Option<String> {
 }
 
 impl FileSearch {
-    /// What row `f` is called: a shortcut goes without its `.desktop`, but one still to be allowed
-    /// to launch keeps it.
+    /// A shortcut goes without its `.desktop`, but one still to be allowed to launch keeps it.
     pub(crate) fn name(&self, f: &Found) -> String {
         let name = f.name();
         let shortcut = (f.path().and_then(|p| self.facts.get(p)))
@@ -981,7 +925,6 @@ impl FileSearch {
         short.map_or(name, |id| id.stem().to_string())
     }
 
-    /// Row `f` of `source`'s section as the launcher shows it, its icon at `px`.
     pub(crate) fn row(
         &self,
         source: &Source,
@@ -998,7 +941,6 @@ impl FileSearch {
         }
     }
 
-    /// Row `f`'s icon at `px`: a file's type, a result's own or its program's.
     pub(crate) fn icon(
         &self,
         source: &Source,
@@ -1016,7 +958,6 @@ impl FileSearch {
 }
 
 impl State {
-    /// A program result picked from rows kept from older text opens now its answer is in.
     fn open_waited(&mut self, o: SearchOwner, section: usize, row: usize) {
         match o {
             SearchOwner::Launcher => self.launcher_open_found(section, row),
@@ -1039,8 +980,8 @@ impl State {
         }
     }
 
-    /// Runs `a`. What closes the programs opens its box with that choice picked, so a word typed
-    /// into the search ends no session without a second Enter.
+    /// What closes the programs opens its box with that choice picked, so a word typed into the
+    /// search ends no session without a second Enter.
     fn run_act(&mut self, a: Act) {
         let (d, choice) = match a {
             Act::Lock => return self.start_row(StartRow::Lock),
@@ -1055,7 +996,6 @@ impl State {
         self.open_dialog(d.picking(choice));
     }
 
-    /// A new search box's sections ([`FileSearch::new`]) with the sources turned on.
     pub fn new_search(&self) -> FileSearch {
         let c = &self.config;
         FileSearch::new(
@@ -1077,9 +1017,7 @@ impl State {
         }
     }
 
-    /// The text changed: stop the search in flight, keep each section's rows that still fit the
-    /// new text ([`Source::kept`]) and arm the timer for the next search. A section that does not
-    /// search for the text ([`Source::searches`]) empties.
+    /// Keeps the rows that still fit the new text ([`Source::kept`]) until the next answers land.
     pub fn file_query_changed(&mut self, o: SearchOwner, query: &str, max: usize) {
         let files = self.config.launcher_files;
         let Some(f) = self.file_search_mut(o) else {
@@ -1122,8 +1060,8 @@ impl State {
         }
     }
 
-    /// Starts every section's search for `query`: files on file jobs, the providers together on a
-    /// thread of their own ([`providers::ask`]); each section lands on its own.
+    /// Files on file jobs, the providers together on a thread of their own; each section lands on
+    /// its own.
     fn file_search_fire(&mut self, o: SearchOwner, query: &str, max: usize) {
         let Some(home) = search_root() else {
             return;
@@ -1216,8 +1154,6 @@ impl State {
 mod tests {
     use super::*;
 
-    /// A found row's icon comes from what the search's job found, with no stat: a path that does
-    /// not exist wears the folder icon when it was found as a folder.
     fn win(title: &str, app: &str) -> WindowName {
         WindowName {
             title: title.into(),
@@ -1825,7 +1761,7 @@ mod tests {
     #[test]
     fn a_control_label_finds_its_page_after_names_and_keywords() {
         let rank = |q: &str| rank_settings(q, &[], &[], 8);
-        // The tier a page's row ranks in, read back from the page's own hit.
+        // Read back from the page's own hit.
         let tier = |q: &str, s: &Setting| match s {
             Setting::Page(p) | Setting::Control(p, _) => p
                 .find(q)

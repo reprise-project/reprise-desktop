@@ -101,7 +101,7 @@ impl Burst {
 }
 
 impl Item {
-    /// Calls program `key` `app`, as a notice and as a burst; whether it is that program's.
+    /// Returns whether it is that program's.
     pub(super) fn rename(&mut self, key: &str, app: &str) -> bool {
         let named = match self {
             Item::Note(n) if n.key == key => &mut n.app,
@@ -128,12 +128,10 @@ impl Item {
         self.urgency() == Urgency::Critical
     }
 
-    /// Whether it stays shown and queued while the automatic Do Not Disturb is on.
     fn passes_auto_dnd(&self) -> bool {
         self.critical() || self.note().is_some_and(|n| n.passes_auto_dnd)
     }
 
-    /// The program key of a critical note.
     fn critical_from(&self) -> Option<&str> {
         self.note()
             .filter(|n| n.urgency == Urgency::Critical)
@@ -177,7 +175,6 @@ impl Item {
         }
     }
 
-    /// The picture a balloon shows under its text.
     pub(super) fn picture(&self) -> Option<&IconSource> {
         match self {
             Item::Note(n) => n.picture.as_deref(),
@@ -185,7 +182,6 @@ impl Item {
         }
     }
 
-    /// Which buttons show their action's icon in place of the label.
     pub(super) fn button_icons(&self) -> Vec<bool> {
         match self {
             Item::Note(n) => n
@@ -196,7 +192,7 @@ impl Item {
         }
     }
 
-    /// Each button's action icon at `px`, None for a button that keeps its label.
+    /// None for a button that keeps its label.
     pub(super) fn button_icon_canvases(&self, px: i32) -> Vec<Option<Canvas>> {
         match self {
             Item::Note(n) => n
@@ -211,7 +207,6 @@ impl Item {
     }
 }
 
-/// The queue's head while `len` shown and those taken stay under `cap`.
 pub(super) fn fill(len: usize, cap: usize, queue: &mut VecDeque<Item>) -> Vec<Item> {
     let mut came = Vec::new();
     while len + came.len() < cap
@@ -223,8 +218,7 @@ pub(super) fn fill(len: usize, cap: usize, queue: &mut VecDeque<Item>) -> Vec<It
     came
 }
 
-/// [`fill`] while a modal dialog has the focus: only critical notes, then transient ones, come up,
-/// the rest staying queued in order.
+/// While a modal dialog has the focus only critical notes, then transient ones, come up.
 pub(super) fn fill_over_modal(len: usize, cap: usize, queue: &mut VecDeque<Item>) -> Vec<Item> {
     let mut came = Vec::new();
     let transient = |q: &Item| q.note().is_some_and(|n| n.transient);
@@ -242,8 +236,7 @@ pub(super) fn slot_of(items: &[&Item], id: u32) -> Option<usize> {
     items.iter().position(|i| i.is(id))
 }
 
-/// The stack notes from program `key` a new burst takes: all but a critical one and one with an
-/// open reply (the bool).
+/// All of `key`'s but a critical one and one with an open reply (the bool).
 pub(super) fn fold_from(items: &[(&Item, bool)], key: &str) -> Vec<usize> {
     items
         .iter()
@@ -283,7 +276,7 @@ pub(super) struct Arrivals {
 }
 
 impl Arrivals {
-    /// Program `key` raised a balloon at `at`; true when that makes a burst.
+    /// True when that makes a burst.
     pub(super) fn arrived(&mut self, key: &str, at: Instant) -> bool {
         let fresh = |t: &Instant| at.duration_since(*t) <= BURST_WINDOW;
         if self.by_key.len() >= self.prune_at {
@@ -318,8 +311,8 @@ impl Arrivals {
     }
 }
 
-/// Fold `n` into its program's burst, shown or queued; else a new burst takes the program's notes
-/// (but a reply being written), in the oldest shown one's slot or the first queued one's place.
+/// A new burst takes the program's notes (but a reply being written), in the oldest shown one's
+/// slot or the first queued one's place.
 pub(super) fn fold(state: &mut State, n: Notification) {
     let key = n.key.clone();
     let mut expired_ids = Vec::new();
@@ -409,8 +402,7 @@ pub(super) fn take_queued(
     (taken, at)
 }
 
-/// Shows the queue's next items in every free slot, nearest the tray, then the parked critical
-/// notes once nothing queued would come up; repaints the stack and chip.
+/// The parked critical notes come once nothing queued would come up.
 pub(super) fn display_next(state: &mut State) {
     hold_queued(state);
     step_aside(state);
@@ -443,7 +435,7 @@ pub(super) fn display_next(state: &mut State) {
 }
 
 /// With a queued item waiting on a full stack of untimed critical balloons, the one up longest
-/// (20 s at least, no reply open, the pointer off the stack) parks, still open; true if one did.
+/// parks, still open. True if one did.
 pub(super) fn step_aside(state: &mut State) -> bool {
     let (cap, modal) = (cap(state), state.focused_modal().is_some());
     let v = &mut state.notify;
@@ -489,16 +481,15 @@ pub(super) fn untimed(item: &Item) -> bool {
     item.note().is_some_and(|n| timeout_ms(n).is_none())
 }
 
-/// Whether a queued item would come up: over a modal dialog only a critical or transient one.
+/// Over a modal dialog only a critical or transient one.
 fn comes_up(queue: &VecDeque<Item>, modal: bool) -> bool {
     let over_modal = |q: &Item| q.critical() || q.note().is_some_and(|n| n.transient);
     queue.iter().any(|q| !modal || over_modal(q))
 }
 
-/// While the automatic Do Not Disturb is on, the queue keeps only the items that pass it, as
-/// [`super::show`] would have for them: a note it holds goes into the log's hold ahead of the held
-/// ones, a transient one closes, and the rest (bursts too) stay in the history only. Returns
-/// whether the queue changed.
+/// As [`super::show`] would have for them: a held note goes ahead of the log's held ones, a
+/// transient one closes, and the rest (bursts too) stay in the history only. Returns whether the
+/// queue changed.
 pub(super) fn hold_queued(state: &mut State) -> bool {
     if state.notify.queue.iter().all(Item::passes_auto_dnd) {
         return false;
@@ -522,10 +513,9 @@ pub(super) fn hold_queued(state: &mut State) -> bool {
     true
 }
 
-/// The automatic Do Not Disturb `s` started: the stack keeps only the items that pass it. A note
-/// it holds comes down at once into the log's hold, ahead of the queue's, with the time it had
-/// left (its typed reply kept as a draft); a transient one closes, and the rest (bursts too) stay
-/// in the history only. Returns whether one came down.
+/// The automatic Do Not Disturb `s` started. A note it holds joins the log's hold, ahead of the
+/// queue's, with the time it had left and its typed reply as a draft; a transient one closes, and
+/// the rest (bursts too) stay in the history only. Returns whether one came down.
 pub(super) fn hold_shown(state: &mut State, s: Suppress) -> bool {
     let v = &mut state.notify;
     if v.stack.iter().all(|b| b.item.passes_auto_dnd()) {
@@ -558,16 +548,15 @@ pub(super) fn hold_shown(state: &mut State, s: Suppress) -> bool {
     true
 }
 
-/// Queues `item` last, where [`lead`] may move it up. Returns what [`trim_queue`] dropped.
+/// Returns what [`trim_queue`] dropped.
 pub(super) fn enqueue(queue: &mut VecDeque<Item>, item: Item) -> Vec<u32> {
     queue.push_back(item);
     lead(queue);
     trim_queue(queue)
 }
 
-/// Moves up each program's oldest queued critical note to lead the queue, ahead of the normal
-/// notes and behind the critical ones already leading. A program's others wait in arrival order
-/// until it leaves, so the leader is always its program's oldest.
+/// Moves each program's oldest queued critical note behind the critical ones already leading. A
+/// program's others wait in arrival order until it leaves, so the leader is always its oldest.
 fn lead(queue: &mut VecDeque<Item>) {
     loop {
         let run = jumped(queue);
@@ -619,7 +608,7 @@ fn trim_queue(queue: &mut VecDeque<Item>) -> Vec<u32> {
     dropped
 }
 
-/// The queue dropped `ids`: each one the history does not keep (a transient one) is closed.
+/// Closes each of `ids` the history does not keep (a transient one).
 pub(super) fn close_dropped(state: &mut State, ids: Vec<u32>) {
     for id in ids {
         if state.notify.log.get(id).is_none() {
@@ -628,11 +617,9 @@ pub(super) fn close_dropped(state: &mut State, ids: Vec<u32>) {
     }
 }
 
-/// A balloon for `item`, its clock started unless [`held`]; `None`
-/// with no output to place it on, where a transient notification closes.
+/// `None` with no output to place it on, where a transient notification closes.
 pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
     let Some(output) = state.first_output() else {
-        // It stays open in the history unless it is transient.
         if let Some(n) = item.note().filter(|n| n.transient) {
             crate::tray::notification_closed(state, n.id, REASON_EXPIRED);
         }
@@ -695,8 +682,7 @@ pub(super) fn insert(state: &mut State, at: usize, b: Balloon) {
     crate::autohideview::poke(state);
 }
 
-/// More balloons than the look shows (after an interface switch): the newest go back to the
-/// queue's head, the replying one kept.
+/// After an interface switch: the newest go back to the queue's head, the replying one kept.
 fn trim(state: &mut State) {
     let cap = cap(state);
     for b in overflow(&mut state.notify.stack, cap, |b| b.reply.is_some()) {
@@ -720,8 +706,7 @@ pub(super) fn overflow<T>(stack: &mut Vec<T>, cap: usize, keep: impl Fn(&T) -> b
     gone
 }
 
-/// The bar, a balloon's size, the look or the outputs changed: the stack refills to the look's cap
-/// at the tray's corner, or with no output left every balloon comes down.
+/// After a change of the bar, a balloon's size, the look or the outputs.
 pub fn reposition(state: &mut State) {
     if state.first_output().is_none() {
         let gone = take_down(state);
@@ -738,8 +723,6 @@ pub fn reposition(state: &mut State) {
     display_next(state);
 }
 
-/// Frees what the look no longer draws: a Droplet's opening layers once sheets are not Droplets,
-/// and the kept glass once there are no sheets.
 pub(super) fn shed(stack: &mut [Balloon], sheets: bool, droplets: bool) {
     for b in stack {
         if !droplets {
@@ -751,7 +734,7 @@ pub(super) fn shed(stack: &mut [Balloon], sheets: bool, droplets: bool) {
     }
 }
 
-/// Drops each Droplet's opening layers, painted in the old fonts, and the warm jobs out for them.
+/// Painted in the old fonts; the warm jobs out for them are dropped too.
 pub(super) fn forget_openings(stack: &mut [Balloon]) {
     for b in stack {
         b.opening.forget_layers();
@@ -775,7 +758,7 @@ pub(super) fn retint(stack: &mut [Balloon], theme: &Theme) {
     }
 }
 
-/// Burst `b` takes `n`; its first app icon tints it.
+/// Its first app icon tints it.
 pub(super) fn join_burst(b: &mut Balloon, n: &Notification, theme: &Theme) {
     if let Item::Burst(burst) = &mut b.item {
         if burst.app_icon().is_empty() {

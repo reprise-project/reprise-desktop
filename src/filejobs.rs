@@ -1,17 +1,9 @@
-//! The desktop's file jobs run in Explorer, each in a `reprise-explorer` process of its own that
-//! asks, shows the progress dialog and says why it stopped: a drop's or paste's put (`--put`), a
-//! drop onto a zip (`--add-to-zip`), a delete (`--delete`), Empty Recycle Bin (`--empty-bin`), Send To's zip (`--zip`), an archive's
-//! Extract rows (`--extract`), the Rotate rows (`--rotate`), a zip's password rows (`--zip-password`), New >
-//! Shortcut's wizard (`--new-shortcut`) and an Undo that is more than a desktop New or rename
-//! (`--undo`). Each records its own undo entry.
+//! The desktop's file jobs, each in a `reprise-explorer` process that asks, shows progress, says
+//! why it stopped and records its own undo entry.
 //!
-//! The desktop keeps the processes it started. A put onto the desktop names the icons it will
-//! land; when the desktop's scan first finds one, it takes its cell (a put onto a cell) and is
-//! selected: a scan's first landing in place of what was, the rest beside it. The wizard's
-//! launcher, whose name only the wizard learns, is the first new `.desktop` icon a scan finds; it
-//! lands selected, out of rename, as the wizard already named it. A landing leaves the
-//! selection alone once the user changed it since the put started. A move's cut files leave the
-//! clipboard once its process has ended, those it moved only.
+//! The desktop only selects the icons a job lands and puts them in their cells. The New > Shortcut
+//! wizard alone knows its launcher's name, so the first new `.desktop` icon a scan finds counts as
+//! its.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -27,12 +19,10 @@ use crate::compositor::State;
 use crate::desktopview::DeskCell;
 use crate::dragview::Found;
 
-/// The program that runs the jobs.
 const EXPLORER: &str = "reprise-explorer";
 const EXPLORER_APP: reprisefs::apps::AppId = reprisefs::apps::AppId::from_static(EXPLORER);
 
-/// How long a job's icons may still land once its process has ended: the desktop's scan that
-/// finds the last of them can come after the exit.
+/// The scan that finds a job's last icons can come after its exit.
 const LAND_AFTER_END: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +40,6 @@ pub enum What {
 }
 
 impl What {
-    /// The title of the box that says the job did not start.
     fn failure_title(self) -> String {
         match self {
             What::Put(op) => op.failure_title(),
@@ -68,41 +57,37 @@ impl What {
 pub struct Job {
     pub pid: u32,
     pub what: What,
-    /// The command line after the program's name.
+    /// Without the program's name.
     pub args: Vec<OsString>,
-    /// The desktop icons the job lands by name, each with its cell when it was put onto one.
+    /// The desktop icons the job makes, each with its cell when it was put onto one.
     landings: Vec<(String, Option<DeskCell>)>,
-    /// New > Shortcut's launcher, not landed yet, with its cell.
+    /// New > Shortcut's launcher until it lands, with its cell.
     launcher: Option<Option<DeskCell>>,
     /// One of `landings` has landed, so the next joins the selection.
     selected: bool,
-    /// The desktop's selection, by name, when the put started.
+    /// The desktop's selection when the job started.
     picked: BTreeSet<String>,
-    /// A move's sources, handed to [`State::cut_moved`] once the process has ended.
+    /// Sources of a move, for [`State::cut_moved`] at its end.
     moving: Vec<PathBuf>,
-    /// When the desktop first saw the process gone.
     ended: Option<Instant>,
 }
 
 #[derive(Default)]
 pub struct FileJobs {
     pub jobs: Vec<Job>,
-    /// The selection, by name, the last landing left.
+    /// The selection after the last landing.
     landed: Option<BTreeSet<String>>,
 }
 
 impl FileJobs {
-    /// The jobs whose process still runs.
     fn running(&self) -> impl Iterator<Item = &Job> {
         (self.jobs.iter()).filter(|j| crate::spawn::running(j.pid))
     }
 }
 
-/// The names Explorer's put of `sources` lands them under in the desktop folder, numbered past
-/// `existing` and each other; where it asks to replace, the name Keep Both gives it, and None for a
-/// bin item whose record is missing or unreadable. A move of Recycle Bin items alone restores each
-/// under the name `found` holds for it; a move with any other file moves every one plainly.
-/// `same_dir` tells a source in the desktop folder.
+/// The names Explorer will give `sources` in the desktop folder, so this must number as Explorer's
+/// put does. A name Explorer asks about is taken as Keep Both; None for a bin item without a
+/// readable record. Only a move of Recycle Bin items alone restores their old names.
 pub(crate) fn landing_names(
     sources: &[&Path],
     op: DropOp,
@@ -124,7 +109,7 @@ pub(crate) fn landing_names(
         name
     };
     let mut names = vec![None; sources.len()];
-    // Those asked about: Keep Both puts them last. A later one of the same name is not asked about.
+    // Keep Both numbers these last; Explorer does not ask again for a later one of the same name.
     let mut asked: Vec<(usize, String)> = Vec::new();
     for (i, src) in sources.iter().enumerate() {
         let name = match restores {
@@ -144,8 +129,6 @@ pub(crate) fn landing_names(
     names
 }
 
-/// The name Explorer's put of `src` lands under in the desktop folder: a shortcut or a copy beside
-/// its source numbered past `existing`, a copy or move from elsewhere its own.
 fn landing_name(src: &Path, op: DropOp, same_dir: bool, existing: &[String]) -> Option<String> {
     let file = src.file_name()?.to_string_lossy().into_owned();
     match op {
@@ -159,8 +142,7 @@ fn landing_name(src: &Path, op: DropOp, same_dir: bool, existing: &[String]) -> 
 }
 
 impl State {
-    /// `sources` copied, moved or linked into `dir` by Explorer; `landings` are the desktop
-    /// icons it will land and their cells.
+    /// `landings`: the desktop icons it will make, with their cells.
     pub(crate) fn put_files(
         &mut self,
         dir: &Path,
@@ -182,8 +164,7 @@ impl State {
         self.file_job(What::Put(op), args, landings, moving);
     }
 
-    /// Delete on `paths` in Explorer, asked first as the Recycle Bin settings say; Shift+Delete
-    /// with `erase`.
+    /// `erase`: Shift+Delete.
     pub(crate) fn delete_files(&mut self, paths: Vec<PathBuf>, erase: bool) {
         if paths.is_empty() {
             return;
@@ -196,8 +177,6 @@ impl State {
         self.file_job(What::Delete, args, Vec::new(), Vec::new());
     }
 
-    /// Whether window `w` is one of a desktop delete or Empty Recycle Bin job, which asks and
-    /// works for the desktop.
     pub(crate) fn delete_job_window(&self, w: crate::window::WindowId) -> bool {
         let mut jobs = (self.filejobs.running())
             .filter(|j| matches!(j.what, What::Delete | What::Empty))
@@ -209,8 +188,7 @@ impl State {
         jobs.any(|j| Some(j.pid as i32) == pid)
     }
 
-    /// Empty Recycle Bin in Explorer, which asks first. While one runs, its window comes to the
-    /// front instead.
+    /// One that already runs comes to the front instead.
     pub fn empty_bin(&mut self) {
         let running = self.filejobs.running().find(|j| j.what == What::Empty);
         if let Some(pid) = running.map(|j| j.pid as i32) {
@@ -231,7 +209,6 @@ impl State {
         );
     }
 
-    /// Send To > Compressed (zipped) Folder on `paths` in Explorer.
     pub(crate) fn zip_files(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
@@ -242,7 +219,6 @@ impl State {
         self.file_job(What::Zip, args, Vec::new(), Vec::new());
     }
 
-    /// An archive's Extract All..., Extract Here or Extract to (`at`) on `paths`, in Explorer.
     pub(crate) fn extract_files(&mut self, at: reprisefs::extract::ExtractAt, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
@@ -254,7 +230,7 @@ impl State {
         self.file_job(What::Extract, args, Vec::new(), Vec::new());
     }
 
-    /// Rotate Clockwise (`cw`) or Counterclockwise on the pictures `paths` in Explorer.
+    /// `cw`: clockwise.
     pub(crate) fn rotate_files(&mut self, paths: Vec<PathBuf>, cw: bool) {
         if paths.is_empty() {
             return;
@@ -267,14 +243,11 @@ impl State {
         self.file_job(What::Rotate, args, Vec::new(), Vec::new());
     }
 
-    /// Add a Password..., Remove Password... or Change Password... (`rekey`) on the zip `zip`, in
-    /// Explorer, which says first why the zip cannot take it.
     pub(crate) fn zip_password(&mut self, rekey: reprisefs::zipwrite::Rekey, zip: PathBuf) {
         let args = vec!["--zip-password".into(), rekey.arg().into(), zip.into()];
         self.file_job(What::ZipPassword, args, Vec::new(), Vec::new());
     }
 
-    /// Copies of `sources` dropped onto the zip `zip`, in Explorer.
     pub(crate) fn add_to_zip(&mut self, zip: &Path, sources: Vec<PathBuf>) {
         if sources.is_empty() {
             return;
@@ -284,9 +257,7 @@ impl State {
         self.file_job(What::AddToZip, args, Vec::new(), Vec::new());
     }
 
-    /// Undo of `entry` in Explorer, which shows its progress and can cancel it; nothing once
-    /// another entry is on top, or while one runs. The desktop icons named `restored` land
-    /// selected, as a put's do.
+    /// The desktop icons named `restored` land selected.
     pub(crate) fn undo_in_explorer(&mut self, entry: EntryId, restored: Vec<String>) {
         if !self.undo_job_running() {
             let args = vec!["--undo".into(), entry.to_string().into()];
@@ -295,8 +266,7 @@ impl State {
         }
     }
 
-    /// New > Shortcut's wizard in Explorer, writing into the desktop folder; the launcher lands in
-    /// the cell under `at`.
+    /// The launcher lands in the cell under `at`.
     pub(crate) fn new_shortcut(&mut self, at: Option<(i32, i32)>) {
         if !self.config.desktop_icons {
             return;
@@ -309,8 +279,7 @@ impl State {
         self.file_job_at(What::NewShortcut, args, Vec::new(), Vec::new(), cell);
     }
 
-    /// Whether an Undo runs in Explorer, or a Rotate, whose own entry comes on top of the history
-    /// only at its end.
+    /// A Rotate counts: its own entry comes on top of the history only at its end.
     pub(crate) fn undo_job_running(&self) -> bool {
         (self.filejobs.running()).any(|j| matches!(j.what, What::Undo | What::Rotate))
     }
@@ -325,7 +294,7 @@ impl State {
         self.file_job_at(what, args, landings, moving, None);
     }
 
-    /// [`Self::file_job`], New > Shortcut's launcher landing in `cell`.
+    /// `cell` is for New > Shortcut's launcher.
     fn file_job_at(
         &mut self,
         what: What,
@@ -374,8 +343,7 @@ impl State {
         }
     }
 
-    /// Moves whose process has ended hand their cut files to [`State::cut_moved`]: a file gone
-    /// from where it was moved, and one still there (a cancelled or failed move) stays cut.
+    /// A file still there after its move ended (cancelled or failed) stays cut.
     pub(crate) fn file_jobs_ended(&mut self) {
         let moving: Vec<PathBuf> = (self.filejobs.jobs.iter_mut())
             .filter(|j| !crate::spawn::running(j.pid))
@@ -392,9 +360,8 @@ impl State {
         });
     }
 
-    /// A desktop scan found `fresh`, names it did not list before: the jobs' icons among them
-    /// take their cells and are selected while the selection is the one their put started with,
-    /// or the one their last landing left. Jobs whose process ended a while ago are let go.
+    /// The icons are selected only while the selection is the one their job started with, or the
+    /// one the last landing left: the user's own selection stays.
     pub(crate) fn land_job_icons(&mut self, fresh: &[String]) {
         self.file_jobs_ended();
         let shown = self
@@ -455,7 +422,6 @@ impl State {
     }
 }
 
-/// The names of the desktop's selected icons.
 fn selected_names(view: &crate::desktopview::DesktopView) -> BTreeSet<String> {
     (view.selection.set.iter())
         .filter_map(|&i| view.entries.get(i))

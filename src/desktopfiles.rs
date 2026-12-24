@@ -1,4 +1,5 @@
-//! The desktop's Delete, Shift+Delete and Empty Recycle Bin: a place icon asks here whether to leave the desktop, and files go to Explorer, which asks and deletes them (`filejobs`). An icon's Properties, Open With and Print and Recycle Bin Properties are Explorer's too, in a process of their own ([`State::show_properties`]).
+//! The desktop's Delete, Shift+Delete and Empty Recycle Bin. Files go to Explorer, which asks and
+//! deletes them (`filejobs`), and shows Properties, Open With and Print in its own process.
 
 use std::path::{Path, PathBuf};
 
@@ -6,7 +7,7 @@ use crate::compositor::State;
 use crate::desktop::{self, DesktopEntry};
 use crate::dialog::Dialog;
 
-/// What Delete on the set `set` of `entries` covers: the `system_icons` names of its place icons and the paths of its files.
+/// The `system_icons` names of `set`'s place icons and the paths of its files.
 pub fn set_for_delete(entries: &[DesktopEntry], set: &[usize]) -> (Vec<String>, Vec<PathBuf>) {
     let (mut places, mut files) = (Vec::new(), Vec::new());
     for e in set.iter().filter_map(|&i| entries.get(i)) {
@@ -20,32 +21,28 @@ pub fn set_for_delete(entries: &[DesktopEntry], set: &[usize]) -> (Vec<String>, 
 }
 
 impl State {
-    /// Explorer's Properties sheet for `paths` alone, combined for two or more.
     pub fn show_properties(&mut self, paths: &[PathBuf]) {
         self.explorer_box("--properties", paths);
     }
 
-    /// Explorer's Open With chooser for the file `path` alone.
     pub fn choose_program(&mut self, path: &Path) {
         self.explorer_box("--open-with", &[path.to_path_buf()]);
     }
 
-    /// Explorer's Print on the files `paths` alone: the Print dialog for pictures, else the
-    /// default printer.
+    /// The Print dialog for pictures, else the default printer.
     pub fn print_files(&mut self, paths: &[PathBuf]) {
         if !paths.is_empty() {
             self.explorer_box("--print", paths);
         }
     }
 
-    /// Play on `paths`, all songs or all videos, or Add to Playlist with `enqueue`, in Explorer.
+    /// `paths` are all songs or all videos; `enqueue` is Add to Playlist.
     pub fn play_files(&mut self, paths: &[PathBuf], enqueue: bool) {
         if !paths.is_empty() {
             self.explorer_box(if enqueue { "--enqueue" } else { "--play" }, paths);
         }
     }
 
-    /// An Explorer window on the archive `path` as a compressed folder.
     pub fn browse_archive(&mut self, path: &Path) {
         self.explorer_box("--archive", &[path.to_path_buf()]);
     }
@@ -58,7 +55,7 @@ impl State {
         self.spawn_app_activated(&argv, &EXPLORER_APP, None);
     }
 
-    /// Take these `system_icons` names off the desktop and out of `config.toml`, which Reprise Settings shows so it can bring them back.
+    /// Takes them out of `config.toml`; Reprise Settings can bring them back.
     pub fn hide_system_icons(&mut self, names: &[String]) {
         let icons = &self.config.system_icons;
         let shown: Vec<String> = icons
@@ -74,7 +71,7 @@ impl State {
         crate::configwrite::save_system_icons(&self.config_path, shown);
     }
 
-    /// Delete icon `index`: a file goes to Explorer's Delete, a place asks to hide itself, the Recycle Bin is ignored.
+    /// A file goes to Explorer's Delete, a place asks to hide itself, the Recycle Bin is ignored.
     pub fn trash_icon(&mut self, index: usize) {
         let Some(entry) = self.desktop.as_ref().and_then(|v| v.entries.get(index)) else {
             return;
@@ -90,7 +87,8 @@ impl State {
         self.open_dialog(dialog);
     }
 
-    /// Delete aimed at icon `index`: alone it goes through `trash_icon`. In a multi-selection holding place icons, "Confirm Delete" asks first whether to take them off the desktop, then the files. The Recycle Bin in a set stays put.
+    /// A multi-selection with place icons asks about those first ("Confirm Delete"), then the files
+    /// go. The Recycle Bin stays put.
     pub fn trash_selection(&mut self, index: usize) {
         let set = self.selection_around(index);
         let Some(view) = self.desktop.as_ref() else {
@@ -110,7 +108,7 @@ impl State {
         self.delete_files(files, false);
     }
 
-    /// Shift+Delete aimed at icon `index`: its selection's files go for good, once asked; place icons and the Recycle Bin in the set stay.
+    /// The selection's files go for good, once asked; place icons and the Recycle Bin stay.
     pub fn erase_selection(&mut self, index: usize) {
         let set = self.selection_around(index);
         let Some(view) = self.desktop.as_ref() else {
@@ -120,8 +118,8 @@ impl State {
         self.delete_files(files, true);
     }
 
-    /// Properties aimed at icon `index`: the combined sheet over its selection's files, `index`
-    /// first, when it holds two or more; else the icon's own sheet.
+    /// The combined sheet over the selection's files when there are two or more, else the icon's
+    /// own.
     pub fn open_icon_properties(&mut self, index: usize) {
         let set = self.selection_around(index);
         let Some(view) = self.desktop.as_ref() else {
@@ -145,18 +143,15 @@ impl State {
         self.choose_program(&path);
     }
 
-    /// Explorer's Recycle Bin Properties.
     pub fn open_bin_properties(&mut self) {
         self.explorer_box("--bin-properties", &[]);
     }
 }
 
-/// The program whose process shows an icon's Properties and Open With.
 const EXPLORER: &str = "reprise-explorer";
 const EXPLORER_APP: reprisefs::apps::AppId = reprisefs::apps::AppId::from_static(EXPLORER);
 
-/// The paths Properties on icon `index` of `entries` shows, `set` being its selection: the set's
-/// files, `index` first, when there are two or more; else the icon's own.
+/// `set`'s files, `index` first, when there are two or more; else the icon's own.
 fn properties_paths(entries: &[DesktopEntry], set: &[usize], index: usize) -> Vec<PathBuf> {
     let files: Vec<PathBuf> = crate::desktopview::aimed_in(entries, set, index, true)
         .into_iter()

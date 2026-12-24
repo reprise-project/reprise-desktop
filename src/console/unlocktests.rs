@@ -19,7 +19,7 @@ const SHIFT: u32 = 42;
 const A: u32 = 30;
 const EDP: Rect = Rect::new(0, 0, 1920, 1080);
 
-/// eDP-1 with the password "hunter2" and no fingerprint conversation; no lock mode yet.
+/// eDP-1 with the password "hunter2" and no fingerprint conversation.
 fn computer() -> Harness {
     let mut h = Harness::with_config(Config::default());
     h.output("eDP-1", 1920, 1080);
@@ -36,7 +36,6 @@ fn begin(h: &mut Harness) -> (TestClient, LockScreen) {
     (portal, lock)
 }
 
-/// The password typed on the computer's own keyboard, its check run.
 fn unlock_at_the_computer(h: &mut Harness) {
     tap(h, &HUNTER2);
     tap(h, &[ENTER]);
@@ -170,7 +169,6 @@ fn after_a_console_unlock_the_console_keyboard_reaches_windows_again() {
     assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
 }
 
-/// A fingerprint read at the computer, its conversation run.
 fn finger_at_the_computer(h: &mut Harness) {
     h.state.lock.helpers.finger = |_| Some(sh("echo '= 0'"));
     crate::lockview::start_screen_finger(&mut h.state);
@@ -326,7 +324,6 @@ fn a_console_unlock_with_nothing_focused_remotely_gives_back_the_console_focus()
     assert_eq!(keyboard_window(&h), Some(a.id));
 }
 
-/// The client goes, leaving the computer locked.
 fn client_leaves(h: &mut Harness, portal: &mut TestClient, lock: LockScreen) {
     lock.object.destroy();
     h.roundtrip(portal);
@@ -408,7 +405,6 @@ fn a_client_that_used_nothing_leaves_the_focus_of_the_one_before_it() {
     assert_eq!(keyboard_window(&h), Some(b.id));
 }
 
-/// Sends a key, an absolute motion to (`x`, `y`) and a click from each of `peer`'s devices.
 fn ei_type_and_click(h: &mut Harness, peer: &EiPeer, x: f32, y: f32) {
     use reis::ei;
     let devices = (peer.heard.iter()).filter_map(|e| match e {
@@ -487,7 +483,7 @@ fn a_sender_asked_for_before_the_portal_heard_the_console_unlock_is_refused() {
     h.roundtrip(&mut portal);
     assert_eq!(ended(&lock), [Reason::ConsoleUnlocked as u32]);
     assert!(h.state.inputproto.eis.is_empty(), "no sender is made");
-    // A child another test forks may hold the compositor's end until it execs: wait for the close.
+    // A child another test forks may hold the compositor's end until it execs.
     let ceiling = std::time::Duration::from_secs(10);
     theirs
         .set_read_timeout(Some(ceiling))

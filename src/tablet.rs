@@ -1,9 +1,7 @@
-//! Drawing tablets through tablet-v2. A tool over a surface whose client bound
-//! tablet-v2 sends it tablet events. Everywhere else, and while Reprise has the
-//! pointer (a move, a menu), the tool drives the pointer: the tip is the left
-//! button, the stylus buttons the right and middle. No client gets the tool
-//! under the lock, Reprise's own panels or an input capture. Every tool event
-//! counts as activity (`process_input`). Pads are `tabletpad`'s.
+//! Drawing tablets through tablet-v2. A tool over a surface whose client bound tablet-v2 sends it
+//! tablet events; elsewhere, and while Reprise has the pointer (a move, a menu), it drives the
+//! pointer. No client gets the tool under the lock, Reprise's own panels or an input capture. Pads
+//! are `tabletpad`'s.
 
 use smithay::{
     backend::input::{
@@ -42,8 +40,7 @@ pub struct TabletState {
     #[allow(dead_code)]
     manager: TabletManagerState,
     tools: Vec<Tool>,
-    /// Each tablet's active area in mm (udev's `ID_INPUT_WIDTH_MM`, `ID_INPUT_HEIGHT_MM`), by
-    /// device id.
+    /// By device id: the active area in mm, from udev's `ID_INPUT_WIDTH_MM` and `_HEIGHT_MM`.
     sizes: Vec<(String, Option<(f64, f64)>)>,
 }
 
@@ -57,8 +54,7 @@ impl TabletState {
     }
 }
 
-/// Which output a tablet maps to: its `[[tablets]]` entry's `configured` output
-/// (`touch::target_output`), else the only output. None spans the layout.
+/// `configured` as `touch::target_output` finds it, else the only output. None spans the layout.
 fn tablet_output<'a>(configured: Option<&str>, outputs: &[&'a str]) -> Option<&'a str> {
     match (configured, outputs) {
         (Some(_), _) => crate::touch::target_output(configured, None, outputs),
@@ -67,8 +63,7 @@ fn tablet_output<'a>(configured: Option<&str>, outputs: &[&'a str]) -> Option<&'
     }
 }
 
-/// The largest rect of a `size` tablet's shape centred in `area`, on an output with
-/// `transform`, which turns the tablet's native axes as `touch::place` does.
+/// Centred in `area`. `transform` is the output's, which turns the tablet's native axes too.
 fn letterbox(
     area: Rectangle<i32, Logical>,
     transform: Transform,
@@ -92,13 +87,10 @@ fn letterbox(
 struct Tool {
     handle: TabletToolHandle<State>,
     focused: Option<WlSurface>,
-    /// Pointer buttons this tool pressed; each is released as a pointer button
-    /// whatever the tool is over by then.
+    /// Pointer buttons this tool pressed; their releases go to the pointer whatever it is over.
     emulated: Vec<u32>,
 }
 
-/// The pointer button a stylus button stands for when the tool drives the
-/// pointer: the lower is right, the upper middle.
 pub fn emulated_button(button: u32) -> Option<u32> {
     match button {
         BTN_STYLUS => Some(BTN_RIGHT),
@@ -110,8 +102,7 @@ pub fn emulated_button(button: u32) -> Option<u32> {
 impl TabletSeatHandler for State {
     type ToolFocus = WlSurface;
 
-    /// A cursor surface from the client the tool is on, as `cursor_image` does for
-    /// the pointer.
+    /// As `cursor_image` does for the pointer.
     fn tablet_tool_image(&mut self, _tool: &TabletToolDescriptor, image: CursorImageStatus) {
         crate::xwayland::hold_cursor_scale(&image);
         self.cursor = image;
@@ -150,7 +141,7 @@ impl State {
         handle
     }
 
-    /// A new tablet: its size, for `keep_aspect`.
+    /// Its size serves `keep_aspect`.
     pub fn tablet_added(&mut self, device: &impl Device) {
         let mm = |key| {
             crate::touch::udev_property(device, key)?
@@ -164,7 +155,7 @@ impl State {
         sizes.push((id, size));
     }
 
-    /// A tablet went away. With none left, every tool goes too.
+    /// With none left, every tool goes too.
     pub fn tablet_removed(&mut self, device: &impl Device, desc: &TabletDescriptor) {
         let id = device.id();
         self.devices.tablet.sizes.retain(|(d, _)| *d != id);
@@ -187,16 +178,13 @@ impl State {
         self.devices.tablet.tools.clear();
     }
 
-    /// Whether tablet events may go to a client now: as for touch
-    /// (`clients_may_have_touch`), and not under an input capture.
+    /// As for touch, and not under an input capture.
     pub(crate) fn clients_may_have_tool(&self) -> bool {
         self.clients_may_have_touch() && !self.inputproto.gated()
     }
 
-    /// The layout point a tablet event's 0..1 position stands for: on the output its
-    /// `[[tablets]]` entry maps it to (`tablet_output`), turned with it and, with
-    /// `keep_aspect`, letterboxed to the tablet's shape; on a zoomed output it points at
-    /// what the zoom shows.
+    /// The layout point for the event's 0..1 position: on its mapped output (`tablet_output`),
+    /// turned with it, letterboxed with `keep_aspect`, and under a zoom at what the zoom shows.
     fn tool_point<B: InputBackend>(
         &self,
         ev: &impl AbsolutePositionEvent<B>,
@@ -235,8 +223,7 @@ impl State {
             .is_ok_and(|c| tool.client_tools(&c).next().is_some())
     }
 
-    /// Move the cursor to `pos` without a pointer focus; the tool's client gets
-    /// tablet events instead.
+    /// Without a pointer focus, as the tool's client gets tablet events instead.
     fn cursor_to(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         if let Some(pointer) = self.seat.get_pointer() {
             pointer.motion(
@@ -254,8 +241,8 @@ impl State {
         self.redraw_pointer();
     }
 
-    /// Move the tool to `pos` and send the motion to the surface it is over when
-    /// its client takes tablet events or holds the tip's grab, else to the pointer.
+    /// To the surface under it when its client takes tablet events or holds the tip's grab, else to
+    /// the pointer.
     fn tool_moved(
         &mut self,
         desc: &TabletToolDescriptor,
@@ -300,7 +287,6 @@ impl State {
         self.pointer_to(pos, time);
     }
 
-    /// The tool leaves its tablet-v2 surface; its cursor goes back to the arrow.
     fn tool_leave(
         &mut self,
         desc: &TabletToolDescriptor,
@@ -330,7 +316,6 @@ impl State {
         self.set_cursor("default");
     }
 
-    /// Every tool on a client's surface leaves it.
     pub(crate) fn tools_leave(&mut self, time: InputTime) {
         let pos = self.pointer_location();
         let on: Vec<TabletToolDescriptor> = (self.devices.tablet.tools.iter())
@@ -416,9 +401,8 @@ impl State {
         handle.frame(self, time);
     }
 
-    /// The tip touched or left the tablet. On a tablet-v2 surface it focuses like a
-    /// click and holds the surface until it comes up; elsewhere it is the left
-    /// button.
+    /// On a tablet-v2 surface the tip focuses like a click and holds the surface until it comes up;
+    /// elsewhere it is the left button.
     pub fn tool_tip<B: InputBackend>(&mut self, ev: &B::TabletToolTipEvent) {
         let desc = ev.tool();
         let time = Event::time(ev);
@@ -482,8 +466,7 @@ impl State {
         self.tool_heard(desc, serial);
     }
 
-    /// A stylus button: to the tablet-v2 surface the tool is on, else a pointer
-    /// button.
+    /// To the tablet-v2 surface the tool is on, else a pointer button.
     pub fn tool_button<B: InputBackend>(&mut self, ev: &B::TabletToolButtonEvent) {
         let pressed = ev.button_state() == ButtonState::Pressed;
         if crate::wake::swallows(self, crate::wake::Press::Tool(ev.button()), pressed) {
@@ -545,7 +528,7 @@ impl State {
         handle.frame(self, time);
     }
 
-    /// The tool presses on the surface it is on: a press another client heard is over.
+    /// A press another client heard is over.
     fn tool_pressed(&mut self, desc: &TabletToolDescriptor) {
         let client = self.tool_client(desc);
         self.last_press
@@ -565,7 +548,7 @@ impl State {
             .and_then(|s| s.client())
     }
 
-    /// Press or release pointer `button` for the tool, remembered until its release.
+    /// Remembered until its release.
     fn emulate(
         &mut self,
         desc: &TabletToolDescriptor,
@@ -586,7 +569,7 @@ impl State {
         self.handle_button(button, state, time);
     }
 
-    /// Release every pointer button the tool holds; its ups will not come.
+    /// Its ups will not come.
     fn release_emulated(&mut self, desc: &TabletToolDescriptor, time: InputTime) {
         while let Some(&b) = self.tool(desc).and_then(|t| t.emulated.last()) {
             self.emulate(desc, b, false, time);

@@ -1,10 +1,6 @@
 //! Identify's numbers: the Display page names the outputs in its order
-//! (`org.reprise.Tray.Identify`), and each one in the layout shows its
-//! number, from 1, as a `reprisekit::controls::arrange` badge in its
-//! middle for 2 s, on a glass backdrop under a look with glass. Copies
-//! (Duplicate) share one box and one badge with all their numbers. The
-//! badges sit in `layers.overlay` and let the pointer through. A second
-//! Identify replaces the first.
+//! (`org.reprise.Tray.Identify`), and each shows its number, from 1, for 2 s. Copies (Duplicate)
+//! share one badge with all their numbers.
 
 use std::time::Duration;
 
@@ -22,7 +18,6 @@ use crate::raster::{Canvas, Rect};
 
 const HOLD: Duration = Duration::from_secs(2);
 
-/// The badges while shown, and the timer that takes them away.
 #[derive(Default)]
 pub struct IdentifyView {
     badges: Vec<Badge>,
@@ -35,12 +30,11 @@ struct Badge {
     backdrop: Backdrop,
 }
 
-/// Where a badge goes on an output whose layout box is `b`: its middle.
 fn badge_origin(b: Rect) -> (i32, i32) {
     (b.x + (b.width - BADGE) / 2, b.y + (b.height - BADGE) / 2)
 }
 
-/// The badge showing `numbers` on `out`, drawn for its target, and the scale it is drawn at.
+/// Returns the badge and the scale it is drawn at.
 fn draw_badge(state: &State, out: &Output, numbers: &[u32]) -> (Canvas, i32) {
     let target = state.target_at(Some(out));
     let theme = state.config.theme.scaled(target.scale());
@@ -48,8 +42,8 @@ fn draw_badge(state: &State, out: &Output, numbers: &[u32]) -> (Canvas, i32) {
     (canvas, target.scale())
 }
 
-/// `numbered` (an output, its box and number) as one entry per box, in first-seen order, with
-/// the numbers of every output showing that box in rising order.
+/// One entry per box, in first-seen order, with the numbers of every output showing it in rising
+/// order.
 fn by_box<O>(numbered: Vec<(O, Rect, u32)>) -> Vec<(O, Rect, Vec<u32>)> {
     let mut boxes: Vec<(O, Rect, Vec<u32>)> = Vec::new();
     for (out, b, n) in numbered {
@@ -64,8 +58,7 @@ fn by_box<O>(numbered: Vec<(O, Rect, u32)>) -> Vec<(O, Rect, Vec<u32>)> {
     boxes
 }
 
-/// Number each output named in `names`, the first 1, unless its side is
-/// locked (`locked_on`); the rest show nothing.
+/// Not on an output whose side is locked ([`State::locked_on`]).
 pub fn show(state: &mut State, names: &[String]) {
     hide(state);
     let numbered = (state.scene.outputs().iter())
@@ -127,7 +120,6 @@ pub fn show(state: &mut State, names: &[String]) {
     state.redraw_all();
 }
 
-/// Take the badges away and stop their timer.
 pub fn hide(state: &mut State) {
     if let Some(t) = state.identify.timer.take() {
         state.handle.remove(t);

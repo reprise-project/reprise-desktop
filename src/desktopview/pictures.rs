@@ -1,12 +1,8 @@
-//! Folder pictures on the desktop: a folder whose `.directory` names a picture
-//! ([`reprisefs::meta::folder_picture`]) wears it in place of its icon, standing in a drawn
-//! folder ([`folderpic`]). The compositor never opens the picture: the thumbnail helper
-//! ([`reprisefs::thumbpipe`]) reads and decodes it as Explorer's Thumbnails view does, within that
-//! reader's deadline and stuck-read caps, on a job thread here that waits [`ANSWER_WITHIN`] for each
-//! answer. An AppImage wears the icon inside it the same way, without the drawn folder. A folder
-//! shows its icon until its picture lands. A picture saved over in place, which
-//! the scan sees by its stamp and its watch ([`super::scan::picture_wants`]), is asked for again
-//! and the old one shows until the new one lands.
+//! A folder whose `.directory` names a picture ([`reprisefs::meta::folder_picture`]) wears it,
+//! standing in a drawn folder ([`folderpic`]); an AppImage wears the icon inside it. The compositor
+//! never opens the picture: the thumbnail helper ([`reprisefs::thumbpipe`]) does, on a job thread
+//! that waits [`ANSWER_WITHIN`] for each answer. A folder shows its icon, or the old picture of one
+//! saved over in place, until the new one lands.
 
 use std::collections::HashMap;
 use std::io::{self, BufReader, Read};
@@ -60,10 +56,9 @@ impl Pictures {
         Some((w.serial, w.canvas.clone()?))
     }
 
-    /// The pictures `named` (the listed folders') that still want asking for at `px`: none yet
-    /// at that size or changed since (a new stamp), then those that gave none over [`RETRY_AFTER`]
-    /// ago, oldest first. Forgets the ones no folder names; a changed one shows meanwhile.
-    /// Another size keeps what it wears.
+    /// The pictures `named` to ask for at `px`: those new at that size or with a new stamp, then
+    /// those that gave none over [`RETRY_AFTER`] ago, oldest first. Forgets the ones no folder
+    /// names; another size keeps what it wears.
     fn wanted<'a>(
         &mut self,
         named: impl IntoIterator<Item = &'a FolderPicture>,
@@ -139,9 +134,8 @@ pub(crate) fn whole_icon(thumb: &thumbpipe::Thumb, scale: i32) -> Canvas {
 }
 
 impl State {
-    /// Starts a round of the thumbnail helper for the listed folders' pictures that have not
-    /// landed at an icon size the outputs draw at, one size a round, unless one runs: a size no
-    /// output draws at any more stops it, and the next round starts when it ends.
+    /// One size a round and one round at a time: a size no output draws at any more stops it, and
+    /// the next starts when it ends.
     pub(crate) fn ask_desktop_pictures(&mut self) {
         let pxs = self.desk_icon_sizes();
         let Some(view) = self.desktop.as_mut() else {
@@ -218,14 +212,12 @@ impl State {
     }
 }
 
-/// Helper failures in a row (a crash, a garbled answer, no answer within the deadline) after which
-/// the rest of a round goes without it.
+/// Helper failures in a row (a crash, a garbled answer, none in time) that end a round.
 const GIVE_UP: u32 = 3;
 
-/// Asks a helper `command` starts for each of `paths` fitted inside `edge`, in order, handing each
-/// answer to `each` (`None` for none, or a helper that failed or took over `within`, which is
-/// killed). Past [`GIVE_UP`] failures in a row, or once `stop` is set, the rest are not asked;
-/// a helper that cannot start gives none for all of them.
+/// Hands each path's answer to `each` in order: `None` for none, or for a helper that failed or
+/// took over `within`, which is killed. Past [`GIVE_UP`] failures in a row, or once `stop` is set,
+/// the rest are not asked; a helper that cannot start gives none for all.
 fn fetch(
     command: impl Fn() -> Command,
     paths: &[PathBuf],

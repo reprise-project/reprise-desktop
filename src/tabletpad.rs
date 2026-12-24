@@ -1,15 +1,9 @@
-//! Tablet pads: the buttons, keys, rings, strips and dials beside a drawing
-//! tablet's surface, handled by Reprise itself. `[[tablet_pads]]` gives each
-//! button and key and each step of a ring, strip or dial an action or a key
-//! chord; a chord
-//! reaches the focused client as key presses through `handle_key`, so
-//! binds and the lock see it as a typed one, and stays down while the
-//! button does. Clients see no tablet-v2 pad objects.
+//! Tablet pads: the buttons, keys, rings, strips and dials beside a drawing tablet's surface.
+//! Reprise handles them itself (`[[tablet_pads]]`); clients see no tablet-v2 pad objects. A chord
+//! reaches the focused client through `handle_key`, so binds and the lock see it as typed.
 //!
-//! A pad with modes (libinput reads libwacom's mode-switch buttons) picks
-//! its mapping by libinput's mode; any other pad counts its own, advanced by
-//! a button bound to `mode`. The connected pads are listed in a `Shared`
-//! the settings sheet reads over D-Bus (`org.reprise.Tray.TabletPads`).
+//! A pad whose modes libinput knows picks its mapping by libinput's mode; any other pad counts its
+//! own, advanced by a button bound to `mode`.
 
 use crate::mutex::lock;
 use std::collections::BTreeMap;
@@ -32,40 +26,34 @@ use crate::inputproto::InputSource;
 use crate::keys::{KEY_Alt_L, KEY_Control_L, KEY_Shift_L, KEY_Super_L};
 use crate::keys::{MOD_ALT, MOD_CTRL, MOD_LOGO, MOD_SHIFT};
 
-/// Degrees of ring travel per step, unless the entry says `ring_step`.
+/// Degrees per step, unless the entry says `ring_step`.
 const RING_STEP: f64 = 15.0;
-/// Strip travel per step, of its whole length, unless the entry says
-/// `strip_step`.
+/// Of the strip's whole length per step, unless the entry says `strip_step`.
 const STRIP_STEP: f64 = 0.1;
 
-/// The keys libinput reports from a pad, by the name a `keys` table uses
-/// and their evdev code.
+/// The names a `keys` table uses, with their evdev codes.
 const PAD_KEYS: [(&str, u32); 3] = [
     ("buttonconfig", 0x240),
     ("controlpanel", 0x243),
     ("onscreen_keyboard", 0x278),
 ];
 
-/// A dial's travel per step, as libinput counts it (a wheel's detent).
+/// libinput's v120 units; a wheel's detent.
 const DIAL_STEP: f64 = 120.0;
 
-/// What a pad button or key, or one step of a ring, strip or dial, does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Binding {
     /// A compositor action, by its keybind name ("zoom-in").
     Action(Action),
-    /// A chord pressed for the focused client: `keys::MOD_*` bits and the
-    /// lowercase keysym, as a keybind spells them ("ctrl+plus").
+    /// Pressed for the focused client: `keys::MOD_*` bits and the lowercase keysym.
     Keys { mods: u32, keysym: u32 },
-    /// The next mode, after the last the first.
+    /// Steps to the next mode, after the last to the first.
     Mode,
 }
 
 impl Binding {
-    /// `s` as a binding: an action name, "mode", "spawn:" and a command,
-    /// or a key chord. Action names come first, so "next" is the media
-    /// action, not the Next key (spell that "Page_Down"). None for "" and
-    /// "none".
+    /// Action names come first, so "next" is the media action, not the Next key (spell that
+    /// "Page_Down"). None for "" and "none".
     pub fn parse(s: &str) -> Result<Option<Binding>, String> {
         let s = s.trim();
         if s.is_empty() || s.eq_ignore_ascii_case("none") {
@@ -112,9 +100,8 @@ pub struct PadConfig {
     pub name: String,
     /// Every mode's bindings, under `modes`' own.
     pub base: Mapping,
-    /// `[[tablet_pads.modes]]`: mode i's bindings over `base`.
     pub modes: Vec<Mapping>,
-    /// Degrees of ring travel per step.
+    /// Degrees per step.
     pub ring_step: f64,
     /// Strip travel per step, of its whole length.
     pub strip_step: f64,
@@ -150,12 +137,10 @@ impl Mapping {
 }
 
 impl PadConfig {
-    /// What `c` does in `mode`: the mode's own binding, else the entry's.
     pub fn binding(&self, mode: usize, c: Control) -> Option<&Binding> {
         (self.modes.get(mode).and_then(|m| m.get(c))).or_else(|| self.base.get(c))
     }
 
-    /// How many modes a `mode` binding cycles through.
     pub fn mode_count(&self) -> usize {
         self.modes.len().max(1)
     }
@@ -271,20 +256,18 @@ impl FilePad {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Dial {
     last: Option<f64>,
-    /// Travel not yet spent on a step, signed as the steps are.
+    /// Travel not yet spent on a step.
     acc: f64,
 }
 
 impl Dial {
-    /// A ring at `pos` degrees (clockwise from the top, -1 when the finger
-    /// lifts): the steps of `step` degrees since the last position,
-    /// clockwise positive.
+    /// The steps, clockwise positive. `pos` is in degrees clockwise from the top, -1 when the
+    /// finger lifts.
     pub fn ring(&mut self, pos: f64, step: f64) -> i32 {
         self.travel(pos, |d| (d + 180.0).rem_euclid(360.0) - 180.0, step)
     }
 
-    /// A strip at `pos` (0 at its top to 1, -1 when the finger lifts): the
-    /// steps of `step` since the last position, upward positive.
+    /// The steps, upward positive. `pos` runs from 0 at the top to 1, -1 when the finger lifts.
     pub fn strip(&mut self, pos: f64, step: f64) -> i32 {
         self.travel(pos, |d| -d, step)
     }
@@ -303,8 +286,7 @@ impl Dial {
     }
 }
 
-/// A dial turned by `v120` (libinput's wheel units, positive as a wheel
-/// scrolling down) with `acc` not yet spent: the steps, upward positive.
+/// The steps, upward positive. `v120` is positive as a wheel scrolling down; `acc` keeps the rest.
 fn dial_steps(acc: &mut f64, v120: f64) -> i32 {
     *acc -= v120;
     let steps = (*acc / DIAL_STEP).trunc();
@@ -321,10 +303,9 @@ struct Pad {
     mode: usize,
     rings: Vec<Dial>,
     strips: Vec<Dial>,
-    /// Each dial's travel not yet spent on a step, by dial number.
+    /// Travel not yet spent on a step, by dial number.
     dials: Vec<f64>,
-    /// Each held button's or key's chord: the evdev codes it pressed, in
-    /// order.
+    /// The evdev codes each held button's or key's chord pressed, in order.
     held: Vec<(Control, Vec<u32>)>,
 }
 
@@ -386,7 +367,7 @@ pub fn added(state: &mut State, device: &libinput::Device) {
     pads.publish();
 }
 
-/// A libinput device went away: forget it if it was a pad, releasing its held keys.
+/// Any device: forgets a pad and releases its held keys.
 pub fn removed(state: &mut State, device: &libinput::Device) {
     let pads = &mut state.devices.pads;
     let Some(i) = pads.pads.iter().position(|p| &p.device == device) else {
@@ -494,8 +475,7 @@ const CHORD_MODS: [(u32, u32); 4] = [
 ];
 
 impl State {
-    /// Pad `i`'s button or key `c` went down or up: a bound chord stays
-    /// down while it does; an action or mode switch runs on the press.
+    /// A chord stays down with the button; an action or a mode switch runs on the press.
     fn pad_press(
         &mut self,
         i: usize,
@@ -535,7 +515,6 @@ impl State {
         }
     }
 
-    /// Pad `i`'s binding for `c` in `mode`, cloned off the config.
     fn pad_binding(&self, i: usize, mode: usize, c: Control) -> Option<Binding> {
         let pad = &self.devices.pads.pads[i];
         find(&self.config.tablet_pads, &pad.info.name)?
@@ -543,8 +522,7 @@ impl State {
             .cloned()
     }
 
-    /// `steps` of a ring, strip or dial: each one up or down runs its binding,
-    /// a chord as one tap.
+    /// Each step runs its binding once, a chord as one tap.
     fn pad_steps(&mut self, i: usize, mode: usize, steps: i32, up: Control, down: Control) {
         if steps == 0 {
             return;
@@ -565,7 +543,7 @@ impl State {
         }
     }
 
-    /// Runs `a` for a pad button, counted as input to Reprise (`Turns`).
+    /// Counted as input to Reprise (`Turns`).
     pub(crate) fn pad_action(&mut self, a: &Action) {
         if self.console_holds_input() || self.inputproto.gated() {
             return;
@@ -574,9 +552,8 @@ impl State {
         self.run_action(a, 0);
     }
 
-    /// Press `mods`, then the key giving `keysym` (with Shift when the
-    /// keysym is that key's second level); the evdev codes pressed, in
-    /// order. A pad's keys are the computer's own, as its chord's release is.
+    /// Shift too when `keysym` is its key's second level. Returns the evdev codes pressed, in
+    /// order.
     pub(crate) fn pad_chord_down(&mut self, mods: u32, keysym: u32) -> Vec<u32> {
         let Some((code, level)) = self.key_for_sym(keysym) else {
             log::warn!("tablet pad: no key gives keysym {keysym:#x}");

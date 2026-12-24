@@ -1,10 +1,7 @@
 //! The seat's keys for a screen reader's keyboard monitor (`reprisebus::keymonitor`), asked from
-//! `State::route_key`. Nothing is reported or grabbed while the keys are private
-//! (`access::keys_private`: the lock, lock mode and the login screen), while a password prompt has
-//! the keyboard ([`secret_prompt`]), while a window inhibits shortcuts, or while an input capture
-//! takes the keys: they go on as if no monitor ran. A key pressed then is not reported at its
-//! release either, even after unlock or once the prompt closed. A grab never takes the keys
-//! Reprise keeps (`keyroute::outranks_reader`).
+//! `State::route_key`. Private keys go on as if no monitor ran, and a key pressed then is not
+//! reported at its release either. A grab never takes the keys Reprise keeps
+//! (`keyroute::outranks_reader`).
 
 use reprisebus::keymonitor::{Key, KeyMonitor, Verdict};
 use smithay::input::keyboard::Keycode;
@@ -12,11 +9,10 @@ use smithay::input::keyboard::Keycode;
 use crate::compositor::State;
 use crate::keyroute::KeyPress;
 
-/// The app ids of Reprise's own password prompts.
 const SECRET_PROMPTS: [&str; 2] = ["reprise.polkit", "reprise.netagent"];
 
-/// The secret prompters other programs ask for a password or passphrase: the keyring's, GnuPG's,
-/// ssh-agent's and the KDE wallet's, by program file name (`config::prompt_matches`).
+/// Of the keyring, GnuPG, ssh-agent and the KDE wallet, by program file name
+/// (`config::prompt_matches`).
 const SECRET_PROGRAMS: &[&str] = &[
     "gcr-prompter",
     "pinentry-gnome3",
@@ -38,7 +34,7 @@ pub fn setup(state: &mut State) {
     state.access.monitor = Some(KeyMonitor::spawn(None));
 }
 
-/// What the monitor makes of key `code`, decoded as `k` under `mods`, the X modifier mask before it.
+/// `mods` is the X modifier mask before the key.
 pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> Verdict {
     let Some(monitor) = &state.access.monitor else {
         return Verdict::Pass;
@@ -53,7 +49,6 @@ pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> 
         unichar: unichar.map_or(0, u32::from),
         time_ms: time,
     };
-    // A window holding the shortcuts or an input capture takes every key as it is.
     let elsewhere = state.key_input.inhibit.active() || state.inputproto.gated();
     if crate::access::keys_private(state) || elsewhere || secret_prompt(state) {
         monitor.withheld(&key);
@@ -65,8 +60,8 @@ pub fn key(state: &State, code: Keycode, k: &KeyPress, mods: u32, time: u32) -> 
     monitor.key(key, state.config.keyboard.repeat_delay.max(0) as u32)
 }
 
-/// Key `code` taken by the console's lock in lock mode (`console::keys`): private, so its release
-/// is never reported either, even once unlock hands the keyboard back.
+/// Taken by the console's lock in lock mode: private, so its release is never reported either, even
+/// once unlock hands the keyboard back.
 pub fn console_key(state: &State, code: Keycode, pressed: bool) {
     if let Some(monitor) = &state.access.monitor {
         monitor.withheld(&Key {
@@ -80,9 +75,8 @@ pub fn console_key(state: &State, code: Keycode, pressed: bool) {
     }
 }
 
-/// Whether the window with the keyboard is a password prompt: Reprise's polkit and network secret
-/// prompts, or a window of a [`SECRET_PROGRAMS`] or `[focus] prompts` program. Matching one only
-/// hides the matching program's own keys, so a program passing as one gains nothing.
+/// Matching only hides the matching program's own keys, so a program passing as a prompt gains
+/// nothing.
 fn secret_prompt(state: &State) -> bool {
     let Some(surface) = state.client_hearing_keys() else {
         return false;
@@ -122,8 +116,7 @@ mod tests {
     const XK_INSERT: u32 = 0xff63;
     const CTRL: u32 = 4;
 
-    /// A focused `app_id` window and a reader watching every key, grabbing Insert as its key and
-    /// Ctrl+S.
+    /// The reader watches every key and grabs Insert as its key and Ctrl+S.
     fn reader_over(app_id: &str) -> (Harness, TestClient, Arc<Mutex<Grabs>>, Receiver<Report>) {
         let mut h = Harness::new();
         h.output("eDP-1", 1920, 1080);

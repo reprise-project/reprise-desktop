@@ -1,5 +1,5 @@
-//! The greeter's socket to reprise-login: one blocking hello, then the replies on the event loop.
-//! The socket stays blocking, so the loop reads it once per wake and the write half's sends finish.
+//! The greeter's socket to reprise-login. It stays blocking, so the loop reads it once per wake and
+//! the write half's sends finish.
 
 use std::error::Error;
 use std::io::{self, Read};
@@ -14,14 +14,13 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generi
 
 use crate::compositor::State;
 
-/// How long a send waits on a reprise-login that stopped reading.
+/// For a reprise-login that stopped reading.
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct GreeterLink {
     stream: UnixStream,
 }
 
-/// The link's write half, kept on `State` for the login screen's requests.
 pub struct GreeterLinkTx(UnixStream);
 
 impl GreeterLink {
@@ -33,7 +32,7 @@ impl GreeterLink {
         GreeterLink { stream }
     }
 
-    /// Sends `Hello` and waits up to `timeout` for the one reply, which must be the greeting.
+    /// The one reply must be the greeting.
     pub fn hello(&mut self, timeout: Duration) -> io::Result<Greeting> {
         self.stream.set_read_timeout(Some(timeout))?;
         self.send(&GreeterRequest::Hello)?;
@@ -58,8 +57,7 @@ impl GreeterLink {
         Ok(GreeterLinkTx(stream))
     }
 
-    /// Puts the socket on the loop: each reply goes to `greeterview::reply`, in order, and the
-    /// link's end, or a frame that breaks the protocol, to `greeterview::lost`.
+    /// The link's end, or a frame that breaks the protocol, goes to `greeterview::lost`.
     pub fn register(self, handle: &LoopHandle<'static, State>) -> Result<(), Box<dyn Error>> {
         let mut reader = FrameReader::new();
         handle.insert_source(
@@ -90,8 +88,8 @@ impl GreeterLink {
     }
 }
 
-/// Sends `req` to reprise-login on `State`'s write half. A send that fails or times out may have
-/// left part of a frame, so the link is lost: it is shut down and nothing more goes out on it.
+/// A send that fails or times out may have left part of a frame, so the link is shut down and
+/// nothing more goes out on it.
 pub fn send(state: &mut State, req: &GreeterRequest) {
     let Some(tx) = state.greeter_link.as_mut() else {
         return;

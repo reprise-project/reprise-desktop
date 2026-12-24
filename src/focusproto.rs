@@ -1,6 +1,5 @@
-//! `reprise_focus_v1`: while the magnifier zooms in and follows the focus, programs report
-//! where their focused control sits (`State::magnifier_focus` holds it). Glue only. A program
-//! that never binds it may have its focus heard over AT-SPI instead ([`heard`]).
+//! `reprise_focus_v1`: programs report where their focused control sits, for the magnifier to
+//! follow. One that never binds it is heard over AT-SPI instead ([`heard`]).
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -28,8 +27,7 @@ use proto::reprise_focus_v1::{self, RepriseFocusV1};
     clippy::all
 )]
 pub mod proto {
-    // The scanner macros open the XML with File::open, which leaves cargo no
-    // dependency edge; this keeps an edit to the protocol rebuilding us.
+    // The scanner macros give cargo no dependency edge on the XML; this makes one.
     const _: &[u8] = include_bytes!("../protocols/reprise-focus-v1.xml");
 
     use smithay::reexports::wayland_server;
@@ -47,20 +45,17 @@ pub mod proto {
 
 const VERSION: u32 = 1;
 
-/// A reported place can sit at most this far out in any direction, so mapping it to the
-/// screen cannot overflow.
+/// How far out a reported place may sit, so mapping it to the screen cannot overflow.
 const REACH: i32 = 1 << 16;
 
-/// A program that moves the keys itself with a menu's popup grab sends its AT-SPI focus and its
-/// Wayland request on separate sockets, so that focus can be heard up to this long before the keys
-/// move. A new window's first focus comes after the keys enter it.
+/// A program that moves the keys itself with a popup grab sends its AT-SPI focus and its Wayland
+/// request on separate sockets, so that focus can come this long before the keys move.
 const HEARD_EARLY: Duration = Duration::from_millis(50);
 
 pub fn advertise(dh: &DisplayHandle) {
     dh.create_global::<State, RepriseFocusV1, _>(VERSION, FocusGlobal);
 }
 
-/// The bound managers and whether they are asked to report.
 #[derive(Default)]
 pub struct Reports {
     managers: Vec<RepriseFocusV1>,
@@ -69,13 +64,12 @@ pub struct Reports {
     epoch: u32,
     /// The surface the keys last moved to, and when.
     keys: Option<(Option<ObjectId>, Instant)>,
-    /// The last focus heard and the surface it was kept for.
+    /// With the surface it was kept for.
     last_heard: Option<(crate::spifocus::Heard, WlSurface)>,
     pub spi: crate::spifocus::Spi,
 }
 
-/// The places last reported for a surface, each under [`Reports::epoch`]: by the program itself
-/// and heard over AT-SPI.
+/// By the program itself and over AT-SPI, each with its [`Reports::epoch`].
 #[derive(Default)]
 struct Reported {
     own: Cell<Option<(u32, Rect)>>,
@@ -97,7 +91,6 @@ impl Reported {
     }
 }
 
-/// Turns reporting on while a zoomed output follows the focus, off otherwise.
 pub fn sync(state: &mut State, following: bool) {
     let r = &mut state.magnifier.focus_reports;
     r.managers.retain(Resource::is_alive);
@@ -114,7 +107,7 @@ pub fn sync(state: &mut State, following: bool) {
     crate::spifocus::sync(state, following);
 }
 
-/// The focused control reported for the surface hearing the keys, in layout coordinates.
+/// In layout coordinates.
 pub fn reported(state: &State) -> Option<Rect> {
     let r = &state.magnifier.focus_reports;
     if !r.following {
@@ -138,8 +131,8 @@ pub fn reported(state: &State) -> Option<Rect> {
     state.surface_rect(&surface, local)
 }
 
-/// The keys moved to `focused`: a focus heard over AT-SPI more than [`HEARD_EARLY`] before then
-/// was another surface's, and one heard since goes with the keys.
+/// A focus heard over AT-SPI more than [`HEARD_EARLY`] ago was another surface's; one heard since
+/// goes with the keys.
 pub fn keys_moved(state: &mut State, focused: Option<&WlSurface>) {
     let id = focused.map(Resource::id);
     let r = &mut state.magnifier.focus_reports;
@@ -154,8 +147,8 @@ pub fn keys_moved(state: &mut State, focused: Option<&WlSurface>) {
     if now.saturating_duration_since(last.at) > HEARD_EARLY {
         return;
     }
-    // Moved once the focus change is done, outside the seat's locks. The old surface keeps it
-    // unless it went to a menu of the old surface, where it was the menu's focus.
+    // Once the focus change is done, outside the seat's locks. The old surface keeps it unless it
+    // went to a menu of its own.
     state.insert_idle_woken(move |state| {
         heard(state, last);
         let r = &state.magnifier.focus_reports;
@@ -167,8 +160,7 @@ pub fn keys_moved(state: &mut State, focused: Option<&WlSurface>) {
     });
 }
 
-/// A focused object's extents heard over AT-SPI, kept for the surface hearing the keys when its
-/// program sent them after, or just before, the keys moved there and reports nothing over
+/// Kept only for the surface hearing the keys, and only while its program reports nothing over
 /// `reprise_focus_v1`.
 pub fn heard(state: &mut State, heard: crate::spifocus::Heard) {
     let r = &state.magnifier.focus_reports;
@@ -313,7 +305,7 @@ mod tests {
     use crate::raster::Rect;
     use crate::spifocus::{Heard, Origin, Who};
 
-    /// What the zoomed output's view holds, in layout coordinates.
+    /// In layout coordinates.
     fn held(h: &Harness) -> Option<Rect> {
         let o = h.state.scene.outputs()[0].clone();
         let (x, y, w, ht) = h.state.magnifier_focus(&o)?;
@@ -378,8 +370,8 @@ mod tests {
         assert_eq!(held(&h), reported, "the toplevel's reported control");
     }
 
-    /// A zoomed output over a 600x500 window of a client that binds no `reprise_focus_v1`
-    /// unless `binds`, the window's frame, and the pid its program has.
+    /// `binds`: the client binds `reprise_focus_v1`. Returns the window's frame and its program's
+    /// pid too.
     fn zoomed_window(binds: bool) -> (Harness, crate::harness::TestClient, Rect, u32) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -411,7 +403,7 @@ mod tests {
         }
     }
 
-    /// Where `x, y, w, hh` in the coordinates of the surface hearing the keys sits on the screen.
+    /// From the coordinates of the surface hearing the keys.
     fn on_screen(h: &Harness, x: i32, y: i32, w: i32, hh: i32) -> Option<Rect> {
         let keys = h
             .state
@@ -431,7 +423,7 @@ mod tests {
         assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22), "the next focus");
     }
 
-    /// The program maps a second window and the keys move to it; its frame.
+    /// Returns the second window's frame.
     fn second_window_takes_the_keys(h: &mut Harness, c: &mut crate::harness::TestClient) -> Rect {
         let b = h.map_toplevel(c, "test.app", 400, 300);
         h.state.focus_window(b.id);
@@ -439,7 +431,6 @@ mod tests {
         h.state.win(b.id).expect("the second window").frame_rect()
     }
 
-    /// `heard` with its time set `before` the keys last moved.
     fn heard_before_the_keys(h: &Harness, mut heard: Heard, before: Duration) -> Heard {
         let keys = &h.state.magnifier.focus_reports.keys;
         let (_, since) = keys.as_ref().expect("the keys moved");
@@ -482,14 +473,14 @@ mod tests {
     fn a_focus_heard_just_before_the_keys_moved_goes_with_them() {
         let (mut h, mut c, _frame, pid) = zoomed_window(false);
         let mut early = heard_at(pid, 20, 30, 90, 22);
-        // Stamped after any time the move can take, so it lands within HEARD_EARLY however slow.
+        // Later than the move can take, so it counts as heard within HEARD_EARLY however slow.
         early.at += Duration::from_secs(3600);
         crate::focusproto::heard(&mut h.state, early);
         second_window_takes_the_keys(&mut h, &mut c);
         assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22));
     }
 
-    /// Dates the last focus heard far enough back that the next move of the keys leaves it.
+    /// Far enough back that the next move of the keys leaves it.
     fn heard_long_ago(h: &mut Harness) {
         let r = &mut h.state.magnifier.focus_reports;
         let (last, _) = r.last_heard.as_mut().expect("a focus was heard");

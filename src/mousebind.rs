@@ -1,9 +1,7 @@
-//! Binds that end in a mouse trigger ("Super+Ctrl+WheelDown", "Super+Back"): matched in the
-//! pointer path before a client or the shell sees the event, with the modifiers the keyboard
-//! holds. A matched button's press and its release reach no one; so does each notch of a bound
-//! wheel direction, a high-resolution wheel's partial notches included, and the bind runs once
-//! per whole notch. Only a wheel fires: a touchpad's finger scroll or a continuous source never
-//! does. `mouse_route` says when a bind may run, as `keyroute::route` does for keys.
+//! Binds that end in a mouse trigger ("Super+Ctrl+WheelDown", "Super+Back"), matched before a
+//! client or the shell sees the event. A matched button's press and its release reach no one; so
+//! does each notch of a bound wheel direction, partial ones included, and the bind runs once per
+//! whole notch. Only a wheel fires: a touchpad's finger scroll or a continuous source never does.
 
 use smithay::backend::input::{AxisSource, ButtonState};
 use smithay::input::pointer::AxisFrame;
@@ -15,16 +13,15 @@ use crate::keyroute::Modes;
 use crate::keys;
 use repriseconf::keybind::Mouse;
 
-/// The buttons whose press ran a bind, so their releases are used up too, and the wheel's turn
-/// toward the next notch while a bind holds it.
+/// `held`: buttons whose press ran a bind, so their releases are used up too.
 #[derive(Debug, Default)]
 pub struct MouseBinds {
     pub(crate) held: Vec<u32>,
     wheel: [Carry; 2],
 }
 
-/// One axis's turn toward a bound notch, kept only while the same device turns the same way
-/// with the same modifiers held, and no longer than [`CARRY_IDLE_MS`] between turns.
+/// Kept only while the same device turns the same way with the same modifiers held, and no longer
+/// than [`CARRY_IDLE_MS`] between turns.
 #[derive(Debug, Default)]
 struct Carry {
     from: Option<(Option<String>, u32, Mouse)>,
@@ -34,10 +31,8 @@ struct Carry {
 
 const CARRY_IDLE_MS: u32 = 1000;
 
-/// The actions `m` with `mods` held runs under `modes`: none on the login or lock screen, under a
-/// capture or a saver preview, during a drag between programs, a keyboard move, a taskbar drag
-/// or a region pick, or while the switcher, a menu or a popup that owns the presses is open;
-/// under a shortcuts inhibitor or a dialog with the keyboard only what passes a dialog.
+/// None where the login or lock screen, a gesture, a capture or a popup owns the input; under a
+/// shortcuts inhibitor or a dialog with the keyboard only what passes a dialog.
 pub fn mouse_route(modes: &Modes, mods: u32, m: Mouse, binds: &[Keybind]) -> Vec<Action> {
     if modes.greeter
         || modes.locked
@@ -67,7 +62,7 @@ pub fn mouse_route(modes: &Modes, mods: u32, m: Mouse, binds: &[Keybind]) -> Vec
     crate::keyroute::desktop_close(actions, modes)
 }
 
-/// The trigger a turn of axis `axis` (0 horizontal, 1 vertical) by `v` makes.
+/// `axis` is 0 for horizontal, 1 for vertical.
 fn wheel_trigger(axis: usize, v: i32) -> Mouse {
     match (axis, v > 0) {
         (0, true) => Mouse::WheelRight,
@@ -78,14 +73,13 @@ fn wheel_trigger(axis: usize, v: i32) -> Mouse {
 }
 
 impl State {
-    /// The modifiers the keyboard holds, Caps and Num Lock left out.
+    /// Caps and Num Lock left out.
     pub(crate) fn held_mods(&self) -> u32 {
         (self.seat.get_keyboard()).map_or(0, |k| keys::mask(&k.modifier_state()))
             & (keys::MOD_SHIFT | keys::MOD_CTRL | keys::MOD_ALT | keys::MOD_LOGO)
     }
 
-    /// The actions `m` runs now, empty while a pointer gesture, a client's grab or a drag holds
-    /// the pointer.
+    /// Empty while a pointer gesture, a client's grab or a drag holds the pointer.
     fn mouse_actions(&self, m: Mouse) -> (u32, Vec<Action>) {
         let mods = self.held_mods();
         let gesture = self.interaction != Interaction::Idle
@@ -98,8 +92,7 @@ impl State {
         (mods, actions)
     }
 
-    /// The bind's press or notch went to the client under the pointer; it counts as input to
-    /// Reprise first (`Turns`), as a key bind does.
+    /// The press or notch counts as input to Reprise (`Turns`), as a key bind does.
     fn run_mouse_binds(&mut self, mods: u32, actions: &[Action]) {
         self.input_to_reprise();
         for a in actions {
@@ -107,15 +100,14 @@ impl State {
         }
     }
 
-    /// A button going down or up before anything else hears it: a press a bind takes runs it,
-    /// and that press's release goes nowhere either. Whether the event was used up.
+    /// Before anything else hears the button. True when the event was used up.
     pub(crate) fn mouse_bind_button(&mut self, button: u32, state: ButtonState) -> bool {
         let held = &mut self.mouse_binds.held;
         if state == ButtonState::Released {
             let at = held.iter().position(|&b| b == button);
             return at.map(|i| held.remove(i)).is_some();
         }
-        // A second press means the first one's release was lost (lock mode took it).
+        // A second press: the first one's release was lost (lock mode took it).
         held.retain(|&b| b != button);
         let Some(m) = Mouse::button(button).filter(|m| m.bindable()) else {
             return false;
@@ -125,16 +117,15 @@ impl State {
             return false;
         }
         self.mouse_binds.held.push(button);
-        // As a key bind's press does: the Super tap and a held chord fire no more.
+        // As a key bind's press does.
         self.keys_saw_button();
         self.run_mouse_binds(mods, &actions);
         true
     }
 
-    /// A scroll `frame` from `device` (None for a remote or emulated one), turning `v120`
-    /// (horizontal, vertical; 120 a notch, before `[mouse] scroll_speed`): each axis a bind takes
-    /// is used up, and each whole notch on it runs the bind once. What is left of the frame for
-    /// the shell or a client, None when the binds took all of it.
+    /// `v120` is (horizontal, vertical), 120 a notch, before `[mouse] scroll_speed`; `device` is
+    /// None for a remote or emulated one. Returns what is left of the frame for the shell or a
+    /// client, None when the binds took all of it.
     pub fn wheel_binds(
         &mut self,
         device: Option<String>,
@@ -177,8 +168,8 @@ impl State {
         if taken == [false; 2] {
             return Some(frame);
         }
-        // A part notch spoils the Super tap; only a whole one uses up the StickyKeys latch, or
-        // the latched modifiers would be gone before the notch completes.
+        // Only a whole notch uses up the StickyKeys latch, or the latched modifiers would be gone
+        // before the notch completes.
         self.keys_saw_pointer();
         self.key_input.ctrl_tap.spoil();
         if !fire.is_empty() {

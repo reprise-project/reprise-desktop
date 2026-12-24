@@ -1,9 +1,8 @@
-//! Desktop water's glue: a field per output and lock cover, stepped before each frame.
+//! Desktop water's glue: a field per output and lock cover, stepped before each frame while it
+//! moves; once its [`Energy`] is idle it is flattened and left alone.
 //!
-//! A field steps only while it moves: once its [`Energy`] is idle it is flattened and left alone.
 //! A covered desktop pane (fullscreen, lock, saver) steps nothing, gets no rain and stops its
-//! fluid. A pane whose GL work failed draws nothing and its wallpaper buffers show again. Fluid
-//! styles stir desktops.
+//! fluid. A pane whose GL work failed draws nothing and its wallpaper buffers show again.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -40,7 +39,6 @@ use crate::theme::Color;
 /// How far the normals pass amplifies the field's slopes before they are cut to 8 bits.
 const SLOPE_GAIN: f32 = 6.0;
 
-/// Which picture a field ripples: an output's desktop or its lock cover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Pane {
     Desktop,
@@ -49,11 +47,9 @@ pub enum Pane {
 
 type Key = (String, Pane);
 
-/// Every pane's field and picture, and the renderer's programs.
 #[derive(Default)]
 pub struct WaterCtx {
-    /// Compiled on first use; the getters return None when the programs did not compile: every
-    /// pane then fails and the plain wallpaper shows.
+    /// Compiled on first use; when that failed every pane fails and the plain wallpaper shows.
     fx: OnNeed<WaterFx>,
     /// As `fx`, for the fluid styles' panes.
     fluid: OnNeed<FluidFx>,
@@ -68,7 +64,6 @@ pub struct WaterCtx {
     edge: Cell<EdgeDrag>,
 }
 
-/// What a pane runs: ripples, or a fluid style's sim and the hands stirring it.
 enum Sim {
     Ripples(Pool),
     Fluid {
@@ -94,7 +89,6 @@ impl Sim {
     }
 }
 
-/// The flavour a pane starting from empty takes: Ink alternates, the others have one.
 fn next_flavour(profile: Profile, flavour: usize) -> usize {
     match profile {
         Profile::Ink => 1 - flavour.min(1),
@@ -229,13 +223,10 @@ impl PaneState {
         }
     }
 
-    /// Ms since `epoch`, the clock `Hands` runs on.
     fn ms(&self, now: Instant) -> u32 {
         now.saturating_duration_since(self.epoch).as_millis() as u32
     }
 
-    /// Import a pending picture and, unless covered, run the steps at `hz` that `now` is due and
-    /// remake the normals when the field moved.
     fn advance(
         &mut self,
         r: &mut GlesRenderer,
@@ -285,9 +276,7 @@ impl PaneState {
         Ok(())
     }
 
-    /// As `advance`, for a fluid pane: the due steps at `hz` on `refresh` Hz frames, no catch-up,
-    /// the hands' forces in the first, a shade after them, and once faded a stopped pane without
-    /// grids.
+    /// `hz` is the steps' rate, `refresh` the frames'.
     fn advance_fluid(
         &mut self,
         r: &mut GlesRenderer,
@@ -425,7 +414,6 @@ impl WaterCtx {
         })
     }
 
-    /// Whether the ripples' and the fluid's shaders are compiled.
     #[cfg(test)]
     pub fn compiled(&self) -> [bool; 2] {
         [self.fx.made().is_some(), self.fluid.made().is_some()]
@@ -475,13 +463,11 @@ impl WaterCtx {
         dropped
     }
 
-    /// `[wallpaper] water` as of the last `configure`.
     pub fn style(&self) -> Water {
         self.style.get()
     }
 
-    /// Make `pane` of `output_name` unless it exists. The lock screen's way in: `configure` makes
-    /// desktop panes only.
+    /// The lock screen's way in: `configure` makes desktop panes only.
     pub fn add_pane(&self, output_name: &str, pane: Pane) {
         let mut panes = self.panes.borrow_mut();
         let n = panes.len();
@@ -491,7 +477,6 @@ impl WaterCtx {
             .or_insert_with(|| PaneState::new(seed(n), sim));
     }
 
-    /// Drop `pane` of `output_name`; returns its node, if it had one.
     pub fn drop_pane(&self, output_name: &str, pane: Pane) -> Option<CustomId> {
         self.panes
             .borrow_mut()
@@ -499,13 +484,11 @@ impl WaterCtx {
             .node
     }
 
-    /// Store `[wallpaper] water_rate`; the next step runs at it.
     pub fn set_rate(&self, rate: Rate) {
         self.rate.set(rate);
     }
 
-    /// The ripples' preset of `pane`: the lock screen ripples with Calm's damping under any style,
-    /// and as Calm under a fluid one. None while off, and for a fluid desktop.
+    /// The lock screen ripples with Calm's damping under any style, and as Calm under a fluid one.
     fn preset_for(&self, pane: Pane) -> Option<Preset> {
         let style = self.style.get();
         let calm = Water::Calm.preset().expect("Calm has a preset");
@@ -519,20 +502,17 @@ impl WaterCtx {
         }
     }
 
-    /// Every pane's key, sorted.
     pub fn pane_keys(&self) -> Vec<Key> {
         let mut keys: Vec<Key> = self.panes.borrow().keys().cloned().collect();
         keys.sort();
         keys
     }
 
-    /// Lay `s` into the field of `pane` on `output_name` at its next step.
     pub fn splash(&self, output_name: &str, pane: Pane, s: Splash) {
         self.queue(output_name, pane, |q| q.push(s));
     }
 
-    /// Lay a dragged window's edge `s` for this frame into the desktop field of `output_name`,
-    /// adding to the frames' since its last step.
+    /// Adds to the edges laid since the field's last step.
     pub fn splash_edge(&self, output_name: &str, s: Splash) {
         self.queue(output_name, Pane::Desktop, |q| q.push_edge(s));
     }
@@ -562,8 +542,7 @@ impl WaterCtx {
                 .is_some_and(|p| !p.covered && !p.failed && matches!(p.sim, Sim::Fluid { .. }))
     }
 
-    /// Feed the hands of `output_name`'s fluid desktop pane at ms on their clock (`input` restarts
-    /// a stopped pane). False, dropping the input, without a live uncovered pane.
+    /// `input` restarts a stopped pane. False, dropping the input, without a live uncovered pane.
     fn stir(&self, output_name: &str, input: bool, feed: impl FnOnce(&mut Hands, u32)) -> bool {
         let mut panes = self.panes.borrow_mut();
         let Some(p) = panes
@@ -602,8 +581,7 @@ impl WaterCtx {
         }
     }
 
-    /// Before `output`'s frame: note whether its desktop is `covered` and lay Rain's due drops on an
-    /// uncovered desktop pane.
+    /// Before `output`'s frame: notes `covered` and lays Rain's due drops on an uncovered desktop.
     pub fn prepare(&self, output: &Output, covered: bool, now: Instant) {
         self.prepare_named(&output.name(), covered, now);
     }
@@ -653,9 +631,9 @@ impl WaterCtx {
         }
     }
 
-    /// When a pane of `output` next changes: a fade at once, a moving field at its next step, rain
-    /// that nothing else stirred at its next [`reprisekit::water::RAIN_FPS`] frame. None while every
-    /// pane is still, covered or failed.
+    /// A fade is due at once, a moving field at its next step, rain that nothing else stirred at
+    /// its next [`reprisekit::water::RAIN_FPS`] frame. None while every pane is still, covered or
+    /// failed.
     pub fn next_step(&self, output: &Output) -> Option<Instant> {
         self.next_step_named(&output.name(), Instant::now())
     }
@@ -696,14 +674,12 @@ impl WaterCtx {
         }
     }
 
-    /// The colour the desktop pane of `name` shows in place of a picture.
     #[cfg(test)]
     pub fn solid_on(&self, name: &str) -> Option<Color> {
         let panes = self.panes.borrow();
         panes.get(&(name.to_string(), Pane::Desktop))?.solid
     }
 
-    /// Step `output`'s fields for the frame about to be built.
     pub fn step(&self, renderer: &mut GlesRenderer, output: &Output) -> Stepped {
         let style = self.style.get();
         if style == Water::Off {
@@ -763,7 +739,6 @@ impl WaterCtx {
     }
 }
 
-/// What `WaterCtx::step` did to an output's panes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stepped {
     /// A pane failed: its node draws nothing from now on.
@@ -774,8 +749,7 @@ pub struct Stepped {
     pub dropped: bool,
 }
 
-/// A pane's scene node: the wallpaper through its field, sized to the output, never taking the
-/// pointer.
+/// The wallpaper through its pane's field, sized to the output, never taking the pointer.
 pub struct WaterNode {
     ctx: Rc<WaterCtx>,
     key: Key,
@@ -881,7 +855,6 @@ impl CustomNode<GlesRenderer> for WaterNode {
 }
 
 impl State {
-    /// Whether `[wallpaper] water` is on, rippling or fluid.
     pub fn water_on(&self) -> bool {
         self.config.wallpaper.water != Water::Off
     }
@@ -896,9 +869,9 @@ impl State {
         self.config.wallpaper.water.is_fluid()
     }
 
-    /// Follow `[wallpaper] water` and the outputs: a desktop pane and node per output while on,
-    /// none while off, and the wallpaper buffers hidden under every node that draws. Runs on every
-    /// `refit_wallpaper` and reload; cheap when nothing changed.
+    /// A desktop pane and node per output while on, none while off, and the wallpaper buffers
+    /// hidden under every node that draws. Every `refit_wallpaper` calls it: cheap when nothing
+    /// changed.
     pub fn water_configured(&mut self) {
         self.water.set_rate(self.config.wallpaper.water_rate);
         let style = self.config.wallpaper.water;
@@ -1024,8 +997,7 @@ impl State {
         }
     }
 
-    /// Before `output`'s frame is built: show the wallpaper again under a pane that failed and note
-    /// what covers the desktop. The frame's end asks for the next step's (`WaterCtx::next_step`).
+    /// Runs before `output`'s frame is built; the frame's end asks for the next step's.
     pub fn water_frame(&mut self, output: &Output) {
         if !self.water_on() {
             return;
@@ -1050,9 +1022,9 @@ impl State {
             .flatten()
     }
 
-    /// Hand `pane` of `out` the picture it draws, composed at the output's size (imported at its
-    /// next step), or `texture` when the wallpaper already holds it as one. With `fading_in` the
-    /// picture showing stays under it until `water_fade` reaches 1.
+    /// `canvas` is composed at the output's size; `texture` is the same when the wallpaper already
+    /// holds it as one. With `fading_in` the picture showing stays under it until `water_fade`
+    /// reaches 1.
     pub fn water_wallpaper(
         &mut self,
         out: &Output,
@@ -1093,8 +1065,7 @@ impl State {
         crate::backend::schedule(self, out);
     }
 
-    /// The slideshow's fade stands at `t` (0..1): the new picture over the old one at that opacity
-    /// on every desktop pane; at 1 the old goes.
+    /// The new picture shows over the old at opacity `t` (0..1); at 1 the old goes.
     pub fn water_fade(&mut self, t: f32) {
         for ((_, pane), p) in self.water.panes.borrow_mut().iter_mut() {
             if *pane != Pane::Desktop || p.previous.is_none() {
@@ -1108,9 +1079,8 @@ impl State {
         }
     }
 
-    /// The pointer moved from `from` to `to` (layout), over `hit` when the motion already looked:
-    /// a wake in the water under it when it moves nothing else over bare desktop. The only
-    /// pointer-motion hook, the lock screen's included; warps and tablet jumps lay no wake
+    /// `hit` is what lies at `to`, when the motion already looked. The only pointer-motion hook,
+    /// the lock screen's included; warps and tablet jumps lay no wake
     /// (`reprisekit::water::WAKE_JUMP`).
     pub fn water_pointer(
         &mut self,
@@ -1141,8 +1111,7 @@ impl State {
         }
     }
 
-    /// A press on the lock screen at `at` (layout): a click in the lock water there unless the
-    /// screen's parts are over it.
+    /// `at` is in layout coordinates; nothing while the lock screen's parts are over it.
     pub fn water_lock_click(&mut self, at: Point<f64, Logical>) {
         if !self.water_on() {
             return;
@@ -1167,8 +1136,8 @@ impl State {
         crate::lockview::splashes(l, at).then_some(out)
     }
 
-    /// Give `out`'s lock cover its water: the lock pane, and its node in the cover's `tree` just
-    /// under `wall`, sized to the output. `wall` hides while the pane draws.
+    /// The pane's node goes in the cover's `tree` just under `wall`, which hides while the pane
+    /// draws.
     pub fn water_lock_cover(&mut self, out: &Output, tree: TreeId, wall: BufferId) {
         let key = (out.name(), Pane::Lock);
         self.water.add_pane(&key.0, Pane::Lock);
@@ -1202,7 +1171,6 @@ impl State {
         show(&mut self.scene, wall, failed);
     }
 
-    /// Take the water off `out`'s lock cover: its pane and node go and `wall` shows.
     pub fn water_lock_uncover(&mut self, out: &Output, wall: BufferId) {
         if let Some(n) = self.water.drop_pane(&out.name(), Pane::Lock) {
             self.scene.destroy(n);
@@ -1218,9 +1186,8 @@ impl State {
         });
     }
 
-    /// Desktop icons dragged with the image now at `to`: the drag's first placement (`from` None)
-    /// lets the dragged icons' water move, the rest leave a wake from `from` while `to` is over the
-    /// desktop.
+    /// The drag's first placement (`from` None) lets the dragged icons' water move; later ones
+    /// leave a wake while `to` is over the desktop.
     pub fn water_icon_drag(&mut self, from: Option<Point<f64, Logical>>, to: Point<f64, Logical>) {
         if !self.ripples_on() {
             return;
@@ -1232,7 +1199,6 @@ impl State {
         }
     }
 
-    /// An icon drag dropped at `at`: a click in the water there when it fell on the desktop.
     pub fn water_icon_drop(&mut self, at: Point<f64, Logical>) {
         if self.ripples_on() && self.over_desktop(at) {
             self.water_click(at);
@@ -1256,8 +1222,7 @@ impl State {
         });
     }
 
-    /// A window being dragged moves away from `from`: remembered until the frame settles
-    /// (`water_edge_settle`), however many moves come first.
+    /// Remembered until the frame settles (`water_edge_settle`), however many moves come first.
     pub fn water_edge_moved(&mut self, from: Rect) {
         if self.ripples_on() {
             let mut e = self.water.edge.get();
@@ -1266,8 +1231,8 @@ impl State {
         }
     }
 
-    /// The dragged window's frame is `to` for this frame: the wake from where it was at the last
-    /// one, over the time since. None (no drag moved it) forgets a move a drag ended with.
+    /// `to` is the dragged window's frame in this frame; None (no drag moved it) forgets a move a
+    /// drag ended with.
     pub fn water_edge_settle(&mut self, to: Option<Rect>) {
         if !self.ripples_on() {
             return;
@@ -1296,8 +1261,7 @@ impl State {
         });
     }
 
-    /// Hold the desktop icons' cells flat in each output's desktop field, where they lie, leaving
-    /// out the icons a placed drag carries.
+    /// Holds the icons' cells flat in each output's field, without the icons a placed drag carries.
     pub fn water_obstacles(&mut self) {
         if !self.ripples_on() {
             return;
@@ -1389,7 +1353,6 @@ impl State {
         }
     }
 
-    /// Clear the fluid of the output under `pos` (layout).
     pub fn stir_clear(&mut self, pos: Point<f64, Logical>) {
         let Some((out, _)) = self.stir_at(pos) else {
             return;
@@ -1399,8 +1362,7 @@ impl State {
         }
     }
 
-    /// Whether a source going down at `pos` (layout) would stir: a fluid desktop pane is there,
-    /// drawing and uncovered, and the GPU runs the fluid.
+    /// Whether an uncovered fluid pane is at `pos` (layout) and draws, and the GPU runs fluids.
     pub fn stir_takes(&self, pos: Point<f64, Logical>) -> bool {
         self.stir_at(pos)
             .is_some_and(|(out, _)| self.water.takes_stir(&out.name()))

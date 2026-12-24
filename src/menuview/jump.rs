@@ -1,5 +1,3 @@
-//! Jump lists on task buttons and their recent files.
-
 use reprisekit::tr;
 use std::{path::PathBuf, sync::Arc};
 
@@ -12,7 +10,7 @@ use crate::{
 
 use super::*;
 
-/// Where a task button's jump list opened: its bar, the button and the press it opened at.
+/// Its bar, the button and the press it opened at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JumpListAt {
     pub tree: TreeId,
@@ -71,7 +69,7 @@ impl State {
         })
     }
 
-    /// The jump target of the task button that holds window `w`, and the button.
+    /// Also the index of the task button that holds `w`.
     pub(crate) fn jump_target_of(&self, w: WindowId) -> Option<(JumpTarget, usize)> {
         self.bars.iter().find_map(|b| {
             let i = b.slots.iter().position(|s| s.windows.contains(&w))?;
@@ -79,8 +77,7 @@ impl State {
         })
     }
 
-    /// Whether the program of window `w`'s task button had pinned or recent files at the last
-    /// read; asks for another.
+    /// Pinned or recent files of its program, as of the last read; asks for another.
     pub(crate) fn has_recent(&mut self, w: WindowId) -> bool {
         let Some((target, _)) = self.jump_target_of(w) else {
             return false;
@@ -89,8 +86,8 @@ impl State {
         !self.jump_files(&target).0.is_empty()
     }
 
-    /// The Recent Files submenu of `target` on `output`: its files with their icons, under
-    /// Pinned and Recent headings when some are pinned, or a greyed (Empty) once none are left.
+    /// Its files under Pinned and Recent headings when some are pinned, or a greyed (Empty) once
+    /// none are left.
     pub(crate) fn recent_menu(
         &mut self,
         target: &JumpTarget,
@@ -127,8 +124,8 @@ impl State {
             .map(Arc::unwrap_or_clone)
     }
 
-    /// The files a jump list for `target` lists ([`crate::jumppins::files_for`]) and how many
-    /// lead as pinned, from the last recent read and check.
+    /// Also how many lead as pinned ([`crate::jumppins::files_for`]), from the last recent read and
+    /// check.
     fn jump_files(&self, target: &JumpTarget) -> (Vec<PathBuf>, usize) {
         match &target.entry {
             Some(e) => {
@@ -139,7 +136,7 @@ impl State {
         }
     }
 
-    /// `target`'s jump list on `output`: its rows, what each does, and the icons they wait on.
+    /// Its rows, what each does, and the icons they wait on.
     pub(crate) fn jump_menu(
         &mut self,
         target: &JumpTarget,
@@ -201,9 +198,8 @@ impl State {
         });
     }
 
-    /// A right press on file `path` of the jump list at `depth` of program `app`: the jump list
-    /// gives way to the file's menu at the pointer. A task button's list (depth 0) opens again
-    /// after a pin, unpin or removal.
+    /// For a right press on file `path` of program `app`: the jump list gives way to the file's
+    /// menu. A task button's list (depth 0) opens again after a pin, unpin or removal.
     pub(crate) fn open_jump_file_menu(&mut self, depth: usize, app: &str, path: &std::path::Path) {
         let pinned = self.jump_pins.is_pinned(app, path);
         let list = self.jump_list_at.filter(|_| depth == 0);
@@ -267,8 +263,7 @@ impl State {
         }
     }
 
-    /// Open the recent file `path` in `entry`, else its default program, as
-    /// [`State::open_document`] does.
+    /// As [`State::open_document`]; None is the default program.
     pub(crate) fn open_recent_with(&mut self, entry: Option<&AppEntry>, path: &std::path::Path) {
         let how = reprisefs::program::Confirm::on_open(self.config.confirm_scripts);
         self.open_document(path, entry.cloned(), how, false);
@@ -279,9 +274,6 @@ impl State {
 mod tests {
     use reprisekit::controls::menu::MenuItem;
 
-    /// With `[taskbar] pinned` off, a task button's window menu opens on Recent Files when the
-    /// program has pinned or recent files, its submenu listing them, under Pinned and Recent
-    /// headings once one is pinned; a program with neither has no such row.
     #[test]
     fn a_task_buttons_window_menu_offers_the_programs_pinned_and_recent_files() {
         let dir = std::env::temp_dir().join(format!("reprise-recent-menu-{}", std::process::id()));
@@ -367,8 +359,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A right press on a file of a task button's jump list opens the file's menu; Pin to this
-    /// list, Unpin from this list and Remove from this list each open the list again, changed.
     #[test]
     fn a_task_buttons_jump_list_file_pins_unpins_and_leaves_from_its_menu() {
         let dir = std::env::temp_dir().join(format!("reprise-jump-pin-{}", std::process::id()));
@@ -451,8 +441,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A running program's task button lists its desktop actions under its recent files, and
-    /// picking one runs that action.
     #[test]
     fn a_task_buttons_jump_list_lists_the_programs_tasks_and_runs_one() {
         let text = "[Desktop Entry]\nType=Application\nName=Mail\nExec=mail\nActions=book;\n\

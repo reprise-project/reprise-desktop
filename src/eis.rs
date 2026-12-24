@@ -54,9 +54,8 @@ impl Devices {
         self.iter().next().is_none()
     }
 
-    /// Take every device out of the client's device map. A set is always
-    /// removed whole: leaving one behind would let the next bind stack a
-    /// second set on top of it.
+    /// A set is always removed whole: the next bind would stack a second set on a device left
+    /// behind.
     fn remove_all(&self) {
         for d in self.iter() {
             d.remove();
@@ -113,7 +112,6 @@ impl EisClient {
         self.devices.as_ref()
     }
 
-    /// The app id the portal named, "" when it named none.
     pub fn app(&self) -> &str {
         &self.app
     }
@@ -204,9 +202,9 @@ fn open(
 /// From Linux 6.16's `asm-generic/socket.h`; libc does not export it yet.
 const SO_PASSRIGHTS: c_int = 83;
 
-/// Make the peer's `sendmsg` fail with EPERM when it carries SCM_RIGHTS: reis keeps
-/// every fd a peer sends until the context drops, and no ei request takes one.
-/// A kernel without the option fails here and the client is refused.
+/// Makes a peer's `sendmsg` with SCM_RIGHTS fail with EPERM: reis keeps every fd a peer sends until
+/// the context drops, and no ei request takes one. Fails on a kernel without the option, and the
+/// client is refused.
 fn refuse_fds(sock: &UnixStream) -> std::io::Result<()> {
     let off: c_int = 0;
     // SAFETY: `sock` is an open socket and `off` a live c_int of the given size.
@@ -228,9 +226,8 @@ fn refuse_fds(sock: &UnixStream) -> std::io::Result<()> {
 
 const READ_CAP: usize = 16 * 1024;
 
-/// Sits between the client's socket and reis, which reads until EAGAIN: a fast sender
-/// would otherwise keep one read going without end. reis gets one end of a
-/// socketpair instead, fed at most `READ_CAP` bytes per `fill`.
+/// reis reads until EAGAIN, so a fast sender would keep one read going without end: it gets one end
+/// of a socketpair instead, fed at most `READ_CAP` bytes per `fill`.
 struct Relay {
     peer: UnixStream,
     inner: UnixStream,
@@ -334,9 +331,8 @@ impl Relay {
     }
 }
 
-/// Requests one `pump` handles. A sender that writes faster than that
-/// leaves the rest for a later loop iteration, so outputs and other clients
-/// still get their turn.
+/// Requests one `pump` handles: a faster sender leaves the rest for a later turn, so outputs and
+/// other clients get theirs.
 const BATCH: usize = 256;
 
 /// How long a client may leave its socket full before it is dropped: reis keeps every event it
@@ -600,10 +596,9 @@ impl State {
         }
     }
 
-    /// Read up to `READ_CAP` bytes and act on up to `BATCH` requests; a bind ends the batch.
-    /// Past the budget the socket stays unread, so the sender blocks, and a
-    /// timer fires in 1 ms for the rest, or in `REBIND_GAP` after a rebind too soon. A client
-    /// whose socket is full is not read until it drains. An error means the client is done.
+    /// Reads up to `READ_CAP` bytes and acts on up to `BATCH` requests; a bind ends the batch. Past
+    /// the budget the socket stays unread, so the sender blocks, and a timer fires for the rest. A
+    /// client whose socket is full is not read until it drains. An error means the client is done.
     fn eis_pump(&mut self, id: EisId) -> Result<(), String> {
         let Some(c) = self.inputproto.eis.get_mut(id) else {
             return Ok(());
@@ -719,9 +714,8 @@ impl State {
         c.retry = retry.ok();
     }
 
-    /// Write what reis and the relay hold for `id`; true when all of it went out. A full socket
-    /// stops reading the client until it drains, for at most `STALL_LIMIT`; a failed write
-    /// drops it.
+    /// True when all of it went out. A full socket stops reading the client until it drains, for at
+    /// most `STALL_LIMIT`; a failed write drops it.
     pub fn eis_flush(&mut self, id: EisId) -> bool {
         let Some(c) = self.inputproto.eis.get_mut(id) else {
             return false;
@@ -813,9 +807,8 @@ impl State {
                 if caps == c.devices.as_ref().map_or(BitFlags::empty(), |d| d.caps) {
                     return;
                 }
-                // A bind replaces the last one's set: libei's unbind is a
-                // bind with no capabilities, and a re-bind with different
-                // ones must not leave the old devices behind.
+                // libei's unbind is a bind with no capabilities, and a re-bind with others must not
+                // leave the old devices behind.
                 self.eis_remove_devices(id);
                 let devices = self.eis_make_devices(&b.seat, caps);
                 if let Some(c) = self.inputproto.eis.get_mut(id) {
@@ -985,9 +978,8 @@ impl State {
         (gives == sym).then_some(code)
     }
 
-    /// Text goes where a key typing it would: the focused client, Reprise's field with the
-    /// keyboard, the lock screen's field or the login screen's. Anywhere else it is dropped. It
-    /// counts as one key, dropped or not, as a key does.
+    /// Text goes where a key typing it would: the focused client or a field of Reprise's, the
+    /// lock's or the login screen's. It counts as one key, dropped or not, as a key does.
     fn eis_type_text(&mut self, text: &str) {
         let Some(first) = text.chars().next() else {
             return;
@@ -1046,7 +1038,6 @@ impl State {
         self.eis_flush(id);
     }
 
-    /// Tell every sender's keyboard the seat's new modifiers.
     pub fn eis_modifiers_changed(&mut self) {
         let ids: Vec<EisId> = self.inputproto.eis.clients.iter().map(|c| c.id).collect();
         for id in ids {
@@ -1117,9 +1108,8 @@ impl State {
         devices
     }
 
-    /// The seat keymap's memfd and size, made on first use after `eis_readvertise`. The size
-    /// counts the trailing NUL: the client hands the mapping straight to
-    /// `xkb_keymap_new_from_string`.
+    /// Made on first use after `eis_readvertise`. The size counts the trailing NUL: the client
+    /// hands the mapping straight to `xkb_keymap_new_from_string`.
     fn keymap_fd(&mut self) -> Option<(BorrowedFd<'_>, u32)> {
         use smithay::input::keyboard::xkb;
         if self.inputproto.eis.keymap.is_none() {
@@ -1481,8 +1471,6 @@ mod tests {
         assert!(plan.keyboard);
     }
 
-    /// A pointer-only grant never yields a keyboard, whatever the client
-    /// binds; the mask is enforced, not reported.
     #[test]
     fn the_grant_mask_caps_what_a_bind_gets() {
         let pointer_only = allowed_caps(crate::inputproto::DEVICE_POINTER);
@@ -1748,7 +1736,6 @@ mod tests {
         assert_eq!(c.side.keys, [], "the window behind hears nothing");
     }
 
-    /// The resumed device of `peer` with interface `I`.
     fn resumed<I: reis::ei::Interface>(peer: &crate::harness::EiPeer) -> reis::event::Device {
         (peer.heard.iter())
             .find_map(|e| match e {

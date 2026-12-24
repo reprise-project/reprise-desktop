@@ -1,7 +1,6 @@
 //! `reprise_tool_window_v1`: a client hears where each of its tool windows sits relative to its
-//! owner's client area. [`State::refresh_tool_frames`] runs at each turn's end and sends a
-//! manager every rectangle it has not heard yet, so a map, a drag, a snap or an owner resize all
-//! reach it without a hook of their own.
+//! owner's client area. [`State::refresh_tool_frames`] sends the changes at each turn's end, so no
+//! map, drag, snap or resize needs a hook.
 
 use std::collections::HashMap;
 
@@ -49,11 +48,11 @@ pub fn advertise(dh: &DisplayHandle) {
     dh.create_global::<State, RepriseToolWindowV1, _>(VERSION, ToolWindowGlobal);
 }
 
-/// Each bound manager and the frame it last heard for each tool window.
+/// Each bound manager and the frames it last heard.
 #[derive(Default)]
 pub struct ToolWindows {
     bound: Vec<(RepriseToolWindowV1, HashMap<WindowId, Rect>)>,
-    /// Managers `refresh_tool_frames` looked up the client of.
+    /// Counts client lookups of managers.
     #[cfg(test)]
     looked_up: usize,
 }
@@ -101,8 +100,8 @@ impl Dispatch2<RepriseToolWindowV1, State> for ToolWindowData {
 }
 
 impl State {
-    /// The frame of tool window `w` relative to its owner's client area, with its toplevel; none
-    /// for an owner of another client (an xdg-foreign parent), whose place stays its own.
+    /// Relative to its owner's client area. None for an owner of another client (an xdg-foreign
+    /// parent), whose place stays its own.
     fn tool_frame(&self, w: WindowId) -> Option<(XdgToplevel, Rect)> {
         let win = self.win(w).filter(|x| x.tool && x.mapped)?;
         let toplevel = win.xdg()?.xdg_toplevel().clone();
@@ -116,7 +115,7 @@ impl State {
         Some((toplevel, Rect::new(f.x - ox, f.y - oy, f.width, f.height)))
     }
 
-    /// Send each manager the tool frames of its client that changed since it last heard them.
+    /// Only frames that changed since a manager last heard them.
     pub fn refresh_tool_frames(&mut self) {
         if self.tool_windows.bound.is_empty() {
             return;
@@ -154,7 +153,7 @@ mod tests {
     use crate::harness::{Harness, TestClient, Toplevel};
     use crate::raster::Rect;
 
-    /// The frame of `tool` relative to `owner`'s client area, as the compositor holds them.
+    /// As the compositor holds them.
     fn relative(h: &Harness, tool: Toplevel, owner: Toplevel) -> Rect {
         let (t, o) = (
             h.state.win(tool.id).unwrap(),

@@ -1,19 +1,14 @@
-//! What a session starts from under home: the state file, the kept window frames, the file
-//! dialogs' kept places and the desktop widgets ([`Saved`]), the saved display layouts beside them
-//! ([`file_within`]), and the Quick Launch bar. `State::new` reads the state folder and the Quick
-//! Launch folder each on its own worker for [`WAIT`], as home may sit on a network mount that
-//! stopped answering, and one folder that does not answer holds back only its own read.
+//! What a session starts from under home: the state folder ([`Saved`], [`file_within`]) and the
+//! Quick Launch folder, each read on its own worker for [`WAIT`], as home may sit on a mount that
+//! stopped answering.
 //!
 //! Past the wait, or when a read fails with an error that can clear, the session starts with the
-//! defaults: while the state folder is unread `State::persisted` is unset, saves of what it holds
-//! are dropped (they take a `state::Read`), the session restore waits and a crash restart starts
-//! locked; while the Quick Launch folder is unread the bar's order is not saved. [`read_late`]
-//! waits on each read, tries again from [`RETRY`] up to [`RETRY_MOST`] apart, and lands it as a
-//! start that read it in time would have; what changed in between is dropped. An error that lasts
-//! (a folder in a file's place, a file in a folder's, a file this user cannot read) gives the
-//! defaults at once ([`or_lasting`]). A file whose mode keeps this user out is set aside to a
-//! `.bad` name; when its folder refuses that too, it is held (`state::hold`) and no save goes over
-//! it until it reads. Any other error, a refusal the mode does not explain included, may clear.
+//! defaults. While the state folder is unread `State::persisted` is unset, saves of what it holds
+//! are dropped, the session restore waits and a crash restart starts locked; while the Quick Launch
+//! folder is unread the bar's order is not saved. [`read_late`] lands a read as a start that had
+//! it in time would have; what changed in between is dropped. An error that lasts gives the
+//! defaults at once ([`or_lasting`]): a file whose mode keeps this user out is set aside to a
+//! `.bad` name, or held (`state::hold`) so that no save goes over it until it reads.
 use crate::compositor::State;
 use crate::config::Config;
 use crate::keptframes::KeptFrames;
@@ -30,11 +25,10 @@ use std::time::{Duration, Instant};
 static READS: LazyLock<Worker> = LazyLock::new(|| Worker::new("state file"));
 static QUICK: LazyLock<Worker> = LazyLock::new(|| Worker::new("quick launch"));
 
-/// How long after a failed read the next one starts; each failure doubles it up to [`RETRY_MOST`].
+/// Doubles after each failed read, up to [`RETRY_MOST`].
 const RETRY: Duration = Duration::from_secs(5);
 const RETRY_MOST: Duration = Duration::from_secs(60);
 
-/// What the state folder holds.
 pub struct Saved {
     pub persisted: Persisted,
     pub kept: KeptFrames,
@@ -42,15 +36,13 @@ pub struct Saved {
     pub widgets: crate::deskwidgets::store::Store,
 }
 
-/// The Quick Launch buttons; None when the folder's error lasts, which leaves the bar empty and
-/// its order unsaved.
+/// None when the folder's error lasts: the bar stays empty and its order unsaved.
 pub struct Quick(Option<Scan>);
 
-/// The Quick Launch folder read again after it changed ([`reread_quick`]); None when its error
-/// lasts.
+/// None when the folder's error lasts.
 struct QuickChanged(Option<crate::quicklaunch::Reread>);
 
-/// The files beside the state file, taken on the loop: a test's state file is its own.
+/// Taken on the loop, as a test's state file is its own.
 pub struct Paths {
     state: PathBuf,
     kept: PathBuf,
@@ -71,8 +63,7 @@ impl Paths {
 }
 
 impl Saved {
-    /// Err when a file is there and does not read, with an error that can clear; a missing one
-    /// reads as its defaults.
+    /// Err only for an error that can clear; a missing file reads as its defaults.
     fn read(paths: &Paths) -> io::Result<Saved> {
         let persisted = or_lasting(&paths.state, crate::state::try_load_from(&paths.state))?;
         let kept = or_lasting(&paths.kept, crate::state::text_of(&paths.kept))?;
@@ -90,7 +81,6 @@ impl Saved {
         })
     }
 
-    /// What a start that read none of them has.
     pub fn empty(paths: &Paths) -> Saved {
         Saved {
             persisted: Persisted::default(),
@@ -101,7 +91,7 @@ impl Saved {
     }
 }
 
-/// `read` of the file at `path`, or its defaults when its error lasts (see the module header).
+/// The defaults when the error lasts (see the module header).
 fn or_lasting<T: Default>(path: &Path, read: io::Result<T>) -> io::Result<T> {
     let e = match read {
         Ok(read) => {
@@ -141,10 +131,8 @@ fn refuses(e: &io::Error) -> bool {
     matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem)
 }
 
-/// Moves `path` to the first free `.bad` name beside it (`.bad`, `.bad.1`, ...) when its mode and
-/// owner keep this user from reading it; None when they do not, or when it is gone. Err when the
-/// file or its folder refuses the move. Runs under the file's editing lock, so it never moves a
-/// file a save just wrote.
+/// Renames `path` to a free `.bad` name when its mode keeps this user from reading it, else None.
+/// Runs under the file's editing lock, so it never moves a file a save just wrote.
 fn set_aside(path: &Path) -> io::Result<Option<PathBuf>> {
     use std::os::unix::fs::MetadataExt;
     let meta = match std::fs::metadata(path) {
@@ -168,12 +156,12 @@ fn set_aside(path: &Path) -> io::Result<Option<PathBuf>> {
     Ok(Some(bad))
 }
 
-/// A read under home that the start waits on for [`WAIT`] and [`read_late`] lands later.
+/// A read under home that the start waits on and [`read_late`] lands later.
 trait Late: Sized + Send + 'static {
-    /// What the log calls it.
+    /// For the log.
     const WHAT: &'static str;
     fn worker() -> &'static Worker;
-    /// The read, with the paths taken on the loop: a test's state file is its own.
+    /// Takes its paths on the loop: a test's state file is its own.
     fn read(config: &Config) -> impl FnOnce() -> io::Result<Self> + Send + 'static;
     fn land(self, state: &mut State);
 }
@@ -262,15 +250,14 @@ impl Late for QuickChanged {
     }
 }
 
-/// Reads the Quick Launch folder again on its worker, behind the start's read, and lands it on
-/// the bar (`State::quick_reread`), which opens the order's saves.
+/// Landing it opens the order's saves.
 pub fn reread_quick(state: &mut State) {
     let answer = QUICK.send(QuickChanged::read(&state.config));
     wait_on(state, answer, RETRY);
 }
 
-/// After a Quick Launch scan that read a button before the trust key ([`Scan::unkeyed`]): reads
-/// the key on the state folder's worker, as it lives there, then the folder again.
+/// For a scan that read a button before the trust key: reads the key on the state folder's worker,
+/// as it lives there, then the folder again.
 pub fn quick_unkeyed(state: &mut State) {
     if reprisefs::apps::key_cached() {
         return reread_quick(state);
@@ -293,7 +280,6 @@ pub fn quick_unkeyed(state: &mut State) {
     });
 }
 
-/// The state file's older Quick Launch order; None unless the file was read and holds one.
 fn legacy_order(state: &Path) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(state).ok()?;
     let table: toml::Table = toml::from_str(&text).ok()?;
@@ -306,16 +292,14 @@ fn legacy_order(state: &Path) -> Option<Vec<String>> {
     )
 }
 
-/// An error a file or folder gives until someone fixes it.
+/// Until someone fixes the file or folder.
 fn lasts(e: &io::Error) -> bool {
     use io::ErrorKind::{IsADirectory, NotADirectory, PermissionDenied};
     matches!(e.kind(), IsADirectory | NotADirectory | PermissionDenied)
 }
 
-/// Moves an older state file's `[display]` into `config.toml` (`migrate`) and, on a `first_login`
-/// start, marks one when neither file has anything (`welcome::mark_first_login`), on the start's
-/// worker ahead of [`at_start`]; past [`WAIT`] they go on there, and the reads wait behind them.
-/// Whether this start marked a first login within the wait.
+/// Whether this start marked a first login within [`WAIT`]. Past it the job goes on, and the reads
+/// wait behind it.
 pub fn migrate(config: &Path, first_login: bool) -> bool {
     let (config, state) = (config.to_path_buf(), crate::state::path());
     let job = move || {
@@ -329,7 +313,7 @@ pub fn migrate(config: &Path, first_login: bool) -> bool {
     marked == Some(true)
 }
 
-/// Whether `path` is known not to exist, asked on the start's worker within [`WAIT`].
+/// False when home does not answer within [`WAIT`].
 pub fn absent_within(path: PathBuf) -> bool {
     let absent = READS.ask(WAIT, move || {
         matches!(std::fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound)
@@ -337,7 +321,7 @@ pub fn absent_within(path: PathBuf) -> bool {
     absent == Some(true)
 }
 
-/// A read the start went on without, for [`read_late`]: its answer, None when it failed.
+/// The answer still to come, or None when the read failed.
 pub struct Due<T>(Option<Answer<io::Result<T>>>);
 
 /// The reads the start went on without.
@@ -349,8 +333,7 @@ pub struct Owed {
     pub quick_key: bool,
 }
 
-/// What the session starts from: each read that answered within [`WAIT`], else its defaults and
-/// the read in `owed`.
+/// A read that did not answer within [`WAIT`] has its defaults here and is in `owed`.
 pub struct Start {
     pub saved: Saved,
     /// None while the Quick Launch folder is unread.
@@ -359,7 +342,6 @@ pub struct Start {
 }
 
 impl Start {
-    /// A start that read nothing and owes nothing.
     pub fn empty(paths: &Paths) -> Start {
         Start {
             saved: Saved::empty(paths),
@@ -369,9 +351,8 @@ impl Start {
     }
 }
 
-/// Reads both folders at once, waiting on them for [`WAIT`] in all. The trust key is read first on
-/// the state folder's worker; the Quick Launch scan waits on it up to half that, and past it shows
-/// its launchers refused until the key is read ([`quick_unkeyed`]).
+/// The Quick Launch scan waits on the trust key for half of [`WAIT`]; past that its launchers show
+/// refused until the key is read ([`quick_unkeyed`]).
 pub fn at_start(config: &Config) -> Start {
     let until = Instant::now() + WAIT;
     let (key_stuck, key) = (READS.stuck(), READS.send(reprisefs::apps::warm_key));
@@ -407,7 +388,7 @@ pub fn at_start(config: &Config) -> Start {
     }
 }
 
-/// Queues `T`'s read, with whether its worker was stuck: a start waits on no stuck worker.
+/// With whether the worker was stuck: a start waits on no stuck worker.
 fn send<T: Late>(config: &Config) -> (bool, Answer<io::Result<T>>) {
     let worker = T::worker();
     (worker.stuck(), worker.send(T::read(config)))
@@ -435,8 +416,7 @@ fn settle<T: Late>(
     }
 }
 
-/// A file beside the state file, read on the start's worker within [`WAIT`]: None past it, at
-/// once while that worker waits on home, and when the file is there and does not read.
+/// None past [`WAIT`], and when the file is there and does not read.
 pub fn file_within(path: PathBuf) -> Option<String> {
     use io::ErrorKind::{InvalidData, NotFound};
     let text = READS.ask(WAIT, move || match std::fs::read_to_string(&path) {
@@ -452,8 +432,7 @@ pub fn file_within(path: PathBuf) -> Option<String> {
     None
 }
 
-/// For a start whose reads went past their wait or failed, takes each read when it lands, and
-/// tries again while one fails. Runs once, after `tray::setup`.
+/// Runs once, after `tray::setup`.
 pub fn read_late(state: &mut State) {
     let Some(owed) = state.start_owed.take() else {
         return;
@@ -476,7 +455,6 @@ fn owe<T: Late>(state: &mut State, Due(answer): Due<T>) {
     }
 }
 
-/// Waits on `answer` on a file job; a failure tries again `after` later.
 fn wait_on<T: Late>(state: &mut State, answer: Answer<io::Result<T>>, after: Duration) {
     state.spawn_fs_job(move || {
         let read = answer.recv();
@@ -484,7 +462,7 @@ fn wait_on<T: Late>(state: &mut State, answer: Answer<io::Result<T>>, after: Dur
     });
 }
 
-/// Takes a read that ended: None when its job panicked.
+/// `read` is None when its job panicked.
 fn took<T: Late>(state: &mut State, read: Option<io::Result<T>>, after: Duration) {
     match read {
         Some(Ok(read)) => read.land(state),
@@ -502,7 +480,6 @@ fn took<T: Late>(state: &mut State, read: Option<io::Result<T>>, after: Duration
     }
 }
 
-/// Reads `T` again on its worker `after` from now.
 fn retry<T: Late>(state: &mut State, after: Duration) {
     let armed = state
         .handle
@@ -548,9 +525,6 @@ mod tests {
     use crate::compositor::Host;
     use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
 
-    /// The session starts with its state folder and its Quick Launch folder on mounts that stopped
-    /// answering: the bar is empty, nothing the state file holds is saved, the saved display
-    /// layouts are left out, and the restore waits.
     #[test]
     fn a_session_starts_with_its_state_and_quick_launch_folders_on_stopped_mounts() {
         if !in_child_with_mounts(
@@ -583,8 +557,6 @@ mod tests {
         drop(stopped);
     }
 
-    /// Only the Quick Launch folder stops answering: the state file and the saved display layouts
-    /// beside it are read at start, and the bar's order is not saved.
     #[test]
     fn a_quick_launch_folder_that_does_not_answer_holds_back_only_the_bar() {
         if !in_child_with_mounts(
@@ -610,8 +582,7 @@ mod tests {
         drop(stopped);
     }
 
-    /// Fills the child's Quick Launch folder with a plain button and one whose execute bit says a
-    /// launcher was allowed.
+    /// A plain button and one whose execute bit says a launcher was allowed.
     fn fill_quick_launch() {
         use std::os::unix::fs::PermissionsExt;
         let quick = reprisefs::quicklaunch::dir().expect("a Quick Launch folder");
@@ -628,8 +599,8 @@ mod tests {
         state.quicklaunch.iter().map(|q| q.file.as_str()).collect()
     }
 
-    /// The trust key lives in the state folder: with that folder stopped, the bar still fills at
-    /// the start, the launcher refused as not checked yet until the key is read.
+    /// The trust key lives in the state folder: the bar's launcher stays refused until the key is
+    /// read.
     #[test]
     fn a_state_folder_that_does_not_answer_leaves_the_quick_launch_bar_filled() {
         if !in_child_with_mounts(
@@ -662,8 +633,6 @@ mod tests {
         drop(stopped);
     }
 
-    /// A scan that read a launcher before the trust key reads the folder again once the key is
-    /// there, and the launcher's button launches it.
     #[test]
     fn a_quick_launch_scan_without_the_trust_key_is_read_again_with_it() {
         if !crate::harness::in_child(
@@ -692,8 +661,6 @@ mod tests {
         ));
     }
 
-    /// A start whose Quick Launch folder did not read keeps the order unsaved until the folder
-    /// watch reads it again; a move then is saved.
     #[test]
     fn a_quick_launch_folder_read_again_after_the_start_saves_its_order() {
         if !crate::harness::in_child(
@@ -724,8 +691,7 @@ mod tests {
         h
     }
 
-    /// A state file of the test's own in a fresh folder, holding `text`; for None a link to
-    /// itself, whose error (a loop) is not one that lasts.
+    /// For None a link to itself, whose error (a loop) is not one that lasts.
     fn own_state(name: &str, text: Option<&str>) -> PathBuf {
         let dir = crate::harness::scratch().join(name);
         let _ = std::fs::remove_dir_all(&dir);
@@ -901,7 +867,6 @@ mod tests {
         assert_eq!(kept, ["smb://bob@nas/a", "calc"]);
     }
 
-    /// Every save of what the state file holds, driven while it is unread.
     #[test]
     fn nothing_the_state_file_holds_is_saved_while_it_is_unread() {
         let mut h = unread();

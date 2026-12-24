@@ -1,8 +1,6 @@
-//! Where the taskbar sits on its output (`[taskbar] position`): the strip it draws
-//! in (`shown`), the strip it keeps windows off (`reserved`), what is left
-//! (`usable`), and where popups from the bar go (`bar_popup`). With
-//! `[taskbar] auto_hide` on (`place_hiding`), `reserved` is the reveal line and
-//! `shown` slides toward the edge.
+//! Where the taskbar sits on its output (`[taskbar] position`): the strip it draws in (`shown`),
+//! the strip it keeps windows off (`reserved`), and where popups from the bar go (`bar_popup`).
+//! With `[taskbar] auto_hide` on, `reserved` is the reveal line and `shown` slides toward the edge.
 
 use reprisekit::taskbar::{Edge, REVEAL_LINE, StartMenuDock, TaskbarShape};
 
@@ -42,8 +40,7 @@ impl BarPlacement {
         }
     }
 
-    /// Whether the bar is out of sight but for its reveal line (an auto-hidden bar
-    /// headed out); false with auto-hide off.
+    /// Out of sight but for its reveal line, or headed there.
     pub fn is_hidden(&self) -> bool {
         match self.edge {
             Edge::Bottom => self.shown.bottom() > self.reserved.bottom(),
@@ -62,8 +59,7 @@ impl BarPlacement {
     }
 }
 
-/// The bar `thickness` px across along `edge` of `output`, never larger than the
-/// output. An empty `output` gives empty strips.
+/// Never larger than `output`; an empty one gives empty strips.
 pub fn place(output: Rect, edge: Edge, thickness: i32) -> BarPlacement {
     let across = if edge.is_side() {
         output.width
@@ -89,9 +85,7 @@ pub fn place(output: Rect, edge: Edge, thickness: i32) -> BarPlacement {
     }
 }
 
-/// How thick the bar is on `edge`: `[taskbar] rows` rows ([`max_rows`] at most), or on a side
-/// `[taskbar] side_width` as [`TaskbarShape::side_width`] takes it, with `clock` the widest
-/// one-line clock in px.
+/// The pair is `[taskbar] side_width` and `rows`; `clock` the widest one-line clock in px.
 pub fn thickness(
     edge: Edge,
     m: &crate::theme::Metrics,
@@ -107,13 +101,12 @@ pub fn thickness(
     }
 }
 
-/// The most rows a top or bottom bar takes on `output`: whole rows in half its height, at least one.
+/// Whole rows in half the output's height, at least one.
 pub fn max_rows(m: &crate::theme::Metrics, output: Rect) -> i32 {
     (output.height / 2 / m.taskbar_height.max(1)).max(1)
 }
 
-/// The rows a top or bottom bar takes with its inner edge dragged to `at`, held `grab` px from
-/// the pointer: the nearest whole row, one to [`max_rows`].
+/// The nearest whole row with the inner edge dragged to `at`, held `grab` px from the pointer.
 pub fn dragged_rows(
     edge: Edge,
     m: &crate::theme::Metrics,
@@ -126,8 +119,7 @@ pub fn dragged_rows(
     ((wanted + h / 2) / h).clamp(1, max_rows(m, output))
 }
 
-/// The edge of `output` whose diagonal triangle holds (`x`, `y`); on a diagonal
-/// the row edge wins (Bottom, then Top).
+/// The edge whose diagonal triangle holds (`x`, `y`); on a diagonal Bottom wins, then Top.
 pub fn edge_for(output: Rect, x: f64, y: f64) -> Edge {
     let (w, h) = (f64::from(output.width), f64::from(output.height));
     let (dx, dy) = (x - f64::from(output.x), y - f64::from(output.y));
@@ -151,9 +143,8 @@ pub fn depth(edge: Edge, output: Rect, x: i32, y: i32) -> i32 {
     }
 }
 
-/// The width a side bar takes with its inner edge dragged to `at`, held `grab` px
-/// from the pointer: one slot to a third of the output ([`TaskbarShape::side_width`]).
-/// Never 0 or less, which would read as the look's default.
+/// With the inner edge dragged to `at`, held `grab` px from the pointer. Never 0 or less, which
+/// would read as the look's default.
 pub fn dragged_width(
     edge: Edge,
     m: &crate::theme::Metrics,
@@ -166,7 +157,7 @@ pub fn dragged_width(
     shape.side_width(m, wanted, output.width, 0)
 }
 
-/// `place` with `[taskbar] auto_hide`: `hide` is None with it off, else the slide, 0.0 shown to 1.0 hidden.
+/// `hide` is None without `[taskbar] auto_hide`, else the slide, 0.0 shown to 1.0 hidden.
 pub fn place_hiding(output: Rect, edge: Edge, thickness: i32, hide: Option<f32>) -> BarPlacement {
     let p = place(output, edge, thickness);
     let Some(hide) = hide else {
@@ -263,15 +254,15 @@ pub fn usable(full: Rect, p: &BarPlacement) -> Rect {
     }
 }
 
-/// The left edge `x` of a Start menu or panel `w` wide beside side bar strip
-/// `bar`, kept inside `area` and `bar` together; overflow moves back over the bar.
+/// The left edge of a Start menu `w` wide beside side bar `bar`, kept inside `area` and `bar`
+/// together; overflow moves back over the bar.
 pub fn beside_on_output(x: i32, w: i32, bar: Rect, area: Rect) -> i32 {
     let (left, right) = (area.x.min(bar.x), area.right().max(bar.right()));
     x.min(right - w).max(left)
 }
 
-/// Top-left of a popup `size` big opening from `anchor` on the screen side of
-/// bar `p`, pushed back inside `bounds`; one taller than `bounds` keeps its top.
+/// Top-left of a popup from `anchor` on the screen side of `p`, pushed back inside `bounds`; one
+/// taller than `bounds` keeps its top.
 pub fn bar_popup(p: &BarPlacement, anchor: Rect, size: (i32, i32), bounds: Rect) -> (i32, i32) {
     let (w, h) = size;
     let side = p.screen_side();
@@ -415,7 +406,6 @@ mod tests {
     fn a_dragged_inner_edge_snaps_to_the_nearest_row() {
         let m = crate::theme::Metrics::default();
         let out = Rect::new(0, 0, 800, 600);
-        // A bottom bar's inner edge at 600 - 28, grabbed on it.
         let at = |y: i32| dragged_rows(Edge::Bottom, &m, out, (5, y), 0);
         assert_eq!(at(600 - 28), 1);
         assert_eq!(at(600 - 41), 1, "short of half the next row");

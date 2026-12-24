@@ -1,10 +1,7 @@
 //! Mini views on the scene: a live picture of a window (`livepreview`) in `layers.minis`, above
 //! every window on every desktop, drawn as `reprisekit::controls::miniview`. One opens `DEFAULT_W`
-//! wide in the lower-right of its window's output, narrowed to fit and stepped up past the others.
-//! A click brings up the window; a double-click does too and closes the view, as the close box
-//! does. A drag moves it, its corner sizes it at the window's aspect. It keeps following a
-//! minimized window and closes with it. One whose output is unplugged moves to the lower right of
-//! the usable area of the output under the pointer ([`output_gone`]).
+//! wide in the lower right of its window's output, narrowed to fit and stepped up past the others.
+//! It keeps following a minimized window and closes with it.
 
 use reprisekit::controls::miniview::{self, Layout, Look, Part};
 use reprisescene::{BufferId, Input, TreeId};
@@ -21,14 +18,14 @@ use crate::window::WindowId;
 pub struct MiniViews {
     minis: Vec<Mini>,
     next: u64,
-    /// The last click on a mini view's picture, for a double-click.
+    /// On a view's picture.
     click: reprisekit::pointer::DoubleClick<u64>,
 }
 
 struct Mini {
     id: u64,
     window: WindowId,
-    /// The frame, in layout coordinates; the glass shadow reaches past it.
+    /// In layout coordinates; the glass shadow reaches past it.
     rect: Rect,
     look: Look,
     /// At the frame's top-left, tagged `SceneOwner::MiniView`: the glass, the frame, the
@@ -77,7 +74,7 @@ impl MiniViews {
     }
 }
 
-/// Open a mini view of `w`, or close the one it has.
+/// Opens a mini view of `w`, or closes the one it has.
 pub fn toggle(state: &mut State, w: WindowId) {
     match state.mini_views.of(w) {
         Some(id) => close(state, id),
@@ -85,8 +82,8 @@ pub fn toggle(state: &mut State, w: WindowId) {
     }
 }
 
-/// Whether window `w` can have a mini view: not a modal, which holds its owner until answered,
-/// nor a prompt another program or the keyring asked for.
+/// Not for a modal, which holds its owner until answered, nor for a prompt another program or the
+/// keyring asked for.
 pub fn offered(state: &State, w: WindowId) -> bool {
     let Some(win) = state.win(w) else {
         return false;
@@ -145,7 +142,7 @@ fn open(state: &mut State, w: WindowId) {
     );
 }
 
-/// Make `id`'s picture and drawing for its rect and the output under it.
+/// For its rect and the output under it.
 fn rebuild(state: &mut State, id: u64) {
     let Some(m) = state.mini_views.get(id) else {
         return;
@@ -245,14 +242,13 @@ pub fn close(state: &mut State, id: u64) {
     crate::access::touch(state);
 }
 
-/// `w` is gone: its mini view goes too.
 pub fn forget_window(state: &mut State, w: WindowId) {
     while let Some(id) = state.mini_views.of(w) {
         close(state, id);
     }
 }
 
-/// The theme, glass or an output's scale changed: every mini view draws again.
+/// After the theme, glass or an output's scale changed.
 pub fn restyle(state: &mut State) {
     let ids: Vec<u64> = state.mini_views.minis.iter().map(|m| m.id).collect();
     for id in ids {
@@ -275,8 +271,8 @@ pub fn restyle(state: &mut State) {
     }
 }
 
-/// Outputs changed: a mini view whose centre is on none (its output was unplugged) moves into the
-/// usable area of the pointer's output, narrowed to fit.
+/// A view whose centre is on no output moves into the usable area of the pointer's output, narrowed
+/// to fit.
 pub fn output_gone(state: &mut State) {
     let centre = |r: Rect| (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
     let lost: Vec<u64> = (state.mini_views.minis.iter())
@@ -312,14 +308,14 @@ pub fn output_gone(state: &mut State) {
     }
 }
 
-/// The part of mini view `id` at layout point (`x`, `y`).
+/// At layout point (`x`, `y`).
 pub fn hit(state: &State, id: u64, x: f64, y: f64) -> Option<Part> {
     let m = state.mini_views.get(id)?;
     let (lx, ly) = (x.floor() as i32 - m.rect.x, y.floor() as i32 - m.rect.y);
     miniview::hit(&m.layout(), true, lx, ly)
 }
 
-/// The pointer is over mini view `id` (None: over none): it shows its close box.
+/// The view under the pointer shows its close box.
 pub fn hover(state: &mut State, id: Option<u64>) {
     let changed: Vec<u64> = (state.mini_views.minis.iter_mut())
         .filter_map(|m| {
@@ -333,7 +329,6 @@ pub fn hover(state: &mut State, id: Option<u64>) {
     }
 }
 
-/// The cursor over `part`.
 pub fn cursor(part: Option<Part>) -> &'static str {
     match part {
         Some(Part::Grip) => "se-resize",
@@ -341,8 +336,8 @@ pub fn cursor(part: Option<Part>) -> &'static str {
     }
 }
 
-/// A left press on `part` of mini view `id` at `at`: the close box closes it, a second click on
-/// the picture closes it and brings up its window, else a move or size starts.
+/// The close box closes the view, a second click on the picture closes it and brings up its window,
+/// else a move or size starts.
 pub fn press(state: &mut State, id: u64, part: Option<Part>, at: (f64, f64), time: u32) {
     let Some(rect) = state.mini_views.rect(id) else {
         return;
@@ -379,7 +374,7 @@ pub fn press(state: &mut State, id: u64, part: Option<Part>, at: (f64, f64), tim
     }
 }
 
-/// A held mini view follows the pointer at (`x`, `y`): moved once past `desktop::DRAG_PX`.
+/// Moved once past `desktop::DRAG_PX`.
 pub fn drag_to(state: &mut State, x: f64, y: f64) {
     let crate::input::Interaction::MiniMove {
         id,
@@ -413,7 +408,7 @@ pub fn drag_to(state: &mut State, x: f64, y: f64) {
     state.redraw_nodes(was, &[tree.into()]);
 }
 
-/// A held grip sizes mini view `id` from `start` by the pointer's travel from (`cx`, `cy`).
+/// By a held grip: `start` sized by the pointer's travel (`dx`, `dy`).
 pub fn size_to(state: &mut State, id: u64, start: Rect, (dx, dy): (f64, f64)) {
     let Some(m) = state.mini_views.get(id) else {
         return;
@@ -433,7 +428,7 @@ pub fn size_to(state: &mut State, id: u64, start: Rect, (dx, dy): (f64, f64)) {
     rebuild(state, id);
 }
 
-/// The release of a move that never moved: a click, which brings up the window.
+/// A move that never moved is a click, which brings up the window.
 pub fn released(state: &mut State, was: crate::input::Interaction) {
     match was {
         crate::input::Interaction::MiniMove {
@@ -464,7 +459,6 @@ impl MiniViews {
     }
 }
 
-/// Mini view `id`'s screen reader tree, placed where it stands.
 pub fn access(state: &State, id: u64) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let m = state.mini_views.get(id)?;

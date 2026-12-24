@@ -135,8 +135,6 @@ fn the_widgets_menu_ticks_what_stands_and_a_widget_menu_ends_in_remove() {
     assert_eq!(items.len(), 1, "the calendar has only Remove");
 }
 
-/// Widgets stand on the grid, the icons flow round them, a drag moves one, and a fresh session
-/// reading the store puts them back.
 #[test]
 fn widgets_stand_clear_of_icons_move_by_drag_and_come_back_after_a_restart() {
     let own = crate::harness::scratch().join("widgets-restart.toml");

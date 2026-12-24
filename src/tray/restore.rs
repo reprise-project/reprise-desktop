@@ -1,9 +1,7 @@
-//! A primary click on a tray icon whose program shows nothing of its own: after [`GRACE`],
-//! Reprise brings up that program's most recently minimized window as its task button would. A
-//! program that asked to activate a window, mapped or unmapped one or restored a window itself in
-//! that time is left alone. So is the click once the focus moved, the user pressed or typed
-//! elsewhere, or another program's prompt holds the keyboard. Only windows of the process that
-//! serves the item (for a sandboxed item, windows sandboxed as its app) count.
+//! A primary click on a tray icon whose program shows nothing of its own: after [`GRACE`], Reprise
+//! brings up that program's most recently minimized window. Not when the program activated, mapped,
+//! unmapped or restored a window in that time, nor once the user typed, pressed or moved the focus
+//! elsewhere or another program's prompt holds the keyboard.
 
 use std::time::Duration;
 
@@ -54,8 +52,7 @@ pub struct Seen {
     pub focused: Option<WindowId>,
 }
 
-/// The window to bring up once the grace is over: `before` was seen at the click, `after` now,
-/// and `asked` says whether the program asked to activate one of its windows in between.
+/// `asked`: the program asked to activate a window between `before` and `after`.
 pub fn to_restore(before: &Seen, after: &Seen, asked: bool) -> Option<WindowId> {
     if asked || before != after {
         return None;
@@ -66,7 +63,6 @@ pub fn to_restore(before: &Seen, after: &Seen, asked: bool) -> Option<WindowId> 
         .map(|s| s.id)
 }
 
-/// A click waiting out its grace.
 pub struct Pending {
     owner: Owner,
     before: Seen,
@@ -77,7 +73,6 @@ pub struct Pending {
     timer: RegistrationToken,
 }
 
-/// The program behind `item`: its process, or its app when it is sandboxed; `None` without either.
 pub(super) fn owner(state: &State, item: &TrayItem) -> Option<Owner> {
     let app = (item.app_id.as_deref())
         .filter(|_| item.sandboxed)
@@ -89,7 +84,6 @@ pub(super) fn owner(state: &State, item: &TrayItem) -> Option<Owner> {
     (owner.pid.is_some() || owner.app.is_some()).then_some(owner)
 }
 
-/// The user clicked the icon of `owner`'s item (its `Activate`): look again after [`GRACE`].
 pub(super) fn clicked(state: &mut State, owner: Owner) {
     let before = seen(state, &owner);
     let timer = state
@@ -140,7 +134,6 @@ pub(crate) fn asked(state: &mut State, w: WindowId) {
     }
 }
 
-/// Drops a waiting click and its timer.
 pub(super) fn cancel(state: &mut State) {
     if let Some(p) = state.tray.as_mut().and_then(|t| t.restore.take()) {
         state.handle.remove(p.timer);
@@ -351,12 +344,10 @@ mod tests {
             }
         }
 
-        /// A primary click on item "chat" served by `pid`.
         fn click(h: &mut Harness, pid: i32) -> String {
             click_on(h, item(pid))
         }
 
-        /// The loop runs past the grace, its timer firing.
         fn wait_out(h: &mut Harness) {
             h.run_for(GRACE.as_millis() as u64 + 50);
         }

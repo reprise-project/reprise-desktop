@@ -1,5 +1,8 @@
-//! The `org.freedesktop.impl.portal.Settings` backend, served from the compositor's bus connection so GTK, Qt and browsers learn through xdg-desktop-portal whether the look is dark and what its accent is.
-//! Four namespaces are answered, everything else is NotFound (`reprise-portals.conf` names no other Settings backend): `org.freedesktop.appearance`, `org.reprise.appearance` (the whole look, for Reprise's programs), `org.gnome.desktop.interface` (theme, icons, cursor, font, font smoothing and overlay scrolling for GTK3, `enable-animations` for GTK3 and GTK4, and an empty `gtk-im-module` for GTK4, which the session points at the portal via `GTK_USE_PORTAL`) and `button-layout` of `org.gnome.desktop.wm.preferences` for client-drawn captions.
+//! The `org.freedesktop.impl.portal.Settings` backend on the compositor's bus connection. Its four
+//! namespaces are all there is, as `reprise-portals.conf` names no other Settings backend:
+//! `org.freedesktop.appearance`, `org.reprise.appearance` (the whole look, for Reprise's programs),
+//! `org.gnome.desktop.interface` for GTK and `button-layout` of `org.gnome.desktop.wm.preferences`
+//! for client-drawn captions.
 
 use crate::config::{Config, FontSmoothing};
 use crate::mutex::lock;
@@ -19,12 +22,8 @@ const NAMESPACE: &str = "org.freedesktop.appearance";
 const GNOME: &str = "org.gnome.desktop.interface";
 const GNOME_WM: &str = "org.gnome.desktop.wm.preferences";
 
-/// What the four namespaces say about the look. The freedesktop one is
-/// in the portal's own units: `color_scheme` 1 prefer dark / 2 prefer
-/// light, `contrast` 1 for the High Contrast schemes, `accent` sRGB in
-/// 0..1, `reduced-motion` 1 under `[effects] reduce_motion`. The Reprise
-/// one is the look as the environment hands it to a program. The GNOME
-/// one is GTK's theme, icons, cursor, font, font smoothing and animations.
+/// In the portal's units: `color_scheme` 1 dark, 2 light; `contrast` 1 for a High Contrast scheme;
+/// `accent` sRGB in 0..1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Appearance {
     pub color_scheme: u32,
@@ -34,18 +33,14 @@ pub struct Appearance {
     pub blue_variant: Variant,
     pub colors: String,
     pub icon_theme: String,
-    /// The icon theme GTK is told to draw with
-    /// ([`IconTheme::toolkit_theme`](reprisekit::icontheme::IconTheme::toolkit_theme)); `[icons]
-    /// theme` until [`Appearance::live`] reads the loaded theme.
+    /// The icon theme GTK draws with; `[icons] theme` until [`Appearance::live`] reads the loaded
+    /// theme.
     pub toolkit_icon_theme: String,
     pub shell_dlg: String,
     /// `[fonts] family`, joined as [`look::FONT_FAMILY`] carries it.
     pub font_family: String,
-    /// `[fonts] antialias`, as [`look::FONT_ANTIALIAS`] carries it.
     pub font_antialias: bool,
-    /// `[fonts] subpixel`, as [`look::FONT_SUBPIXEL`] carries it.
     pub font_subpixel: reprisekit::raster::Subpixel,
-    /// `[fonts] contrast`, as [`look::FONT_CONTRAST`] carries it.
     pub font_contrast: reprisekit::text::Contrast,
     pub mode: reprisekit::glass::Mode,
     pub glass_material: reprisekit::glass::Material,
@@ -58,19 +53,16 @@ pub struct Appearance {
     pub cursor_theme: String,
     /// `[cursor] size` in pixels, else `XCURSOR_SIZE`, else 24.
     pub cursor_size: i32,
-    /// GTK's font name (family list and size in points) at the text size of
-    /// 100%: GTK scales it by `text-scaling-factor`. [`Appearance::live`] leaves out the
-    /// families a Flatpak sandbox cannot open ([`family_opens_in_sandbox`]).
+    /// At the text size of 100%, as GTK scales it by `text-scaling-factor`. [`Appearance::live`]
+    /// leaves out the families a Flatpak sandbox cannot open.
     pub font_name: String,
-    /// GTK's font name at the text size in force, for X11, where GTK reads no
-    /// `text-scaling-factor`.
+    /// At the text size in force: GTK on X11 reads no `text-scaling-factor`.
     pub x11_font_name: String,
     pub text_size: u32,
     pub double_click_ms: i32,
     /// `[toolkits] gtk_theme`, "auto", "reprise" or a theme's name.
     pub gtk_theme: String,
-    /// The theme directory holding the generated GTK theme
-    /// (`crate::toolkits`), which "reprise" names; None until written.
+    /// The directory of the generated GTK theme "reprise" names; None until written.
     pub gtk_generated: Option<&'static str>,
     pub font_smoothing: FontSmoothing,
     /// GTK's `font-rgba-order` ([`State::toolkit_rgba_order`](crate::compositor::State::toolkit_rgba_order)).
@@ -79,10 +71,6 @@ pub struct Appearance {
 }
 
 impl Appearance {
-    /// Read the scheme: dark per `Config::looks_dark`, high contrast
-    /// when the scheme is one of the High Contrast four, the accent the
-    /// glass colour under Glass (the scheme's highlight while Glass wears
-    /// one), else the active caption's.
     pub fn of(cfg: &Config) -> Appearance {
         let colors = &cfg.theme.colors;
         let high_contrast =
@@ -128,7 +116,6 @@ impl Appearance {
         }
     }
 
-    /// Whether the look in force is dark: dark mode or a dark scheme.
     fn dark(&self) -> bool {
         self.color_scheme == 1
     }
@@ -148,15 +135,11 @@ impl Appearance {
         }
     }
 
-    /// GTK's theme: the configured one, the generated one for "reprise",
-    /// else Adwaita for the scheme's darkness. The GTK portal backend gets
-    /// it too (`spawn::theme_portal_gtk`).
     pub fn gtk_theme(&self) -> &str {
         crate::config::resolve_gtk_theme(&self.gtk_theme, self.dark(), self.gtk_generated)
     }
 
-    /// Whether GTK reads the generated theme with Classic's edges
-    /// (`reprisekit::toolkit::gtk3_css`).
+    /// Whether GTK reads the generated theme with Classic's edges.
     pub(crate) fn classic_gtk_theme(&self) -> bool {
         self.interface == Interface::Classic
             && self.gtk_theme == crate::config::TOOLKIT_REPRISE
@@ -287,8 +270,7 @@ impl Appearance {
                 "gtk-theme",
                 zbus::Variant::from(self.gtk_theme().to_string()),
             ),
-            // Classic's generated theme draws its scroll bars beside the
-            // content, never over it.
+            // Classic's generated theme draws its scroll bars beside the content.
             (
                 GNOME,
                 "overlay-scrolling",
@@ -354,12 +336,8 @@ impl Appearance {
     }
 }
 
-/// GTK's font name for `f`, a Pango description: every family `keep`
-/// passes, comma-separated, at its size in points (px · 3/4 at 96 dpi), so
-/// Pango falls to the next family when one is missing ("<UI face>, DejaVu
-/// Sans 8.25" for both at 11 px); "Sans" when none is left. `f` is at the
-/// text size `factor`, which GTK applies itself, so the name gives the
-/// size before it, to a hundredth of a point.
+/// The families of `f` that `keep` passes, comma-separated so Pango falls to the next, at the size
+/// before the text size `factor` in points (px * 3/4 at 96 dpi); "Sans" when none is left.
 fn font_name(
     f: &reprisekit::theme::FontConfig,
     factor: f64,
@@ -397,8 +375,7 @@ fn flatpak_font_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether a sandboxed program can open `file`: its target lies under one of `dirs`, the
-/// folders [`flatpak_font_dirs`] lists. A link out of them dangles in the sandbox, though
+/// Whether a sandboxed program can open `file`. A link out of `dirs` dangles in the sandbox, though
 /// the host's font cache still lists it.
 fn opens_in_sandbox(file: &Path, dirs: &[PathBuf]) -> bool {
     std::fs::canonicalize(file).is_ok_and(|f| dirs.iter().any(|d| f.starts_with(d)))
@@ -416,8 +393,7 @@ enum SandboxCheck {
 
 static SANDBOX_CHECKS: Mutex<Option<HashMap<String, SandboxCheck>>> = Mutex::new(None);
 
-/// Queues the sandbox check of each of `families` not asked yet, so the first
-/// [`Appearance::live`] finds it answered.
+/// Queues the sandbox checks early, so the first [`Appearance::live`] finds them answered.
 pub fn warm_sandbox_fonts(families: &[String]) {
     let mut checks = lock(&SANDBOX_CHECKS);
     let checks = checks.get_or_insert_default();
@@ -428,8 +404,7 @@ pub fn warm_sandbox_fonts(families: &[String]) {
     }
 }
 
-/// Queues the match of `family` and the check of its file, all of it on the fontconfig worker:
-/// the file and the folders may sit on a mount that stopped answering.
+/// On the fontconfig worker: the file and folders may sit on a mount that stopped answering.
 fn ask_sandbox(family: &str) -> SandboxCheck {
     let name = family.to_string();
     let answer = reprisekit::text::with_family_file(family, move |file| match file {
@@ -448,8 +423,7 @@ fn ask_sandbox(family: &str) -> SandboxCheck {
     }
 }
 
-/// Whether a sandboxed GTK program can open the face fontconfig matches for `family`. The loop
-/// waits [`WAIT`] once for the worker's answer, and takes one that comes later at a later call;
+/// The loop waits [`WAIT`] once for the worker's answer and takes a later one at a later call;
 /// until then, and when fontconfig has no face for it, the family is kept.
 fn family_opens_in_sandbox(family: &str) -> bool {
     let check = lock(&SANDBOX_CHECKS).get_or_insert_default().remove(family);
@@ -487,8 +461,7 @@ enum PortalError {
     NotFound(String),
 }
 
-/// A `ReadAll` pattern matches a namespace when it is the namespace, or
-/// a `prefix*` glob of it; no patterns at all means every namespace.
+/// `prefix*` is a glob; no patterns at all means every namespace.
 fn matches(patterns: &[String], namespace: &str) -> bool {
     patterns.is_empty()
         || patterns.iter().any(|p| match p.strip_suffix('*') {
@@ -527,9 +500,7 @@ impl Settings {
         self.lookup(namespace, key)
     }
 
-    /// Version 1's reader. The frontend's own `Read` is the one that
-    /// wraps the value in a second variant; the backend returns it bare,
-    /// as xdg-desktop-portal-gtk does.
+    /// Version 1's reader: the value bare, as the frontend adds the second variant itself.
     fn read(&self, namespace: &str, key: &str) -> Result<OwnedVariant, PortalError> {
         self.lookup(namespace, key)
     }
@@ -555,8 +526,7 @@ impl Settings {
     }
 }
 
-/// Take `next` as the current appearance and signal every key whose
-/// value moved. Called on the D-Bus thread with the interface served.
+/// Takes `next` as the current appearance and signals every key whose value moved.
 pub async fn update(conn: &zbus::Connection, current: &Mutex<Appearance>, next: Appearance) {
     let prev = std::mem::replace(&mut *lock(current), next.clone());
     if prev == next {

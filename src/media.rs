@@ -1,4 +1,7 @@
-//! Media key backends: volume and mute through `wpctl`, backlights through logind's `SetBrightness`, external monitors over DDC/CI through `ddcutil`, transport through MPRIS, the wireless radio through NetworkManager, airplane mode through `reprisebus::airplane`. One worker thread runs the jobs and reports over a calloop channel so the event loop never blocks; display jobs run on a lane thread per backlight or DDC monitor, so a monitor that stops answering holds up only itself, and the two radio keys on one radio lane.
+//! Media key backends: `wpctl`, logind's `SetBrightness`, `ddcutil`, MPRIS, NetworkManager and
+//! `reprisebus::airplane`. One worker thread runs the jobs and reports over a calloop channel so
+//! the event loop never blocks; display jobs run on a lane thread per device, so a monitor that
+//! stops answering holds up only itself, and the two radio keys on one radio lane.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,15 +23,14 @@ const STEP_PCT: i32 = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
-    /// Steps of the default sink's volume, kept at or under the top (1.0, or 1.5 with
-    /// `[sounds] allow_boost`).
+    /// Steps, and the volume's top (1.0, or 1.5 with `[sounds] allow_boost`).
     VolumeStep(i32, f64),
     Mute,
-    /// Toggle the default input's mute; while it is a sink's monitor, its
-    /// [`repriseaudio::monitor_id`], whose mute `wpctl` cannot reach.
+    /// The default input's; while it is a sink's monitor, its [`repriseaudio::monitor_id`], whose
+    /// mute `wpctl` cannot reach.
     MicMute(Option<u32>),
     Kbd(i32),
-    /// Call `method` on the player whose unique bus name is `bus`; `name` is what the OSD calls it.
+    /// `bus` is the unique bus name; `name` is what the OSD calls the player.
     Player {
         method: &'static str,
         bus: String,
@@ -41,13 +43,13 @@ pub enum Job {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Report {
-    /// The default output's level; `device` names it.
+    /// Of the default output, which `device` names.
     Volume {
         level: f64,
         muted: bool,
         device: Option<String>,
     },
-    /// The default input's mute; `device` names it.
+    /// Of the default input, which `device` names.
     Mic {
         muted: bool,
         device: Option<String>,
@@ -68,7 +70,7 @@ pub enum Report {
     RotationLock {
         locked: bool,
     },
-    /// The keyboard layout switched to, by its name.
+    /// The name of the layout switched to.
     Layout(String),
     Display(DisplayReport),
 }
@@ -88,14 +90,14 @@ impl Value {
     }
 }
 
-/// A display value in percent, and the lowest percent a step may reach (1 for a backlight, 0 over DDC).
+/// In percent, with the lowest a step may reach (1 for a backlight, 0 over DDC).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reading {
     pub level: u8,
     pub floor: u8,
 }
 
-/// A job on one display, named by connector; `seq` comes back in its report so replies apply in order.
+/// Named by connector; `seq` comes back in the report so replies apply in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayJob {
     Read {
@@ -131,7 +133,7 @@ impl DisplayJob {
     }
 }
 
-/// `Failed` carries the level read back after a failed write, if the display still answers.
+/// `Failed` carries the level read back, if the display still answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Read(Option<Reading>),
@@ -164,7 +166,7 @@ pub fn fold_display(jobs: Vec<DisplayJob>) -> Vec<DisplayJob> {
         .collect()
 }
 
-/// The report for a display that did not answer in time: no reading, and a set that failed.
+/// No reading, or a set that failed.
 fn not_answering(job: &DisplayJob) -> DisplayReport {
     let (outcome, value) = match job {
         DisplayJob::Read { value, .. } => (Outcome::Read(None), *value),
@@ -178,7 +180,8 @@ fn not_answering(job: &DisplayJob) -> DisplayReport {
     }
 }
 
-/// Fold a burst of jobs into the fewest with the same end state: consecutive volume and keyboard backlight steps add up, anything else keeps its order. A burst that cancels out folds to a zero step, not nothing, so the OSD shows the level it ends on.
+/// Folds a burst: consecutive volume and keyboard backlight steps add up, anything else keeps its
+/// order. A burst that cancels out folds to a zero step, so the OSD still shows.
 pub fn coalesce(jobs: Vec<Job>) -> Vec<Job> {
     let mut out: Vec<Job> = Vec::new();
     for j in jobs {
@@ -202,14 +205,14 @@ pub fn parse_wpctl_volume(out: &str) -> Option<(f64, bool)> {
     Some((level.clamp(0.0, repriseaudio::BOOST_TOP), muted))
 }
 
-/// `cur` stepped by STEP_PCT of `max` (at least 1 unit), clamped to `floor..=max`; a down press never raises a level already under `floor`.
+/// Steps of STEP_PCT of `max` (at least 1 unit). A down press never raises a level already under
+/// `floor`.
 pub fn next_level(cur: u32, max: u32, steps: i32, floor: u32) -> u32 {
     let unit = (max as i64 * STEP_PCT as i64 / 100).max(1);
     let low = if steps < 0 { floor.min(cur) } else { floor } as i64;
     (cur as i64 + unit * steps as i64).clamp(low, max as i64) as u32
 }
 
-/// `raw` of `max` in whole percent, rounded.
 pub fn to_percent(raw: u32, max: u32) -> u8 {
     if max == 0 {
         return 0;
@@ -217,23 +220,22 @@ pub fn to_percent(raw: u32, max: u32) -> u8 {
     ((raw.min(max) as u64 * 100 + max as u64 / 2) / max as u64) as u8
 }
 
-/// `pct` of `max` in device units, rounded, kept within `floor..=max`.
 pub fn from_percent(pct: u8, max: u32, floor: u32) -> u32 {
     let v = ((pct.min(100) as u64 * max as u64 + 50) / 100) as u32;
     v.max(floor).min(max)
 }
 
-/// `cur` percent stepped by STEP_PCT a step, by `next_level`'s rule.
 pub fn step_percent(cur: u8, steps: i32, floor: u8) -> u8 {
     next_level(cur as u32, 100, steps, floor as u32) as u8
 }
 
-/// The panel backlight's floor, so brightness-down never blacks it out: 1% of `max`, at least one unit, never above `max`.
+/// So brightness-down never blacks the panel out.
 pub fn backlight_floor(max: u32) -> u32 {
     (max / 100).max(1).min(max)
 }
 
-/// A backlight's rank from its `type`: `raw` beats `platform` beats ACPI's `firmware` stub. A device with no `type` file (every keyboard backlight under `leds`) ranks last.
+/// By its `type`: `raw` beats `platform` beats ACPI's `firmware` stub. A device with no `type` file
+/// (every keyboard backlight under `leds`) ranks last.
 fn device_rank(class_dir: &std::path::Path, name: &str) -> u8 {
     match std::fs::read_to_string(class_dir.join(name).join("type"))
         .ok()
@@ -276,10 +278,10 @@ fn sysfs_levels(class_dir: &Path, name: &str) -> Option<(u32, u32)> {
     Some((read("brightness")?, read("max_brightness")?))
 }
 
-/// A root standing in for `/sys` for the display controls, for testing without a backlight or DDC monitor.
+/// Stands in for `/sys`, for testing without a backlight or DDC monitor.
 pub const SYSFS_ROOT_VAR: &str = "REPRISE_SYSFS_ROOT";
 
-/// Where display jobs find their devices. Under a test root, backlight writes go to the `brightness` file instead of through logind.
+/// Under a test root, backlight writes go to the `brightness` file instead of through logind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sysfs {
     root: PathBuf,
@@ -304,7 +306,7 @@ impl Sysfs {
         self.root.join("class").join(c)
     }
 
-    /// The device behind `display`: its own backlight or DDC bus, else for a laptop panel the best backlight.
+    /// Its own backlight or DDC bus, else for a laptop panel the best backlight.
     fn device(&self, display: &str) -> Option<Panel> {
         panel_for(&self.class("drm"), display).or_else(|| {
             is_internal(display)
@@ -319,11 +321,14 @@ impl Sysfs {
 enum Panel {
     Backlight(String),
     Ddc(u32),
-    /// A connector (`card1-DP-1`) whose I2C bus sysfs does not name: its lane asks ddcutil for the bus.
+    /// Sysfs names no I2C bus for the connector (`card1-DP-1`): its lane asks ddcutil.
     DdcUnlisted(String),
 }
 
-/// The panel behind `output`, from its connector `card*-<output>` under `drm`: a backlight device inside the connector (a laptop), else the connector's I2C bus. DisplayPort carries DDC/CI over its AUX channel (an `i2c-N` child); HDMI and DVI on the bus the `ddc` link names. A driver that hangs its I2C adapters on the card (NVIDIA's) gives a connector neither, so an external connector of such a card is [`Panel::DdcUnlisted`].
+/// From the connector `card*-<output>` under `drm`: a backlight inside it (a laptop), else its I2C
+/// bus. DisplayPort carries DDC/CI over its AUX channel (an `i2c-N` child), HDMI and DVI on the bus
+/// the `ddc` link names. A driver that hangs its I2C adapters on the card (NVIDIA's) gives a
+/// connector neither: [`Panel::DdcUnlisted`].
 fn panel_for(drm: &std::path::Path, output: &str) -> Option<Panel> {
     let conn = std::fs::read_dir(drm)
         .ok()?
@@ -389,7 +394,8 @@ pub fn parse_getvcp(out: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
-/// The worker's bus handles, opened on first use and dropped by the job that fails on them, so a bus restart costs one lost press.
+/// Opened on first use and dropped by the job that fails on them, so a bus restart costs one lost
+/// press.
 struct Buses {
     system: Option<Connection>,
     session: Option<Connection>,
@@ -414,12 +420,13 @@ async fn wpctl(args: &[&str]) -> Option<String> {
     command("wpctl", args).await
 }
 
-/// Run `program` and take its stdout. Async so the job's timeout can fire while the child runs; `kill_on_drop` kills the child when it loses that race.
+/// Returns stdout. Async so the job's timeout can fire while the child runs; `kill_on_drop` then
+/// kills the child.
 async fn command(program: &str, args: &[&str]) -> Option<String> {
     spawned(program, args).await.ok().flatten()
 }
 
-/// [`command`], with Err when `program` did not start.
+/// Err when `program` did not start.
 async fn spawned(program: &str, args: &[&str]) -> std::io::Result<Option<String>> {
     let out = async_process::Command::new(program)
         .args(args)
@@ -464,7 +471,8 @@ async fn set_brightness(buses: &mut Buses, subsystem: &str, name: &str, v: u32) 
     ok
 }
 
-/// One device's display jobs: the DDC maximum from the last read (writes need it), the program DDC jobs run with its leading arguments, and the bus ddcutil found for a [`Panel::DdcUnlisted`].
+/// `ddc_max` is from the last read (writes need it), `ddcutil` a program with its leading
+/// arguments, `ddc_bus` what ddcutil found for a [`Panel::DdcUnlisted`].
 struct Lane {
     ddc_max: Option<u32>,
     ddcutil: Vec<String>,
@@ -504,7 +512,7 @@ async fn backlight_write(buses: &mut Buses, sysfs: &Sysfs, name: &str, level: u8
     }
 }
 
-/// Runs ddcutil on `lane`; one that is not installed is dropped, so the lane tries it once.
+/// Drops a ddcutil that is not installed, so the lane tries it once.
 async fn ddcutil(lane: &mut Lane, args: &[&str]) -> Option<String> {
     let (program, lead) = lane.ddcutil.split_first()?;
     let args: Vec<&str> = lead
@@ -523,10 +531,10 @@ async fn ddcutil(lane: &mut Lane, args: &[&str]) -> Option<String> {
     }
 }
 
-/// How long `ddcutil detect` gets: it probes every I2C bus, which takes seconds.
+/// `ddcutil detect` probes every I2C bus, which takes seconds.
 const DETECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The bus `ddcutil detect --brief` pairs with `connector`: the `I2C bus` line of the block whose `DRM connector` line names it.
+/// The `I2C bus` line of the block whose `DRM connector` line names `connector`.
 fn parse_detect(out: &str, connector: &str) -> Option<u32> {
     let mut bus = None;
     for line in out.lines() {
@@ -550,7 +558,6 @@ fn parse_detect(out: &str, connector: &str) -> Option<u32> {
     None
 }
 
-/// Ask ddcutil which bus `connector`'s monitor answers on.
 async fn ddc_detect(lane: &mut Lane, connector: &str) -> Option<u32> {
     let out = ddcutil(lane, &["detect", "--brief"]).await?;
     let bus = parse_detect(&out, connector);
@@ -560,7 +567,8 @@ async fn ddc_detect(lane: &mut Lane, connector: &str) -> Option<u32> {
     bus
 }
 
-/// Read over DDC/CI, keeping the monitor's maximum for the next write. DDC calls skip ddcutil's start-up checks and writes skip its read-back: on some monitors those cost seconds, which would outrun JOB_TIMEOUT.
+/// Keeps the monitor's maximum for the next write. DDC calls skip ddcutil's start-up checks and
+/// read-back: on some monitors those cost seconds, more than JOB_TIMEOUT.
 async fn ddc_read(lane: &mut Lane, bus: u32) -> Option<Reading> {
     let bus = bus.to_string();
     let out = ddcutil(
@@ -656,7 +664,7 @@ const PLAYER_NAME_MAX: usize = 64;
 const MPRIS_PATH: &str = "/org/mpris/MediaPlayer2";
 const MPRIS_PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
-/// A player's name for the OSD: any session-bus peer sets `Identity`, so it is cut to PLAYER_NAME_MAX chars.
+/// Any session-bus peer sets `Identity`, so it is cut to PLAYER_NAME_MAX chars.
 fn player_name(identity: &str) -> String {
     reprisefs::names::shown_line(identity, PLAYER_NAME_MAX)
 }
@@ -730,7 +738,6 @@ async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
     }
 }
 
-/// A radio job on the radio lane: the Wi-Fi key and the airplane-mode key.
 async fn perform_radio(conn: &Connection, job: &Job) -> Option<Report> {
     let r = match job {
         Job::Wifi => reprisebus::airplane::toggle_wifi(conn)
@@ -756,10 +763,11 @@ async fn player(
     Some(Report::Player { name, verb: method })
 }
 
-/// How long a job gets before the worker gives up: a wedged bus call or a `wpctl` that never exits would stall every later press.
+/// A wedged bus call or a `wpctl` that never exits would stall every later press.
 const JOB_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Run `fut` on this thread for at most `timeout`, catching a panic so the thread carries on; None, logged against `job`, when it ran out of time or panicked.
+/// On this thread, catching a panic so it carries on. None, logged against `job`, when `fut` ran
+/// out of time or panicked.
 fn guarded<T>(
     job: &dyn std::fmt::Debug,
     timeout: Duration,
@@ -778,7 +786,7 @@ fn guarded<T>(
     done
 }
 
-/// Run `fut` on this thread to its end, catching a panic so the thread carries on; None, logged against `job`, when it panicked.
+/// As [`guarded`], without a time limit.
 fn caught<T>(job: &dyn std::fmt::Debug, fut: impl Future<Output = T>) -> Option<T> {
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| zbus::block_on(fut)));
     match done {
@@ -830,10 +838,10 @@ fn worker(jobs: Receiver<Job>, reports: channel::Sender<Report>, sysfs: Sysfs) {
     }
 }
 
-/// How long the radio lane waits on one bus call: libdbus's default reply timeout.
+/// libdbus's default reply timeout.
 const RADIO_CALL_TIMEOUT: Duration = Duration::from_secs(25);
 
-/// Queue a radio job on the radio lane, starting it on first use.
+/// Starts the lane on first use.
 fn to_radio_lane(lane: &mut Option<Sender<Job>>, reports: &channel::Sender<Report>, job: Job) {
     if lane.is_none() {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -853,7 +861,9 @@ fn to_radio_lane(lane: &mut Option<Sender<Job>>, reports: &channel::Sender<Repor
     }
 }
 
-/// The radio lane's loop. A job runs to its end, never cut short by a timeout: dropping a turn between a radio's soft block and NetworkManager's switch would leave them disagreeing. A call nothing answers fails after RADIO_CALL_TIMEOUT, and a turn another program holds past reprisebus's lock wait fails with its BUSY text; either holds up only later radio keys.
+/// A job is never cut short: dropping a turn between a radio's soft block and NetworkManager's
+/// switch would leave them disagreeing. A call nothing answers fails after RADIO_CALL_TIMEOUT, a
+/// turn another program holds past reprisebus's lock wait with its BUSY text.
 fn run_radio_lane(jobs: Receiver<Job>, report: impl Fn(Report)) {
     let mut system: Option<Connection> = None;
     while let Ok(job) = jobs.recv() {
@@ -874,7 +884,8 @@ fn run_radio_lane(jobs: Receiver<Job>, report: impl Fn(Report)) {
     }
 }
 
-/// Queue `job` on its device's lane, starting the lane on first use; a display with no device, or a lane that cannot start, reports not answering.
+/// Starts the lane on first use; a display with no device, or a lane that cannot start, reports not
+/// answering.
 fn to_lane(
     lanes: &mut HashMap<Panel, Sender<DisplayJob>>,
     sysfs: &Sysfs,
@@ -908,7 +919,8 @@ fn to_lane(
     }
 }
 
-/// A lane's loop: drain the queue, fold it, run each job under `timeout`; a job that times out or panics reports not answering. A [`Panel::DdcUnlisted`] lane first finds its bus, under DETECT_TIMEOUT, and asks again at the next job while it has none.
+/// A job that times out or panics reports not answering. A [`Panel::DdcUnlisted`] lane first finds
+/// its bus, under DETECT_TIMEOUT, and asks again at the next job while it has none.
 fn run_lane(
     jobs: Receiver<DisplayJob>,
     sysfs: &Sysfs,
@@ -946,8 +958,7 @@ fn run_lane(
 #[derive(Debug, Default)]
 pub struct MediaState {
     jobs: Option<Sender<Job>>,
-    /// The source holding `/dev/rfkill` open so the kernel leaves the airplane-mode key to
-    /// [`Job::Airplane`].
+    /// Holds `/dev/rfkill` open, so the kernel leaves the airplane-mode key to [`Job::Airplane`].
     rfkill_key: Option<RegistrationToken>,
     repeat: Option<RegistrationToken>,
     repeating: Option<(u32, Action)>,
@@ -956,7 +967,7 @@ pub struct MediaState {
 
 #[cfg(test)]
 impl MediaState {
-    /// The jobs from now on, as the worker would get them.
+    /// The jobs from here on, instead of the worker.
     pub(crate) fn capture(&mut self) -> Receiver<Job> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.jobs = Some(tx);
@@ -964,7 +975,7 @@ impl MediaState {
     }
 }
 
-/// Take the airplane-mode key from the kernel, reading off the events it queues on the file.
+/// Reads off the events the kernel queues on the file.
 fn take_rfkill_key(state: &State) -> Option<RegistrationToken> {
     let device = reprisebus::rfkill::take_key()
         .inspect_err(|e| log::info!("media: the kernel keeps the airplane-mode key ({e})"))
@@ -987,7 +998,7 @@ fn take_rfkill_key(state: &State) -> Option<RegistrationToken> {
         .ok()
 }
 
-/// Whether holding the key keeps stepping: level actions do, the toggles fire once per press.
+/// Level actions keep stepping while the key is held; the toggles fire once per press.
 pub fn repeats(a: &Action) -> bool {
     matches!(
         a,
@@ -1035,7 +1046,8 @@ impl State {
         crate::displays::reread(self);
     }
 
-    /// A media key went down: run its action, and if it steps, repeat it at the keyboard's repeat delay and rate until `media_key_up` or another press. Firmware repeats some keys but not others, so the compositor repeats all of them.
+    /// A stepping action repeats at the keyboard's delay and rate until `media_key_up` or another
+    /// press. Firmware repeats some keys but not others, so the compositor repeats all of them.
     pub fn media_key_down(&mut self, a: &Action, keycode: u32) {
         self.run_media(a);
         self.stop_media_repeat();
@@ -1083,7 +1095,7 @@ impl State {
         }
     }
 
-    /// The loudest a volume key steps the default sink to.
+    /// Of the default sink.
     fn volume_top(&self) -> f64 {
         repriseaudio::top(self.config.sounds.allow_boost)
     }
@@ -1127,8 +1139,8 @@ impl State {
         }
     }
 
-    /// A media key's call: `method` on the player the lock's strip and every single media control
-    /// go to ([`Players::target`](reprisebus::mpris::Players::target)), by its unique bus name.
+    /// `method` on the player the lock's strip and every single media control go to
+    /// ([`Players::target`](reprisebus::mpris::Players::target)), by its unique bus name.
     pub(crate) fn player_job(&self, method: &'static str) -> Option<Job> {
         let (well_known, p) = self.preview_players.players.target()?;
         let identity = if p.identity.is_empty() {
@@ -1333,7 +1345,6 @@ Invalid display
         assert_eq!(next_level(1, 10, -1, f(10)), 1);
         assert_eq!(next_level(1000, 100_000, -1, f(100_000)), 1000);
         assert_eq!(next_level(5000, 100_000, -1, f(100_000)), 1000);
-        // A level already under the floor is not raised by a down press.
         assert_eq!(next_level(0, 100_000, -1, f(100_000)), 0);
         assert_eq!(next_level(0, 10, -1, f(10)), 0);
         assert_eq!(next_level(1, 10, -1, 0), 0);
@@ -1549,8 +1560,9 @@ Invalid display
         );
     }
 
-    /// A sysfs root with DP-2 on DDC bus 8, and a fake `ddcutil` running `script` in it.
-    /// The lane runs it through `sh`: exec'ing a file this process just wrote can fail with ETXTBSY while another test thread forks.
+    /// DP-2 is on DDC bus 8; a fake `ddcutil` runs `script`. The lane runs it through `sh`:
+    /// exec'ing a file this process just wrote can fail with ETXTBSY while another test thread
+    /// forks.
     fn ddc_fixture(tag: &str, script: &str) -> (TempDir, Sysfs, Lane) {
         let d = TempDir::new(tag);
         std::fs::create_dir_all(d.0.join("class/drm/card1-DP-2/i2c-8")).unwrap();

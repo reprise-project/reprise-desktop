@@ -4,8 +4,8 @@ use async_channel::{Receiver, Sender, unbounded};
 
 type Start<M> = Box<dyn Fn(Receiver<M>) -> std::io::Result<()>>;
 
-/// The thread runs the future given to [`OnDemand::new`], which ends once its receiver closes.
-/// The default never starts one, for a host that is no session.
+/// The thread's future ends once its receiver closes. The default never starts one, for a host that
+/// is no session.
 pub struct OnDemand<M> {
     start: Option<Start<M>>,
     /// Open while the thread runs.

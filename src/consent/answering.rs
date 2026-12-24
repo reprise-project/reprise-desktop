@@ -1,5 +1,5 @@
-//! Which prompts an app's RemoteDesktop session answers once the person let it, driven through
-//! the objects the portal makes.
+//! Which prompts an app's RemoteDesktop session answers once the person let it, through the
+//! portal's objects.
 
 use super::tests::{
     arm, click, consent_prompt, open_location_prompt, prompt_and_window, tap, under_input_method,
@@ -13,14 +13,12 @@ use crate::mapfocus::TEST_PROMPT_PID;
 
 const DESK: &str = "org.example.Desk";
 const CHAT: &str = "org.example.Chat";
-/// The program the harness's location prompt asks for.
 const MAPS: &str = "org.example.Maps";
 const LEFT: u32 = 0x110;
 const KEY_ESC: u32 = 1;
 const KEY_A: u32 = 30;
 const KEY_B: u32 = 48;
 
-/// The portal's connection, as it speaks to the compositor.
 pub(crate) struct Portal {
     pub(crate) c: TestClient,
     pub(crate) input: RepriseInputV1,
@@ -33,7 +31,7 @@ impl Portal {
         Portal { c, input }
     }
 
-    /// The keys object of a session of `app`, which may answer prompts when `answers`.
+    /// `answers`: the session may answer prompts.
     pub(crate) fn session(&mut self, h: &mut Harness, app: &str, answers: bool) -> RepriseKeysV1 {
         let keys = self.input.create_app_keys(app.into(), &self.c.qh(), ());
         if answers {

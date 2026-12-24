@@ -105,7 +105,6 @@ fn ctrl_alt_end_from_a_remote_client_opens_the_page_in_lock_mode() {
     assert!(h.state.security.is_open());
 }
 
-/// Ctrl+Alt+End pressed and released as input from `source`.
 fn ctrl_alt_end(h: &mut Harness, source: InputSource) {
     let keys = [
         (CTRL, true),
@@ -126,8 +125,6 @@ fn ctrl_alt_end(h: &mut Harness, source: InputSource) {
     }
 }
 
-/// The page offers Disconnect in Switch User's place; picking it locks the console, ends every
-/// client and closes the page.
 fn assert_disconnects(h: &mut Harness) {
     let m = model(h);
     assert!(m.live(Part::Item(Item::Disconnect)));

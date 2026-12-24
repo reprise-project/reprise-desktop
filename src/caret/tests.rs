@@ -13,13 +13,12 @@ fn keys(h: &mut Harness, codes: &[(u32, bool)]) {
     }
 }
 
-/// Turns of the loop, then the client reads what it was sent.
+/// The client reads what the loop's turns sent it.
 fn settle(h: &mut Harness, c: &mut TestClient) {
     h.dispatch();
     h.roundtrip(c);
 }
 
-/// The last modifier mask `c` heard.
 fn last_mods(c: &TestClient) -> Option<u32> {
     (c.side.key_log.iter().rev()).find_map(|k| match *k {
         KeyHeard::Mods(m) => Some(m),
@@ -146,8 +145,7 @@ fn a_keyboard_bound_under_the_switcher_hears_one_enter_when_it_closes() {
     assert_eq!(c.side.enters, enters + 2, "one enter for each keyboard");
 }
 
-/// `open` shows a picker over a window holding the keyboard, and Enter picks in it: the window
-/// hears `want`.
+/// `open` shows a picker over a window with the keyboard; the window hears `want` after Enter.
 fn picked_reaches_the_window(open: fn(&mut Harness), want: [(u32, bool); 2]) {
     let mut h = Harness::new();
     h.output("TEST-1", 1024, 768);
@@ -280,7 +278,6 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
     assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
 }
 
-/// Start, a window menu, the launcher, the overview and the clock's popup over a focused window.
 #[test]
 fn a_popup_that_takes_every_key_withholds_the_window_and_escape_gives_one_enter() {
     type Open = fn(&mut Harness, crate::window::WindowId);
@@ -396,7 +393,6 @@ fn escape_from_start_over_a_bars_closed_menu_gives_the_window_the_keyboard() {
     assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
 }
 
-/// `w`'s caption strip as drawn.
 fn caption(h: &Harness, w: crate::window::WindowId) -> Vec<u32> {
     let frame = h.state.win(w).unwrap().frame[0];
     h.state.scene.buffer_canvas(frame).unwrap()

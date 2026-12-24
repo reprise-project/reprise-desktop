@@ -102,7 +102,6 @@ impl Claims {
         Some(offer(&claim.mimes, false))
     }
 
-    /// A read of `mime` from `slot` through offer `from`.
     pub fn read(&self, slot: usize, from: Offered, mime: &str) -> Plan {
         let Some(claim) = self.slots[slot].as_ref().filter(|c| c.id == from.claim) else {
             return Plan::Refuse;
@@ -116,7 +115,6 @@ impl Claims {
         }
     }
 
-    /// The census of a read of claim `id` came back.
     pub fn read_answered(&mut self, slot: usize, id: u64, clears: bool) -> Read {
         let Some(claim) = self.current(slot, id) else {
             return Read::Refuse(None);

@@ -1,7 +1,6 @@
-//! The device reset after a session return, or after a start on lit screens (`inherit`) that failed:
-//! every CRTC, connector and plane off, so a CRTC another DRM master left lit on a connector one of
-//! ours claims cannot fail our commits. Its blocking commit runs on the `commit-device` thread; main
-//! finishes the outputs on its `Done`.
+//! The device reset after a session return, or after a failed start on lit screens (`inherit`):
+//! every CRTC, connector and plane off, so a CRTC another DRM master left lit on a connector of
+//! ours cannot fail our commits. Its blocking commit runs on the `commit-device` thread.
 
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -19,8 +18,7 @@ use smithay::{
 const MASTER_WAIT: Duration = Duration::from_secs(1);
 const MASTER_POLL: Duration = Duration::from_millis(1);
 
-/// Main's side of the reset each session return needs. Outputs render only once the latest
-/// return's reset is done.
+/// Main's side of the reset. Outputs render only once the latest return's reset is done.
 #[derive(Debug, Default)]
 pub struct Return {
     returns: u64,
@@ -31,19 +29,16 @@ pub struct Return {
 }
 
 impl Return {
-    /// The session came back at `now`.
     pub fn activated(&mut self, now: Instant) {
         self.returns += 1;
         self.since = Some(now);
         self.due = true;
     }
 
-    /// The latest return still waits for its reset.
     pub fn pending(&self) -> bool {
         self.due
     }
 
-    /// A reset is due and none is on the thread.
     pub fn ready(&self) -> bool {
         self.due && self.sent.is_none()
     }
@@ -53,9 +48,8 @@ impl Return {
         self.sent = Some(self.returns);
     }
 
-    /// The reset's `Done`. True when it settles the latest return and the session is still
-    /// `active`: main finishes the outputs now. False when the session went away or came back
-    /// again meanwhile; another reset follows.
+    /// The reset's `Done`. False when the session went away or came back again meanwhile; another
+    /// reset follows.
     pub fn done(&mut self, active: bool) -> bool {
         let settles = self.sent.take() == Some(self.returns) && active;
         if settles {
@@ -64,9 +58,8 @@ impl Return {
         settles
     }
 
-    /// logind reports the session active before it hands DRM master back, and a reset sent
-    /// without master is refused (EACCES): the delay before checking `master` again, or `None`
-    /// to go on.
+    /// The delay before checking `master` again: logind reports the session active before it hands
+    /// DRM master back, and a reset sent without master is refused (EACCES).
     pub fn master_wait(&self, master: bool, now: Instant) -> Option<Duration> {
         let waited = self
             .since
@@ -75,7 +68,6 @@ impl Return {
     }
 }
 
-/// The `commit-device` thread's side: the device fd.
 pub struct Device {
     pub fd: DrmDeviceFd,
     pub atomic: bool,
@@ -128,8 +120,7 @@ fn handle_of(props: &Props, name: &str) -> Result<property::Handle, String> {
         .ok_or_else(|| format!("no {name} property"))
 }
 
-/// One ALLOW_MODESET commit turning every connector, plane and CRTC off, as Smithay's
-/// `reset_state` does.
+/// One ALLOW_MODESET commit, as Smithay's `reset_state`.
 fn reset_atomic(fd: &DrmDeviceFd) -> Result<(), String> {
     let res = fd
         .resource_handles()
@@ -159,7 +150,7 @@ fn reset_atomic(fd: &DrmDeviceFd) -> Result<(), String> {
         .map_err(|e| format!("disable all: {e}"))
 }
 
-/// Every CRTC off through the legacy API, as Smithay's legacy `reset_state` does.
+/// As Smithay's legacy `reset_state`.
 fn reset_legacy(fd: &DrmDeviceFd) -> Result<(), String> {
     let res = fd
         .resource_handles()

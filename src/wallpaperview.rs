@@ -1,22 +1,17 @@
-//! The desktop wallpaper (`[wallpaper]`, and an output's own `[[outputs]] wallpaper`), decoded
-//! (a built-in is drawn at each output's own size) off the loop and composed per output into
-//! `layers.background`, and the slideshow: every `interval` minutes a thread picks the folder's
-//! next picture and the new buffers fade in over the old.
+//! The desktop wallpaper (`[wallpaper]`, and an output's own `[[outputs]] wallpaper`): decoded or
+//! drawn off the loop, composed per output into `layers.background`, and the slideshow, whose next
+//! picture a thread picks every `interval` minutes.
 //!
 //! An output with a picture of its own shows it on every desktop, in place of the desktop's own
-//! picture and the slideshow; the others show the current desktop's. Outputs placing the same file
-//! alike share one decode, and a change carries over the pictures and buffers of the outputs whose
-//! picture stays, so only the outputs that change fade. Under Span the outputs showing the same
-//! file share one decode covering their layout box, and each composes its own part of it.
+//! picture and the slideshow. Outputs placing the same file alike share one decode; under Span they
+//! share one covering their layout box, and each composes its part. A change carries over the
+//! pictures and buffers of the outputs whose picture stays, so only those that change fade.
 //!
 //! Once every output shows its picture, no fade, decode or drawing runs and Alt+Tab's stills have
-//! landed for every output, the decodes and drawings are let go: the scene keeps the composed
-//! copies, which the lock screen and the desktop water show too. A refit to a new fit, or an
-//! Alt+Tab still not kept, decodes or draws its picture again with the one shown left up until it
-//! lands. A file that no longer decodes stays as its outputs show it; one that never decoded shows
-//! the desktop colour until an output change or picking it again tries it again. Alt+Tab's stills,
-//! and the overview's of the picture shown, are kept per output for as long as it shows the same
-//! picture.
+//! landed, the decodes and drawings are let go: the scene keeps the composed copies. A refit to a
+//! new fit, or an Alt+Tab still not kept, gets its picture again with the one shown left up until
+//! it lands. A file that no longer decodes stays as its outputs show it; one that never decoded
+//! shows the desktop colour until an output change or picking it again tries it again.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -57,7 +52,6 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// `path` on every output.
     pub fn one(path: Option<&Path>) -> Paths {
         Paths {
             shared: path.map(Path::to_path_buf),
@@ -116,8 +110,7 @@ struct Picture {
     /// The cut a decode in flight is making; a finished decode for any other is stale and dropped.
     loading: Option<Cut>,
     builtin: Option<(Builtin, Drawn)>,
-    /// Built-in pictures made ready for the scene on the drawing thread, one per size an output
-    /// shows; every refit of that size shows it again until the drawings are let go.
+    /// Built-in pictures made ready on the drawing thread, one per size an output shows.
     staged: Vec<Staged>,
     /// The file did not decode: its outputs show the desktop colour.
     failed: bool,
@@ -170,7 +163,6 @@ impl Picture {
         }
     }
 
-    /// Whether pixels it let go ([`Wallpaper::release`]) can be decoded or drawn again.
     fn recallable(&self) -> bool {
         match &self.builtin {
             Some((_, d)) => d.any_released(),
@@ -192,8 +184,7 @@ impl Picture {
                         || self.builtin.as_ref().is_some_and(|(_, d)| d.busy()))))
     }
 
-    /// The picture an output of `size` device pixels is composed from: a built-in's own picture
-    /// of that size, else the file's.
+    /// A built-in's own picture of `size` device pixels, else the file's.
     fn source(&self, size: (u32, u32)) -> Option<&Canvas> {
         match &self.builtin {
             Some((_, d)) => d.get(size).map(|p| &**p),
@@ -202,7 +193,6 @@ impl Picture {
     }
 }
 
-/// A file picture's decode.
 enum Decode {
     None,
     /// Shared with the jobs composing it.
@@ -233,35 +223,31 @@ impl Decode {
     }
 }
 
-/// The wallpaper and its scene buffers, one per output.
 pub struct Wallpaper {
     pub paths: Paths,
     /// One per picture the outputs show, kept from the wallpaper before where it shows there too.
     pictures: Vec<Picture>,
     nodes: Vec<(Output, WallpaperNode)>,
-    /// The pictures this one replaces, still on screen under it until this one has faded in:
-    /// their buffers, and the fade's start once it runs.
+    /// The buffers this one replaces, on screen under it until it has faded in, and the fade's
+    /// start.
     fading: Vec<(Output, BufferId)>,
     fade: Option<Instant>,
-    /// How long this picture takes to fade in over the one before.
     fade_for: Duration,
     /// Its number in [`Jobs`]; a decode or drawing for a wallpaper since replaced is skipped.
     serial: u64,
     /// An output waits for its picture at the last refit, which holds back the fade.
     unready: bool,
-    /// The Alt+Tab desktop entry's last picture on each output, kept across changes while the
-    /// output shows the same picture.
+    /// Alt+Tab's last still on each output, kept while the output shows the same picture.
     stills: Vec<Still>,
     /// The overview desktops row's last still of the picture each output shows, kept as `stills`.
     desk_stills: Vec<Still>,
-    /// Alt+Tab's stills were warmed since the last picture landed, so the pixels may go once
-    /// every output shows its picture ([`Wallpaper::release`]).
+    /// Alt+Tab's stills were warmed since the last picture landed, so the pixels may go.
     warmed: bool,
     /// Jobs composing Alt+Tab's stills from this wallpaper's pixels, not landed yet.
     warming: usize,
 }
 
-/// The Alt+Tab desktop entry's picture on one output.
+/// One output's still, for Alt+Tab or the overview.
 struct Still {
     key: StillKey,
     /// The picture it was composed from ([`Picture::is`]).
@@ -299,7 +285,6 @@ struct StillKey {
 }
 
 impl StillKey {
-    /// `src` composed into the still's size as the output shows it.
     fn compose(&self, src: &Canvas) -> Canvas {
         let (w, h) = self.size;
         if self.position == Position::Span && self.whole != self.layout {
@@ -335,8 +320,7 @@ impl DeskStill {
         }
     }
 
-    /// Whether `other` shows the same picture placed alike on the same output, over the same
-    /// colour, at any size.
+    /// Whether `other` is the same but for its size.
     pub(crate) fn same_picture(&self, other: &DeskStill) -> bool {
         self.source() == other.source()
             && self.key.out == other.key.out
@@ -344,7 +328,6 @@ impl DeskStill {
             && self.key.bg == other.key.bg
     }
 
-    /// Its size in device pixels.
     pub(crate) fn size(&self) -> (u32, u32) {
         self.key.size
     }
@@ -399,7 +382,6 @@ impl Wallpaper {
         }
     }
 
-    /// The picture output `name` shows placed at `position`.
     fn picture_at(&self, name: &str, position: Position) -> Option<&Picture> {
         let path = self.paths.of(name)?;
         let key = placing(path, position);
@@ -433,8 +415,7 @@ impl Wallpaper {
         landed
     }
 
-    /// Files that failed to decode, or went missing after they showed, are decoded again at the
-    /// next refit, so a corrupt file is decoded again on each `retry_wallpaper`.
+    /// Files that failed or went missing are decoded again at the next refit.
     fn forget_failures(&mut self) {
         for p in &mut self.pictures {
             p.missing = None;
@@ -442,8 +423,7 @@ impl Wallpaper {
         }
     }
 
-    /// The picture the still of `key` shows: its output's, or the shared one for the whole
-    /// layout.
+    /// The picture of `key`'s output, or the shared one for the whole layout.
     fn still_picture(&self, key: &StillKey) -> Option<&Picture> {
         Some(&self.pictures[self.still_index(key)?])
     }
@@ -462,7 +442,6 @@ impl Wallpaper {
         self.pictures.iter().position(|p| p.is(path, at))
     }
 
-    /// The still kept for `key`, when its output still shows the picture it was composed from.
     fn kept_still(&self, key: &StillKey) -> Option<Rc<Canvas>> {
         let p = self.still_picture(key)?;
         (self.stills.iter())
@@ -470,8 +449,7 @@ impl Wallpaper {
             .map(|s| s.canvas.clone())
     }
 
-    /// Keep `canvas`, composed from `picture`, as the still for `key` when its output still
-    /// shows that picture; it replaces the output's last one.
+    /// Only when the output still shows `picture`; it replaces the output's last still.
     fn keep_still(&mut self, key: StillKey, picture: PictureKey, canvas: Rc<Canvas>) {
         if !(self.still_picture(&key)).is_some_and(|p| p.is(&picture.0, picture.1)) {
             return;
@@ -484,7 +462,6 @@ impl Wallpaper {
         });
     }
 
-    /// Whether `still`'s output shows the picture it is composed from.
     fn shows(&self, still: &DeskStill) -> bool {
         let Some(out) = &still.key.out else {
             return false;
@@ -493,7 +470,6 @@ impl Wallpaper {
             && (self.pictures.iter()).any(|p| p.is(&still.path, still.picture))
     }
 
-    /// The overview's still kept for `still`, while its output shows the same picture.
     fn kept_desk_still(&self, still: &DeskStill) -> Option<Rc<Canvas>> {
         let picture = (still.path.clone(), still.picture);
         (self.desk_stills.iter())
@@ -502,8 +478,7 @@ impl Wallpaper {
             .map(|s| s.canvas.clone())
     }
 
-    /// Keep `canvas` as the overview's still for `still` when its output shows that picture; it
-    /// replaces the output's last one.
+    /// Only when its output still shows that picture; it replaces the output's last still.
     fn keep_desk_still(&mut self, still: &DeskStill, canvas: Rc<Canvas>) {
         if !self.shows(still) {
             return;
@@ -516,9 +491,7 @@ impl Wallpaper {
         });
     }
 
-    /// Let go of the decoded and drawn pixels once the stills are warm and landed, every output
-    /// shows its picture, no fade runs and no decode or drawing is under way. True when it let go
-    /// of any.
+    /// Lets the pixels go once the module header's conditions hold. True when it let go of any.
     fn release(&mut self) -> bool {
         let settled = self.warmed
             && self.warming == 0
@@ -552,8 +525,7 @@ impl Wallpaper {
         bytes > 0
     }
 
-    /// Whether output `name` shows the desktop colour alone: no picture of its own or shared, none
-    /// decoded or drawn yet, and none of its own fading out.
+    /// No picture of its own or shared, none decoded or drawn yet, and none of its own fading out.
     pub(crate) fn shows_nothing_on(&self, name: &str, position: Position) -> bool {
         self.fading.iter().all(|(o, _)| o.name() != name)
             && self
@@ -561,13 +533,12 @@ impl Wallpaper {
                 .is_none_or(|p| p.failed || !p.shows_something())
     }
 
-    /// The picture output `name` of `size` device pixels is composed from.
     fn source(&self, name: &str, position: Position, size: (u32, u32)) -> Option<&Canvas> {
         self.picture_at(name, position)?.source(size)
     }
 
-    /// The picture the still of `key` is composed from: a built-in's of the output's `size`
-    /// (any for the whole layout, the shared picture's), else the file's. None once let go.
+    /// A built-in's picture of `size` (any for the whole layout), else the file's. None once let
+    /// go.
     fn still_source(&self, key: &StillKey, size: (u32, u32)) -> Option<Shared> {
         let p = self.still_picture(key)?;
         match &p.builtin {
@@ -588,8 +559,6 @@ impl Wallpaper {
         }
     }
 
-    /// Whether the fade from the picture before is due: none runs yet, no output waits for its
-    /// picture and none is still composing.
     fn fade_due(&self) -> bool {
         !self.fading.is_empty()
             && self.fade.is_none()
@@ -640,22 +609,19 @@ enum LockSource {
     Here,
 }
 
-/// The lock screen's backdrop on an output.
 pub enum LockWall {
-    /// The staged texture the desktop shows on the output.
+    /// The staged texture the desktop shows.
     Shown(GlesTexture),
     /// The desktop's buffer on the output, whose pixels are in memory: a built-in, or a picture
     /// staged in pixel memory.
     Shared(BufferId),
-    /// A job is composing, decoding or drawing the picture; until it lands the lock screen keeps
-    /// what it shows.
+    /// A job is composing, decoding or drawing it; the lock screen keeps what it shows until then.
     Composing,
     /// Composed on the loop: a built-in the desktop shows at another fit.
     Composed(Canvas),
     None,
 }
 
-/// How long a slideshow picture takes to fade into the next.
 const FADE: Duration = Duration::from_millis(1200);
 /// A desktop switch's fade to the next desktop's picture when no switch animation is set.
 const DESKTOP_FADE: Duration = Duration::from_millis(250);
@@ -667,7 +633,6 @@ const STILL_WARM_DELAY: Duration = Duration::from_secs(2);
 /// reprise-decode is stopped once a newer wallpaper is set, so it never holds up that one.
 #[derive(Default)]
 pub struct Jobs {
-    /// The serial of the wallpaper set last.
     latest: AtomicU64,
     one: Mutex<()>,
 }
@@ -677,7 +642,6 @@ impl Jobs {
         self.latest.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    /// Whether a wallpaper newer than `serial` was set.
     fn replaced(&self, serial: u64) -> bool {
         self.latest.load(Ordering::Acquire) != serial
     }
@@ -689,8 +653,6 @@ impl Jobs {
     }
 }
 
-/// The running `[wallpaper] slideshow`: its folder, the timer for the
-/// next change, and whether a pick is on its way from the thread.
 pub struct Slideshow {
     folder: PathBuf,
     timer: Option<RegistrationToken>,
@@ -707,7 +669,6 @@ struct WallpaperNode {
     fit: Option<Fit>,
     /// The logical box the buffer covers; None until it first holds a picture.
     placed: Option<Rect>,
-    /// The fit a job is composing for this output.
     composing: Option<Fit>,
     /// The staged dma-buf's texture the buffer shows, which the desktop water samples too.
     texture: Option<GlesTexture>,
@@ -735,13 +696,11 @@ impl WallpaperNode {
         self.composing = None;
     }
 
-    /// Whether a job's picture composed for `fit` is still wanted.
     fn takes(&self, fit: Fit) -> bool {
         self.composing == Some(fit)
     }
 }
 
-/// The staged picture of `size`, kept for the other outputs and later refits of that size.
 fn staged_of(staged: &[Staged], size: (u32, u32)) -> Option<Staged> {
     staged.iter().find(|p| staged_size(p) == size).cloned()
 }
@@ -750,8 +709,7 @@ fn staged_size(p: &Staged) -> (u32, u32) {
     (p.size().0 as u32, p.size().1 as u32)
 }
 
-/// What an output's wallpaper is composed from besides the image; the same
-/// again leaves the buffer as it is.
+/// What an output's wallpaper depends on besides the image; an equal one keeps the buffer.
 #[derive(Clone, Copy, PartialEq)]
 struct Fit {
     rect: Rect,
@@ -810,9 +768,9 @@ impl State {
         self.set_wallpapers(Paths::one(path));
     }
 
-    /// Show `paths`. A change to built-ins alone fades in over the pictures before (a new glass
-    /// colour retints Glass's), which stay until drawn; any other cuts to the desktop colour on the
-    /// outputs that change until their pictures land.
+    /// A change to built-ins alone fades in over the pictures before (a new glass colour retints
+    /// Glass's); any other shows the desktop colour on the outputs that change until their pictures
+    /// land.
     fn set_wallpapers(&mut self, paths: Paths) {
         match &self.wallpaper {
             Some(w) if w.paths == paths => {
@@ -835,10 +793,9 @@ impl State {
         }
     }
 
-    /// Replace the wallpaper with `paths`: over `fade` the outputs whose picture changes fade
-    /// from the one before, which stays under until then; with none they show the desktop colour
-    /// until theirs lands, and an output left with no picture shows it at once. Outputs whose
-    /// picture stays keep their buffers, and pictures still shown are carried over undecoded again.
+    /// Over `fade` the outputs whose picture changes fade from the one before, which stays up until
+    /// then; with none they show the desktop colour until theirs lands. Outputs whose picture stays
+    /// keep their buffers, and pictures still shown are not decoded again.
     fn change_wallpaper(&mut self, paths: Paths, fade: Option<Duration>) {
         if paths.is_empty() {
             self.clear_wallpaper();
@@ -907,8 +864,7 @@ impl State {
         self.refit_wallpaper();
     }
 
-    /// Decode wallpaper picture `path`, reduced for `position`, cut to `cut` on a thread; it lands
-    /// in [`State::wallpaper_loaded`].
+    /// On a thread; the decode lands in [`State::wallpaper_loaded`].
     fn load_wallpaper(&mut self, path: PathBuf, position: Option<Position>, cut: Cut) {
         let Some(serial) = self.wallpaper.as_ref().map(|w| w.serial) else {
             return;
@@ -944,8 +900,8 @@ impl State {
         }
     }
 
-    /// Wallpaper `serial`'s decode of `path` for `cut` lands and recomposes its outputs; a file
-    /// that fails shows the desktop colour unless it showed before. Stale or stopped ones drop.
+    /// A file that fails shows the desktop colour unless it showed before; a stale decode is
+    /// dropped.
     fn wallpaper_loaded(
         &mut self,
         serial: u64,
@@ -1004,8 +960,7 @@ impl State {
         }
     }
 
-    /// A picture landed: compose Alt+Tab's desktop stills a moment later,
-    /// away from the frames that show the new picture.
+    /// A moment after a picture landed, away from the frames that show it.
     fn warm_switcher_still_soon(&mut self) {
         let timer = Timer::from_duration(STILL_WARM_DELAY);
         let inserted = self.handle.insert_source(timer, |_, _, state| {
@@ -1062,10 +1017,8 @@ impl State {
         self.handle.insert_idle(|state| state.refit_wallpaper());
     }
 
-    /// Draw built-in `b` at each of `sizes` on a thread, one after the
-    /// other. Each picture lands on the loop as it is done, and the
-    /// outputs of its size compose it, unless the wallpaper changed or no
-    /// output wants that size any more.
+    /// On a thread, one size after the other. Each picture lands as it is done, unless the
+    /// wallpaper changed or no output wants that size any more.
     fn draw_builtins(&mut self, path: PathBuf, b: Builtin, sizes: Vec<(u32, u32)>) {
         let (tx, rx) = channel::channel::<(Canvas, Staged)>();
         let inserted = self.handle.insert_source(rx, move |event, _, state| {
@@ -1177,9 +1130,8 @@ impl State {
         !done
     }
 
-    /// Follow `[wallpaper]`'s image and slideshow keys and the outputs' own pictures after a
-    /// reload, and at startup: with a slideshow its folder's pictures take turns (a new folder
-    /// picks at once), else `image` shows.
+    /// Follows `[wallpaper]` and the outputs' own pictures, at startup and after a reload. A new
+    /// slideshow folder picks at once.
     pub fn apply_wallpaper_config(&mut self) {
         let Some(folder) = self.config.wallpaper.slideshow.clone() else {
             if let Some(t) = self.slideshow.take().and_then(|s| s.timer) {
@@ -1238,14 +1190,12 @@ impl State {
         });
     }
 
-    /// What the outputs show on the current desktop ([`State::desktop_paths`]).
     fn desktop_wallpaper(&self) -> Option<Paths> {
         self.desktop_paths(self.desktops.current)
     }
 
-    /// What the outputs show on desktop `n`: their own pictures, and on the rest the desktop's
-    /// own, else the slideshow's pick, else `[wallpaper] image`. None while a slideshow has picked
-    /// nothing yet.
+    /// The outputs' own pictures, and on the rest the desktop's own, else the slideshow's pick,
+    /// else `[wallpaper] image`. None while a slideshow has picked nothing yet.
     fn desktop_paths(&self, n: usize) -> Option<Paths> {
         let own = self.config.wallpaper.desktop(n);
         let shared = match (own, &self.slideshow) {
@@ -1256,15 +1206,13 @@ impl State {
         Some(Paths::with_own(shared, &self.config.wallpaper))
     }
 
-    /// Fade to the current desktop's pictures over `fade_for` where they are not the ones showing.
     fn follow_desktop_wallpaper(&mut self, fade_for: Duration) {
         if let Some(want) = self.desktop_wallpaper() {
             self.fade_wallpapers_over(want, fade_for);
         }
     }
 
-    /// A desktop switch: the new desktop's picture fades in over the switch animation's
-    /// duration, or [`DESKTOP_FADE`] without one.
+    /// Over the switch animation's duration, or [`DESKTOP_FADE`] without one.
     pub fn desktop_wallpaper_switched(&mut self) {
         let a = self.config.workspace_animation;
         let fade_for = match a.enabled() {
@@ -1289,14 +1237,12 @@ impl State {
         })
     }
 
-    /// Whether a slideshow runs (the desktop menu's "Next Desktop Background").
     pub fn slideshow_running(&self) -> bool {
         self.slideshow.is_some()
     }
 
-    /// Pick the slideshow's next picture on a thread and fade to it; the
-    /// interval counts again from then. No-op without a slideshow or
-    /// while a pick is under way.
+    /// Picks on a thread and fades to it; the interval counts again from then. No-op without a
+    /// slideshow or while a pick is under way.
     pub fn next_slide(&mut self) {
         let shuffle = self.config.wallpaper.shuffle;
         let Some(show) = self.slideshow.as_mut() else {
@@ -1338,8 +1284,7 @@ impl State {
         }
     }
 
-    /// The pick thread's answer for `folder`, shown and written to the state file (none for an
-    /// empty folder); a pick for a folder the slideshow has left is dropped.
+    /// `pick` is None for an empty folder; one for a folder the slideshow has left is dropped.
     fn slide_picked(&mut self, folder: &Path, pick: Option<PathBuf>) {
         let Some(show) = self.slideshow.as_mut().filter(|s| s.folder == folder) else {
             return;
@@ -1382,13 +1327,11 @@ impl State {
         }
     }
 
-    /// How output `name` places its picture of `paths`.
     fn placement(&self, paths: &Paths, name: &str) -> Position {
         placed(paths.of(name), self.config.wallpaper.position_for(name))
     }
 
-    /// The layout box `out` places its picture over: under Span the box of every output spanning
-    /// the same picture, else its own.
+    /// Under Span the box of every output spanning the same picture, else `out`'s own.
     fn placed_box(&self, paths: &Paths, out: &Output) -> Rect {
         let own = self.layout_box(Some(out));
         let name = out.name();
@@ -1419,15 +1362,12 @@ impl State {
         (px.w as u32, px.h as u32)
     }
 
-    /// Compose the wallpaper for every output's current size and position; an output whose fit has
-    /// not changed keeps its buffer. Each picture an output shows is decoded (or a built-in drawn
-    /// at each of its outputs' sizes not yet drawn) once for all of them, and pictures and sizes no
-    /// output shows are dropped.
+    /// An output whose fit has not changed keeps its buffer. A picture is decoded once for all its
+    /// outputs (a built-in drawn once per size); pictures and sizes no output shows are dropped.
     pub fn refit_wallpaper(&mut self) {
         let outputs: Vec<Output> = self.own_outputs();
         let bg = self.config.theme.colors.background;
-        // Taken out for the loop so the pictures are borrowed, not cloned,
-        // while the state is asked for boxes and scales; put back below.
+        // Taken out so the pictures are borrowed, not cloned; put back below.
         let Some(mut w) = self.wallpaper.take() else {
             self.water_configured();
             return;
@@ -1594,8 +1534,8 @@ impl State {
                             n.fit.is_some_and(|f| f.size() == size && f.px == px)
                         };
                         if let Some(at) = at.filter(|&at| sized(&w.nodes[at].1)) {
-                            // Drawn opaque at the output's size: the same pixels at any place
-                            // or background colour.
+                            // Opaque at the output's size: the same pixels at any place or
+                            // background colour.
                             let node = &mut w.nodes[at].1;
                             changed |= node.place(&mut self.scene, b);
                             node.shown(fit, node.texture.clone());
@@ -1793,9 +1733,8 @@ impl State {
         }
     }
 
-    /// Compose `image` for `out`'s `fit` on a job; it shows unless the picture or the fit wanted
-    /// changed meanwhile. The last output's picture to land starts the fade from the one before
-    /// (`fading_in` holds the water's under it until then, unless that fade was dropped meanwhile).
+    /// Dropped when the picture or the fit wanted changed meanwhile. The last output's to land
+    /// starts the fade; until then `fading_in` holds the water's old picture under it.
     fn compose_wallpaper(
         &mut self,
         out: Output,
@@ -1869,8 +1808,7 @@ impl State {
         })
     }
 
-    /// The lock screen's backdrop on `out`: the desktop's texture once it is composed for the
-    /// output's current box and scale, else composed here.
+    /// The desktop's picture when it is composed for the output's current box and scale.
     pub fn lock_wallpaper(&self, out: &Output) -> LockWall {
         let Some(w) = self.wallpaper.as_ref() else {
             return LockWall::None;
@@ -1939,8 +1877,8 @@ impl State {
         Some(fit.compose(source, size, None).into_owned())
     }
 
-    /// The Alt+Tab desktop entry's picture of `out`, `w` x `h`, kept while the output shows it;
-    /// the background colour while there is none or pixels let go are recalled.
+    /// `w` x `h`, kept while `out` shows its picture; the background colour while that is not at
+    /// hand.
     pub fn wallpaper_thumbnail(&mut self, out: Option<&Output>, w: i32, h: i32) -> Rc<Canvas> {
         let (key, size) = self.still_key(out, w, h);
         let (w, h) = key.size;
@@ -2005,8 +1943,8 @@ impl State {
         }
     }
 
-    /// What a still of desktop `desk`'s wallpaper on `out`, `w` x `h` device pixels, shows; None
-    /// when that desktop shows the desktop colour alone there.
+    /// `w` x `h` in device pixels. None when desktop `desk` shows the desktop colour alone on
+    /// `out`.
     pub(crate) fn desk_still(
         &self,
         out: &Output,
@@ -2037,9 +1975,9 @@ impl State {
         })
     }
 
-    /// Make `still` when no file needs reading: the one kept from the last overview, else on a job
-    /// from the picture the outputs show when it is that one, or a built-in drawn at the still's
-    /// size. False when its file needs a decode ([`State::decode_desk_source`]).
+    /// From the last overview's still, else on a job from the picture the outputs show or a
+    /// built-in drawn at its size. False when its file needs a decode
+    /// ([`State::decode_desk_source`]).
     pub(crate) fn make_desk_still(
         &mut self,
         still: DeskStill,
@@ -2074,7 +2012,6 @@ impl State {
         true
     }
 
-    /// Whether every file picture shown has let go of its decode.
     #[cfg(test)]
     pub(crate) fn wallpaper_let_go(&self) -> bool {
         (self.wallpaper.as_ref()).is_some_and(|w| {
@@ -2083,15 +2020,13 @@ impl State {
         })
     }
 
-    /// Keep the overview's `made` still for the next overview while its output shows the picture.
     pub(crate) fn keep_desk_still(&mut self, still: &DeskStill, made: &Canvas) {
         if let Some(w) = self.wallpaper.as_mut() {
             w.keep_desk_still(still, Rc::new(made.clone()));
         }
     }
 
-    /// Decode `source`'s file reduced to `cut` on the file pool, and hand it to `land` on the loop
-    /// with `stop`: None when the file does not decode, or `stop` was set first.
+    /// On the file pool. `land` gets None when the file does not decode or `stop` was set first.
     pub(crate) fn decode_desk_source(
         &mut self,
         source: DeskSource,
@@ -2117,7 +2052,6 @@ impl State {
         });
     }
 
-    /// Compose `still` from its decoded file `src` on a job, and hand it to `land` on the loop.
     pub(crate) fn compose_desk_still(
         &mut self,
         still: DeskStill,
@@ -2903,13 +2837,11 @@ mod tests {
         assert!(!drawing(&h, 0), "an opaque built-in is not drawn again");
     }
 
-    /// Whether picture `i`, a built-in, holds its drawing at `size`.
     fn drawn_at(h: &crate::harness::Harness, i: usize, size: (u32, u32)) -> bool {
         let w = h.state.wallpaper.as_ref().unwrap();
         (w.pictures[i].builtin.as_ref()).is_some_and(|(_, d)| d.get(size).is_some())
     }
 
-    /// Whether picture `i`, a built-in, is being drawn at some size.
     fn drawing(h: &crate::harness::Harness, i: usize) -> bool {
         let w = h.state.wallpaper.as_ref().unwrap();
         (w.pictures[i].builtin.as_ref()).is_some_and(|(_, d)| d.busy())
@@ -2961,7 +2893,6 @@ mod tests {
         h.state.refit_wallpaper();
     }
 
-    /// Until A-1 shows its picture at `px` device pixels.
     fn until_shown_at(h: &mut crate::harness::Harness, px: (u32, u32)) {
         h.until(&format!("A-1 shows its picture at {px:?}"), |s| {
             let shown = |n: &WallpaperNode| n.fit.is_some_and(|f| f.px == px);
@@ -3346,7 +3277,6 @@ mod tests {
         assert_eq!(h.state.scene.opacity(d), Some(1.0));
     }
 
-    /// [`own_picture_on_b`] with water on.
     fn own_picture_on_b_in_water() -> crate::harness::Harness {
         let mut h = own_picture_on_b();
         h.state.config.wallpaper.water = reprisekit::water::Water::Calm;

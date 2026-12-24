@@ -1,19 +1,11 @@
-//! Sunrise and sunset from a latitude and longitude, with NOAA's solar
-//! calculator equations (good to about a minute between the polar
-//! circles). Times are Unix seconds; a day is a solar day index, the
-//! count of days since the epoch whose solar noon falls on it at that
-//! longitude, so no time zone enters the sums.
+//! NOAA's solar calculator equations, good to about a minute between the polar circles. Times are
+//! Unix seconds; a day counts the days since the epoch by solar noon at that longitude, so no time
+//! zone enters the sums.
 
-/// What the sun does on one solar day.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sun {
-    Normal {
-        rise: i64,
-        set: i64,
-    },
-    /// Above the horizon all day.
+    Normal { rise: i64, set: i64 },
     PolarDay,
-    /// Below the horizon all day.
     PolarNight,
 }
 
@@ -55,9 +47,7 @@ fn cos_hour_angle(lat: f64, decl: f64) -> f64 {
     90.833f64.to_radians().cos() / (lat.cos() * decl.cos()) - lat.tan() * decl.tan()
 }
 
-/// Solar noon of `day` at `lon`, and the rise (`sign` -1) or set (+1)
-/// with the sun's position taken at `at`; `None` when the sun does not
-/// cross the horizon then.
+/// The rise (`sign` -1) or set (+1) of `day`, with the sun's position taken at `at`.
 fn event(day: i64, lat: f64, lon: f64, at: i64, sign: f64) -> Result<i64, Sun> {
     let (decl, eot) = position(at);
     let noon = day * DAY + ((720.0 - 4.0 * lon - eot) * 60.0) as i64;
@@ -72,8 +62,7 @@ fn event(day: i64, lat: f64, lon: f64, at: i64, sign: f64) -> Result<i64, Sun> {
     Ok(noon + (sign * ha * 240.0) as i64)
 }
 
-/// Sunrise and sunset of solar day `day` at `lat`, `lon` (degrees, north
-/// and east positive).
+/// `lat` north and `lon` east, degrees.
 pub fn sun(day: i64, lat: f64, lon: f64) -> Sun {
     let noon = day * DAY + ((720.0 - 4.0 * lon) * 60.0) as i64;
     let first = |sign| event(day, lat, lon, noon, sign);

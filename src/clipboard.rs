@@ -1,10 +1,7 @@
-//! The seat's selections: clipboard and primary selection. Reprise's own edit
-//! fields copy by offering text ([`State::clip_copy`]) and paste by asking the
-//! owner over a pipe ([`State::clip_paste`]); the event loop hands the text over
-//! once it has all arrived, since reading in place would deadlock against a
-//! client waiting on our flush. Desktop icons Cut or Copied go out as a selection
-//! too ([`file_offers`]). X11 programs share both selections through Xwayland's
-//! window manager (`xwayland`), held as [`Owner::X11`].
+//! The seat's selections: clipboard and primary. Reprise's own edit fields copy by offering text
+//! ([`State::clip_copy`]) and paste by asking the owner over a pipe ([`State::clip_paste`]). The
+//! event loop hands the text over once it has all arrived: reading in place would deadlock against
+//! a client waiting on our flush. X11 programs share both selections through Xwayland (`xwayland`).
 
 use std::sync::Arc;
 
@@ -52,7 +49,7 @@ pub type Offers = Arc<[Offer]>;
 #[derive(Clone, Debug)]
 pub enum Owner {
     Reprise(Offers),
-    /// An X11 claim, as the seat offered it (`xwayland::claims`).
+    /// As the seat offered it (`xwayland::claims`).
     X11(XwmId, crate::xwayland::Offered),
 }
 
@@ -62,28 +59,26 @@ impl Owner {
     }
 }
 
-/// What a paste does with the clipboard's files once they are in.
+/// Runs once a paste's files are in.
 type FilesDone = Box<dyn FnOnce(&mut State, FileClip)>;
 
 pub struct Clip {
     pub primary: PrimarySelectionState,
     /// Read through [`State::clip_offered`].
     pub(crate) offered: Vec<String>,
-    /// Who set the clipboard, or the recorded entry Reprise offers again: a sandboxed program's
-    /// mark names its portal app.
+    /// Who set the clipboard, or the recorded entry offered again.
     pub(crate) mark: Mark,
-    /// The types a client's or an X11 program's primary selection offers.
+    /// Of a client's or an X11 program's primary selection.
     pub(crate) primary_offered: Vec<String>,
-    /// The field whose pick [`State::settle_pick`] offers ([`State::follow_pick_field`]).
+    /// The field whose pick [`State::settle_pick`] offers.
     pick_field: Option<PasteTarget>,
     paste: Option<Paste>,
-    /// Counts clipboard changes, so a paste read in steps reads all from one selection.
+    /// Clipboard changes, so a paste read in steps reads all from one selection.
     changes: u64,
     dirty: bool,
     #[cfg(test)]
     relayouts: usize,
-    /// The newest paste waiting for its files off the loop (a portal key's, or a sandboxed list's
-    /// check), by serial.
+    /// The newest paste waiting for its files off the loop, by serial.
     portal_paste: Option<(u64, FilesDone)>,
     portal_serial: u64,
 }
@@ -118,7 +113,6 @@ pub enum PasteTarget {
     ClipView(TreeId),
     EmojiView(TreeId),
     NotifyReply(u64),
-    /// A Start menu row's rename box, by its menu's tree.
     StartRename(TreeId),
 }
 
@@ -132,17 +126,15 @@ pub fn file_offers(clip: &FileClip) -> Option<Vec<Offer>> {
     )
 }
 
-/// Where a paste reads the selection's files from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Files {
     List(fileclip::Source),
     Portal,
 }
 
-/// `x11_app` is the focused X11 window's Flatpak app (`Some(Ok(None))` for a host window, an
-/// error when its X client has no pid), `None` when no X11 window has focus; then
-/// `wayland_focus` answers for the keyboard focus's client. An X11 window not told apart counts
-/// as sandboxed, as an X11 drag does.
+/// `x11_app` is the focused X11 window's Flatpak app: `Some(Ok(None))` for a host window, `None`
+/// when no X11 window has focus, and `wayland_focus` answers. An X11 window without a pid counts as
+/// sandboxed, as an X11 drag does.
 fn owner_sandboxed(
     x11_app: Option<Result<Option<String>, ()>>,
     wayland_focus: impl FnOnce() -> bool,
@@ -167,16 +159,13 @@ fn files_from(offered: &[String], sandboxed: bool) -> Option<Files> {
     fileclip::source(offered).map(Files::List)
 }
 
-/// The waiting paste's `done` when `serial` is still the newest paste; an older paste's answer
-/// leaves it waiting.
+/// None for an older paste's answer, which leaves the newest waiting.
 fn take_paste(slot: &mut Option<(u64, FilesDone)>, serial: u64) -> Option<FilesDone> {
     slot.take_if(|(s, _)| *s == serial).map(|(_, done)| done)
 }
 
-/// The largest picture a paste reads.
 const MAX_IMAGE_BYTES: usize = 256 << 20;
 
-/// The picture type a paste reads out of `offered`.
 fn image_mime(offered: &[String]) -> Option<&'static str> {
     (reprisefs::stillfile::PASTE_MIMES.into_iter()).find(|m| offered.iter().any(|o| o == m))
 }
@@ -325,7 +314,7 @@ impl State {
         self.clipboard_changed();
     }
 
-    /// Offers `text`, a pick in one of Reprise's own fields, as the primary selection.
+    /// `text` is a pick in one of Reprise's own fields.
     pub fn clip_offer_primary(&mut self, text: &str) {
         if text.is_empty() {
             return;
@@ -347,9 +336,8 @@ impl State {
         self.clipboard_changed();
     }
 
-    /// Someone else's selection or a new one of Reprise's. Smithay tells
-    /// `new_selection` before the seat holds the new source, so the relayout and
-    /// the history record wait for the next idle pass, once for every change before it.
+    /// Smithay tells `new_selection` before the seat holds the new source, so the relayout and the
+    /// history record wait for the next idle pass, once for every change before it.
     pub(crate) fn clipboard_changed(&mut self) {
         self.clip.changes += 1;
         self.abandon_history_read();
@@ -367,8 +355,8 @@ impl State {
         });
     }
 
-    /// The types a client's clipboard offers. Smithay drops a destroyed source (its client
-    /// gone) without a `new_selection`, so a source no longer held offers nothing.
+    /// Smithay drops a destroyed source (its client gone) without a `new_selection`, so a source no
+    /// longer held offers nothing.
     pub(crate) fn clip_offered(&self) -> &[String] {
         if data_device_selection_alive(&self.seat) {
             &self.clip.offered
@@ -377,9 +365,8 @@ impl State {
         }
     }
 
-    /// Whether the focused window's program runs sandboxed: the focus rule for an X11 selection
-    /// (a file list's mark also waits for a census, `xwayland::claims`), and the owner of a
-    /// Wayland source whose client is gone.
+    /// Whether the focused window's program is sandboxed: the focus rule for an X11 selection, and
+    /// the owner of a Wayland source whose client is gone.
     pub(crate) fn clip_owner_sandboxed(&self) -> bool {
         owner_sandboxed(self.focused_x11_app(), || {
             // Smithay takes a data device selection only from the client holding the keyboard.
@@ -388,7 +375,7 @@ impl State {
         })
     }
 
-    /// The focused window's [`crate::sandbox::window_app`], None when no X11 window has focus.
+    /// None when no X11 window has focus.
     pub(crate) fn focused_x11_app(&self) -> Option<Result<Option<String>, ()>> {
         self.focused
             .and_then(|w| self.win(w))
@@ -421,7 +408,6 @@ impl State {
         }
     }
 
-    /// What the clipboard offers the desktop's and a file's Paste rows.
     pub fn clip_pastable(&self) -> crate::desktopview::Pastable {
         use crate::desktopview::Pastable;
         if self.clip_has_files() {
@@ -433,7 +419,6 @@ impl State {
         }
     }
 
-    /// Whether the clipboard holds a picture a paste saves ([`reprisefs::stillfile::PASTE_MIMES`]).
     pub fn clip_has_image(&self) -> bool {
         match self.own_offers() {
             Some(offers) => own_image(&offers).is_some(),
@@ -441,8 +426,8 @@ impl State {
         }
     }
 
-    /// Hand the clipboard's picture and its type to `done`: Reprise's own at once, a client's once
-    /// read. Nothing without one.
+    /// `done` runs at once with Reprise's own picture, once read with a client's, never without
+    /// one.
     pub fn clip_image(&mut self, done: impl FnOnce(&mut State, &'static str, Vec<u8>) + 'static) {
         if let Some(offers) = self.own_offers() {
             if let Some((mime, bytes)) = own_image(&offers) {
@@ -458,8 +443,7 @@ impl State {
         });
     }
 
-    /// Read the files on the clipboard and hand them to `done` once all arrived. A cut marked
-    /// in [`KDE_CUT`] is read first, then the files.
+    /// `done` runs once all arrived. A cut marked in [`KDE_CUT`] is read before the files.
     pub fn clip_files(&mut self, done: impl FnOnce(&mut State, FileClip) + 'static) {
         let mark = self.clip.mark.clone();
         if let Some(offers) = self.own_offers() {
@@ -501,8 +485,8 @@ impl State {
         }
     }
 
-    /// Trade the clipboard's document portal key for its files off the loop. The portal lends
-    /// them read-only, so they are only ever copied.
+    /// Trades the document portal key for its files off the loop. The portal lends them read-only,
+    /// so they are only ever copied.
     fn clip_portal_files(&mut self, done: impl FnOnce(&mut State, FileClip) + 'static) {
         self.clip.portal_serial += 1;
         let serial = self.clip.portal_serial;
@@ -516,9 +500,9 @@ impl State {
         });
     }
 
-    /// Hands `clip`, from a selection marked `mark`, to `done`. A sandboxed program's goes only
-    /// once [`fileclip::sandboxed_list_taken`] took it, which reads the document portal's mount, so
-    /// it is checked off the loop and ends as a portal paste.
+    /// `mark` is the selection's. A sandboxed program's files go to `done` only once
+    /// [`fileclip::sandboxed_list_taken`] took them, which reads the document portal's mount and so
+    /// runs off the loop.
     fn clip_taken_files(
         &mut self,
         clip: FileClip,
@@ -543,7 +527,7 @@ impl State {
         });
     }
 
-    /// Ends portal paste `serial`, running it with the files when the portal lent them.
+    /// Runs portal paste `serial` when the portal lent the files.
     fn portal_answered(&mut self, serial: u64, got: std::io::Result<Vec<std::path::PathBuf>>) {
         let done = take_paste(&mut self.clip.portal_paste, serial);
         match got {
@@ -556,7 +540,7 @@ impl State {
         }
     }
 
-    /// Who holds selection `ty`, when Reprise or an X11 program does.
+    /// None unless Reprise or an X11 program holds it.
     fn holder(&self, ty: SelectionTarget) -> Option<Owner> {
         match ty {
             SelectionTarget::Clipboard => {
@@ -568,7 +552,7 @@ impl State {
         }
     }
 
-    /// What Reprise answers a read of `mime` from selection `ty` with, while it holds it.
+    /// What Reprise answers a read of `mime` with, while it holds the selection.
     pub(crate) fn own_answer(&self, ty: SelectionTarget, mime: &str) -> Option<Arc<[u8]>> {
         match self.holder(ty)? {
             Owner::Reprise(offers) => answer(&offers, mime).cloned(),
@@ -587,7 +571,7 @@ impl State {
         self.selection_paste(SelectionTarget::Clipboard, target);
     }
 
-    /// Pastes the primary selection's text into `target`, a field that took a middle press.
+    /// `target` is the field that took a middle press.
     pub fn clip_paste_primary(&mut self, target: PasteTarget) {
         self.selection_paste(SelectionTarget::Primary, target);
     }
@@ -622,7 +606,6 @@ impl State {
         self.clip_read_capped(mime, reprisefs::pipe::MAX_PASTE_BYTES, done);
     }
 
-    /// [`Self::clip_read`] of at most `cap` bytes.
     fn clip_read_capped(
         &mut self,
         mime: &str,
@@ -632,8 +615,8 @@ impl State {
         self.selection_read(SelectionTarget::Clipboard, mime, cap, done);
     }
 
-    /// Reads `mime` from selection `ty`, at most `cap` bytes, handing the bytes to `done` once
-    /// its owner closes the pipe. The read under way ends only once the owner took this one.
+    /// Hands at most `cap` bytes to `done` once the owner closes the pipe. The read under way ends
+    /// only once the owner took this one.
     fn selection_read(
         &mut self,
         ty: SelectionTarget,
@@ -812,8 +795,8 @@ impl State {
         }
     }
 
-    /// Offers the focused field's settled pick as the primary selection; called on the left
-    /// button's release and on Shift's. Nothing is offered under the lock or in the greeter.
+    /// Offers the focused field's pick as the primary selection. Runs on the left button's release
+    /// and on Shift's.
     pub fn settle_pick(&mut self) {
         self.follow_pick_field();
         let Some(target) = self.clip.pick_field else {
@@ -824,9 +807,8 @@ impl State {
         }
     }
 
-    /// The field that may offer a pick: the one with the keyboard, none under the lock or in
-    /// the greeter. A field that stops being it drops the pick it has not offered yet, so a
-    /// later release cannot offer stale text over a newer primary selection.
+    /// None under the lock or in the greeter. A field that stops being it drops the pick it has not
+    /// offered yet, so a later release cannot offer stale text over a newer primary selection.
     pub(crate) fn follow_pick_field(&mut self) {
         let now = match self.desktop_locked() || self.host == crate::compositor::Host::Greeter {
             true => None,
@@ -838,7 +820,7 @@ impl State {
         self.clip.pick_field = now;
     }
 
-    /// Field `target`'s pick, once it settles; None once the field closed.
+    /// None once the field closed.
     fn take_pick(&mut self, target: PasteTarget) -> Option<String> {
         match target {
             PasteTarget::Dialog(id) => (self.dialogs.views.iter_mut())
@@ -964,7 +946,6 @@ mod tests {
         assert_eq!(file_offers(&FileClip::default()), None, "nothing to offer");
     }
 
-    /// Turns the loop until the clipboard history holds `n` entries.
     fn recorded(h: &mut crate::harness::Harness, n: usize) {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
         while h.state.panels.history.history.entries().count() < n {
@@ -1168,7 +1149,7 @@ mod tests {
         }
     }
 
-    /// The paths `clip_files` hands over for the clipboard selection `c` holds, or `None`.
+    /// `None` when the list is refused.
     fn clip_paths(
         h: &mut crate::harness::Harness,
         c: &mut crate::harness::TestClient,
@@ -1410,7 +1391,6 @@ mod tests {
         c
     }
 
-    /// The copying client answers the paste asked of it, and the loop reads it.
     fn answered(h: &mut crate::harness::Harness, c: &mut crate::harness::TestClient) {
         h.roundtrip(c);
         h.run_for(50);
@@ -1572,7 +1552,7 @@ mod tests {
         edit.text().to_string()
     }
 
-    /// Run's field at text offset `dx` from its left edge, in layout pixels.
+    /// `dx` from the left edge of Run's text, in layout pixels.
     fn in_run_field(h: &crate::harness::Harness, dx: i32) -> (f64, f64) {
         let v = &h.state.dialogs.views[0];
         let field = v.dialog.field_rect().expect("a field");
@@ -1632,8 +1612,7 @@ mod tests {
         assert_eq!(run_text(&h), "abcd");
     }
 
-    /// Run opened with "hello world" and its last five letters picked by Shift, which is still
-    /// held.
+    /// Run with the last five letters of "hello world" picked by Shift, which is still held.
     fn run_with_a_held_pick() -> crate::harness::Harness {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);

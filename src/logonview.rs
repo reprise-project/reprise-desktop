@@ -1,5 +1,5 @@
-//! A login screen's host glue, shared by the greeter and the lock: keys, pointer, power menu, and
-//! covers with the screen on one output and a backdrop on the rest.
+//! A login screen's host glue, shared by the greeter and the lock. The screen covers one output, a
+//! backdrop the rest.
 
 use std::time::Instant;
 
@@ -30,21 +30,17 @@ use crate::keys;
 use crate::menuview::{MenuFrom, MenuKind};
 use crate::startmenu::{MenuItem, MenuStyle};
 
-/// The largest side a login or lock screen keeps a user picture at, in device px: the largest tile
-/// any interface draws, at scale 2.
+/// In device px: the largest tile any interface draws, at scale 2.
 pub const USER_PICTURE: i32 = 256;
 
-/// One host of a login screen: where its view lives (with the text renderer, borrowed apart from
-/// it), what the screen's actions do, and the Caps Lock of the keys it reads.
+/// One host of a login screen. The view comes with the text renderer, borrowed apart from it.
 pub struct Host {
     pub view: fn(&mut State) -> Option<(&mut LogonView, &TextRenderer)>,
     pub act: fn(&mut State, LogonAction),
     pub caps_lock: fn(&State) -> bool,
-    /// How much the screen may move.
     pub moves: fn(&State) -> Moves,
 }
 
-/// The greeter's and the lock's screens move unless `[effects] logon_animation` is off.
 pub fn moves(state: &State) -> Moves {
     match state.config.effects.logon_animation {
         true => Moves::Full,
@@ -55,44 +51,42 @@ pub fn moves(state: &State) -> Moves {
 pub struct LogonView {
     pub model: Logon,
     pub covers: Vec<Cover>,
-    /// The screen's parts on its output, in layout coordinates.
+    /// In layout coordinates.
     pub layout: Option<LogonLayout>,
     pub compose: Option<Compose>,
-    /// The part that had the keyboard at the last press its sequence heard.
+    /// The part that had the keyboard at the last press `compose` heard.
     composing: Part,
-    /// The screen is drawn but not shown, and takes no pointer.
+    /// Drawn but not shown, and takes no pointer.
     pub hidden: bool,
     wheel: reprisekit::pointer::WheelCarry,
-    /// The last press on the screen was a key, not a click.
+    /// The last press was a key, not a click.
     keyed: bool,
-    /// The change playing on the screen. Its frames draw into `shown`, so it ends by settling
-    /// there or with a whole draw.
+    /// The change playing. Its frames draw into `shown`, so it ends by settling there or with a
+    /// whole draw.
     pub play: Option<Play>,
-    /// The canvas last shown on the screen's buffer, which frames draw into.
+    /// The canvas last on the screen's buffer, which frames draw into.
     pub shown: Option<Canvas>,
-    /// When the busy ring would have been at step 0 had it turned since; None while it stands.
+    /// When the busy ring would have been at step 0 had it turned since; None while still.
     pub ring: Option<Instant>,
-    /// What the canvas shown was last painted for, or what plays on it settles on: the model as
-    /// [`Logon::drawn`], the theme at its scale, the output's target and whether the screen was
-    /// hidden.
+    /// What the canvas shown was last painted for: the model as [`Logon::drawn`], the theme at its
+    /// scale, the output's target and whether the screen was hidden.
     painted: Option<(Logon, Theme, Target, bool)>,
 }
 
-/// A change playing: its transition and when its first frame showed, drawn with no session
-/// fade's black over it.
+/// `since`: when its first frame showed with no session fade's black over it.
 pub struct Play {
     pub t: Transition,
     pub since: Option<Instant>,
-    /// The device size of the canvas it plays on.
+    /// Of the canvas it plays on, in device px.
     size: (u32, u32),
-    /// The change it plays, which builds it again over a new layout.
+    /// Builds the change again over a new layout.
     motion: Motion,
-    /// A refit came since it was built: the next draw builds it again at the same point.
+    /// After a refit: the next draw builds it again at the same point.
     relaid: bool,
 }
 
 impl Play {
-    /// Ms into the change at `now`; 0 until its first frame.
+    /// In ms; 0 until its first frame.
     pub fn at(&self, now: Instant) -> u32 {
         (self.since).map_or(0, |s| now.saturating_duration_since(s).as_millis() as u32)
     }
@@ -116,21 +110,21 @@ impl LogonView {
         }
     }
 
-    /// Forget a dead key or Compose sequence begun.
+    /// Forgets a dead key or Compose sequence.
     fn end_sequence(&mut self) {
         if let Some(c) = self.compose.as_mut() {
             c.end();
         }
     }
 
-    /// The part under layout point `pos`; none while hidden.
+    /// None while hidden.
     pub fn part_at(&self, pos: Point<f64, Logical>) -> Option<Part> {
         let l = self.layout.as_ref().filter(|_| !self.hidden)?;
         logon::hit(l, pos.x.floor() as i32, pos.y.floor() as i32)
     }
 
-    /// The screen as a reader sees it: a window over its output holding [`logon::access`]'s
-    /// nodes. None while hidden or before its first layout.
+    /// A window over the output holding [`logon::access`]'s nodes. None while hidden or before its
+    /// first layout.
     pub fn access(&self) -> Option<reprisekit::access::Tree> {
         use reprisekit::access::{self as ax, accesskit::Role};
         let l = self.layout.as_ref().filter(|_| !self.hidden)?;
@@ -141,8 +135,7 @@ impl LogonView {
         Some(tree)
     }
 
-    /// Whether `pos` lies on the screen's dialog, its now-playing strip or one of its parts; never
-    /// while hidden.
+    /// On the dialog, the now-playing strip or a part; never while hidden.
     pub fn covers_point(&self, pos: Point<f64, Logical>) -> bool {
         let (x, y) = (pos.x.floor() as i32, pos.y.floor() as i32);
         self.part_at(pos).is_some()
@@ -157,8 +150,8 @@ impl LogonView {
     }
 }
 
-/// One output's cover: the backdrop, a wall for a picture over it when asked for, and on the
-/// screen's output the login screen on top.
+/// The backdrop, a wall for a picture over it when asked for, and on the screen's output the login
+/// screen on top.
 pub struct Cover {
     pub output: Output,
     pub tree: TreeId,
@@ -167,7 +160,7 @@ pub struct Cover {
     pub screen: Option<BufferId>,
 }
 
-/// A press decoded for the login screen; typed text stays in a buffer zeroed on drop.
+/// Text stays in a buffer zeroed on drop.
 pub enum Typed {
     Enter,
     Escape,
@@ -183,13 +176,13 @@ pub enum Typed {
     Composed(Zeroizing<String>),
     /// Alt with a letter, lowercase.
     Access(char),
-    /// Alt alone.
+    /// Alone.
     Alt,
     PowerKey,
 }
 
-/// A press `h` decoded for the login screen, inside the keyboard's filter: only xkb and the
-/// compose state are read, so nothing here reaches the keyboard's focus.
+/// Runs inside the keyboard's filter: only xkb and the compose state are read, so nothing here
+/// reaches the keyboard's focus.
 pub fn decode(state: &mut State, host: &Host, h: &KeysymHandle<'_>) -> Vec<Typed> {
     let Some(mods) = (state.seat.get_keyboard()).map(|k| k.modifier_state()) else {
         return Vec::new();
@@ -202,8 +195,7 @@ pub fn decode(state: &mut State, host: &Host, h: &KeysymHandle<'_>) -> Vec<Typed
     decode_with(state, host, &mods, xkb, h.raw_code())
 }
 
-/// The key `code` under `xkb` with `mods` held, decoded for the login screen: what it composes, then
-/// the key itself.
+/// What the key composes comes first, then the key itself.
 pub fn decode_with(
     state: &mut State,
     host: &Host,
@@ -271,8 +263,7 @@ fn plain_key(mods: &ModifiersState, xkb: &xkb::State, code: Keycode) -> Option<T
     Some(Typed::Text(t))
 }
 
-/// A key on the login screen, pressed (`typed`, from [`decode`]) or released: Caps Lock is
-/// followed either way.
+/// Empty `typed` (from [`decode`]) is a release: Caps Lock is followed either way.
 pub fn keys(state: &mut State, host: &Host, typed: Vec<Typed>) {
     if typed.is_empty() {
         key(state, host, None);
@@ -282,7 +273,7 @@ pub fn keys(state: &mut State, host: &Host, typed: Vec<Typed>) {
     }
 }
 
-/// One key of [`keys`]. The power key asks, as the screen's own power button does.
+/// The power key asks, as the screen's own power button does.
 pub fn key(state: &mut State, host: &Host, typed: Option<Typed>) {
     let caps = (host.caps_lock)(state);
     let Some((v, _)) = (host.view)(state) else {
@@ -317,7 +308,7 @@ pub fn key(state: &mut State, host: &Host, typed: Option<Typed>) {
     update(state, host);
 }
 
-/// Text typed without a key (an input method, a remote keyboard), into the focused field.
+/// From an input method or a remote keyboard, into the focused field.
 pub fn type_text(state: &mut State, host: &Host, text: &str) {
     if text.chars().any(char::is_control) {
         return;
@@ -330,7 +321,7 @@ pub fn type_text(state: &mut State, host: &Host, text: &str) {
     update(state, host);
 }
 
-/// A held Backspace repeats; no other key does, so no typed character is kept for a repeat.
+/// No other key repeats, so no typed character is kept.
 pub fn repeat_backspace(state: &mut State, host: &Host) {
     let Some((v, _)) = (host.view)(state) else {
         return;
@@ -340,7 +331,6 @@ pub fn repeat_backspace(state: &mut State, host: &Host) {
     update(state, host);
 }
 
-/// A left press clicks the part under it.
 pub fn click(state: &mut State, host: &Host, pos: Point<f64, Logical>) {
     let Some((v, _)) = (host.view)(state) else {
         return;
@@ -355,7 +345,7 @@ pub fn click(state: &mut State, host: &Host, pos: Point<f64, Logical>) {
     update(state, host);
 }
 
-/// The pointer moved over the login screen: no client has it, and the part under it lights.
+/// No client has the pointer; the part under it lights.
 pub fn motion(state: &mut State, host: &Host, pos: Point<f64, Logical>, time: InputTime) {
     state.pointer_motion(None, pos, time);
     state.set_cursor("default");
@@ -369,7 +359,7 @@ pub fn motion(state: &mut State, host: &Host, pos: Point<f64, Logical>, time: In
     }
 }
 
-/// The wheel over the user tiles steps through them, as Up and Down do.
+/// Over the user tiles: steps through them, as Up and Down do.
 pub fn wheel(state: &mut State, host: &Host, frame: &AxisFrame) {
     let pos = state.pointer_location();
     let Some((v, _)) = (host.view)(state) else {
@@ -405,8 +395,8 @@ fn act(state: &mut State, host: &Host, action: Option<LogonAction>) {
     }
 }
 
-/// `items` over the screen's power arrow (or its power button), picked as `kind` and named as
-/// that button is. Opened from the keyboard, it starts on its first row.
+/// Over the screen's power button, and named as it is. Opened from the keyboard, the menu starts on
+/// its first row.
 pub fn open_power_menu(state: &mut State, host: &Host, items: Vec<MenuItem>, kind: MenuKind) {
     let Some((v, _)) = (host.view)(state) else {
         return;
@@ -442,7 +432,7 @@ pub fn open_power_menu(state: &mut State, host: &Host, items: Vec<MenuItem>, kin
     state.redraw_menu(0);
 }
 
-/// The outputs with a layout box, left to right, then top to bottom.
+/// Those with a layout box, left to right, then top to bottom.
 pub fn shown_outputs(state: &State) -> Vec<Output> {
     let mut shown: Vec<(Output, Rect)> = (state.scene.outputs().iter())
         .map(|o| (o.clone(), state.layout_box(Some(o))))
@@ -452,8 +442,7 @@ pub fn shown_outputs(state: &State) -> Vec<Output> {
     shown.into_iter().map(|(o, _)| o).collect()
 }
 
-/// The welcome backdrop: the desktop colour on Classic and on Glass under a High Contrast scheme,
-/// the scheme's welcome field on Blue, and on Glass otherwise none, since a picture shows there.
+/// None on Glass, where a picture shows, unless a High Contrast scheme is worn.
 pub fn backdrop(state: &State) -> Option<[f32; 4]> {
     let theme = &state.config.theme;
     match state.config.interface {
@@ -466,15 +455,13 @@ pub fn backdrop(state: &State) -> Option<[f32; 4]> {
     }
 }
 
-/// Whether the welcome, lock and security screens lie over the wallpaper: on Glass, unless a High
-/// Contrast scheme is worn.
 pub fn over_wallpaper(state: &State) -> bool {
     state.config.interface == Interface::Glass
         && !reprisekit::schemes::is_high_contrast(&state.config.theme.colors)
 }
 
-/// Where a host's covers go: `outputs` each get one under `layer`, `color` behind (none leaves it
-/// clear), a wall over it when `wall`, and the screen on `screen_on`.
+/// `outputs` each get a cover under `layer`, `color` behind (none leaves it clear), a wall over it
+/// when `wall`, and the screen on `screen_on`.
 pub struct Fit<'a> {
     pub layer: TreeId,
     pub outputs: Vec<Output>,
@@ -483,15 +470,15 @@ pub struct Fit<'a> {
     pub wall: bool,
 }
 
-/// The outputs a [`refit`] made covers for and those whose covers it took down.
+/// The outputs that got covers and those that lost them.
 #[derive(Default)]
 pub struct Refit {
     pub added: Vec<Output>,
     pub removed: Vec<Output>,
 }
 
-/// Cover `fit.outputs` and only those, then draw the screen again; a change playing carries on
-/// over the new layout from where it was.
+/// Covers `fit.outputs` and only those. A change playing carries on over the new layout from where
+/// it was.
 pub fn refit(state: &mut State, host: &Host, fit: Fit<'_>) -> Refit {
     let mut changed = Refit::default();
     let Some((v, _)) = (host.view)(state) else {
@@ -564,23 +551,22 @@ pub fn refit(state: &mut State, host: &Host, fit: Fit<'_>) -> Refit {
     changed
 }
 
-/// Caps Lock of the seat's keyboard.
 pub fn seat_caps_lock(state: &State) -> bool {
     (state.seat.get_keyboard()).is_some_and(|k| k.modifier_state().caps_lock)
 }
 
 #[cfg(test)]
 thread_local! {
-    /// The next draw of a login screen panics, as a painter's bug would.
+    /// As a painter's bug would.
     pub static DRAW_PANICS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// The rects canvases shown in part were compared over, the device px in them, and the
-    /// device px the scene damaged, summed.
+    /// Of canvases shown in part, summed: the rects compared, the device px in them and the device
+    /// px the scene damaged.
     pub static UPLOADS: std::cell::Cell<(u64, u64, u64)> = const { std::cell::Cell::new((0, 0, 0)) };
-    /// The time [`now`] gives on this thread while a test holds the clock.
+    /// What [`now`] gives on this thread while a test holds the clock.
     static CLOCK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
-/// The time a login or lock screen's frame is drawn for; a test may hold it ([`hold_clock`]).
+/// What a login or lock screen's frame is drawn for; a test may hold it ([`hold_clock`]).
 pub fn now() -> Instant {
     #[cfg(test)]
     if let Some(t) = CLOCK.get() {
@@ -589,21 +575,19 @@ pub fn now() -> Instant {
     Instant::now()
 }
 
-/// Stop [`now`] on this thread, so a test's frames land at the times it sets however slow it
-/// runs; [`pass`] moves it on.
+/// On this thread, so a test's frames land at the times it sets however slow it runs; [`pass`]
+/// moves it on.
 #[cfg(test)]
 pub fn hold_clock() {
     CLOCK.set(Some(Instant::now()));
 }
 
-/// Move the held clock on by `ms`.
 #[cfg(test)]
 pub fn pass(ms: u64) {
     let t = CLOCK.get().expect("the clock is held");
     CLOCK.set(Some(t + std::time::Duration::from_millis(ms)));
 }
 
-/// Draw the login screen again with the Caps Lock and layout the keyboard has now.
 pub fn redraw(state: &mut State, host: &Host) {
     if draw(state, host) {
         state.redraw_all();
@@ -611,9 +595,9 @@ pub fn redraw(state: &mut State, host: &Host) {
     crate::access::touch(state);
 }
 
-/// [`redraw`] after a change to the model, Caps Lock and the layout included: only what it can
-/// change repaints, or what it noted begins to play there, and only the screen's output is asked
-/// for a frame. A new theme or target draws whole; a change to the covers takes [`redraw`].
+/// For a change to the model, Caps Lock or the layout: only what it can change repaints, and only
+/// the screen's output is asked for a frame. A new theme or target draws whole; a change to the
+/// covers takes [`redraw`].
 pub fn update(state: &mut State, host: &Host) {
     if !state.redraw_changed(|s| draw_touched(s, host)) {
         redraw(state, host);
@@ -621,8 +605,8 @@ pub fn update(state: &mut State, host: &Host) {
     crate::access::touch(state);
 }
 
-/// Where the screen draws, the model brought up to the keyboard and the host's say on motion:
-/// its output and buffer, the output's layout box, its target and the theme at its scale.
+/// With the model brought up to the keyboard and the host's say on motion. The rect is the output's
+/// layout box.
 fn screen_at(state: &mut State, host: &Host) -> Option<(Output, BufferId, Rect, Target, Theme)> {
     let caps = (host.caps_lock)(state);
     let layout = state.layout_badge();
@@ -638,8 +622,8 @@ fn screen_at(state: &mut State, host: &Host) -> Option<(Output, BufferId, Rect, 
     Some((output, buffer, b, target, theme))
 }
 
-/// [`redraw`] without asking for a frame; false when there is no screen to draw. A change the
-/// model noted starts playing, or carries on from the one playing.
+/// Asks for no frame; false when there is no screen to draw. A change the model noted starts
+/// playing, or carries on from the one playing.
 fn draw(state: &mut State, host: &Host) -> bool {
     let Some((_, buffer, b, target, theme)) = screen_at(state, host) else {
         return false;
@@ -666,8 +650,8 @@ fn draw(state: &mut State, host: &Host) -> bool {
     true
 }
 
-/// Repaint what changed over the canvas shown, or begin the change noted there, carrying on from
-/// what plays, when the kit can tell where it lies; false, drawing nothing, otherwise.
+/// Repaints what changed over the canvas shown, or begins the change noted there. False, drawing
+/// nothing, when the kit cannot tell where it lies.
 fn draw_touched(state: &mut State, host: &Host) -> bool {
     let Some((output, buffer, b, target, theme)) = screen_at(state, host) else {
         return false;
@@ -776,8 +760,8 @@ fn draw_touched(state: &mut State, host: &Host) -> bool {
     true
 }
 
-/// Start, carry on, rebuild or drop what plays on `v`'s screen; the screen at rest with the frame
-/// for `now` over it. A screen no longer busy has its ring back at step 0.
+/// Returns the screen at rest with the frame for `now` over it. A screen no longer busy has its
+/// ring back at step 0.
 fn play(
     v: &mut LogonView,
     l: &LogonLayout,
@@ -847,8 +831,8 @@ fn play(
     canvas
 }
 
-/// `output` is about to render: the change playing there draws its next frame, once the session
-/// fade shows the output, or settles; then Glass's busy ring turns, paced to its steps.
+/// Before `output` renders. The change playing waits for the session fade to show the output;
+/// Glass's busy ring turns paced to its steps.
 pub fn frame(state: &mut State, host: &Host, output: &Output) {
     let now = now();
     let dark = crate::sessionfade::hides(state, output);
@@ -887,8 +871,7 @@ pub fn frame(state: &mut State, host: &Host, output: &Output) {
     turn(state, host, output, buffer, now);
 }
 
-/// Show `c`, which differs from the canvas shown only inside `rects`, and keep it as the one
-/// shown.
+/// `c` differs from the canvas shown only inside `rects`.
 fn show_within(state: &mut State, host: &Host, buffer: BufferId, c: Canvas, rects: &[Rect]) {
     let (w, h) = (c.width as i32, c.height as i32);
     let within: Vec<_> = (rects.iter())
@@ -903,7 +886,7 @@ fn show_within(state: &mut State, host: &Host, buffer: BufferId, c: Canvas, rect
     }
 }
 
-/// Adds a canvas shown in part to [`UPLOADS`]: the rects compared and the boxes damaged.
+/// To [`UPLOADS`]: the rects compared and the boxes damaged.
 #[cfg(test)]
 fn note_upload<C>(within: &[Rectangle<i32, C>], changed: &[Rectangle<i32, C>]) {
     let area = |r: &[Rectangle<i32, C>]| -> u64 {
@@ -914,7 +897,7 @@ fn note_upload<C>(within: &[Rectangle<i32, C>], changed: &[Rectangle<i32, C>]) {
     UPLOADS.set((rects + n, compared + area(within), damaged + area(changed)));
 }
 
-/// Turn the busy ring to its step for `now` and ask for the frame of the next one.
+/// Also asks for the frame of the next step.
 fn turn(state: &mut State, host: &Host, output: &Output, buffer: BufferId, now: Instant) {
     let target = state.target_at(Some(output));
     let scale = target.scale();
@@ -945,7 +928,7 @@ fn turn(state: &mut State, host: &Host, output: &Output, buffer: BufferId, now: 
     crate::backend::schedule_step(state, output, since + next);
 }
 
-/// `m` laid out over `output` (layout coordinates) and drawn at `scale`, the canvas covering it.
+/// `output` is in layout coordinates; the canvas covers it.
 #[cfg(test)]
 pub fn screen(
     m: &mut Logon,
@@ -960,7 +943,7 @@ pub fn screen(
     (l, c)
 }
 
-/// `m` at rest on a canvas covering `l`'s output at `scale`.
+/// At rest, the canvas covering `l`'s output.
 fn paint(m: &Logon, l: &LogonLayout, theme: &Theme, text: &TextRenderer, scale: i32) -> Canvas {
     let o = l.output;
     let mut c = Canvas::new((o.width * scale) as u32, (o.height * scale) as u32);

@@ -119,7 +119,7 @@ fn keybind_parsing() {
         parse_keybind("Super+x").unwrap(),
         "win is Super, as the settings sheet and its key field take it"
     );
-    // The settings sheet's check trims, so this side must too.
+    // The settings sheet's check trims too.
     assert_eq!(
         parse_keybind("Super + t").unwrap(),
         parse_keybind("Super+t").unwrap()

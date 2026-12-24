@@ -1,7 +1,6 @@
-//! How long each balloon stays up, and the timer that takes it down. A clock stands still while
-//! the pointer is on the stack. A balloon with buttons whose sender leaves its time to the server
-//! also counts down only while the user gives input after it came up: each key or pointer event
-//! keeps its clock running for `INPUT_RUNS`, so a user away from the computer finds it still there.
+//! How long each balloon stays up. A clock stands still while the pointer is on the stack. One with
+//! buttons whose sender leaves its time to the server counts down only within `INPUT_RUNS` of user
+//! input, so a user away from the computer finds it still there.
 
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use std::time::{Duration, Instant};
@@ -15,7 +14,6 @@ use super::{
     Balloon, CRITICAL_YIELD_MS, NotifyView, REASON_EXPIRED, REPLY_IDLE, hovered, index_of,
 };
 
-/// How long one input keeps the clocks of balloons with buttons running.
 pub(super) const INPUT_RUNS: Duration = Duration::from_secs(5);
 
 /// A balloon's time on screen: running toward `due`, or paused with `left` to go.
@@ -60,7 +58,6 @@ impl Clock {
     }
 }
 
-/// Balloon `i`'s clock runs `ms` from now, unless [`held`].
 pub(super) fn restart(v: &mut NotifyView, i: usize, ms: Option<i32>) {
     let now = Instant::now();
     let Some(b) = v.stack.get(i) else {
@@ -73,8 +70,8 @@ pub(super) fn restart(v: &mut NotifyView, i: usize, ms: Option<i32>) {
     v.stack[i].clock = clock;
 }
 
-/// Whether `b`'s clock stands still at `now`: the pointer is on the stack, or `b` waits for
-/// input and none came since it showed in the last [`INPUT_RUNS`].
+/// The pointer is on the stack, or `b` waits for input and none came since it showed in the last
+/// [`INPUT_RUNS`].
 pub(super) fn held(v: &NotifyView, b: &Balloon, now: Instant) -> bool {
     let active = v
         .last_input
@@ -82,8 +79,7 @@ pub(super) fn held(v: &NotifyView, b: &Balloon, now: Instant) -> bool {
     hovered(v) || (waits_for_input(b) && !active)
 }
 
-/// A balloon offering buttons on the server's own time, with no reply open (whose own idle time
-/// runs); a sender that names a time keeps it.
+/// Not while a reply is open, whose own idle time runs; a sender that names a time keeps it.
 fn waits_for_input(b: &Balloon) -> bool {
     b.reply.is_none()
         && !untimed(&b.item)
@@ -106,7 +102,6 @@ pub fn input(state: &mut State) {
     }
 }
 
-/// Stops the clocks of balloons with buttons once [`INPUT_RUNS`] passed since the last input.
 fn arm_input_timer(state: &mut State) {
     let timer = Timer::from_duration(INPUT_RUNS);
     let token = state.handle.insert_source(timer, |_, _, state| {
@@ -131,8 +126,7 @@ pub(super) fn reply_idle_ms() -> Option<i32> {
     Some(REPLY_IDLE.as_millis() as i32)
 }
 
-/// Holds each clock that is [`held`] and lets the others run, so each keeps the time it had
-/// left; true on a change.
+/// Each clock keeps the time it had left. True on a change.
 pub(super) fn hold_clocks(state: &mut State) -> bool {
     let now = Instant::now();
     let v = &mut state.notify;
@@ -151,7 +145,6 @@ pub(super) fn hold_clocks(state: &mut State) -> bool {
     moved
 }
 
-/// Arms `timer` for the earliest clock in the stack.
 pub(super) fn rearm(state: &mut State) {
     if let Some(t) = state.notify.timer.take() {
         state.handle.remove(t);

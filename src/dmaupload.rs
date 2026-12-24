@@ -46,11 +46,10 @@ use crate::{
 /// a minute.
 const IDLE: Duration = Duration::from_secs(120);
 
-/// Fills dma-bufs off the loop on a GBM device of its own, opened on the render node for a picture
-/// and closed once none was filled for [`IDLE`] ([`Uploads::close_when_idle`]). The first failure to
-/// map, export or import, or to make even a small buffer, stops further tries (a driver may refuse
-/// linear buffers); a picture that alone cannot be made (a size the driver refuses, padded rows that
-/// cannot be narrowed, an export at the fd limit) fails for that picture alone.
+/// Fills dma-bufs off the loop on a GBM device of its own, open from the first picture until none
+/// was filled for [`IDLE`]. The first failure to map, export or import, or to make even a small
+/// buffer, stops further tries (a driver may refuse linear buffers); a picture that alone cannot be
+/// made fails for itself.
 #[derive(Clone)]
 pub struct Uploads {
     node: PathBuf,
@@ -71,7 +70,6 @@ struct Device {
 /// refuses from linear buffers it refuses at all.
 const PROBE: u32 = 64;
 
-/// Why a fill failed.
 #[derive(Debug)]
 enum Failed {
     /// The driver makes linear buffers, but not this picture's: a refused size, a failed narrow or
@@ -81,14 +79,12 @@ enum Failed {
     Fill(String),
 }
 
-/// What [`Uploads::expire`] found.
 enum Expired {
     At(Instant),
     Now(Option<Device>),
 }
 
 impl Uploads {
-    /// Uploads on render node `node`, for the GL renderer named `renderer`.
     pub fn new(node: PathBuf, renderer: &str) -> Uploads {
         Uploads {
             node,
@@ -296,9 +292,8 @@ fn imported<T, E: std::fmt::Display>(import: Result<T, E>, refused: &AtomicBool)
         .ok()
 }
 
-/// A canvas made ready for a scene buffer off the loop: in a dma-buf when `Uploads` could fill
-/// one (with the `Uploads`' refused flag), else copied into pixel memory. Clones share the
-/// buffer.
+/// A canvas made ready for a scene buffer off the loop: in a dma-buf (with the `Uploads`' refused
+/// flag) when one could be filled, else in pixel memory. Clones share the buffer.
 #[derive(Clone)]
 pub enum Staged {
     Dmabuf(Dmabuf, Arc<AtomicBool>),
@@ -327,10 +322,9 @@ impl Staged {
         }
     }
 
-    /// Show it in `sb` at `scale`, as `upload_scaled` shows `canvas`, which it was made from
-    /// and which shows instead when the renderer refuses the dma-buf. A dma-buf larger than `px`,
-    /// the device pixels it covers on screen, shows as a copy of that size. Returns the texture
-    /// that shows, for others to sample; None for pixel memory.
+    /// `canvas` is what it was made from, shown instead when the renderer refuses the dma-buf. One
+    /// larger than `px`, the device pixels it covers, shows as a copy of that size. Returns the
+    /// texture that shows, for others to sample; None for pixel memory.
     pub fn show(
         self,
         scene: &mut DeskScene,

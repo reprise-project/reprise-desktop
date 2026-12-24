@@ -23,7 +23,7 @@ pub enum Span {
     Tomorrow,
 }
 
-/// When `span` taken at `now` ends; `quiet` is `[notifications] quiet_hours`.
+/// `quiet` is `[notifications] quiet_hours`.
 pub fn end(span: Span, now: i64, quiet: Option<(u32, u32)>, clock: &dyn LocalClock) -> i64 {
     match span {
         Span::Hour => now + 3600,
@@ -55,8 +55,7 @@ pub enum Row {
     Off,
 }
 
-/// The rows: Do not disturb as a check row, saying until when while a timed one runs; then the two
-/// timed ones. No row is bold: a click on the bell opens the history, which is not a row here.
+/// No row is bold: a click on the bell opens the history, which is not a row here.
 fn menu(on: bool, until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<Row>>) {
     let label = match until.filter(|_| on) {
         Some(t) => tr!("dnd-menu-until", time = crate::taskbar::time_text(t)),
@@ -83,8 +82,7 @@ fn rows_now(state: &State) -> (Vec<MenuItem>, Vec<Option<Row>>) {
     menu(log.dnd, log.dnd_until)
 }
 
-/// The bell's menu, opened from `cell` (layout coordinates) on `output` on the screen side of the
-/// bar.
+/// `cell` is in layout coordinates; the menu opens on the screen side of the bar.
 pub fn open_from_bell(state: &mut State, output: &Output, cell: Rect) {
     if state.layout_box(Some(output)).width <= 0 {
         return;
@@ -113,7 +111,7 @@ pub fn open_from_bell(state: &mut State, output: &Output, cell: Rect) {
     state.redraw_menu(0);
 }
 
-/// The same menu at layout point `at`: the history's check box.
+/// `at` in layout coordinates.
 pub fn open_at(state: &mut State, at: (i32, i32)) {
     state.close_menu();
     let Some(output) = state.output_at(f64::from(at.0), f64::from(at.1)) else {
@@ -153,7 +151,6 @@ pub fn pick(state: &mut State, row: Row) {
 mod tests {
     use super::*;
 
-    /// Local time is UTC.
     struct Utc;
 
     impl LocalClock for Utc {

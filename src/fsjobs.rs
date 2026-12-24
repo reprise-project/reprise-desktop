@@ -1,5 +1,5 @@
-//! File work off the event loop: `spawn` runs the work on a thread and hands the
-//! closure it returns back to the loop over a channel, where it runs with the state.
+//! File work off the event loop: a job runs on a thread and returns a closure that runs on the
+//! loop.
 
 use smithay::reexports::calloop::channel::{self, Event, Sender};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -16,69 +16,57 @@ pub type OnLoop = Box<dyn FnOnce(&mut State) + Send>;
 
 type Work = Box<dyn FnOnce() -> OnLoop + Send>;
 
-/// Whether a job waiting for a thread is still wanted ([`FsJobs::drop_unwanted`]).
+/// For a job waiting for a thread; see [`FsJobs::drop_unwanted`].
 pub type Wanted = Box<dyn Fn() -> bool + Send>;
 
-/// Job threads running at once per pool. A job on a file system that never answers keeps its
-/// thread; past this many, later jobs wait for a thread to come back instead of stranding more.
+/// Per pool. A job on a file system that never answers keeps its thread; past this many, later jobs
+/// wait instead of stranding more.
 pub const MAX_THREADS: usize = 8;
 
-/// Jobs waiting this long with no thread coming back are logged as a file system not answering.
+/// Jobs waiting this long are logged as a file system not answering.
 const STALLED: Duration = Duration::from_secs(2);
 
-/// How long a program start Explorer asked for waits for a thread before it is answered as timed
-/// out and dropped.
+/// How long a start Explorer asked for waits for a thread before it is answered as timed out.
 pub const START_WAIT: Duration = Duration::from_secs(20);
 
 // Explorer must hear the time-out before it gives up on the answer.
 const _: () = assert!(START_WAIT.as_secs() < reprisebus::tray::LAUNCH_WAIT.as_secs());
 
-/// The loop's end of the jobs' channel. No sender until `setup`, or when the
-/// channel could not join the loop: `spawn` then runs the work inline.
+/// Without a sender (before `setup`, or when the channel could not join the loop) work runs inline.
 #[derive(Default)]
 pub struct FsJobs {
     tx: Option<Sender<OnLoop>>,
-    /// Background file work: listings, rescans, icon reads.
+    /// Listings, rescans, icon reads.
     files: Pool,
-    /// Actions asked for by hand, apart from `files` so neither starves the other.
+    /// Asked for by hand; apart from `files` so neither starves the other.
     actions: Pool,
-    /// Starts Explorer asked for and checks of a pin's program, which wait on the program's and its
-    /// folder's mount.
+    /// Starts Explorer asked for and checks of a pin's program.
     starts: Pool,
-    /// Starts in a working folder ([`State::spawn_in_folder`]) and autostart's restarts, apart
-    /// from `starts` so a folder on a mount that does not answer leaves Explorer's starts their
-    /// threads.
+    /// Starts in a working folder and autostart's restarts, apart from `starts` so a dead mount
+    /// leaves Explorer's starts their threads.
     folder_starts: Pool,
-    /// Reads of a drop's data, which wait on the dragging program for up to
-    /// [`crate::dnddrop::READ_TIMEOUT`] or a staged drop's longer wait.
+    /// Reads of a drop's data, which wait on the dragging program.
     drops: Pool,
-    /// How long a drop on a field waits for a thread before it is refused; None for
-    /// [`crate::dnddrop::READ_TIMEOUT`]. Tests shorten it.
+    /// None for [`crate::dnddrop::READ_TIMEOUT`]; tests shorten it.
     pub drop_wait: Option<Duration>,
-    /// How long an action or a drop waits before it gives up; None for [`ACTION_DEADLINE`].
-    /// Tests shorten it.
+    /// None for [`ACTION_DEADLINE`]; tests shorten it.
     pub deadline: Option<Duration>,
-    /// [`START_WAIT`] when None. Tests shorten it.
+    /// None for [`START_WAIT`]; tests shorten it.
     pub start_wait: Option<Duration>,
-    /// Every thread fails to spawn, as when the process is out of threads.
     #[cfg(test)]
     pub refuse_threads: bool,
 }
 
-/// Threads of one kind of job, at most [`MAX_THREADS`] at once.
 #[derive(Default)]
 struct Pool {
-    /// Job threads not yet finished, counted down by each thread as it ends.
     running: Arc<AtomicUsize>,
-    /// Jobs waiting for a thread while [`MAX_THREADS`] are running.
     waiting: VecDeque<(Work, Option<Wanted>)>,
-    /// When a waiting job last started, or the first began to wait; None while none wait.
+    /// When a waiting job last started, or the first began to wait.
     stalled_since: Option<Instant>,
-    /// The stall was logged; cleared once the waiting jobs have started.
     warned: bool,
 }
 
-/// Join the jobs' channel to the loop. Runs once, after `State::new`.
+/// Runs once, after `State::new`.
 pub fn setup(state: &mut State) {
     let (tx, rx) = channel::channel::<OnLoop>();
     let joined = state.handle.insert_source(rx, |ev, _, state| {
@@ -96,12 +84,12 @@ pub fn setup(state: &mut State) {
     }
 }
 
-/// `answer` run as of the turns when its job was `queued` ([`State::as_of`]).
+/// With the turns as they were when the job was `queued`.
 fn as_of(queued: crate::activation::Queued, answer: OnLoop) -> OnLoop {
     Box::new(move |state: &mut State| state.as_of(queued, answer))
 }
 
-/// Run one finished job under a guard, so a panic leaves later jobs to run.
+/// Guarded, so a panic leaves later jobs to run.
 fn run_one(run: OnLoop, state: &mut State) {
     let ran = crate::crash::guarded(|| run(state));
     if ran.is_err() {
@@ -118,7 +106,6 @@ impl FsJobs {
         self.start_wait.unwrap_or(START_WAIT)
     }
 
-    /// Whether a start job would run at once.
     pub fn has_start_thread(&self) -> bool {
         self.starts.running.load(Ordering::Acquire) < MAX_THREADS
     }
@@ -127,13 +114,12 @@ impl FsJobs {
         self.drop_wait.unwrap_or(crate::dnddrop::READ_TIMEOUT)
     }
 
-    /// Takes every action thread, as actions hung on a dead mount do: later actions wait.
+    /// As actions hung on a dead mount do.
     #[cfg(test)]
     pub fn hold_action_threads(&self) {
         self.actions.running.store(MAX_THREADS, Ordering::Release);
     }
 
-    /// No start runs or waits.
     #[cfg(test)]
     pub fn starts_idle(&self) -> bool {
         self.starts.idle()
@@ -144,7 +130,6 @@ impl FsJobs {
         self.starts.waiting.len()
     }
 
-    /// No start in a folder runs or waits.
     #[cfg(test)]
     pub fn folder_starts_idle(&self) -> bool {
         self.folder_starts.idle()
@@ -155,7 +140,6 @@ impl FsJobs {
         self.folder_starts.waiting.len()
     }
 
-    /// Drops the starts and drop reads waiting for a thread that are no longer wanted.
     pub fn drop_unwanted(&mut self) {
         for pool in [&mut self.starts, &mut self.folder_starts, &mut self.drops] {
             (pool.waiting).retain(|(_, wanted)| wanted.as_ref().is_none_or(|w| w()));
@@ -165,20 +149,17 @@ impl FsJobs {
         }
     }
 
-    /// Takes every start thread while `held`, as starts hung on a dead mount do; let go, the
-    /// waiting starts run.
+    /// As starts hung on a dead mount do; let go, the waiting ones run.
     #[cfg(test)]
     pub fn hold_start_threads(&mut self, held: bool) {
         self.hold(starts, held);
     }
 
-    /// [`FsJobs::hold_start_threads`] for the starts in a folder.
     #[cfg(test)]
     pub fn hold_folder_start_threads(&mut self, held: bool) {
         self.hold(folder_starts, held);
     }
 
-    /// [`FsJobs::hold_start_threads`] for the drop reads.
     #[cfg(test)]
     pub fn hold_drop_threads(&mut self, held: bool) {
         self.hold(drops, held);
@@ -189,7 +170,6 @@ impl FsJobs {
         self.drops.waiting.len()
     }
 
-    /// No drop read runs or waits.
     #[cfg(test)]
     pub fn drops_idle(&self) -> bool {
         self.drops.idle()
@@ -204,18 +184,16 @@ impl FsJobs {
         }
     }
 
-    /// The channel's sending end, for a worker of its own that hands results to the loop.
+    /// For a worker of its own that hands results to the loop.
     pub fn sender(&self) -> Option<Sender<OnLoop>> {
         self.tx.clone()
     }
 
-    /// Runs `work` on a thread of its own at once, past [`MAX_THREADS`]: for work no mount can
-    /// hold. False only if the thread fails to spawn and the work is lost.
+    /// Past [`MAX_THREADS`], for work no mount can hold. False when the work is lost.
     fn spawn_now(&self, tx: Sender<OnLoop>, work: Work) -> bool {
         thread(tx, work, None)
     }
 
-    /// Starts the waiting jobs still wanted on the threads that have come back.
     fn start_waiting(&mut self, now: Instant) {
         let Some(tx) = self.tx.clone() else {
             return;
@@ -254,13 +232,12 @@ impl Pool {
         self.running.load(Ordering::Acquire) == 0 && self.waiting.is_empty()
     }
 
-    /// Runs `work` on a thread of its own, or queues it while [`MAX_THREADS`] are running.
     /// False only if the thread fails to spawn and the work is lost.
     fn spawn(&mut self, tx: Sender<OnLoop>, work: Work, now: Instant) -> bool {
         self.spawn_wanted(tx, work, None, now)
     }
 
-    /// [`Pool::spawn`], a queued `work` waiting only while `wanted` says so.
+    /// A queued `work` waits only while `wanted` says so.
     fn spawn_wanted(
         &mut self,
         tx: Sender<OnLoop>,
@@ -304,8 +281,7 @@ impl Pool {
         }
     }
 
-    /// Warns once jobs have waited [`STALLED`] with no thread coming back. Returns how long until
-    /// the next check, or None when none wait or the stall was logged.
+    /// Returns how long until the next check, None when none wait or the stall was logged.
     fn check(&mut self, now: Instant, what: &str) -> Option<Duration> {
         let since = self.stalled_since?;
         if self.warned {
@@ -324,20 +300,17 @@ impl Pool {
     }
 }
 
-/// Runs `work` on a new thread and sends what it returns to the loop. `running`, counted up by
-/// the caller, is counted down as the thread ends. False when the thread fails to spawn.
+/// The caller counts `running` up; the thread counts it down. False when it fails to spawn.
 fn thread(tx: Sender<OnLoop>, work: Work, running: Option<Arc<AtomicUsize>>) -> bool {
     let spawned = std::thread::Builder::new()
         .name("fsjobs".into())
         .spawn(move || {
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
                 .unwrap_or_else(|_| Box::new(|_| log::error!("fsjobs: a job panicked")));
-            // Counted down before the send, so the loop finds the thread free when the
-            // result arrives.
+            // Before the send, so the loop finds the thread free when the result arrives.
             if let Some(running) = running {
                 running.fetch_sub(1, Ordering::AcqRel);
             }
-            // The loop may have gone meanwhile; the result goes with it.
             let _ = tx.send(done);
         });
     if let Err(e) = &spawned {
@@ -346,21 +319,18 @@ fn thread(tx: Sender<OnLoop>, work: Work, running: Option<Arc<AtomicUsize>>) -> 
     spawned.is_ok()
 }
 
-/// A read that has not landed in this long (a mount not answering) lets a newer [`Reads`] read
-/// start.
+/// After this a newer read may start.
 pub const STUCK: Duration = Duration::from_secs(1);
 
-/// Reads of one thing in flight at most, stuck ones included.
+/// Stuck ones included.
 pub const MAX_READS: usize = 3;
 
-/// Re-reads of one thing on file jobs, each carrying `T` (what it reads): one runs at a time,
-/// unless the running ones have been stuck past [`STUCK`]; then a newer one may start, up to
-/// [`MAX_READS`] in flight.
+/// Re-reads of one thing, each carrying what it reads (`T`): one at a time, or up to [`MAX_READS`]
+/// while the running ones are stuck past [`STUCK`].
 pub struct Reads<T = ()> {
     next: u64,
-    /// Each read in flight, when it started and what it reads.
+    /// Id, start and what it reads.
     running: Vec<(u64, Instant, T)>,
-    /// The newest read that landed.
     landed: u64,
 }
 
@@ -375,7 +345,7 @@ impl<T> Default for Reads<T> {
 }
 
 impl<T> Reads<T> {
-    /// A new read of `what`'s id, or None while one runs fresh or [`MAX_READS`] are in flight.
+    /// The new read's id, or None while one runs fresh or [`MAX_READS`] are in flight.
     pub fn start(&mut self, now: Instant, what: T) -> Option<u64> {
         let fresh =
             (self.running.iter()).any(|(_, t, _)| now.saturating_duration_since(*t) < STUCK);
@@ -387,8 +357,7 @@ impl<T> Reads<T> {
         Some(self.next)
     }
 
-    /// How long until a refused [`Reads::start`] may succeed, None while [`MAX_READS`] are in
-    /// flight.
+    /// None while [`MAX_READS`] are in flight.
     pub fn retry_in(&self, now: Instant) -> Option<Duration> {
         if self.running.len() >= MAX_READS {
             return None;
@@ -399,17 +368,16 @@ impl<T> Reads<T> {
         Some(STUCK.saturating_sub(now.saturating_duration_since(newest)))
     }
 
-    /// What each read in flight reads, and whether it is stuck at `now`.
+    /// With each, whether it is stuck.
     pub fn in_flight(&self, now: Instant) -> impl Iterator<Item = (bool, &T)> {
         (self.running.iter()).map(move |(_, t, w)| (now.saturating_duration_since(*t) >= STUCK, w))
     }
 
-    /// What read `id` reads, while it is in flight.
     pub fn reading_mut(&mut self, id: u64) -> Option<&mut T> {
         (self.running.iter_mut()).find_map(|(i, _, w)| (*i == id).then_some(w))
     }
 
-    /// Ends read `id`. False when a newer read landed first: its answer is stale.
+    /// False when a newer read landed first: the answer is stale.
     pub fn land(&mut self, id: u64) -> bool {
         self.running.retain(|(i, _, _)| *i != id);
         let current = id > self.landed;
@@ -418,21 +386,19 @@ impl<T> Reads<T> {
     }
 }
 
-/// What an action does to files, which decides what a give-up says and what a late answer does.
 #[derive(Clone)]
 pub struct Action {
-    /// The error box's title.
+    /// The error box's.
     pub title: String,
-    /// Some for an action that changes files: what refreshes the view when a change it had
-    /// already started lands past the deadline.
+    /// For an action that changes files: refreshes the view when a change already started lands
+    /// past the deadline.
     pub late: Option<fn(&mut State)>,
-    /// What runs on the loop when the action gives up at its deadline, told whether the work had
-    /// passed [`Gate::change`].
+    /// Told whether the work had passed [`Gate::change`].
     pub gave_up: Option<fn(&mut State, bool)>,
 }
 
 impl Action {
-    /// An action whose work only reads; a late answer is dropped.
+    /// A late answer is dropped.
     pub fn reads(title: impl Into<String>) -> Action {
         Action {
             title: title.into(),
@@ -441,7 +407,7 @@ impl Action {
         }
     }
 
-    /// An action whose work changes files after [`Gate::change`].
+    /// Its work changes files only after [`Gate::change`].
     pub fn changes(title: impl Into<String>, late: fn(&mut State)) -> Action {
         Action {
             title: title.into(),
@@ -457,14 +423,14 @@ impl Action {
         }
     }
 
-    /// The give-up's error text; `changing` when the work had passed [`Gate::change`].
+    /// `changing`: the work had passed [`Gate::change`].
     pub fn not_responding(&self, changing: bool) -> String {
         reprisefs::deadline::not_responding(self.late.is_some(), changing)
     }
 }
 
-/// `work` for an action's thread: skipped when the action gave up while it waited for a thread,
-/// and its answer dropped (or `late` run in its place) when it lands past the deadline.
+/// Skips `work` when the action gave up while it waited; past the deadline drops the answer, or
+/// runs `late` in its place.
 fn gated<W>(gate: Gate, late: Option<fn(&mut State)>, work: W) -> Work
 where
     W: FnOnce(&Gate) -> OnLoop + Send + 'static,
@@ -489,9 +455,8 @@ where
 }
 
 impl State {
-    /// Run `work` on a thread; what it returns runs on the loop afterwards, as of the turn count
-    /// now ([`State::as_of`]). Without the channel it runs inline; returns false only if the
-    /// thread fails to spawn and the work is lost.
+    /// The answer runs on the loop as of the turn count now. False only if the thread fails to
+    /// spawn and the work is lost.
     pub fn spawn_fs_job<W>(&mut self, work: W) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
@@ -499,9 +464,7 @@ impl State {
         self.spawn_on(files, "file jobs", work, None)
     }
 
-    /// [`State::spawn_fs_job`] for a start Explorer asked for, on at most [`MAX_THREADS`]
-    /// threads of its own; one waiting for a thread waits while `wanted` says so
-    /// ([`FsJobs::drop_unwanted`]).
+    /// For a start Explorer asked for; it waits for a thread only while `wanted` says so.
     pub fn spawn_start_job<W>(&mut self, work: W, wanted: Wanted) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
@@ -509,8 +472,7 @@ impl State {
         self.spawn_on(starts, "program starts", work, Some(wanted))
     }
 
-    /// [`State::spawn_start_job`] for a start in a working folder or an autostart restart, on a
-    /// pool of its own.
+    /// For a start in a working folder or an autostart restart.
     pub fn spawn_folder_start_job<W>(&mut self, work: W, wanted: Wanted) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
@@ -518,8 +480,7 @@ impl State {
         self.spawn_on(folder_starts, "folder starts", work, Some(wanted))
     }
 
-    /// [`State::spawn_fs_job`] for reading a drop's data, on at most [`MAX_THREADS`] threads of
-    /// its own; one waiting for a thread waits while `wanted` says so.
+    /// For reading a drop's data.
     pub fn spawn_drop_job<W>(&mut self, work: W, wanted: Option<Wanted>) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
@@ -550,8 +511,8 @@ impl State {
         self.spawn_pooled(pool, what, tx, Box::new(work), wanted)
     }
 
-    /// [`State::spawn_fs_job`] for an action asked for by hand: past [`ACTION_DEADLINE`] an error box
-    /// says the location is not responding and the answer is dropped whenever it comes.
+    /// For an action asked for by hand: past [`ACTION_DEADLINE`] an error box says the location is
+    /// not responding and the answer is dropped.
     pub fn spawn_fs_action<W>(&mut self, action: Action, work: W) -> bool
     where
         W: FnOnce(&Gate) -> OnLoop + Send + 'static,
@@ -591,15 +552,15 @@ impl State {
         };
         let work = gated(gate, action.late, work);
         let spawned = self.spawn_pooled(actions, "file actions", tx, work, None);
-        // The caller ends what it began when the spawn fails; a give-up would end it again.
+        // The caller ends what it began when the spawn fails; a give-up would do it again.
         if !spawned && let Some(token) = armed {
             self.handle.remove(token);
         }
         spawned
     }
 
-    /// Spawns `work` on the pool `pool` picks. When it is the first to wait, a timer checks that
-    /// pool until its jobs start or the stall is logged.
+    /// The first job to wait starts a timer that checks the pool until its jobs start or the stall
+    /// is logged.
     fn spawn_pooled(
         &mut self,
         pool: fn(&mut FsJobs) -> &mut Pool,
@@ -627,9 +588,8 @@ impl State {
         spawned
     }
 
-    /// [`State::spawn_fs_job`] for work that opens no file (painting art, bus calls) or only the
-    /// one path a launch starts: it starts at once on a thread of its own, never waiting behind
-    /// file jobs stuck on a mount.
+    /// For work no mount can hold up (painting art, bus calls, the one path a launch starts): it
+    /// never waits behind stuck file jobs.
     pub fn spawn_job<W>(&mut self, work: W) -> bool
     where
         W: FnOnce() -> OnLoop + Send + 'static,
@@ -658,8 +618,7 @@ mod tests {
     use reprisebus::testbus::until;
     use std::sync::atomic::AtomicBool;
 
-    /// A named pipe in a scratch folder: opening it to read blocks until a writer opens it, as a
-    /// call into a dead mount blocks.
+    /// Opening it to read blocks until a writer opens it, as a call into a dead mount blocks.
     fn fifo(name: &str) -> std::path::PathBuf {
         let dir =
             std::env::temp_dir().join(format!("reprise-fsjobs-{name}-{}", std::process::id()));
@@ -672,8 +631,6 @@ mod tests {
         path
     }
 
-    /// Jobs blocked on a file system that does not answer hold at most [`MAX_THREADS`] threads;
-    /// later jobs wait instead of stranding more, and start once the blocked ones return.
     #[test]
     fn a_job_run_on_the_loop_for_want_of_the_channel_may_panic() {
         let mut h = crate::harness::Harness::new();
@@ -725,7 +682,7 @@ mod tests {
         jobs.start_waiting(Instant::now());
         assert_eq!(jobs.files.waiting.len(), 3, "no thread came back");
 
-        // A writer opening and closing the pipe answers each blocked read with an empty file.
+        // Opening and closing the pipe answers each blocked read with an empty file.
         let stop = Arc::new(AtomicBool::new(false));
         let (feed, halt) = (hang.clone(), Arc::clone(&stop));
         let writer = std::thread::spawn(move || {
@@ -836,7 +793,7 @@ mod tests {
         assert!(jobs.spawn_now(tx.clone(), paint));
         until("the work to run", || painted.load(Ordering::Acquire));
         assert_eq!(jobs.files.waiting.len(), 1, "only the file job waits");
-        // A writer opening the pipe answers the blocked reads, so their threads end.
+        // Answers the blocked reads, so their threads end.
         while running.load(Ordering::Acquire) > 0 {
             let _ = std::fs::OpenOptions::new()
                 .write(true)
@@ -875,7 +832,7 @@ mod tests {
         assert!(r.start(t0 + STUCK * 9, ()).is_some(), "a slot came back");
         assert!(r.land(c));
     }
-    /// Opens `hang` to write until `done`, which answers each read blocked on it.
+    /// Each open answers a read blocked on it.
     fn answer(hang: &std::path::Path, mut done: impl FnMut() -> bool) {
         use std::os::unix::fs::OpenOptionsExt;
         let end = Instant::now() + Duration::from_secs(5);

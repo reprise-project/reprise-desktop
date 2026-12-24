@@ -1,8 +1,6 @@
-//! When the screen is warm: the nights around a moment, from sunset to
-//! sunrise or between two fixed times of day, and how far into its fade
-//! a moment is. Each edge fades over [`FADE`] seconds centred on it, so
-//! a 21:00 start is halfway at 21:00 and fully warm at 21:15. Pure: the
-//! caller passes the time and, for fixed times, the local calendar.
+//! The nights around a moment, from sunset to sunrise or between two fixed times of day, and how
+//! far into its fade a moment is. Each edge fades over [`FADE`] seconds centred on it: a 21:00
+//! start is halfway at 21:00 and fully warm at 21:15.
 
 use super::color::NEUTRAL;
 use super::sun::{Sun, day_of, sun};
@@ -13,10 +11,9 @@ const DAY: i64 = 86_400;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Plan {
-    /// Sunset to sunrise at a place, degrees north and east.
+    /// Degrees north and east.
     Sun { lat: f64, lon: f64 },
-    /// From `from` to `to`, minutes after local midnight; `to` at or
-    /// before `from` is the next day's.
+    /// Minutes after local midnight; `to` at or before `from` is the next day's.
     Fixed { from: u32, to: u32 },
 }
 
@@ -56,8 +53,7 @@ fn fixed_nights(from: u32, to: u32, now: i64, clock: &dyn LocalClock) -> Vec<(i6
     out
 }
 
-/// The nights between the days of the solar days around `now`: sunset to
-/// sunrise, a polar night's day counting as night whole.
+/// Sunset to sunrise; a polar night's day counts as night whole.
 fn sun_nights(lat: f64, lon: f64, now: i64) -> Vec<(i64, i64)> {
     let today = day_of(now, lon);
     let midnight = |d: i64| d * DAY - (lon * 240.0) as i64;
@@ -89,8 +85,7 @@ fn sun_nights(lat: f64, lon: f64, now: i64) -> Vec<(i64, i64)> {
     out
 }
 
-/// How warm the screen is at `now`, 0 for neutral to 1 for the chosen
-/// temperature.
+/// 0 for neutral to 1 for the chosen temperature.
 pub fn level(now: i64, nights: &[(i64, i64)]) -> f64 {
     let ramp = |from: i64| ((now - from) as f64 / FADE as f64).clamp(0.0, 1.0);
     nights

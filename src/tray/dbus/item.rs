@@ -31,18 +31,17 @@ pub(super) type Pixmaps<'a> = Vec<(i32, i32, &'a [u8])>;
 
 pub(super) type ToolTip<'a> = (&'a str, Pixmaps<'a>, &'a str, &'a str);
 
-/// One property's reply body, for decoding pixmaps in place with [`as_variant::Deserialize`].
+/// Pixmaps are decoded in place from it, with [`as_variant::Deserialize`].
 async fn prop_body(proxy: &Proxy<'_>, name: &str) -> Option<Body> {
     bounded::property_body(proxy, name).await.ok()
 }
 
-/// How long an item's names may wait for a decoding thread, and then take to read and decode;
-/// past either the item keeps the icons it had.
+/// For a decoding thread, then to read and decode; past either the item keeps the icons it had.
 const NAMED_WAIT: Duration = Duration::from_secs(10);
 const NAMED_WITHIN: Duration = Duration::from_secs(2);
 
-/// Two threads for tray items' names and notification pictures, and four spares for reads hung on
-/// a mount that stopped answering; the queue holds one fetch per registered item.
+/// Four spares for reads hung on a mount that stopped answering; the queue holds one fetch per
+/// registered item.
 pub(super) static DECODERS: LazyLock<Decoders> = LazyLock::new(|| {
     Decoders::new(Limits {
         threads: 2,
@@ -55,8 +54,7 @@ pub(super) static DECODERS: LazyLock<Decoders> = LazyLock::new(|| {
     })
 });
 
-/// Decode the item's icon, attention icon and overlay names at `sizes`, each unless pixmaps
-/// stand in, on the shared [`DECODERS`] as the item's app. False when they weren't decoded.
+/// On the shared [`DECODERS`] as the item's app. False when they weren't decoded.
 pub(super) async fn decode_names(
     icons: &Icons,
     files: IconFiles,
@@ -90,7 +88,6 @@ pub(super) async fn decode_names(
     true
 }
 
-/// `name` when it is to be decoded: set, and no pixmaps standing in.
 pub(super) fn named(name: &Option<String>, pixmaps: &[IconSource]) -> Option<String> {
     name.clone().filter(|_| pixmaps.is_empty())
 }
@@ -115,11 +112,10 @@ pub(super) fn item_texts(title: Option<String>, tip: Option<ToolTip>) -> (String
     (title, tooltip)
 }
 
-/// The most chars of a tooltip's description read, far more than [`TIP_LINES`] lines show.
+/// Far more than [`TIP_LINES`] lines show.
 const TIP_TEXT_CHARS: usize = 64 << 10;
 
-/// A `ToolTip`'s title lines, then its description (which may hold markup) as lines below,
-/// at most [`TIP_LINES`] of [`TIP_CHARS`] chars.
+/// At most [`TIP_LINES`] lines of [`TIP_CHARS`] chars; `description` may hold markup.
 fn tip_text(title: &str, description: &str) -> String {
     let body = crate::tray::notify::plain_text(description, TIP_TEXT_CHARS);
     let lines: Vec<String> = (title.split('\n'))
@@ -134,7 +130,7 @@ fn tip_text(title: &str, description: &str) -> String {
     lines.join("\n").trim_end().to_string()
 }
 
-/// The item at `bus` `path`, and whether its named icons were decoded: when not, it has none.
+/// With whether its named icons were decoded: when not, it has none.
 pub(super) async fn fetch_item(
     conn: &Connection,
     icons: &Icons,
@@ -150,8 +146,8 @@ pub(super) async fn fetch_item(
     Some((item, decoded))
 }
 
-/// The item's properties as a [`TrayItem`] without its named icons, where those may be opened
-/// from, and the sizes read for. Every reply body is dropped on return.
+/// Without the named icons, with where those may be opened from and the sizes read for. Every reply
+/// body is dropped on return.
 async fn read_item(
     conn: &Connection,
     sizes: &Sizes,
@@ -202,13 +198,13 @@ async fn read_item(
         .as_ref()
         .and_then(|b| b.deserialize::<as_variant::Deserialize<ToolTip>>().ok())
         .map(|v| v.0);
-    // Not one property answered: the peer is gone, or never was an SNI.
-    // `IconThemePath` is left out, plenty of well-behaved items omit it.
+    // The peer is gone, or never was an SNI. `IconThemePath` is left out, as plenty of well-behaved
+    // items omit it.
     if title.is_none() && icon_name.is_none() && pixmaps.is_none() && menu.is_none() {
         log::warn!("tray: {bus}{path} answered none of Title/IconName/IconPixmap/Menu");
         return None;
     }
-    // Read after the properties, so a size change during the read is decoded by it.
+    // After the properties, so a size change during the read counts.
     let sizes = sizes_now(sizes);
     let pixmaps: Arc<[IconSource]> = item_pixmaps(&pixmaps.unwrap_or_default(), &sizes).into();
     let attention = ItemIcon {
@@ -229,7 +225,7 @@ async fn read_item(
     ]
     .iter()
     .any(Option::is_some);
-    // A sandboxed app's item is kept and listed under its own app, whatever `Id` and `Title` say.
+    // A sandboxed app's item goes under its own app, whatever `Id` and `Title` say.
     let (key, title, files, saved_icon) = match &identity {
         AppIdentity::Host { .. } => {
             let program = pid.and_then(program_name);
@@ -286,13 +282,13 @@ async fn read_item(
     Some((item, files, sizes))
 }
 
-/// The item's `org.reprise.TrayItem.Art`; None for an item that serves no such interface.
+/// `org.reprise.TrayItem.Art`; None for an item without that interface.
 async fn art_of(conn: &Connection, bus: &str, path: &str) -> Option<TrayArt> {
     let proxy = uncached_proxy(conn, bus, path, ITEM_INTERFACE).await.ok()?;
     TrayArt::from_item(&prop::<String>(&proxy, "Art").await?)
 }
 
-/// Where a sandboxed item of `app_id` opens files from: only as that same app, read again now.
+/// Refused unless `files`, read again now, is still `app_id`'s.
 fn sandbox_files(files: Files, app_id: &str) -> IconFiles {
     match files {
         Files::Flatpak { app_id: a, root } if a == app_id => {
@@ -305,8 +301,8 @@ fn sandbox_files(files: Files, app_id: &str) -> IconFiles {
     }
 }
 
-/// What Customize remembers a host item by: its `Id`, else its program's name, else its bus name.
-/// An `Id` that names no app goes with the program's name, else the title.
+/// A host item's `Id`, else its program's name, else its bus name. An `Id` that names no app goes
+/// with the program's name, else the title.
 pub(super) fn item_key(
     sni_id: Option<&str>,
     program: Option<&str>,
@@ -346,8 +342,7 @@ fn given(s: Option<&str>) -> Option<&str> {
     s.map(str::trim).filter(|s| !s.is_empty())
 }
 
-/// The `Id` Chromium and every Electron app give a process's icons: `chrome_status_icon_<n>`,
-/// counted from 1 in each process.
+/// `chrome_status_icon_<n>`, which Chromium and every Electron app count from 1 in each process.
 fn shared_id(id: &str) -> bool {
     id.strip_prefix("chrome_status_icon_")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
@@ -366,7 +361,7 @@ pub(super) async fn owner_pid(conn: &Connection, bus: &str) -> Option<i32> {
     i32::try_from(pid).ok()
 }
 
-/// Calls `method` on the item; a failure is logged and handed back.
+/// A failure is logged and handed back.
 pub(super) async fn call_item<B>(
     conn: &Connection,
     item: &TrayItem,
@@ -382,14 +377,14 @@ where
         .map(drop)
 }
 
-/// Hand the item an xdg-activation token so the window its next `Activate`
-/// or menu row shows or raises can take focus. Items without the method ignore it.
+/// So the window the item's next `Activate` or menu row shows can take focus. Items without the
+/// method ignore it.
 pub(super) async fn provide_token(conn: &Connection, item: &TrayItem, token: &str) {
     let _ = call_item(conn, item, "ProvideXdgActivationToken", &(token,)).await;
 }
 
-/// Tell a Reprise item its next `Activate` came from a key, so what it opens shows its keyboard
-/// cues at once. Other items serve no `org.reprise.TrayItem` and ignore it.
+/// The item's next `Activate` came from a key, so what it opens shows its keyboard cues at once.
+/// Only Reprise's items serve this.
 pub(super) async fn provide_by_key(conn: &Connection, item: &TrayItem, token: Option<String>) {
     let data = Handoff {
         token,

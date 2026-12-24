@@ -10,7 +10,7 @@ use std::sync::mpsc::Sender;
 
 const KEY_ESC: u32 = 1;
 
-/// A bar whose tray shows items `keys` in that order, and what the tray sends its items.
+/// A bar with tray items, and what the tray sends them.
 struct Row {
     h: Harness,
     heard: async_channel::Receiver<TrayCommand>,
@@ -29,8 +29,7 @@ fn row_of(items: &[(&str, &str)]) -> Row {
     tray_of(Harness::new(), &items)
 }
 
-/// A tray under `interface` with overflow on, its items (id, passive): the passive ones wait
-/// behind the ^ cell or arrow.
+/// `items` are (id, passive); the passive ones wait behind the ^ cell or arrow.
 fn overflow(interface: &str, items: &[(&str, bool)]) -> Row {
     overflow_with(interface, "", items)
 }
@@ -45,12 +44,11 @@ fn overflow_with(interface: &str, taskbar: &str, items: &[(&str, bool)]) -> Row 
     tray_of(Harness::with_config(config), &items)
 }
 
-/// `h`'s tray with items (id, key, passive).
+/// `items` are (id, key, passive).
 fn tray_of(h: Harness, items: &[(&str, &str, bool)]) -> Row {
     tray_on(h, 1024, items)
 }
 
-/// `tray_of` on an output `width` px wide.
 fn tray_on(mut h: Harness, width: i32, items: &[(&str, &str, bool)]) -> Row {
     h.output("TEST-1", width, 768);
     h.state.persisted = Some(Default::default());
@@ -69,7 +67,6 @@ fn tray_on(mut h: Harness, width: i32, items: &[(&str, &str, bool)]) -> Row {
 }
 
 impl Row {
-    /// The tray thread sends `events`.
     fn send(&mut self, events: Vec<TrayEvent>) {
         for ev in events {
             self.tx.send(ev).expect("send");
@@ -80,7 +77,7 @@ impl Row {
         self.h.dispatch();
     }
 
-    /// The middle of the cell showing item `n`.
+    /// The middle of item `n`'s cell.
     fn at(&self, n: usize) -> (f64, f64) {
         let s = &self.h.state;
         let bar = &s.bars[0];
@@ -108,14 +105,12 @@ impl Row {
         (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2))
     }
 
-    /// Opens the hidden icons' flyout from the bar's ^ cell.
     fn open_flyout(&mut self) {
         let bar = self.h.state.bars[0].tree;
         crate::trayflyout::chevron_press(&mut self.h.state, bar, BTN_LEFT, None);
         assert!(crate::trayflyout::open_on(&self.h.state).is_some(), "open");
     }
 
-    /// A left press on flyout cell `i`.
     fn press_in_flyout(&mut self, i: usize) {
         let (x, y) = crate::trayflyout::cell_middle(&self.h.state, i).expect("the cell");
         self.h.pointer_to(x, y);
@@ -777,7 +772,7 @@ fn a_drop_on_the_offered_arrow_over_a_squeezed_quick_launch_band_hides() {
     assert_eq!(r.choice("b"), Some(Behaviour::Hide));
 }
 
-/// The bar of an output `width` px wide under `interface` with items a to h, h passive, `overflow` on or off.
+/// Items a to h, h passive.
 fn narrow(interface: &str, width: i32, overflow: bool) -> Row {
     let text =
         format!("[appearance]\ninterface = \"{interface}\"\n[taskbar]\ntray_overflow = {overflow}");

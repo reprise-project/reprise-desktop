@@ -1,6 +1,5 @@
-//! `[lock] away_device`: the session locks once the paired Bluetooth device, having been seen
-//! connected, stays disconnected for `away_after_s`. After that lock only a reconnect arms it
-//! again, and a new device starts over. Idle inhibitors don't hold it off, and it never unlocks.
+//! `[lock] away_device`: locks once the paired Bluetooth device, having been seen connected, stays
+//! away for `away_after_s`. Then only a reconnect arms it again. It never unlocks.
 //! docs/configuration.md ("Lock when away") says what the device must do.
 
 use std::time::Duration;
@@ -17,17 +16,16 @@ use crate::ondemand::OnDemand;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Phase {
-    /// Not yet seen connected: a device away from the start never locks.
+    /// Not yet seen connected, so it never locks.
     #[default]
     Unknown,
     Near,
-    /// Disconnected, the grace running.
+    /// The grace runs.
     Away,
-    /// Away past the grace and locked once; only coming back starts over.
+    /// Locked once; only coming back starts over.
     Locked,
 }
 
-/// What the grace timer does after a report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Nothing,
@@ -36,16 +34,15 @@ pub enum Step {
     Lock,
 }
 
-/// The device followed and where it stands, apart from the timer and the bus.
 #[derive(Debug, Default)]
 pub struct Watch {
-    /// `[lock] away_device`; empty is off.
+    /// Empty is off.
     target: String,
     phase: Phase,
 }
 
 impl Watch {
-    /// Follow `want` from scratch. Whether it is another device than before.
+    /// Whether it is another device than before.
     pub fn retarget(&mut self, want: &str) -> bool {
         if self.target == want {
             return false;
@@ -55,8 +52,7 @@ impl Watch {
         true
     }
 
-    /// `target` is or is not connected. A report about another device than the one followed
-    /// is from before a retarget and means nothing.
+    /// A report about another device is from before a retarget and means nothing.
     pub fn seen(&mut self, target: &str, connected: bool) -> Step {
         if self.target.is_empty() || target != self.target {
             return Step::Nothing;
@@ -79,7 +75,6 @@ impl Watch {
         }
     }
 
-    /// The grace ran out.
     pub fn grace_over(&mut self) -> Step {
         if self.phase != Phase::Away {
             return Step::Nothing;
@@ -93,7 +88,6 @@ impl Watch {
 pub struct AwayLock {
     watch: Watch,
     timer: Option<RegistrationToken>,
-    /// Runs while a device is set, told each new one.
     targets: OnDemand<String>,
 }
 
@@ -102,7 +96,6 @@ struct Seen {
     connected: bool,
 }
 
-/// Runs on its own thread: follows the latest target the channel sent until the next one.
 async fn run(reports: Sender<Seen>, targets: async_channel::Receiver<String>) {
     let conn = match Connection::system().await {
         Ok(c) => c,
@@ -156,7 +149,7 @@ pub fn setup(state: &mut State) {
     config_changed(state);
 }
 
-/// A new `[lock] away_device` starts over; a new grace applies from the next disconnect.
+/// A new grace applies from the next disconnect.
 pub fn config_changed(state: &mut State) {
     let want = state.config.lock.away_device.clone();
     if !state.awaylock.watch.retarget(&want) {
@@ -203,7 +196,7 @@ fn arm(state: &mut State) {
         |_, _, state| {
             state.awaylock.timer = None;
             if state.awaylock.watch.grace_over() == Step::Lock {
-                // Unlike the idle lock, an idle inhibitor (a video playing) does not hold this off.
+                // Unlike the idle lock, an idle inhibitor does not hold this off.
                 log::info!("away lock: the device stayed away; locking");
                 crate::lockview::lock(state);
             }

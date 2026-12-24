@@ -1,7 +1,5 @@
-//! Host glue for `shake`: a caption drag feeds the detector, and a shake
-//! minimizes or puts back the other windows on the dragged one's desktop
-//! and output. The `minimize-others` bind shakes the focused window from
-//! the keyboard, sharing the shake's memo, so either undoes the other.
+//! Host glue for `shake`. The `minimize-others` bind shakes the focused window from the keyboard
+//! and shares the shake's memo, so either undoes the other.
 
 use std::time::Instant;
 
@@ -15,17 +13,15 @@ use crate::window::WindowId;
 
 #[derive(Debug, Default)]
 pub struct Shaking {
-    /// The caption drag under way and its detector.
     drag: Option<(WindowId, Detector)>,
     memo: Option<Memo<WindowId>>,
 }
 
-/// A move of `w` began; `caption` when a held button on its title bar started it.
+/// `caption`: a held button on the title bar began the move.
 pub fn begin(state: &mut State, w: WindowId, caption: bool) {
     state.wm.shake.drag = (caption && state.config.window_shake).then(|| (w, Detector::default()));
 }
 
-/// The pointer moved to `pos` while `w` is dragged.
 pub fn motion(state: &mut State, w: WindowId, pos: Point<f64, Logical>) {
     let Some((dragged, detector)) = state.wm.shake.drag.as_mut() else {
         return;
@@ -40,8 +36,7 @@ pub fn motion(state: &mut State, w: WindowId, pos: Point<f64, Logical>) {
     shake(state, w, out);
 }
 
-/// The `minimize-others` bind: a shake of the focused window on the output
-/// holding its frame centre. Off with `[windows] shake`.
+/// The `minimize-others` bind.
 pub fn key(state: &mut State) {
     if !state.config.window_shake {
         return;
@@ -56,21 +51,21 @@ pub fn key(state: &mut State) {
     shake(state, w, out);
 }
 
-/// The layout moved the pointer under a drag: the jump is no stroke of a shake.
+/// The pointer moved with no hand on it: no stroke of a shake.
 pub fn layout_moved_pointer(state: &mut State) {
     if let Some((_, detector)) = state.wm.shake.drag.as_mut() {
         detector.restart_strokes();
     }
 }
 
-/// Whether the drag of `w` is shaking: its snap outline, snap bar and tab
-/// drop stay away meanwhile, so a shake never ends in a snap or a group.
+/// Its snap outline, snap bar and tab drop stay away meanwhile, so a shake never ends in a snap or
+/// a group.
 pub fn shaking(state: &State, w: WindowId) -> bool {
     (state.wm.shake.drag.as_ref())
         .is_some_and(|(d, detector)| *d == w && detector.shaking(Instant::now()))
 }
 
-/// Takes down the snap outline, snap bar and tab drop `track_move` showed.
+/// Takes down what `track_move` showed.
 pub fn hold_drops(state: &mut State) {
     state.end_tab_drop();
     state.hide_snap_outline();
@@ -80,8 +75,8 @@ pub fn hold_drops(state: &mut State) {
     }
 }
 
-/// The memo is keyed on `w`'s owner chain top, so a shake or chord from a
-/// window's dialog and one from the window itself undo each other.
+/// The memo is keyed on the top of `w`'s owner chain, so shaking a dialog and shaking its window
+/// undo each other.
 fn shake(state: &mut State, w: WindowId, out: Option<Output>) {
     let home = state.home(w);
     let others = others(state, w, out.as_ref());
@@ -117,8 +112,7 @@ fn shake(state: &mut State, w: WindowId, out: Option<Output>) {
     }
 }
 
-/// The windows a shake of `w` minimizes, bottom to top: task windows on
-/// `out`, visible and not kept on top.
+/// What a shake of `w` minimizes, bottom to top.
 fn others(state: &State, w: WindowId, out: Option<&Output>) -> Vec<WindowId> {
     let home = state.home(w);
     let mut list: Vec<WindowId> = (state.task_windows().into_iter())
@@ -148,7 +142,6 @@ mod tests {
     use crate::config::Action;
     use crate::harness::{Harness, TestClient, Toplevel};
 
-    /// Two side-by-side outputs with `[windows] shake` set to `on`.
     fn two_outputs(on: bool) -> (Harness, TestClient) {
         let text = format!("[windows]\nshake = {on}\n");
         let mut h = Harness::with_config(crate::config::Config::parse(&text).unwrap());
@@ -159,7 +152,6 @@ mod tests {
         (h, c)
     }
 
-    /// Notepad, Explorer and Terminal on the first output, Clock on the second.
     fn four_toplevels(h: &mut Harness, c: &mut TestClient) -> [Toplevel; 4] {
         let all =
             ["notepad", "explorer", "terminal", "clock"].map(|id| h.map_toplevel(c, id, 300, 200));
@@ -177,7 +169,7 @@ mod tests {
         h.state.win(w).is_some_and(|x| x.minimized)
     }
 
-    /// A caption drag of `w` that turns three times 50 px apart around x = 400.
+    /// Turns three times 50 px apart around x = 400.
     fn shake_caption(h: &mut Harness, w: WindowId) {
         begin(&mut h.state, w, true);
         for x in [400.0, 450.0, 400.0, 450.0, 400.0] {

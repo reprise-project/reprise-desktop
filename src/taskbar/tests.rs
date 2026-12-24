@@ -1,6 +1,6 @@
 use super::*;
 
-/// A row whose slot `i` holds `pins[i]` and `runs[i]`; a shorter list leaves the rest None.
+/// The shorter list is filled up with None.
 fn row_of(pins: &[Option<usize>], runs: &[Option<String>]) -> Vec<Slot> {
     (0..pins.len().max(runs.len()))
         .map(|i| Slot {
@@ -11,8 +11,7 @@ fn row_of(pins: &[Option<usize>], runs: &[Option<String>]) -> Vec<Slot> {
         .collect()
 }
 
-/// A row whose slot `i` holds `buttons[i]`, `pins[i]` and `dialogs[i]`; a shorter list leaves the
-/// rest empty.
+/// Shorter lists are filled up with empty slots.
 fn keyed(buttons: &[Vec<u32>], pins: &[Option<usize>], dialogs: &[Option<u64>]) -> Vec<Slot<u32>> {
     (0..buttons.len().max(pins.len()).max(dialogs.len()))
         .map(|i| Slot {
@@ -111,7 +110,7 @@ fn render_taskbar_menu() {
     crate::raster::write_preview(&c, "taskbarmenu-preview.png");
 }
 
-/// Writes target/windowlist-preview.png for a visual check.
+/// Writes target/windowlist-preview.png.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_window_list() {
@@ -236,7 +235,6 @@ fn keys(ids: &[&str]) -> Vec<String> {
     ids.iter().map(|s| s.to_string()).collect()
 }
 
-/// when_full groups an app's windows once every row of the bar is full.
 #[test]
 fn a_bar_of_rows_groups_only_once_every_row_is_full() {
     use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
@@ -267,8 +265,6 @@ fn a_bar_of_rows_groups_only_once_every_row_is_full() {
     assert_eq!(plan.len(), 16, "two rows hold eight each");
 }
 
-/// Up a side, when_full groups an app's windows once the column holds no more full buttons, not at
-/// `GROUP_BELOW`; along the bottom the same windows stay apart.
 #[test]
 fn a_side_bar_groups_when_its_column_is_full() {
     use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge};
@@ -298,7 +294,7 @@ fn a_side_bar_groups_when_its_column_is_full() {
     let mut side = column(200);
     let plan = lay_buttons(&mut side, &m, &shape, &apps, TaskbarButtons::WhenFull);
     assert_eq!(plan.len(), 9, "the two a windows share a button");
-    // 27..370 down a 400 px column: 31 px a button, under GROUP_BELOW, yet room for ten full buttons.
+    // 31 px a button, under GROUP_BELOW, yet room for ten full buttons.
     let mut tall = column(400);
     let plan = lay_buttons(&mut tall, &m, &shape, &apps, TaskbarButtons::WhenFull);
     assert_eq!(
@@ -311,8 +307,8 @@ fn a_side_bar_groups_when_its_column_is_full() {
     assert_eq!(plan.len(), 10, "a 1920 px row has room for each");
 }
 
-/// Glass's 60 px column is icons only, buttons 2 px apart: an app's windows share a button once full
-/// buttons no longer fit, so none waits behind the » cell.
+/// Icons only, 2 px apart: grouped once full buttons no longer fit, so none waits behind the »
+/// cell.
 #[test]
 fn an_icon_only_glass_column_groups_by_its_icon_buttons_gap() {
     use reprisekit::interface::Interface;
@@ -379,7 +375,7 @@ fn plan_buttons_groups_only_when_the_bar_is_full() {
     let when_full = TaskbarButtons::WhenFull;
     let wide = plan_buttons(&apps, 1000, GROUP_BELOW, TASK_GAP, when_full);
     assert_eq!(wide, vec![vec![0], vec![1], vec![2], vec![3]]);
-    // Tight: the two-window app "a" collapses at its first slot, the singles stay put.
+    // "a" collapses at its first slot, the singles stay put.
     let tight = plan_buttons(&apps, 120, GROUP_BELOW, TASK_GAP, when_full);
     assert_eq!(tight, vec![vec![0, 2], vec![1], vec![3]]);
 }
@@ -479,7 +475,6 @@ fn never_stops_shrinking_where_when_full_would_group() {
     assert_eq!(l.stacks, vec![12]);
 }
 
-/// A top bar lays its task row after mirroring, so the buttons keep the screen-edge gap against the top.
 #[test]
 fn a_top_bar_lays_its_task_row_against_the_screen_edge() {
     use reprisekit::taskbar::Edge;
@@ -805,8 +800,7 @@ fn a_full_row_or_column_swaps_the_active_windows_button_into_the_last_place_show
     }
 }
 
-/// Pins p0..p5, each with a window, the active one on p5 shown in place 2 of 3: a drag on the
-/// row reorders the pins as the same drag on the row as stored would.
+/// The active one, on p5, is shown in place 2 of 3.
 #[test]
 fn a_drag_on_an_overflowing_row_keeps_the_stored_pin_order() {
     let stored = row_of(&[Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)], &[]);
@@ -847,8 +841,8 @@ fn a_drag_on_an_overflowing_row_keeps_the_stored_pin_order() {
     );
 }
 
-/// Pins A, B (two windows), C and D, the active window on D shown in place 2 of 3, which splits
-/// B's buttons: the gap between B's first button and D stands after B.
+/// Pins A, B (two windows), C and D; the active window on D is shown in place 2 of 3, which splits
+/// B's buttons.
 #[test]
 fn the_gap_after_a_pinned_app_the_overflow_split_stands_after_its_buttons() {
     let stored = row_of(&[Some(0), Some(1), Some(1), Some(2), Some(3)], &[]);
@@ -941,7 +935,7 @@ fn pin_slot(k: usize, ws: &[u8]) -> Slot<u8> {
     }
 }
 
-/// Rects along one row, `w` wide each from x 0, or of the given widths.
+/// Side by side from x 0.
 fn along(widths: &[i32]) -> Vec<Rect> {
     let mut x = 0;
     (widths.iter())
@@ -1185,7 +1179,6 @@ fn a_task_button_acts_on_release_and_only_an_unpinned_group_on_press() {
     assert_eq!(press_timing(false, true), PressTiming::OnPress);
 }
 
-/// A held button is found again by its window or pin after the row is laid out anew.
 #[test]
 fn a_held_task_button_is_found_again_after_the_row_changes() {
     let buttons = vec![vec![10], vec![20], vec![]];
@@ -1236,8 +1229,7 @@ fn a_held_task_button_is_found_again_after_the_row_changes() {
     );
 }
 
-/// The hot button is keyed like a held one: when its window closes, the neighbour sliding into its
-/// place stays dark until the pointer moves.
+/// The neighbour sliding into its place stays dark until the pointer moves.
 #[test]
 fn a_hot_task_button_that_closes_lights_no_neighbour() {
     let buttons = vec![vec![10], vec![20], vec![30]];
@@ -1250,8 +1242,6 @@ fn a_hot_task_button_that_closes_lights_no_neighbour() {
     assert_eq!(find_task(&keyed(&buttons, &pins[..2], &[]), &hot), Some(0));
 }
 
-/// A dialog's button follows the pinned buttons and earlier windows and goes before later ones, as
-/// wide as theirs. It never groups, and its room counts when windows decide whether to.
 #[test]
 fn group_puts_a_new_window_by_its_apps_buttons() {
     let m = reprisekit::theme::Metrics::default();
@@ -1525,9 +1515,7 @@ fn a_dialogs_button_goes_in_creation_order() {
     assert_eq!(grouped[1].dialog, Some(7));
 }
 
-/// End Program's button beside its window on a 28 px bar: 160x22 at x 222, three past the window's.
-/// While active it is pushed in over the dither, 16 px glyph at (5, 4), bold title from x 25 with an
-/// ellipsis inside the button; otherwise raised.
+/// On a 28 px bar: 160x22 at x 222, three past its window's.
 #[test]
 fn a_dialogs_button_draws_as_a_task_button() {
     use crate::raster::Canvas;
@@ -1653,7 +1641,6 @@ fn a_dialogs_button_draws_as_a_task_button() {
     );
 }
 
-/// A held dialog button is found again by its dialog, wherever the row moved it.
 #[test]
 fn a_held_dialog_button_is_found_by_its_dialog() {
     let buttons = vec![vec![10], vec![]];

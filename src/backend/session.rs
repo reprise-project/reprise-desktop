@@ -106,8 +106,8 @@ pub(crate) fn activate(state: &mut State) {
     input_back(state);
 }
 
-/// The wait before checking DRM master again on every device (`Return::master_wait`), or
-/// `None` once each is master or has waited long enough.
+/// The wait before checking DRM master again, or `None` once every device is master or has waited
+/// long enough.
 pub(super) fn master_wait(b: &Backend) -> Option<Duration> {
     let now = std::time::Instant::now();
     (b.devices.iter())
@@ -115,10 +115,10 @@ pub(super) fn master_wait(b: &Backend) -> Option<Duration> {
         .min()
 }
 
-/// Releases the device files held through the pause one per loop turn, then resumes
-/// libinput in a turn of its own: each release is a synchronous logind call and the resume
-/// reopens every device, ~40 ms in one turn. The releases start once logind has handed DRM
-/// master back (`Return::master_wait`); until then it answers them only when the switch ends.
+/// Releases the device files held through the pause one per loop turn, then resumes libinput in a
+/// turn of its own: each release is a synchronous logind call and the resume reopens every device,
+/// ~40 ms in one turn. Waits for DRM master first; until then logind answers a release only when
+/// the switch ends.
 pub(super) fn input_back(state: &mut State) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -159,7 +159,7 @@ pub(super) fn input_back(state: &mut State) {
     }
 }
 
-/// Turn everything on `node` off and start its outputs over, as a session return does.
+/// Starts `node`'s outputs over, as a session return does.
 pub(super) fn reset_outputs(state: &mut State, node: DrmNode) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -177,8 +177,7 @@ pub(super) fn reset_outputs(state: &mut State, node: DrmNode) {
     schedule_all(state, Ask::Scene);
 }
 
-/// What became of the first frame of `head`'s output (`inherit::after_first`); nothing for a later
-/// frame.
+/// Does nothing for a later frame than the output's first.
 pub(super) fn first_frame(state: &mut State, head: Head, first: First) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -203,10 +202,9 @@ pub(super) fn first_frame(state: &mut State, head: Head, first: First) {
     }
 }
 
-/// Once the session is back, quiet and no commit is out: read back each of `node`'s CRTCs'
-/// gamma, then send the device reset to its `commit-device` thread;
-/// `device_reset_done` finishes the outputs. Another master may have left a CRTC lit on a
-/// connector one of ours now claims, which fails every later commit.
+/// Runs once the session is back, quiet and no commit is out; `device_reset_done` finishes the
+/// outputs. Another master may have left a CRTC lit on a connector one of ours claims, which fails
+/// every later commit.
 pub(super) fn reset_device(state: &mut State, node: DrmNode) {
     let Some(b) = state.backend.as_mut() else {
         return;
@@ -250,9 +248,8 @@ pub(super) fn reset_device(state: &mut State, node: DrmNode) {
     watch(state);
 }
 
-/// `node`'s reset commit returned: unless the session went away or came back again
-/// meanwhile, re-read each of its outputs' state, zero its buffers' ages and drop the frame
-/// whose vblank `Track::reset` forgot, then let the outputs render.
+/// Unless the session went away or came back again meanwhile, re-reads each output's state, drops
+/// the frame whose vblank `Track::reset` forgot and lets the outputs render.
 pub(super) fn device_reset_done(state: &mut State, node: DrmNode, done: commit::Done<()>) {
     let Some(b) = state.backend.as_mut() else {
         return;

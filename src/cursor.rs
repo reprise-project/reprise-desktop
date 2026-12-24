@@ -1,10 +1,6 @@
-//! Named pointer images from the `[cursor]` xcursor theme, loaded once per
-//! name and scale and kept as render buffers. A name the theme lacks falls
-//! back to "default", and a theme with neither to a drawn arrow. The theme's
-//! folders and files under home are read on a worker for [`WAIT`]: past it the
-//! theme is read from the other roots, and the whole theme is taken when its
-//! read lands. A file under home past the wait is read once, and its late bytes
-//! are drawn after the worker wakes the loop ([`wake_on_loop`]).
+//! Pointer images from the `[cursor]` xcursor theme, kept per name and scale. A name the theme
+//! lacks falls back to "default", then to a drawn arrow. Folders and files under home are read on a
+//! worker for [`WAIT`]; a read that lands later is drawn then ([`wake_on_loop`]).
 
 mod theme;
 
@@ -22,8 +18,7 @@ use smithay::{
 use theme::Theme;
 use xcursor::parser::{Image, parse_xcursor};
 
-/// Reads the cursor theme's roots and files under home, which may sit on a network mount that
-/// stopped answering.
+/// Home may sit on a network mount that stopped answering.
 static HOME_READS: LazyLock<Worker> = LazyLock::new(|| {
     Worker::waking("cursor theme", || {
         if let Some(ping) = lock(&WAKE).as_ref() {
@@ -63,8 +58,7 @@ pub struct Cursors {
     reads: &'static Worker,
     wait: Duration,
     under_home: fn(&Path) -> bool,
-    /// The image a running drag shows in place of the named cursor
-    /// (`dnd`): drag cursors have xcursor names no `CursorIcon` has.
+    /// The image a running drag shows instead: drag cursors have xcursor names no `CursorIcon` has.
     pub drag: Option<&'static str>,
 }
 
@@ -248,14 +242,14 @@ fn nearest(images: &[Image], size: u32) -> Option<&Image> {
         .min_by_key(|i| (i64::from(i.size) - i64::from(size)).abs())
 }
 
-/// `image`'s pixels as DRM `Argb8888` bytes. An xcursor file holds little-endian premultiplied ARGB words, which in memory are exactly that: use `pixels_rgba` as read (the parser's name). `pixels_argb` moves alpha to the front, which would read blue for black and take alpha from red.
+/// An xcursor file holds little-endian premultiplied ARGB words, in memory DRM `Argb8888`:
+/// `pixels_rgba` as read. The parser's `pixels_argb` would put alpha first.
 fn drm_bytes(image: &Image) -> &[u8] {
     &image.pixels_rgba
 }
 
-/// `image` as a buffer drawn `base` logical px tall: its buffer scale is the image's nominal
-/// size over `base`, so a theme without a size for the output's scale draws its nearest one at
-/// the cursor's size, not at that image's.
+/// The buffer scale is the image's nominal size over `base`: a theme without a size for the
+/// output's scale draws its nearest one at the cursor's size, not at that image's.
 fn to_cursor(image: &Image, base: u32) -> CursorImage {
     let scale = buffer_scale(image.size, base);
     let buffer = MemoryRenderBuffer::from_slice(
@@ -423,8 +417,6 @@ mod tests {
         drop(release);
     }
 
-    /// The session starts and draws a cursor with the user's icon folder on a mount that stopped
-    /// answering.
     #[test]
     fn cursors_never_wait_on_a_stopped_icon_folder() {
         use crate::compositor::Host;

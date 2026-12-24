@@ -23,18 +23,14 @@ pub struct Changes {
     pub keyboard: bool,
     pub cursor: bool,
     pub pointers: bool,
-    /// `adaptive_sync` (top-level or per output), or an `[[outputs]]`
-    /// entry: commit each output's changed keys ([`output_change`]).
+    /// `adaptive_sync` or an `[[outputs]]` entry: commit each output's changed keys
+    /// ([`output_change`]).
     pub outputs: bool,
     pub wallpaper: WallpaperChange,
-    /// `[taskbar] position`, `all_displays`, `side_width` on a side bar or `rows` on a top or
-    /// bottom one: every popup closes, a balloon moves to the new corner,
-    /// and a window whose caption a top bar covers moves down. Layer surfaces
-    /// and maximized windows follow in `update_layout`.
+    /// `[taskbar] position`, `all_displays`, `side_width` or `rows`: every popup closes, a balloon
+    /// moves to the new corner, and a window whose caption a top bar covers moves down.
     pub bar_moved: bool,
-    /// `[taskbar] auto_hide`: auto-hide starts or stops
-    /// (`autohideview::config_changed`) and the reserved strip changes;
-    /// follow-ups are as for `bar_moved`, so a Start menu docked on a hidden
+    /// `[taskbar] auto_hide`. Popups close as for `bar_moved`, so a Start menu docked on a hidden
     /// bar's reveal line does not cover the whole bar.
     pub bar_hide: bool,
     pub workspaces: bool,
@@ -55,9 +51,8 @@ pub enum WallpaperChange {
     Position,
 }
 
-/// Compare two configs. Everything the compositor reads from
-/// `State::config` at use needs nothing but the swap, so it is absent
-/// here; `quicklaunch` is folder-backed and never re-read.
+/// Left out is what the compositor reads from `State::config` at use, which needs only the swap,
+/// and `quicklaunch`, which is folder-backed and never re-read.
 pub fn diff(old: &Config, new: &Config) -> Changes {
     Changes {
         // A new interface brings its own caption and Start fonts.
@@ -103,11 +98,9 @@ pub fn diff(old: &Config, new: &Config) -> Changes {
 /// What a reload redraws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Redraw {
-    /// An identical config: nothing.
     Nothing,
-    /// Output keys alone (`[[outputs]]`, `adaptive_sync`): the layout, when it moved.
+    /// Output keys alone: the layout, when it moved.
     Layout,
-    /// The look and the layout.
     All,
 }
 
@@ -124,15 +117,14 @@ fn redraw(old: &Config, new: &Config) -> Redraw {
     }
 }
 
-/// Whether an outputs-only reload moves anything: an output's geometry, or the primary output
-/// that holds the desktop icons, balloons and media panel.
+/// Whether an outputs-only reload moves anything. The primary output holds the desktop icons,
+/// balloons and media panel.
 fn lays_out(old: &Config, new: &Config, geometry_changed: bool) -> bool {
     geometry_changed || old.primary_output_name() != new.primary_output_name()
 }
 
-/// Which of one output's settings a reload changed, so it commits those
-/// and nothing else: a mode set through output management and not yet
-/// written survives a reload that changes another key.
+/// What a reload changed of one output. Only that is committed, so a mode set through output
+/// management and not yet written survives a reload that changes another key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OutputChange {
     pub mode: bool,
@@ -159,9 +151,8 @@ pub fn output_change(old: &Config, new: &Config, name: &str) -> OutputChange {
     }
 }
 
-/// What the config watch covers ([`repriseconf::watch_targets`]). MOVED_TO catches the rename a
-/// save through `repriseconf::write_atomic` or an editor does, CLOSE_WRITE a write in place. Not
-/// CREATE: that fires on an empty new file, before whatever wrote it has put anything in it.
+/// MOVED_TO catches the rename of a save through `repriseconf::write_atomic` or an editor,
+/// CLOSE_WRITE a write in place. Not CREATE, which fires on an empty new file.
 fn wants(path: &Path) -> Vec<Want> {
     let mask = WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO;
     repriseconf::watch_targets(path)
@@ -170,7 +161,7 @@ fn wants(path: &Path) -> Vec<Want> {
         .collect()
 }
 
-/// `startup` is the file's [`stamp`] before the startup read.
+/// `startup` was taken before the startup read.
 pub fn setup(state: &mut State, startup: Stamp) {
     let watch = match DirWatch::new() {
         Ok(w) => w,
@@ -202,9 +193,8 @@ pub fn setup(state: &mut State, startup: Stamp) {
         state,
         move || {
             let want = wants(&path);
-            // The directory need not exist yet: a first run with no
-            // `~/.config/reprise` still has to notice the file appearing, and
-            // inotify watches a directory, not a path that might turn up.
+            // A first run with no `~/.config/reprise` still has to notice the file appearing, and
+            // inotify watches a directory.
             if let Some(first) = want.first()
                 && let Err(e) = std::fs::create_dir_all(&first.dir)
             {
@@ -216,11 +206,11 @@ pub fn setup(state: &mut State, startup: Stamp) {
     );
 }
 
-/// The config file's inode, size and mtime, or None when it is missing.
+/// None when the file is missing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stamp(Option<(u64, u64, u64, Option<SystemTime>)>);
 
-/// Taken before the startup read, so a write the first watch was not up for differs from it.
+/// Taken before the startup read, so a write before the first watch differs from it.
 pub fn stamp(path: &Path) -> Stamp {
     Stamp((std::fs::metadata(path).ok()).map(|m| (m.dev(), m.ino(), m.len(), m.modified().ok())))
 }
@@ -230,9 +220,9 @@ fn sync(state: &mut State) {
     sync_with(state, move || wants(&path), None);
 }
 
-/// Syncs the watch to what `find` returns and, after an event named the file or when the file
-/// no longer matches `since`, reads the config after it, all on a file job: a config directory
-/// on a mount that stopped answering holds the job, never the loop.
+/// Syncs the watch to what `find` returns and reads the config after an event or when the file no
+/// longer matches `since`. Runs on a file job: a config directory on a mount that stopped answering
+/// holds the job, never the loop.
 fn sync_with<F>(state: &mut State, find: F, since: Option<Stamp>)
 where
     F: FnOnce() -> Vec<Want> + Send + 'static,
@@ -272,18 +262,16 @@ where
     });
 }
 
-/// What a read of the config file found.
 #[derive(Debug)]
 pub(crate) enum Read {
-    /// The config, the notice naming the keys that failed and the table read.
+    /// The notice names the keys that failed.
     Parsed(Box<Config>, Option<Notice>, toml::Table),
-    /// The file did not parse or could not be read, so the running config stays. No notice
-    /// for a file gone or replaced during the read: the save in progress reads it again.
+    /// The running config stays. No notice for a file gone or replaced during the read: the save in
+    /// progress reads it again.
     Kept(Option<Notice>),
 }
 
-/// The config at `path` with the keys that fail kept at their values in `base` (see
-/// [`Config::parse_over`]).
+/// Keys that fail keep their values in `base` ([`Config::parse_over`]).
 pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
     let before = stamp(path);
     let text = match std::fs::read_to_string(path) {
@@ -321,7 +309,6 @@ pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
     }
 }
 
-/// Shows `notice` unless it is the one up last.
 pub fn announce(state: &mut State, notice: Option<Notice>) {
     use crate::notifyview::Own;
     let Some(n) = fresh(&mut state.config_notice, notice) else {
@@ -359,8 +346,8 @@ pub fn announce(state: &mut State, notice: Option<Notice>) {
     }
 }
 
-/// `notice` when it differs from `shown`, which it replaces: saving the same error again stays
-/// quiet, and a read with nothing to say (None) lets the next error through.
+/// Saving the same error again stays quiet, and a read with nothing to say (None) lets the next
+/// error through.
 fn fresh(shown: &mut Option<Notice>, notice: Option<Notice>) -> Option<Notice> {
     if *shown == notice {
         return None;
@@ -373,7 +360,7 @@ pub(crate) fn closes_start(old: StartMenuStyle, new: StartMenuStyle) -> bool {
     old != new
 }
 
-/// Whether open menus close for `new`: their rows' height follows the text size and the look.
+/// Rows' height follows the text size and the look.
 fn closes_menus(old: &Config, new: &Config) -> bool {
     let (a, b) = (&old.theme, &new.theme);
     a.fonts.size_px != b.fonts.size_px || a.text != b.text || old.interface != new.interface
@@ -393,14 +380,13 @@ fn load_fonts(state: &mut State) {
     }
 }
 
-/// Loads the fonts again from the loop as soon as a font read under home lands.
+/// Runs [`fonts_landed`] as soon as a font read under home lands.
 pub fn wake_on_landing(state: &mut State) {
     if let Some(ping) = landing_ping(state) {
         reprisekit::text::wake_on_font_landing(move || ping.ping());
     }
 }
 
-/// A ping that runs [`fonts_landed`] on the loop.
 fn landing_ping(state: &mut State) -> Option<Ping> {
     let (ping, source) = make_ping()
         .map_err(|e| log::warn!("fonts: no wake for late reads: {e}"))
@@ -414,9 +400,8 @@ fn landing_ping(state: &mut State) -> Option<Ping> {
     }
 }
 
-/// Loads the fonts again after a font read under home ended past its wait
-/// (`reprisekit::text::fonts_landed`), so a face that opens now replaces the one taken without it,
-/// and draws everything in them again.
+/// A font read under home ended past its wait: loads the fonts again, so a face that opens now
+/// replaces the one taken without it, and redraws everything.
 pub fn fonts_landed(state: &mut State) {
     if state.fonts_landed == reprisekit::text::fonts_landed() {
         return;
@@ -450,7 +435,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         .inputproto
         .shortcuts
         .configured(&state.config.global_shortcuts, &cfg.global_shortcuts);
-    // The open Start menu is the old style's: close it before the swap.
+    // The open Start menu is the old style's.
     if closes_start(state.config.startmenu_style, cfg.startmenu_style) {
         state.close_start();
     }
@@ -539,9 +524,8 @@ pub fn reload(state: &mut State, cfg: Config) {
         crate::tray::invalidate_icons(state);
         crate::trayflyout::redraw(state);
     }
-    // Peek turned off, or its only trigger (the Show desktop strip) gone:
-    // end a peek in progress and disarm a pending timer, so reload never
-    // leaves windows as outlines with nothing to bring them back.
+    // Peek or its only trigger, the Show desktop strip, went: a peek left running would leave
+    // windows as outlines with nothing to bring them back.
     if !crate::peek::peek_enabled(&state.config) || !state.config.taskbar.show_desktop_button {
         crate::peek::leave(state);
     }
@@ -618,7 +602,7 @@ pub fn reload(state: &mut State, cfg: Config) {
         crate::autohideview::config_changed(state);
     }
     if redraw == Redraw::Layout {
-        // Nothing drawn changed but the outputs, which a scale warm's end lays out.
+        // Only the outputs changed, which a scale warm's end lays out.
         if lays_out(&old, &state.config, geometry_changed) {
             state.update_layout();
             redraw_for_scale(state);
@@ -627,9 +611,8 @@ pub fn reload(state: &mut State, cfg: Config) {
         // `reveal_on_*` and `taskbar_hide_ms` reach the bars through the poke
         // in `retheme`'s `redraw_taskbars`.
         retheme(state);
-        // The taskbar's height follows the interface and its edge `[taskbar]
-        // position`, and the outputs may run another mode, scale or
-        // transform: the usable areas move.
+        // The taskbar's height follows the interface, and the outputs may run another mode, scale
+        // or transform: the usable areas move.
         state.update_layout();
         // `retheme` placed the shown tip in the old usable area.
         crate::tooltip::refont(state);
@@ -664,7 +647,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     }
 }
 
-/// Every popup sits in the usable area the bar just changed, so all of them close.
+/// Every popup sits in the usable area the bar just changed.
 fn close_bar_popups(state: &mut State) {
     for p in crate::popups::Popup::ALL {
         p.close(state);
@@ -686,16 +669,14 @@ pub fn retheme(state: &mut State) {
     for w in windows {
         state.relayout(w);
     }
-    // A look switch can change the taskbar's height and the frame's metrics. The layer
-    // surfaces take the new work area first: the placing pass fits windows to it.
+    // The layer surfaces take the new work area first: the placing pass fits windows to it.
     crate::layer::outputs_changed(state);
     state.refit_wallpaper();
     redraw_text(state);
 }
 
-/// Draws again everything drawn in the fonts but the window frames: the bars, open menus (laid
-/// out again), the desktop, the switcher, balloons, a shown tip, `redraw_panels`' and
-/// `redraw_for_scale`'s surfaces. A look or fonts change and a font landing all come here.
+/// Everything drawn in the fonts but the window frames. A look or fonts change and a font landing
+/// all come here.
 fn redraw_text(state: &mut State) {
     state.redraw_taskbars();
     state.refit_menus();
@@ -712,7 +693,7 @@ fn redraw_text(state: &mut State) {
     redraw_for_scale(state);
 }
 
-/// The open popups and panels drawn in the fonts that keep their place on a fonts change.
+/// Those that keep their place on a fonts change.
 pub(crate) fn redraw_panels(state: &mut State) {
     crate::calendarview::redraw(state);
     crate::notifycenter::redraw(state);
@@ -729,8 +710,8 @@ pub(crate) fn redraw_panels(state: &mut State) {
     state.redraw_color_pick();
 }
 
-/// Hands the look to programs: the session environment, the generated toolkit themes, the GTK
-/// portal, X11 programs' XSETTINGS and the tray.
+/// Hands the look to programs: the session environment, the toolkit themes, the GTK portal,
+/// XSETTINGS and the tray.
 fn publish_look(state: &mut State) {
     let c = &state.config;
     let look = state.env.set_look(
@@ -760,15 +741,13 @@ fn publish_look(state: &mut State) {
     );
 }
 
-/// What `retheme` draws that `update_layout` leaves at the old draw scale: the open Start
-/// panel and launcher, the dialogs, the lock screen and the security page.
+/// What `retheme` draws that `update_layout` leaves at the old draw scale.
 pub fn redraw_for_scale(state: &mut State) {
     crate::tray::sync_icon_sizes(state);
     state.retheme_start_panel();
     state.redraw_launcher();
     for i in 0..state.dialogs.views.len() {
-        // Layouts depend on the font and the frame: recompute before
-        // redrawing.
+        // Layouts depend on the font and the frame.
         state.refit_dialog(i);
         state.redraw_dialog(i);
     }
@@ -782,8 +761,6 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    /// A font folder under home on a mount that stopped at the start: its font is passed over, and
-    /// once the mount answers the session loads its fonts again and the font opens.
     #[test]
     fn a_font_under_a_home_that_answers_late_is_loaded_once_it_does() {
         use crate::harness::{Harness, StoppedMount, in_child_with_mounts};
@@ -817,7 +794,7 @@ mod tests {
         h.until("the font opens", opens);
     }
 
-    /// The landing's wake reloads from the loop itself, with no turn's end to catch the count.
+    /// No turn's end catches the count here.
     #[test]
     fn a_font_landing_s_ping_loads_the_fonts_again_on_the_loop() {
         let mut h = crate::harness::Harness::new();
@@ -843,8 +820,6 @@ mod tests {
         );
     }
 
-    /// The config directory's lookups stand in for a stat on a mount that stopped answering:
-    /// the loop turns while they hang, and the read after them reloads once they answer.
     #[test]
     fn a_sync_whose_lookups_hang_leaves_the_loop_turning_and_reloads_after() {
         let mut h = crate::harness::Harness::new();
@@ -927,7 +902,7 @@ mod tests {
         );
     }
 
-    /// Reads `text` as the config through the watch, as an event naming the file does.
+    /// Goes through the watch, as an event naming the file does.
     fn save(h: &mut crate::harness::Harness, text: &str) {
         std::fs::write(&h.state.config_path, text).unwrap();
         let path = h.state.config_path.clone();
@@ -1003,8 +978,7 @@ mod tests {
         );
     }
 
-    /// A save by rename leaves the path missing for a moment (the old file moved to a backup
-    /// before the new one goes in); a read then is silent, and only an error that stays is told.
+    /// A save by rename leaves the path missing for a moment, so a read then is silent.
     #[test]
     fn only_a_file_that_stays_unreadable_gets_a_notice() {
         let dir = crate::harness::scratch().join("configwatch-unreadable");

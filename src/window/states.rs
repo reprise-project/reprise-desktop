@@ -10,8 +10,7 @@ use crate::raster::Rect;
 use super::{Kind, Window, WindowId};
 
 impl State {
-    /// Tell the client whether it is active; an X11 window also takes/gives the X input focus and
-    /// raises in X stacking.
+    /// An X11 window also takes or gives the X input focus and raises in X stacking.
     pub fn set_activated(&mut self, w: WindowId, on: bool) {
         if let Some(x) = self.win(w).and_then(Window::x11).cloned() {
             self.activate_x11(&x, on);
@@ -33,8 +32,6 @@ impl State {
         }
     }
 
-    /// Whether `w` can roll up: mapped with its own frame, in its normal state, and in no tab
-    /// group.
     pub fn can_shade(&self, w: WindowId) -> bool {
         self.win(w).is_some_and(|x| {
             x.mapped && x.has_frame() && !x.maximized && !x.minimized && !x.tab_hidden
@@ -103,10 +100,9 @@ impl State {
         self.reframe(w);
     }
 
-    /// Lay mapped `w`'s frame out again after its chrome may have changed. When the frame's
-    /// layout moved, a maximized window fills the work area again, a grouped window its group's
-    /// zone, a lone window still on its snap zone that zone, and any other keeps its client where
-    /// it is. A snapped window being moved or sized keeps its client where it is.
+    /// Lays mapped `w`'s frame out again after its chrome may have changed. When its layout moved,
+    /// a maximized window fills the work area again and a grouped or zoned one its zone; any other,
+    /// and a snapped one being moved or sized, keeps its client where it is.
     pub(crate) fn reframe(&mut self, w: WindowId) {
         let Some(win) = self.win(w).filter(|x| x.mapped) else {
             return;
@@ -145,8 +141,7 @@ impl State {
         self.wm.snap.member_rect(w, work)
     }
 
-    /// Hide or show the frame at the user's request; the outer rect stays and the client resizes to
-    /// fill it.
+    /// At the user's request; the outer rect stays and the client resizes to fill it.
     pub fn set_frameless(&mut self, w: WindowId, on: bool) {
         if on {
             self.set_shaded(w, false);
@@ -229,8 +224,8 @@ impl State {
         }
     }
 
-    /// Ask `w` for its normal client size `(cw, ch)`, or for one of its own choosing when it
-    /// never had one (`Window::own_size`).
+    /// At its normal client size `(cw, ch)`, or a size of its own when it never had one
+    /// (`own_size`).
     fn restore_size(&mut self, w: WindowId, (cw, ch): (i32, i32)) {
         if !self
             .win_mut(w)
@@ -298,8 +293,7 @@ impl State {
         }
     }
 
-    /// Whether maximized or fullscreen `w` fills its [`State::fit_target`], at the size it has
-    /// and at any size it was asked and has not answered yet.
+    /// At the size it has and at any it was asked and has not answered yet.
     fn fills_target(&self, w: WindowId) -> bool {
         let Some(win) = self.win(w) else {
             return true;
@@ -318,9 +312,9 @@ impl State {
         }
     }
 
-    /// The work areas changed: every normal window is placed (`State::place_all`), every xdg
-    /// toplevel hears its bounds, and maximized, fullscreen and snapped windows refit to theirs.
-    /// Each window gets one configure for it all.
+    /// The work areas changed: normal windows are placed (`State::place_all`), maximized,
+    /// fullscreen and snapped ones refit, and xdg toplevels hear their bounds, each in one
+    /// configure.
     pub fn refit_maximized(&mut self) {
         let was = std::mem::replace(&mut self.placing, true);
         let asked = self.place_all();
@@ -351,8 +345,7 @@ impl State {
         self.set_fullscreen_on(w, on, None);
     }
 
-    /// [`State::set_fullscreen`] filling `output` when it is one [`State::fullscreen_target`]
-    /// takes, else the window's own output.
+    /// On `output` when [`State::fullscreen_target`] takes it, else on the window's own output.
     pub fn set_fullscreen_on(&mut self, w: WindowId, on: bool, output: Option<Output>) {
         if self.win(w).is_none_or(|x| x.fullscreen == on) {
             return;
@@ -446,7 +439,6 @@ impl State {
         self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, on, Some(Keys::LastHolder))));
     }
 
-    /// Restores `w` with the keyboard as `keys` says.
     pub(crate) fn restore_with(&mut self, w: WindowId, keys: Keys) {
         self.redraw_changed(|s| s.hold_taskbars(|s| s.minimize(w, false, Some(keys))));
     }
@@ -626,7 +618,6 @@ impl State {
     }
 }
 
-/// A move between window states; `Window::enter` makes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Change {
     Maximize(bool),
@@ -637,7 +628,6 @@ pub(super) enum Change {
 }
 
 impl Window {
-    /// The state fields and the client's view of them for the `set_*` calls and `reset_state`.
     /// Maximizing or going fullscreen drops the snap and the carry memory; fullscreen keeps
     /// `maximized` underneath and saves the frame only over a normal window. Returns the frame a
     /// state that ends gives back, and marks a [`Window::bare_restore`].

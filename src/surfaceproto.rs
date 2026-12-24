@@ -1,20 +1,14 @@
-//! Protocols that only shape how a surface is drawn: viewporter,
-//! fractional-scale, single-pixel-buffer, content-type, alpha-modifier,
-//! ext-background-effect (`crate::clientglass`), linux-drm-syncobj, fifo and
-//! commit-timing. Smithay keeps their state on the surface; Reprise adds the
-//! globals, a first preferred scale and the commit blockers.
+//! Protocols that only shape how a surface is drawn. Smithay keeps their state on the surface;
+//! Reprise adds the globals, a first preferred scale and the commit blockers.
 //!
 //! A surface's primary output passes its fifo barriers and commit timers (`frame_done`,
-//! `before_frame`), asked at commit for the frame a timer shows in (`ask_frame`); a surface no
-//! output shows (hidden, or covered by opaque windows) has them passed at the refresh rate, or
-//! at `[windows] hidden_frame_rate` when that is slower and no live picture or capture shows its
-//! window, without asking a frame (`tick`).
+//! `before_frame`), asked at commit for the frame a timer shows in (`ask_frame`). A surface no
+//! output shows has them passed at the refresh rate, or at `[windows] hidden_frame_rate` when that
+//! is slower and no live picture or capture shows its window, without asking a frame (`tick`).
 //!
-//! A commit with a dmabuf waits for the buffer to be ready before it
-//! applies: on its explicit-sync acquire point when it set one, else on
-//! the dmabuf's implicit fence. The blocker follows Smithay's
-//! `anvil/src/shell/mod.rs`. Its loop source goes when it fires or its client goes, and a
-//! client may have `MAX_SYNC_SOURCES` commits waiting at once.
+//! A commit with a dmabuf waits until the buffer is ready: on its explicit-sync acquire point when
+//! it set one, else on the dmabuf's implicit fence. The blocker follows Smithay's
+//! `anvil/src/shell/mod.rs`.
 
 use std::{collections::HashMap, time::Duration};
 
@@ -77,9 +71,8 @@ pub struct SurfaceProtos {
     fifo: FifoManagerState,
     #[allow(dead_code)]
     commit_timing: CommitTimingManagerState,
-    /// Surfaces with a commit waiting on a fifo barrier or a commit timer.
     waiting: Vec<Waiting>,
-    /// The timer running while `waiting` holds a surface (`tick`), and its interval.
+    /// Runs while `waiting` holds a surface; with its interval.
     tick: Option<(RegistrationToken, Duration)>,
     /// When a tick next passes the barriers of windows nothing shows (monotonic).
     hidden_due: Duration,
@@ -103,13 +96,11 @@ impl SurfaceProtos {
         }
     }
 
-    /// Tells every client bound to ext-background-effect-v1 the blur it may now ask for.
     pub fn background_effect_changed(&self, capabilities: Capability) {
         self.background_effect.set_capabilities(capabilities);
     }
 
-    /// Offer linux-drm-syncobj when `device` can wait on a timeline point
-    /// through an eventfd; otherwise clients keep implicit sync.
+    /// Without an eventfd for timeline points clients keep implicit sync.
     pub fn init_syncobj(&mut self, dh: &DisplayHandle, device: DrmDeviceFd) {
         if self.syncobj.is_some() {
             return;
@@ -183,13 +174,12 @@ pub fn on_new_surface(surface: &WlSurface) {
 /// Commits of one client that may wait on a sync source at once.
 const MAX_SYNC_SOURCES: usize = 256;
 
-/// The error posted on the surface of a client over `MAX_SYNC_SOURCES`. wl_surface has no
-/// code for it, so this is `wl_display.error.no_memory`'s and the message names the reason.
+/// wl_surface has no code for it, so this is `wl_display.error.no_memory`'s, and the message names
+/// the reason.
 const OVER_SYNC_CAP: u32 = 2;
 
-/// The loop sources each client's waiting commits are held on. They stay after their surface
-/// goes, as a synced subsurface's commit is held in its parent's, and go when they fire or
-/// their client goes (`drop_gone_sync_sources`).
+/// They outlive their surface, as a synced subsurface's commit is held in its parent's, and go when
+/// they fire or their client goes (`drop_gone_sync_sources`).
 #[derive(Default)]
 pub struct SyncSources {
     next: u64,
@@ -211,7 +201,6 @@ impl SyncSources {
     }
 }
 
-/// A blocker that discards the commit it holds.
 struct Discard;
 
 impl Blocker for Discard {
@@ -220,8 +209,7 @@ impl Blocker for Discard {
     }
 }
 
-/// Whether `client` already has `MAX_SYNC_SOURCES` commits waiting. It then gets a protocol
-/// error on `surface` and is disconnected, and the commit `surface` is applying is discarded.
+/// Over the cap, `client` gets a protocol error and the commit `surface` is applying is discarded.
 fn over_sync_cap(state: &State, surface: &WlSurface, client: &Client) -> bool {
     if state.sync_sources.waiting(&client.id()) < MAX_SYNC_SOURCES {
         return false;
@@ -234,8 +222,7 @@ fn over_sync_cap(state: &State, surface: &WlSurface, client: &Client) -> bool {
     true
 }
 
-/// Holds the commit `surface` is applying on `blocker` until `source` fires. False when the
-/// loop refused the source, and the commit is not held.
+/// Until `source` fires. False when the loop refused the source, and the commit is not held.
 fn hold_commit<S, B>(
     state: &mut State,
     surface: &WlSurface,
@@ -268,7 +255,7 @@ where
     true
 }
 
-/// Removes the sync sources of clients that are gone; run at the end of each loop turn.
+/// Runs at the end of each loop turn.
 pub fn drop_gone_sync_sources(state: &mut State) {
     let (dh, handle) = (&state.dh, &state.handle);
     state.sync_sources.by_client.retain(|client, pending| {
@@ -282,8 +269,7 @@ pub fn drop_gone_sync_sources(state: &mut State) {
     });
 }
 
-/// Preferred scale: the output under the pointer until the surface shows
-/// somewhere, then the highest among the outputs it lies on.
+/// The scale under the pointer, until the surface shows somewhere.
 impl FractionalScaleHandler for State {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
         let pointer = self.pointer_location();
@@ -301,8 +287,7 @@ impl FractionalScaleHandler for State {
     }
 }
 
-/// A surface's commits waiting on fifo barriers, kept until the barriers pass, or until its
-/// commit timers have.
+/// Kept until the barriers and the surface's commit timers have passed.
 struct Waiting {
     surface: Weak<WlSurface>,
     barriers: Vec<Barrier>,
@@ -366,7 +351,6 @@ fn start_tick(state: &mut State) {
     }
 }
 
-/// `[windows] hidden_frame_rate` changed: a running tick restarts at the new interval.
 pub fn hidden_rate_changed(state: &mut State) {
     state.surface_protos.hidden_due = Duration::ZERO;
     if state.surface_protos.tick.is_some() {
@@ -381,16 +365,14 @@ fn restart_tick(state: &mut State) {
     start_tick(state);
 }
 
-/// Whether `surface` is of a window a live picture or a capture shows, which keeps the refresh
-/// rate while no screen shows it.
+/// A live picture or a capture keeps a hidden window at the refresh rate.
 fn pictured(state: &State, surface: &WlSurface) -> bool {
     !state.desktop_locked()
         && (state.window_for_surface(&root(surface))).is_some_and(|w| state.pictured(w))
 }
 
-/// Ask `output` for the frame that shows at `at` (monotonic). The tick runs out of
-/// phase with the output's flips: a frame it asked for could start just before the refresh it
-/// meant to follow and show the commit a refresh late.
+/// For the frame that shows at `at` (monotonic). Not from the tick: out of phase with the flips, it
+/// could start a frame just before the refresh it meant to follow, and show the commit late.
 fn ask_frame(state: &mut State, output: &Output, at: Duration) {
     crate::backend::schedule_shows_at(state, output, at);
 }
@@ -404,8 +386,6 @@ fn refresh(state: &State) -> Duration {
     crate::framepace::interval(fastest.unwrap_or(0))
 }
 
-/// How often `tick` runs: the refresh interval while a pictured window waits, else that or
-/// `[windows] hidden_frame_rate`'s when longer.
 fn tick_interval(state: &State) -> Duration {
     let pictured = (state.surface_protos.waiting.iter())
         .filter_map(|w| w.surface.upgrade().ok())
@@ -414,7 +394,7 @@ fn tick_interval(state: &State) -> Duration {
     capped(refresh(state), if pictured { 0 } else { hz })
 }
 
-/// `refresh`, no shorter than a frame at `hz` frames a second; 0 is no cap.
+/// 0 is no cap.
 fn capped(refresh: Duration, hz: u32) -> Duration {
     match hz {
         0 => refresh,
@@ -422,7 +402,7 @@ fn capped(refresh: Duration, hz: u32) -> Duration {
     }
 }
 
-/// The time `surface`'s earliest commit timer waits for (monotonic).
+/// Monotonic.
 fn next_timer(surface: &WlSurface) -> Option<Duration> {
     with_states(surface, |data| {
         (data.data_map.get::<CommitTimerBarrierStateUserData>())
@@ -431,8 +411,7 @@ fn next_timer(surface: &WlSurface) -> Option<Duration> {
     })
 }
 
-/// A commit timer's time on the monotonic clock; `None` for a timespec out of range (negative,
-/// or 1e9 ns or more), which the client sent as it liked.
+/// On the monotonic clock; `None` for a timespec out of range, which a client may send.
 fn deadline(t: Timestamp) -> Option<Duration> {
     let tp = Timespec::from(Time::<Monotonic>::from(t));
     let secs = u64::try_from(tp.tv_sec).ok()?;
@@ -450,16 +429,14 @@ fn root(surface: &WlSurface) -> WlSurface {
     root
 }
 
-/// What one release frees on a surface: its current fifo barrier, and its commit timers due by
-/// a time.
+/// What to free on a surface: its fifo barrier, and its commit timers due by a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Release {
     fifo: bool,
     timers_by: Option<Duration>,
 }
 
-/// A `tick`'s choice for a surface: one no output shows passes the timers due by `now`, and its
-/// barrier when `fifo`; a shown one is left to its output.
+/// A surface an output shows is left to it.
 fn on_tick(shown: bool, fifo: bool, now: Duration) -> Release {
     if shown {
         return Release::default();
@@ -519,7 +496,7 @@ fn release(state: &mut State, mut pick: impl FnMut(&State, &WlSurface, Option<Ou
     });
 }
 
-/// `output`'s frame callbacks went out: the surfaces it is primary for pass their fifo barrier.
+/// After `output`'s frame callbacks went out.
 pub fn frame_done(state: &mut State, output: &Output) {
     if state.surface_protos.waiting.is_empty() {
         return;
@@ -530,8 +507,7 @@ pub fn frame_done(state: &mut State, output: &Output) {
     });
 }
 
-/// `output` is about to draw a frame that shows at `shows_at` (monotonic): the surfaces it is
-/// primary for apply the commits timed by then.
+/// Before `output` draws the frame that shows at `shows_at` (monotonic).
 pub fn before_frame(state: &mut State, output: &Output, shows_at: Duration) {
     if state.surface_protos.waiting.is_empty() {
         return;
@@ -551,7 +527,7 @@ pub fn before_frame(state: &mut State, output: &Output, shows_at: Duration) {
     }
 }
 
-/// The tick timer's turn: whether it runs again.
+/// Whether the timer runs again.
 fn tick(state: &mut State) -> bool {
     let now = state.now();
     let refresh = refresh(state);
@@ -592,8 +568,8 @@ mod tests {
 
     const HZ60: Duration = Duration::from_nanos(16_666_666);
 
-    /// A harness with one output refreshing once a second, so the tick timer never fires on
-    /// its own during a test; the tests run `tick` themselves.
+    /// One output refreshing once a second, so the tick timer never fires during a test; the tests
+    /// run `tick` themselves.
     fn harness() -> (Harness, Output) {
         let mut h = Harness::new();
         let output = h.output("A", 800, 600);
@@ -620,7 +596,6 @@ mod tests {
         })
     }
 
-    /// Set a barrier, then commit buffer scale 2 waiting on it.
     fn commit_behind_barrier(h: &mut Harness, c: &mut TestClient, surface: &ClientSurface) {
         let manager: WpFifoManagerV1 = c.bind("wp_fifo_manager_v1", 1);
         let fifo: WpFifoV1 = manager.get_fifo(surface, &c.qh(), ());
@@ -634,7 +609,6 @@ mod tests {
         h.roundtrip(c);
     }
 
-    /// Commit buffer scale 2 timed to show at `at` on the monotonic clock.
     fn commit_timed(h: &mut Harness, c: &mut TestClient, surface: &ClientSurface, at: Duration) {
         let secs = at.as_secs();
         commit_timed_raw(
@@ -646,8 +620,7 @@ mod tests {
         h.roundtrip(c);
     }
 
-    /// Commit buffer scale 2 under a commit timer set to `(tv_sec_hi, tv_sec_lo, tv_nsec)`, and
-    /// let the compositor read it: the interface and code of the protocol error the client got.
+    /// Takes (tv_sec_hi, tv_sec_lo, tv_nsec); returns the protocol error's interface and code.
     fn commit_timed_raw(
         h: &mut Harness,
         c: &mut TestClient,
@@ -921,7 +894,7 @@ mod tests {
         assert_eq!(buffer_scale(&server), 1, "both commits wait");
     }
 
-    /// The standby's next tick, as its clock arms it for an ask now.
+    /// As its clock arms it for an ask now.
     fn next_tick(h: &Harness, output: &Output) -> std::time::Instant {
         let last = crate::virtualout::last_tick(&h.state, output);
         crate::virtualout::next_tick(last, Duration::from_secs(1), std::time::Instant::now())
@@ -975,8 +948,7 @@ mod tests {
         );
     }
 
-    /// Draw `t` in `argb` under a commit timer already gone by, so the standby's next tick
-    /// applies it.
+    /// Under a commit timer already gone by, so the standby's next tick applies it.
     fn draw_overdue(h: &mut Harness, c: &mut TestClient, t: Toplevel, argb: u32) {
         let surface = c.side.shells[t.shell].surface.clone();
         let manager: WpCommitTimingManagerV1 = c.bind("wp_commit_timing_manager_v1", 1);
@@ -992,15 +964,13 @@ mod tests {
             .any(|(o, a)| *o == output.name() && matches!(a, crate::backend::Ask::Commit(_)))
     }
 
-    /// Ticks the standby's clock for a frame now and waits for it, so its next tick is a whole
-    /// second away.
+    /// Waits for a tick, so the next one is a whole second away.
     fn fresh_tick(h: &mut Harness, output: &Output) -> std::time::Instant {
         let last = crate::virtualout::last_tick(&h.state, output).expect("the standby ticked");
         crate::virtualout::ask(&mut h.state, output, crate::backend::Ask::Scene);
         tick_after(h, output, last)
     }
 
-    /// Runs the loop until the standby's clock ticks after `last`; that tick's time.
     fn tick_after(
         h: &mut Harness,
         output: &Output,
@@ -1013,7 +983,7 @@ mod tests {
         crate::virtualout::last_tick(&h.state, output).expect("the standby ticked")
     }
 
-    /// What the standby's armed clock ticks for besides a timed commit, `None` when unarmed.
+    /// Besides a timed commit; `None` when unarmed.
     fn armed_for(h: &Harness, output: &Output) -> Option<Option<crate::virtualout::Wants>> {
         crate::virtualout::armed(&h.state, output).map(|(_, wants)| wants)
     }
@@ -1105,8 +1075,8 @@ mod tests {
         }
     }
 
-    /// As a FIFO swapchain presents: a commit timed for `at`, waiting on the last barrier and
-    /// setting the next, with buffer scale `scale`.
+    /// As a FIFO swapchain presents: timed for `at`, waiting on the last barrier and setting the
+    /// next.
     fn present(
         h: &mut Harness,
         c: &mut TestClient,
@@ -1190,8 +1160,6 @@ mod tests {
         assert_eq!(capped(HZ60, 120), HZ60, "a cap above the refresh rate");
     }
 
-    /// A harness whose one output refreshes 100 times a second, with `[windows]
-    /// hidden_frame_rate = rate`.
     fn at_100hz(rate: u32) -> Harness {
         let config = Config::parse(&format!("[windows]\nhidden_frame_rate = {rate}\n"));
         let mut h = Harness::with_config(config.expect("the config"));
@@ -1204,7 +1172,6 @@ mod tests {
         h
     }
 
-    /// Turns of the loop until `server` shows buffer scale 2, for at most `limit`.
     fn applies_within(h: &mut Harness, server: &WlSurface, limit: Duration) -> bool {
         let end = std::time::Instant::now() + limit;
         while buffer_scale(server) != 2 && std::time::Instant::now() < end {
@@ -1327,9 +1294,8 @@ mod tests {
         assert_eq!(tick_interval(&h.state), Duration::from_nanos(33_333_333));
     }
 
-    /// A loop source that releases `ready` and fires once its ping is pinged, then goes, as a
-    /// sync point's does. Each holds a clone of the test's `live`, so its strong count is the
-    /// number of sources still registered.
+    /// Releases `ready` and goes once pinged, as a sync point's source does. Holds a clone of the
+    /// test's `live`, whose strong count is the number of sources still registered.
     struct TestSource {
         ping: smithay::reexports::calloop::ping::PingSource,
         ready: Barrier,
@@ -1391,8 +1357,7 @@ mod tests {
 
     type Pings = Arc<Mutex<Vec<smithay::reexports::calloop::ping::Ping>>>;
 
-    /// Holds every commit of `server` on a fresh `TestSource`, as an acquire point holds a
-    /// dmabuf commit. Each source holds a clone of `live` and adds its ping to `pings`.
+    /// Holds every commit of `server`, as an acquire point holds a dmabuf commit.
     fn hold_commits(server: &WlSurface, live: &Arc<()>, pings: &Pings) {
         let (weak, out) = (Arc::downgrade(live), pings.clone());
         add_pre_commit_hook::<State, _>(server, move |state, _, surface| {
@@ -1437,7 +1402,6 @@ mod tests {
             .is_ok()
     }
 
-    /// Commit `n` times and let the compositor read the commits.
     fn commit_n(h: &mut Harness, c: &mut TestClient, surface: &ClientSurface, n: usize) {
         for _ in 0..n {
             surface.commit();

@@ -1,9 +1,6 @@
-//! Window snapping on the scene: the drag outline, snap groups and their shared edges, and
-//! `snap_to_zone`.
-//!
-//! The outline is `snapframe`'s four strips on the overlay layer, or under Glass a selection box
-//! just under the window being moved; it never takes the pointer and stays out of what glass
-//! blurs.
+//! Window snapping on the scene. The outline is `snapframe`'s four strips on the overlay layer, or
+//! under Glass a selection box just under the window being moved; it never takes the pointer and
+//! stays out of what glass blurs.
 
 mod groups;
 #[cfg(test)]
@@ -27,60 +24,56 @@ use crate::window::{Carried, Window, WindowId};
 use groups::followed;
 use groups::partner_sides;
 
-/// Windows snapped together into one layout on one output. A drag sizing one along a shared
-/// edge sizes the others too.
+/// Windows snapped into one layout on one output; a drag sizing one along a shared edge sizes the
+/// others too.
 #[derive(Clone, Debug)]
 struct Group {
     id: u64,
     output: String,
     desktop: usize,
     layout: ZoneLayout,
-    /// Zones as this group's own resizes left them.
+    /// As this group's own resizes left them.
     splits: Splits,
     /// (zone, window)
     members: Vec<(usize, WindowId)>,
 }
 
-/// `Wm::snap`: the outline, snap groups, per-desktop active layouts and recent arrangements.
 #[derive(Default)]
 pub struct Snapping {
     tree: Option<TreeId>,
-    /// What the outline shows, so an unchanged target is not redrawn on every motion.
+    /// So an unchanged target is not redrawn on every motion.
     shown: Option<Rect>,
     groups: Vec<Group>,
     next_group: u64,
-    /// Active layout per output name and desktop; dropped when no group there is left.
+    /// By output name and desktop; dropped when no group there is left.
     active: HashMap<(String, usize), ActiveLayout>,
-    /// The desktop on screen: whose active layouts count and where a new group forms.
+    /// The desktop on screen.
     pub desktop: usize,
     pub recents: Recents,
     partners: Vec<Partner>,
-    /// The grouped window a drag sizes: its start frame, dragged sides and last frame given.
+    /// The window a drag sizes, its start frame and the dragged sides.
     resize: Option<(WindowId, Rect, Edges)>,
-    /// The open sides the drag sizes, each with how far it may go: sides no member follows
-    /// whose split bounds no other shown member's zone, so moving it keeps the window snapped.
+    /// Sides the drag may move this far and still keep the window snapped: no member follows them,
+    /// and their split bounds no other shown member's zone.
     open: Vec<(Edges, i32)>,
     last: Option<Rect>,
-    /// A move's window, group, zone and active layout at its start, for Escape.
+    /// For Escape.
     move_undo: Option<MoveUndo>,
 }
 
-/// The snap groups windows left and the active layouts those groups held, for
-/// [`Snapping::put_back`].
+/// What [`Snapping::take_out`] took, for [`Snapping::put_back`].
 #[derive(Debug, Default)]
 pub struct LeftGroups {
     groups: Vec<Group>,
     active: Vec<((String, usize), ActiveLayout)>,
 }
 
-/// Where a suggestion's pick puts its windows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SuggestionPick {
     pub zones: Vec<Rect>,
     pub members: Vec<(WindowId, Rect)>,
 }
 
-/// Where a Super and arrow step puts its window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyLanding {
     pub zones: Vec<Rect>,
@@ -95,18 +88,18 @@ struct MoveUndo {
     active: Option<ActiveLayout>,
 }
 
-/// A window sized along with the one a drag sizes.
+/// Sized along with the window a drag sizes.
 #[derive(Clone, Copy, Debug)]
 struct Partner {
     window: WindowId,
-    /// The dragged window's side whose line it rides, and its own side on that line.
+    /// The dragged window's side whose line it rides, and its own on that line.
     side: Edges,
     edge: Edges,
     start: Rect,
 }
 
-/// A size that moved its window: the splits (vertical, from, to) its followed and open sides
-/// moved, and whether any other side moved too, which took the window off its zone.
+/// `moves` are the splits (vertical, from, to) its followed and open sides moved; any other moved
+/// side took the window off its zone.
 #[derive(Debug, PartialEq)]
 struct SizeEnd {
     window: WindowId,
@@ -115,8 +108,8 @@ struct SizeEnd {
     off_zone: bool,
 }
 
-/// `o` as a drag keeps it in `Interaction::Move` (which is `Copy`): a hash of its name, so a
-/// change of its box mid-drag leaves it the same output.
+/// Keeps an output in `Interaction::Move`, which is `Copy`: a hash of the name, so a change of its
+/// box mid-drag leaves it the same output.
 fn output_key(o: &Output) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -124,7 +117,6 @@ fn output_key(o: &Output) -> u64 {
     h.finish()
 }
 
-/// A window's tiled sides: its zone's in a snap group (`sides`), none maximized or fullscreen.
 fn tiled(maximized: bool, fullscreen: bool, sides: Option<Edges>) -> Edges {
     match maximized || fullscreen {
         true => Edges::NONE,
@@ -132,13 +124,13 @@ fn tiled(maximized: bool, fullscreen: bool, sides: Option<Edges>) -> Edges {
     }
 }
 
-/// The client size that makes `win`'s frame the size of `r`, within the client's limits.
+/// Within the client's limits.
 fn client_for(m: &Metrics, win: &Window, r: Rect) -> (i32, i32) {
     let client = FrameGeometry::client_size_for_total(m, r.width, r.height, false, win.chrome());
     crate::snap::commit_size(client, win.size_limits())
 }
 
-/// Five rects under `tree` for [`place_selection_box`], disabled until placed.
+/// Disabled until [`place_selection_box`] places them.
 pub(crate) fn selection_box_nodes(
     scene: &mut crate::compositor::DeskScene,
     tree: TreeId,
@@ -151,8 +143,7 @@ pub(crate) fn selection_box_nodes(
     })
 }
 
-/// Show `b` over `r` in `nodes`: the translucent fill and four 1 px lines; unneeded nodes are
-/// disabled.
+/// The translucent fill and four 1 px lines; unneeded nodes are disabled.
 pub(crate) fn place_selection_box(
     scene: &mut crate::compositor::DeskScene,
     nodes: &[RectId; 5],
@@ -176,8 +167,7 @@ pub(crate) fn place_selection_box(
 }
 
 impl State {
-    /// Outline `target`, or clear for None. Runs on every settled motion; an unchanged target
-    /// costs nothing.
+    /// Runs on every settled motion.
     fn show_snap_outline(&mut self, target: Option<Rect>) {
         let Some(r) = target else {
             self.hide_snap_outline();
@@ -194,8 +184,8 @@ impl State {
         self.redraw_nodes(Vec::new(), &nodes);
     }
 
-    /// A filled selection box would tint the window being moved: it goes just under that
-    /// window. The strips stay on the overlay layer, over it.
+    /// A filled selection box would tint the window being moved, so it goes under that window; the
+    /// strips stay over it.
     fn put_preview_under_moved(&mut self) {
         let (Some(preview), Interaction::Move { window, .. }) =
             (self.wm.snap.tree, &self.interaction)
@@ -215,8 +205,8 @@ impl State {
         self.scene.place_below(preview, win);
     }
 
-    /// A tree on the overlay layer at `r` holding the outline `band` px wide, or the selection
-    /// box. None for an empty `r`; the caller destroys it.
+    /// The outline, `band` px wide, or the selection box, on the overlay layer. The caller destroys
+    /// it.
     pub(crate) fn outline_tree(&mut self, r: Rect, band: i32) -> Option<TreeId> {
         if r.width <= 0 || r.height <= 0 {
             return None;
@@ -255,14 +245,13 @@ impl State {
         self.wm.snap.shown = None;
     }
 
-    /// Fill `target` with `w`, rolled down: the client size that makes the frame the zone's size,
-    /// within the client's limits.
+    /// Rolls `w` down and makes its frame fill `target`, within the client's limits.
     pub(crate) fn snap_commit(&mut self, w: WindowId, target: Rect) {
         self.set_shaded(w, false);
         self.snap_place(w, target);
     }
 
-    /// [`State::snap_commit`] leaving a rolled-up window rolled up.
+    /// As [`State::snap_commit`], but a rolled-up window stays so.
     pub(crate) fn snap_place(&mut self, w: WindowId, target: Rect) {
         let Some(win) = self.win(w) else {
             return;
@@ -279,11 +268,11 @@ impl State {
             false,
             win.chrome(),
         );
-        // The bounds go out with this ask: a minimum declared under larger ones stops at them.
+        // The bounds go out with this ask, so a minimum past them stops there.
         let most = room.then(|| crate::window::area_client(m, work, win.chrome()));
         let limits = most.map_or(win.size_limits(), |most| win.limits_within(most));
         let (cw, ch) = crate::snap::commit_size((zw, zh), limits);
-        // A minimum size past the zone's sticks out of it, but stays inside the work area.
+        // A larger minimum size sticks out of the zone but stays inside the work area.
         let size = (
             target.width + (cw - zw).max(0),
             target.height + (ch - zh).max(0),
@@ -310,18 +299,16 @@ impl State {
             }
         }
         self.move_for_ask(w, (x, y), size);
-        // An anchor left from a drag-resize would move the window off the zone on commit.
+        // Left from a drag-resize it would move the window off the zone on commit.
         if let Some(win) = self.win_mut(w) {
             win.resize_anchor = None;
         }
-        // Same configure as the size, so a client that rounds to a grid takes the zone's size
-        // exactly.
+        // With the size, so a client that rounds to a grid takes the zone's size exactly.
         self.set_tiled(w, self.tiled_sides(w));
         self.request_size_within(w, (cw, ch), most);
     }
 
-    /// Set the tiled states of `sides` in `w`'s pending xdg configure and clear the rest;
-    /// whether they changed.
+    /// In the pending configure; true when they changed.
     fn set_tiled(&self, w: WindowId, sides: Edges) -> bool {
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State as S;
         let Some(t) = self.win(w).and_then(crate::window::Window::xdg) else {
@@ -344,8 +331,7 @@ impl State {
         })
     }
 
-    /// `w`'s tiled sides: those of its zone on the work area's edge or against a shown member of
-    /// its group. A client draws no resize border on a tiled side.
+    /// A client draws no resize border on a tiled side.
     pub(crate) fn tiled_sides(&self, w: WindowId) -> Edges {
         let Some(win) = self.win(w) else {
             return Edges::NONE;
@@ -357,15 +343,13 @@ impl State {
         )
     }
 
-    /// Whether a member `m` of a group tiles the sides of its members facing it. A group's
-    /// members share its desktop, so a desktop switch leaves their sides alone.
+    /// A group's members share its desktop, so a desktop switch changes nothing here.
     fn tiles_beside(&self, m: WindowId) -> bool {
         self.win(m)
             .is_some_and(|x| x.mapped && !x.minimized && !x.shaded && !x.maximized && !x.fullscreen)
     }
 
-    /// Each window's tiled sides, and the pointer input its surface takes on them, follow its
-    /// zone and its group's shown members. Runs with `settle_moves`.
+    /// Runs with `settle_moves`. Also sets the pointer input each surface takes on its tiled sides.
     pub(crate) fn sync_tiled(&mut self) {
         let want: Vec<(WindowId, Edges)> = (self.windows.iter())
             .filter(|x| x.xdg().is_some())
@@ -382,20 +366,18 @@ impl State {
         }
     }
 
-    /// A drag starts sizing `w` along `edges` from `start`: windows of its group with a side on
-    /// a dragged side's line come along.
+    /// Windows of `w`'s group with a side on a dragged side's line come along.
     pub(crate) fn begin_group_resize(&mut self, w: WindowId, edges: Edges, start: Rect) {
         self.end_group_resize();
         self.widen_group_resize(w, edges, start);
     }
 
-    /// A keyboard size of `w` that began at `start` now sizes `edges`: the sides it picks one
-    /// by one bring their followers along, as a drag's do.
+    /// A keyboard size picks its sides one by one; each brings its followers along.
     pub(crate) fn widen_group_resize(&mut self, w: WindowId, edges: Edges, start: Rect) {
         let had = (self.wm.snap.resize)
             .filter(|r| r.0 == w)
             .map_or(Edges::NONE, |r| r.2);
-        // Tracked for an ungrouped window too: `end_group_resize` sees whether it left its zone.
+        // Also without a group: [`State::end_group_resize`] sees whether `w` left its zone.
         self.wm.snap.resize = Some((w, start, edges));
         let Some(g) = self.wm.snap.group_of(w) else {
             return;
@@ -434,7 +416,7 @@ impl State {
         self.wm.snap.open.extend(open);
     }
 
-    /// `r`, the drag's frame for its window, held back so followers keep their smallest size.
+    /// Holds the dragged frame `r` back so followers keep their smallest size.
     pub(crate) fn hold_for_partners(&self, mut r: Rect) -> Rect {
         for p in &self.wm.snap.partners {
             let Some(win) = self.win(p.window) else {
@@ -448,7 +430,7 @@ impl State {
             let min = (limits.min.0 + pad.0, limits.min.1 + pad.1);
             r = crate::snap::hold_for(r, p.side, p.start, p.edge, min);
         }
-        // An open side stops at its wall only while the size keeps the window snapped.
+        // An open side has a wall only while the size keeps the window snapped.
         let snap = &self.wm.snap;
         if let Some((_, start, edges)) = snap.resize {
             let kept: Vec<Edges> = (snap.partners.iter().map(|p| p.side))
@@ -463,8 +445,8 @@ impl State {
         r
     }
 
-    /// How far `w`'s open side `side` may go from `start`: each zone past it keeps
-    /// [`crate::snap::OPEN_ZONE_MIN`] and its hidden members' smallest frame. None if not open.
+    /// How far `w`'s side may go: each zone past it keeps [`crate::snap::OPEN_ZONE_MIN`] and its
+    /// hidden members' smallest frame. None if not open.
     fn open_wall(&self, w: WindowId, side: Edges, start: Rect) -> Option<i32> {
         let line = crate::snap::side_at(start, side);
         let past = (self.wm.snap).open_past(w, side, line, &|m| self.tiles_beside(m))?;
@@ -500,8 +482,7 @@ impl State {
         })
     }
 
-    /// Move each follower's sides onto `r`; left and top sides are placed once the client's size
-    /// lands.
+    /// Left and top sides are placed once the client's size lands.
     pub(crate) fn drag_partners(&mut self, r: Rect) {
         self.wm.snap.last = Some(r);
         for (window, start, sides) in partner_sides(&self.wm.snap.partners) {
@@ -523,8 +504,7 @@ impl State {
         }
     }
 
-    /// Escape on a keyboard size: the followers go back to where they started, and the group's
-    /// zones stay.
+    /// Escape on a keyboard size: the followers go back and the zones stay.
     pub(crate) fn cancel_group_resize(&mut self) {
         let partners = std::mem::take(&mut self.wm.snap.partners);
         self.wm.snap.resize = None;
@@ -542,9 +522,8 @@ impl State {
         }
     }
 
-    /// The size ended: the group's zones take the splits its followed or open sides moved; any
-    /// other moved side takes the window out of its group, with no size from before the snap or
-    /// from before a Cascade or Tile.
+    /// The group's zones take the splits its followed or open sides moved. Any other moved side
+    /// takes the window out of its group and forgets its size from before the snap.
     pub(crate) fn end_group_resize(&mut self) {
         let (followers, end) = self.wm.snap.end_resize();
         for &w in &followers {
@@ -568,8 +547,7 @@ impl State {
         }
     }
 
-    /// After a settled motion: the snap bar follows the pointer, and the bar tile or drop under
-    /// it becomes the release's.
+    /// Runs after a settled motion of a move.
     pub fn track_snap(&mut self, w: WindowId) {
         let pos = self.pointer_location();
         let Interaction::Move {
@@ -581,7 +559,7 @@ impl State {
         else {
             return;
         };
-        // Over a bar tile the tile's zone is outlined, and nothing drops.
+        // Over a bar tile nothing drops.
         let hot = crate::snapbarview::motion(self, w, pos.x, pos.y);
         let out = self.output_exactly_at(pos.x, pos.y);
         let bar = (out.as_ref()).and_then(|o| crate::snapbarview::bar_rect(self, o));
@@ -596,8 +574,7 @@ impl State {
         self.show_snap_outline(hot.or(target.map(|(_, r)| r)));
     }
 
-    /// The drop and outline rect a release of `w` at (`cx`, `cy`) makes; None unless drag
-    /// snapping is on and `w` is snappable.
+    /// The drop a release at (`cx`, `cy`) makes, and its outline.
     fn move_target(
         &mut self,
         w: WindowId,
@@ -641,10 +618,8 @@ impl State {
         )
     }
 
-    /// The release of a move: the snap bar's lit tile, else the drop, else, for a title-bar drag
-    /// (`caption_drag`), the title bar kept in the usable area. A restore afterwards goes to
-    /// `restore`, or, when the drop took the window to another output, to its size at the drop's
-    /// place on that output ([`crate::snap::dropped`]).
+    /// The snap bar's lit tile wins over the drop; without either a title-bar drag (`caption_drag`)
+    /// keeps the title bar in the usable area. `restore` is for a later restore.
     pub fn end_move(
         &mut self,
         w: WindowId,
@@ -679,9 +654,8 @@ impl State {
         }
     }
 
-    /// Where a window maximized or snapped by a drop with its frame at `at` restores to instead
-    /// of `restore`: `restore` while most of it lies on the output under the pointer, which the
-    /// drop filled, else `restore`'s size at `at`, cut to and kept inside that output's usable area.
+    /// `restore`, or its size at the drop's place `at` when the drop took the window to another
+    /// output.
     fn restore_on_landing(&self, restore: Rect, at: Rect) -> Rect {
         let p = self.pointer_location();
         let to = self.output_exactly_at(p.x, p.y);
@@ -691,11 +665,8 @@ impl State {
         crate::snap::dropped(Rect::new(at.x, at.y, restore.width, restore.height), tw)
     }
 
-    /// A resizable window let go with most of its frame `at` on another output than its restore
-    /// rect `restore`, and at `restore`'s size larger than that output's usable area, takes the
-    /// size [`crate::snap::dropped`] gives it there, held where the pointer held it and kept
-    /// inside the area. `restore`'s size counts: a client may already have shrunk to the new
-    /// output's bounds on the way.
+    /// Cuts a window dropped on a smaller output to fit, held where the pointer held it.
+    /// `restore`'s size counts, as a client may already have shrunk to the new output's bounds.
     fn fit_on_landing(&mut self, w: WindowId, restore: Rect, at: Rect) {
         let to = self.output_most_over(at);
         let Some(tw) = to.and_then(|to| self.landing_area(restore, &to)) else {
@@ -723,8 +694,7 @@ impl State {
         self.request_size(w, cw, ch);
     }
 
-    /// `to`'s usable area when most of `start` lies on another output, or on none; None when it
-    /// lies mostly on `to` or `to` has no area.
+    /// `to`'s usable area, unless most of `start` already lies on `to`.
     fn landing_area(&self, start: Rect, to: &Output) -> Option<Rect> {
         if self.output_most_over(start).as_ref() == Some(to) {
             return None;
@@ -733,8 +703,7 @@ impl State {
         (tw.width > 0 && tw.height > 0).then_some(tw)
     }
 
-    /// The output whose box holds the largest share of `r`, a copy never; None when `r` lies on
-    /// none.
+    /// Never one that copies another.
     fn output_most_over(&self, r: Rect) -> Option<Output> {
         let share = |o: &Output| {
             let i = r.intersect(&self.layout_box(Some(o)));
@@ -748,8 +717,7 @@ impl State {
             .map(|(_, o)| o.clone())
     }
 
-    /// The output a frame `r` is on: the one under its centre, else the one most over it, else
-    /// [`State::output_at`]'s fallback.
+    /// The output under the frame's centre, else the one most over it.
     pub(crate) fn output_for_frame(&self, r: Rect) -> Option<Output> {
         let (cx, cy) = (f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2));
         match self.output_exactly_at(cx, cy) {
@@ -758,10 +726,8 @@ impl State {
         }
     }
 
-    /// A window let go with its top above the usable area of the output under the pointer comes
-    /// down to the area's top, unless the window's top row lies in an output above's usable area
-    /// for two caption heights or its whole width, enough to grab it there. The top is the frame's
-    /// as it shows ([`Window::shown_frame`]).
+    /// A window let go with its top above the usable area comes down to it, unless enough of its
+    /// top row lies on an output above to grab it there.
     fn keep_caption_in_work_area(&mut self, w: WindowId) {
         let p = self.pointer_location();
         let Some(out) = self.output_exactly_at(p.x, p.y) else {
@@ -786,8 +752,6 @@ impl State {
         }
     }
 
-    /// Let go of `w` on `target`: maximize, a quarter (becomes the active layout) or a zone of
-    /// the active layout.
     fn release_on(&mut self, w: WindowId, target: Target) {
         let p = self.pointer_location();
         let Some(out) = self.output_exactly_at(p.x, p.y) else {
@@ -803,7 +767,7 @@ impl State {
         if let Some((layout, explicit, zone)) =
             (self.wm.snap).target_layout(&out.name(), work, target, &live)
         {
-            // A corner drop into quarters already there, picked or not, leaves their origin.
+            // A drop into quarters already there leaves their origin.
             let made = matches!(target, Target::Corner { .. })
                 && !(self.wm.snap).holds(&out.name(), &layout, &live);
             self.apply_layout(&out, layout, explicit, w, zone);
@@ -813,8 +777,7 @@ impl State {
         }
     }
 
-    /// The edge band's drop at (`x`, `y`) in the active layout, as a drag would find it there,
-    /// with its output's [`output_key`].
+    /// As a drag would find it there, with its output's [`output_key`].
     pub(crate) fn band_drop(&self, x: f64, y: f64) -> Option<(u64, Target)> {
         let out = self.output_exactly_at(x, y)?;
         let work = self.usable_area(Some(&out));
@@ -838,7 +801,7 @@ impl State {
             .cloned()
     }
 
-    /// `out`'s active zones over its usable area and whether a pick set them.
+    /// Over its usable area; true when a pick set them.
     fn active_zones(&self, out: &Output) -> (Vec<Rect>, bool) {
         let work = self.usable_area(Some(out));
         let live = self.snap_live();
@@ -847,8 +810,7 @@ impl State {
         (zones, explicit)
     }
 
-    /// Snap `w` into zone `zone` of `layout` on `out`, join or start its group, and offer the
-    /// group's free zones to other windows (snap assist).
+    /// Joins or starts `w`'s group and offers its free zones to other windows.
     pub fn apply_layout(
         &mut self,
         out: &Output,
@@ -870,8 +832,7 @@ impl State {
         self.open_snap_assist(w, free);
     }
 
-    /// Snap `w` into zone `zone` of suggestion `s` on `out` and bring its other snappable
-    /// members back into their zones in one group.
+    /// Also brings the suggestion's other snappable members back into their zones, in one group.
     pub fn apply_suggestion(&mut self, out: &Output, s: &Suggestion, w: WindowId, zone: usize) {
         let work = self.usable_area(Some(out));
         let live = self.snap_live();
@@ -902,15 +863,15 @@ impl State {
         self.open_snap_assist(w, free);
     }
 
-    /// The zones of `w`'s group that snap assist offers: held by no member on screen, and with
-    /// no other snapped window on screen lying on them ([`crate::snap::zone_taken`]).
+    /// What snap assist offers: zones no member on screen holds and no other snapped window on
+    /// screen lies on.
     fn free_zones(&self, w: WindowId, zones: &[Rect]) -> Vec<(usize, Rect)> {
         let live = self.snap_live();
         let free = self
             .wm
             .snap
             .free_zones(w, zones.len(), |m| live.contains(&m));
-        // The group's own members count by zone: a frame just snapped may not have its size yet.
+        // Members count by zone: a frame just snapped may not have its size yet.
         let snapped: Vec<Rect> = (self.windows.iter())
             .filter(|x| x.snapped.is_some() && !x.maximized && !x.fullscreen)
             .filter(|x| live.contains(&x.id) && !self.wm.snap.shares_group(w, x.id))
@@ -929,8 +890,8 @@ impl State {
             .collect()
     }
 
-    /// After a usable area may have moved: grouped windows on outputs whose area changed refill
-    /// their zones, and a snapped window outside any group keeps its share of its output's.
+    /// Runs after a usable area may have moved. A snapped window outside any group keeps its share
+    /// of its output's area.
     pub fn refit_snapped(&mut self) {
         let outputs: Vec<Output> = self.scene.outputs().to_vec();
         let mut moves = Vec::new();
@@ -959,7 +920,7 @@ impl State {
             .collect();
         for (w, z) in lone {
             self.snap_place(w, z.put);
-            // The carry keeps reading the zone as first asked; `at` is where this place put it.
+            // Later carries go on from the zone as first asked.
             if let Some(win) = self.win_mut(w) {
                 win.zone = (win.zone.take()).map(|n| crate::window::SnapZone { at: n.at, ..z });
             }
@@ -977,8 +938,7 @@ impl State {
         self.wm.snap.outputs_gone(&live);
     }
 
-    /// Super and an arrow: the bind window (`bind_window`) steps across the active layout, on to
-    /// the next output, then maximized; Down goes back to its pre-snap size, then minimizes.
+    /// Super and an arrow.
     pub fn key_snap(&mut self, dir: Dir) {
         if self.snap_assist_open() {
             self.close_overview();
@@ -989,7 +949,7 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        // Ahead of the snap checks: a fixed-size window minimizes too, as by its title bar.
+        // Before the snap checks: a fixed-size window minimizes too.
         let restored =
             !win.maximized && win.snapped.is_none() && self.wm.snap.group_of(w).is_none();
         if dir == Dir::Down && restored {
@@ -1007,7 +967,7 @@ impl State {
             return;
         };
         let maximized = win.maximized;
-        // A maximized window's frame keeps the maximized size until the client commits.
+        // Its frame keeps the maximized size until the client commits.
         let r = if maximized {
             win.saved.unwrap_or(win.frame_rect())
         } else {
@@ -1023,12 +983,12 @@ impl State {
             return;
         }
         let (zones, _) = self.active_zones(&out);
-        // The group says which zone it is in; the frame only for a window in no group there.
+        // The frame tells the zone only for a window in no group there.
         let live = self.snap_live();
         let member = (self.wm.snap).member_zone(w, &out.name(), &|m| live.contains(&m));
         let at = member.or_else(|| grouped.then(|| crate::snap::zone_of(&zones, r)).flatten());
-        // From outside a zone, Super+Left and Right take a side of the screen, as on an empty
-        // desktop: over quarters a corner drop made, that is a half, joining a halves group there.
+        // From outside a zone, Super+Left and Right take a side of the screen: over quarters a
+        // corner drop made, a half.
         let side = matches!(dir, Dir::Left | Dir::Right) && (at.is_none() || maximized);
         let alive = |m| live.contains(&m);
         if side && self.wm.snap.by_corner(&out.name(), &alive) {
@@ -1059,8 +1019,7 @@ impl State {
                 let nwork = self.usable_area(Some(&next));
                 let (nzones, _) = self.active_zones(&next);
                 if let Some(i) = crate::snap::edge_zone(nwork, &nzones, dir == Dir::Right, cy) {
-                    // The rect Super+Down restores goes along from the screen it left, as a
-                    // carry to another screen takes it.
+                    // The rect Super+Down restores goes along to the other screen.
                     if self.key_into_zone(&next, w, i, maximized)
                         && let Some(win) = self.win_mut(w)
                         && let Some(r) = win.snapped
@@ -1099,8 +1058,7 @@ impl State {
         }
     }
 
-    /// The outputs a window can be carried to: shown on the desk, neither mirroring another nor
-    /// empty.
+    /// Where a window can be carried to.
     pub(crate) fn carry_outputs(&self) -> Vec<Output> {
         (self.scene.outputs().iter())
             .filter(|o| reprisescene::copied(o).is_none() && crate::console::on_desk(self, o))
@@ -1109,8 +1067,7 @@ impl State {
             .collect()
     }
 
-    /// Carry the bind's window to the output on side `dir` of its own
-    /// ([`crate::snap::output_toward`], [`State::move_to_output`]).
+    /// Super, Shift and an arrow.
     pub fn key_move_output(&mut self, dir: Dir) {
         let Some(w) = self.bind_window() else {
             return;
@@ -1128,9 +1085,8 @@ impl State {
         }
     }
 
-    /// Carry window `w` to output `to`, fullscreen, maximized, snapped (with no snap assist) or as
-    /// it was, at its size where that fits ([`crate::snap::carried_frame`]). A fullscreen
-    /// window's normal and maximized frames go with it, so leaving fullscreen lands on `to`.
+    /// Keeps `w` fullscreen, maximized or snapped (with no snap assist), and its size where that
+    /// fits. A fullscreen window's other frames go with it, so leaving fullscreen lands on `to`.
     pub fn move_to_output(&mut self, w: WindowId, to: &Output) {
         if self.win(w).is_none_or(|x| x.override_redirect) {
             return;
@@ -1155,7 +1111,7 @@ impl State {
         if win.fullscreen {
             let (saved, normal) = (win.saved.map(carry), win.saved_fullscreen.map(carry));
             let b = self.layout_box(Some(&to));
-            // The group stays on the output it left.
+            // The group stays behind.
             self.wm.snap.leave_group(w);
             if let Some(win) = self.win_mut(w) {
                 (win.saved, win.saved_fullscreen, win.fullscreen_from) = (saved, normal, None);
@@ -1166,7 +1122,7 @@ impl State {
         }
         if win.maximized {
             let saved = win.saved.map(carry);
-            // Its snap goes along as a restore rect; the group stays on the output it left.
+            // The snap goes along as a restore rect; the group stays behind.
             self.wm.snap.leave_group(w);
             if let Some(win) = self.win_mut(w) {
                 win.saved = saved;
@@ -1230,8 +1186,7 @@ impl State {
         }
     }
 
-    /// The zone of `to`'s active layout that snapped window `w`'s zone on `from` carries to: the
-    /// one holding most of the carried zone. None for a window in no zone.
+    /// The zone of `to`'s active layout holding most of `w`'s zone, carried over.
     fn carried_zone(&self, w: WindowId, from: &Output, to: &Output, r: Rect) -> Option<usize> {
         let win = self.win(w)?;
         let grouped = win.snapped.is_some() || self.wm.snap.group_of(w).is_some();
@@ -1244,8 +1199,7 @@ impl State {
         crate::snap::zone_of(&self.active_zones(to).0, carried)
     }
 
-    /// `w` into zone `zone` of `out`'s active layout, in the group a drop there joins; a member
-    /// it swaps with fills the zone `w` left. Zones the group leaves free get snap assist. False
+    /// Joins the group a drop there joins; a member it swaps with fills the zone `w` left. False
     /// when the zone takes nothing.
     fn key_into_zone(&mut self, out: &Output, w: WindowId, zone: usize, maximized: bool) -> bool {
         let work = self.usable_area(Some(out));
@@ -1264,7 +1218,7 @@ impl State {
         true
     }
 
-    /// Give snapped `w` back its rect from before the snap: Super+Down and the window menu's Restore.
+    /// Super+Down and the window menu's Restore.
     pub(crate) fn unsnap(&mut self, w: WindowId) {
         self.wm.snap.leave_group(w);
         let Some(prev) = self.win_mut(w).and_then(|x| x.snapped.take()) else {
@@ -1282,7 +1236,8 @@ impl State {
             win.way = win.restore_ways[2].take();
         }
         self.move_for_ask(w, (prev.x, prev.y), (prev.width, prev.height));
-        // The restore way's screen, which the passes after send, over the one under its centre.
+        // The bounds of the restore way's screen, which the passes after send too, not of the one under
+        // its centre.
         if self.way_output(w).is_some() {
             self.set_bounds(w);
         }
@@ -1290,8 +1245,8 @@ impl State {
         self.hold_restored(w, sent);
     }
 
-    /// Fill `zone` with `w` from the snap picker or assist, focused and raised; minimized or
-    /// maximized windows are restored first.
+    /// For the snap picker or assist: focused, raised, and restored first when minimized or
+    /// maximized.
     pub fn snap_to_zone(&mut self, w: WindowId, zone: Rect) {
         let Some(win) = self.win(w) else {
             return;
@@ -1306,10 +1261,10 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        // A maximized window's frame keeps the maximized size until the client commits.
+        // A maximized frame keeps its size until the client commits.
         let before = win.snapped.or(if win.maximized { win.saved } else { None });
-        // A pre-snap rect kept through a maximize keeps its way too: the unmaximize hands the
-        // maximize's way to the snap, which would put the restore back where the maximize began.
+        // Kept with its rect: the unmaximize hands the maximize's way to the snap, which would put
+        // the restore back where the maximize began.
         let way = win.snapped.is_some().then(|| win.restore_ways[2].clone());
         if win.maximized {
             self.set_maximized(w, false);
@@ -1328,15 +1283,13 @@ impl State {
 }
 
 impl State {
-    /// Snapped window `m` as the session keeps it in its snap group: mapped, placeable, in no
-    /// tab group, neither maximized nor full screen.
+    /// Only one the session keeps in its snap group.
     fn snap_kept(&self, m: WindowId) -> Option<&Window> {
         let win = self.win(m).filter(|x| x.mapped && x.placeable())?;
         let grouped = self.tabs.groups.group_of(m).is_some();
         (!grouped && !win.maximized && !win.fullscreen).then_some(win)
     }
 
-    /// The windows `snap_arrangements` keeps.
     pub(crate) fn snap_kept_windows(&self) -> std::collections::HashSet<WindowId> {
         (self.wm.snap.arrangements())
             .flat_map(|(.., members)| members.iter().map(|&(_, m)| m))
@@ -1344,9 +1297,8 @@ impl State {
             .collect()
     }
 
-    /// The snap groups to keep for the next login, by monitor id, with only the members `saving`
-    /// keeps; windows in a tab group are left to the tab group's own restore, and a maximized or
-    /// full-screen member comes back so.
+    /// The groups to keep for the next login, with only the members `saving` keeps. Windows in a
+    /// tab group are left to that group's own restore.
     pub(crate) fn snap_arrangements(
         &self,
         saving: impl Fn(WindowId) -> bool,
@@ -1378,9 +1330,8 @@ impl State {
             .collect()
     }
 
-    /// A window that just mapped and is in no tab group, nor waiting in a restored one's slot,
-    /// goes back into the zone a restored session's snap group kept for it (`sessionsnap`), when
-    /// its monitor is still there.
+    /// Puts a window that just mapped back into the zone a restored snap group kept for it
+    /// (`sessionsnap`), unless a tab group has it or its monitor is gone.
     pub(crate) fn snap_on_map(&mut self, w: WindowId) {
         if self.tabs.groups.group_of(w).is_some() || self.session.regrouping.holds(w) {
             return;

@@ -1,15 +1,9 @@
-//! Dragging an unlocked taskbar: from empty bar space to another edge of
-//! the output, or by its inner edge to a new size: a side bar's width, a
-//! top or bottom bar's rows. The edge drag outlines the bar where it would
-//! land (`State::outline_tree`) and leaves the bars where they are until
-//! the release, which moves every output's bar. The size drag lays the bars
-//! out at the dragged size while they reserve the old one
-//! (`barplace::place_resizing`), so windows refit once, on the release. A
-//! release applies `[taskbar]` as a reload of the file would
-//! (`configwatch::reload`) and writes the key on the config writer thread,
-//! so the reload the write brings finds nothing new.
-//! Escape, or anything else that takes the pointer, drops a drag
-//! unapplied.
+//! Dragging an unlocked taskbar: from empty bar space to another edge of the output, or by its
+//! inner edge to a new size. The edge drag outlines where the bar would land and leaves the bars
+//! alone until the release, which moves every output's bar. The size drag lays the bars out at the
+//! dragged size while they reserve the old one (`barplace::place_resizing`), so windows refit once,
+//! on the release. A release applies `[taskbar]` as a reload would and writes the key on the config
+//! writer thread, so the reload that write brings finds nothing new.
 
 use reprisescene::TreeId;
 use toml_edit::Value;
@@ -20,8 +14,7 @@ use crate::input::Interaction;
 use crate::raster::Rect;
 
 impl State {
-    /// A left press on empty space of unlocked bar `tree`: held, until the
-    /// pointer moves `desktop::DRAG_PX` away, then an edge drag.
+    /// Held on empty bar space: an edge drag once the pointer moves `desktop::DRAG_PX`.
     pub(crate) fn begin_bar_move(&mut self, tree: TreeId) {
         let p = self.pointer_location();
         self.interaction = Interaction::BarMove {
@@ -31,9 +24,6 @@ impl State {
         };
     }
 
-    /// The pointer moved during a drag of the bar: an edge drag aims at
-    /// an edge (`bar_move_moved`), a size drag relays the bars out
-    /// (`bar_size_moved`).
     pub(crate) fn bar_drag_moved(&mut self) {
         match self.interaction {
             Interaction::BarMove { bar, p0, target } => self.bar_move_moved(bar, p0, target),
@@ -42,9 +32,7 @@ impl State {
         }
     }
 
-    /// An edge drag's motion: past the slop it aims at the edge whose
-    /// triangle holds the pointer on the output under it, with the `move`
-    /// cursor and the outline there.
+    /// Past the slop, aims at the edge whose triangle holds the pointer on the output under it.
     fn bar_move_moved(
         &mut self,
         bar: TreeId,
@@ -81,8 +69,6 @@ impl State {
         self.show_bar_outline(crate::barplace::place(b, edge, t).shown);
     }
 
-    /// A size drag's motion: the bars relay out at the width or rows the
-    /// pointer gives the dragged bar's output, when that changed.
     fn bar_size_moved(&mut self, bar: TreeId, grab: i32) {
         let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
             return;
@@ -106,8 +92,6 @@ impl State {
         }
     }
 
-    /// A left press on the inner edge of unlocked bar `tree`: the bars
-    /// take the width or rows the pointer gives them until the release.
     pub(crate) fn begin_bar_size(&mut self, tree: TreeId) {
         let Some(output) = self.bar(tree).map(|b| b.output.clone()) else {
             return;
@@ -123,12 +107,8 @@ impl State {
         self.set_cursor(crate::taskbar::size_cursor(self.config.taskbar.position));
     }
 
-    /// The last button came up during a drag of the bar (`was`, already
-    /// taken off `interaction`): an edge drag aimed at another edge moves
-    /// every bar there; one released on its own edge, or before it
-    /// started, does nothing. A size drag keeps the width or rows it gave,
-    /// written as `side_width` or `rows` when it differs from the
-    /// configured one.
+    /// The last button came up during drag `was`, already taken off `interaction`. A size drag
+    /// writes `side_width` or `rows` only when it differs from the configured one.
     pub(crate) fn end_bar_drag(&mut self, was: Interaction) {
         self.hide_bar_outline();
         match was {
@@ -141,7 +121,6 @@ impl State {
                 let Some(size @ (w, rows)) = self.bar_shared.size_drag.take() else {
                     return;
                 };
-                // The dragged bar's output is gone: drop the drag.
                 let Some(output) = self.bar(bar).map(|b| b.output.clone()) else {
                     self.redraw_taskbars();
                     return;
@@ -156,7 +135,6 @@ impl State {
                     self.side_clock_w(),
                     b,
                 );
-                // The configured size on the dragged bar's output.
                 if self.bar_placement(&output).thickness == live {
                     self.redraw_taskbars();
                 } else if tb.position.is_side() {
@@ -171,9 +149,7 @@ impl State {
         }
     }
 
-    /// A drag of the bar cut short (`cancel_interaction`): nothing is
-    /// applied; the outline goes and the bars take their configured
-    /// size back.
+    /// A drag cut short applies nothing; the bars take their configured size back.
     pub(crate) fn cancel_bar_drag(&mut self) {
         self.hide_bar_outline();
         if self.bar_shared.size_drag.take().is_some() {
@@ -181,9 +157,8 @@ impl State {
         }
     }
 
-    /// Apply `change` to `[taskbar]` live, every bar, popup and window
-    /// following as on a reload of the file, then write `name = value`
-    /// into `config.toml` on the writer thread.
+    /// Applies `change` to `[taskbar]` as a reload of the file would, then writes `name = value` on
+    /// the writer thread.
     pub(crate) fn set_taskbar(
         &mut self,
         name: &'static str,
@@ -197,8 +172,6 @@ impl State {
         crate::configwrite::save_value(&self.config_path, key, value);
     }
 
-    /// Outline `r`, the bar's landing place; an unchanged one costs
-    /// nothing.
     fn show_bar_outline(&mut self, r: Rect) {
         if self.bar_shared.outline.is_some_and(|(_, s)| s == r) {
             return;
@@ -228,12 +201,10 @@ mod tests {
     const ROW: i32 = 28;
     const KEY_ESC: u32 = 1;
 
-    /// A desktop on an 800 x 600 output with its bottom bar unlocked.
     fn unlocked() -> (Harness, Output) {
         unlocked_with(crate::config::Config::default())
     }
 
-    /// [`unlocked`] under `config`.
     fn unlocked_with(config: crate::config::Config) -> (Harness, Output) {
         let mut h = Harness::with_config(config);
         let out = h.output("TEST-1", 800, 600);
@@ -242,7 +213,6 @@ mod tests {
         (h, out)
     }
 
-    /// Press the bar's inner edge at x 400 and move the pointer to `y`.
     fn drag_edge_to(h: &mut Harness, out: &Output, y: f64) {
         let shown = h.state.bar_placement(out).shown;
         let edge = match h.state.config.taskbar.position {

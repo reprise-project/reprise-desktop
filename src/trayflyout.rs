@@ -1,6 +1,5 @@
-//! The hidden icons' flyout on the scene graph: a `reprisekit::trayflyout` panel on the menu layer, opened from the
-//! taskbar's ^ cell, listing the tray items whose status is Passive and those its bar has no room
-//! for. Opened from the bar's keys it holds the keyboard (`key`) until it closes.
+//! The hidden icons' flyout, opened from the taskbar's ^ cell. Opened from the bar's keys it holds
+//! the keyboard until it closes.
 
 use crate::barplace::BarPlacement;
 use crate::compositor::{SceneOwner, State};
@@ -19,12 +18,10 @@ use smithay::output::Output;
 use std::sync::Arc;
 
 pub struct FlyoutView {
-    /// In `layers.menu`, tagged `SceneOwner::TrayFlyout`: the glass tree,
-    /// then the buffer.
+    /// In `layers.menu`: the glass tree, then the buffer.
     tree: TreeId,
     glass_tree: TreeId,
-    /// The glass under the frame; empty unless the look has glass drawn
-    /// translucent.
+    /// Empty unless the look draws its glass translucent.
     glass: Backdrop,
     buffer: BufferId,
     output: Output,
@@ -39,9 +36,7 @@ pub struct FlyoutView {
     pub draws: usize,
 }
 
-/// Where a flyout `size` big goes from the ^ `cell` (layout coordinates)
-/// on bar `p`: centred on it along the bar, on the screen side of the
-/// bar, clamped inside `usable`.
+/// Centred on the ^ `cell` along the bar, on its screen side, clamped inside `usable`.
 pub fn place(cell: Rect, size: (i32, i32), p: &BarPlacement, usable: Rect) -> (i32, i32) {
     let (w, h) = size;
     let anchor = if p.edge.is_side() {
@@ -60,7 +55,6 @@ pub fn open_on(state: &State) -> Option<Output> {
     Some(state.tray.as_ref()?.flyout.as_ref()?.output.clone())
 }
 
-/// Whether the open flyout holds the keyboard.
 pub fn has_keys(state: &State) -> bool {
     (state.tray.as_ref()).is_some_and(|t| t.flyout.as_ref().is_some_and(|v| v.keys.is_some()))
 }
@@ -74,8 +68,7 @@ pub(crate) fn take_keys(state: &mut State) {
     }
 }
 
-/// A press for the flyout with the keyboard: its first keysym and the modifiers held. Escape
-/// closes it, handing the keys back to the bar; Enter and the Menu key click the stop.
+/// Escape hands the keys back to the bar; Enter and the Menu key click the stop.
 pub fn key(state: &mut State, sym: u32, mods: u32) {
     let Some(v) = view(state) else { return };
     let Some(at) = v.keys else { return };
@@ -109,9 +102,8 @@ pub fn key(state: &mut State, sym: u32, mods: u32) {
     }
 }
 
-/// A press on bar `bar`'s ^ cell: a left click opens the flyout unless it
-/// was open from this same ^ before the press (`was_on`, its output then),
-/// which closed it. Open on another output, the press moves it here.
+/// A left click opens the flyout unless it was open from this same ^ before the press, which closed
+/// it (`was_on`, its output then).
 pub fn chevron_press(state: &mut State, bar: TreeId, button: u32, was_on: Option<Output>) {
     let Some(output) = state.bar(bar).map(|b| b.output.clone()) else {
         return;
@@ -158,8 +150,7 @@ fn open(state: &mut State, output: Output) {
     if crate::popupfade::fades(state) {
         crate::popupfade::arrive(state, tree, output, from.unwrap_or(0.0));
     }
-    // The ^ draws pressed while the flyout is open; its bar's redraw
-    // lists the items (`bar_redrawn`).
+    // The ^ draws pressed while open; its bar's redraw lists the items (`bar_redrawn`).
     match bar {
         Some(bar) => state.redraw_taskbar(bar),
         None => refresh(state),
@@ -187,10 +178,8 @@ pub fn close(state: &mut State) {
     crate::autohideview::poke(state);
 }
 
-/// Bars were drawn again (`output`'s, or every one for None): the ^ may
-/// have moved or gone, the hidden items, the look or the scale changed.
-/// When the open flyout is on such a bar, list the items again from the
-/// ^ as now drawn, or close when there is no ^ any more.
+/// `output`'s bar was drawn again, or every one for None: the ^, the hidden items, the look or the
+/// scale may have changed.
 pub fn bar_redrawn(state: &mut State, output: Option<&Output>) {
     let Some(on) = open_on(state) else { return };
     if output.is_none_or(|o| *o == on) {
@@ -198,8 +187,7 @@ pub fn bar_redrawn(state: &mut State, output: Option<&Output>) {
     }
 }
 
-/// List the items again from the ^ cell as it is now drawn, or close
-/// when there is no ^ cell any more.
+/// Lists the items again from the ^ as now drawn, or closes when there is none.
 fn refresh(state: &mut State) {
     let Some(output) = open_on(state) else {
         return;
@@ -237,8 +225,6 @@ fn refresh(state: &mut State) {
     redraw(state);
 }
 
-/// The open flyout's tree: a button per hidden item, named by its
-/// tooltip, else its title.
 pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     use reprisekit::access::{ROOT, accesskit::Role};
     let tray = state.tray.as_ref()?;
@@ -257,7 +243,6 @@ pub(crate) fn icons_landed(state: &mut State) {
     redraw(state);
 }
 
-/// Draws the open flyout again; nothing when it is closed.
 pub(crate) fn redraw(state: &mut State) {
     let waits = state.icons.waits();
     paint(state);
@@ -315,9 +300,7 @@ pub fn hit(state: &State, lx: f64, ly: f64) -> Option<usize> {
     v.layout.hit(x, y)
 }
 
-/// The pointer moved, onto flyout cell `cell` (`None`: off the flyout or
-/// between its cells): the Customize... link, one past the icons, draws
-/// underlined while the pointer rests on it.
+/// Flyout cell `cell`, None off every one. The Customize... link lies one past the icons.
 pub fn hover(state: &mut State, cell: Option<usize>) {
     let Some(v) = view(state) else { return };
     let hot = v.layout.link.is_some() && cell == Some(v.ids.len());
@@ -326,9 +309,8 @@ pub fn hover(state: &mut State, cell: Option<usize>) {
     }
 }
 
-/// A press on the flyout: a left press on an icon holds it for `tray::drag`, which activates it
-/// on the release; any other button on an icon acts at once; on the panel around the icons it
-/// does nothing.
+/// A left press on an icon holds it for `tray::drag`, which activates it on the release; any other
+/// button on an icon acts at once.
 pub fn press(state: &mut State, cell: Option<usize>, button: u32) {
     let Some(v) = view(state) else { return };
     if cell == Some(v.ids.len()) && v.layout.link.is_some() {
@@ -350,8 +332,7 @@ pub fn press(state: &mut State, cell: Option<usize>, button: u32) {
     }
 }
 
-/// The left button let go of flyout item `id` without dragging it: it activates if the pointer
-/// is still on its cell.
+/// Item `id` was let go of undragged: it activates if the pointer is still on its cell.
 pub fn release(state: &mut State, id: &str) {
     let p = state.pointer_location();
     let Some(v) = state.tray.as_ref().and_then(|t| t.flyout.as_ref()) else {
@@ -364,8 +345,7 @@ pub fn release(state: &mut State, id: &str) {
     }
 }
 
-/// A click on flyout cell `cell`: on an icon it closes the flyout and goes to the item as a
-/// click on its bar icon would.
+/// On an icon it closes the flyout and goes to the item as a click on its bar icon would.
 fn activate(state: &mut State, cell: Option<usize>, button: u32) {
     let Some(v) = view(state) else { return };
     let Some((id, r)) = cell.and_then(|i| Some((v.ids.get(i)?.clone(), *v.layout.cells.get(i)?)))
@@ -396,9 +376,8 @@ pub fn cell_middle(state: &State, i: usize) -> Option<(f64, f64)> {
     Some((f64::from(x), f64::from(y)))
 }
 
-/// Where a click on flyout cell `cell` (layout coordinates) reaches its
-/// item: on the cell's edge facing the screen, level with its middle, as a
-/// click on the bar reaches it on the bar's.
+/// Where the item hears of a click on `cell`: on its edge facing the screen, level with its middle,
+/// as on the bar.
 fn click_point(cell: Rect, edge: Edge) -> (i32, i32) {
     let (cx, cy) = (cell.x + cell.width / 2, cell.y + cell.height / 2);
     match edge {
@@ -409,8 +388,7 @@ fn click_point(cell: Rect, edge: Edge) -> (i32, i32) {
     }
 }
 
-/// A wheel event over `cell`: whole notches go to its item, the sub-notch
-/// remainder stays for the next event over the same cell and axis.
+/// Whole notches go to the item; the rest waits for the next event over the same cell and axis.
 pub fn scroll(state: &mut State, cell: usize, horizontal: bool, discrete: i32, continuous: f64) {
     let Some(v) = view(state) else { return };
     let mut carry = match v.wheel {
@@ -461,8 +439,7 @@ mod tests {
         let usable = barplace::usable(screen, &top);
         let cell = Rect::new(1700, 12, 16, 16);
         assert_eq!(place(cell, (104, 56), &top, usable), (1656, 40));
-        // Beside a left bar it stands off the bar's right edge, centred
-        // down the ^.
+        // Beside a left bar it stands off the bar's right edge, centred down the ^.
         let left = barplace::place(screen, Edge::Left, 60);
         let usable = barplace::usable(screen, &left);
         let cell = Rect::new(2, 900, 16, 16);

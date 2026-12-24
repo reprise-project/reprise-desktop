@@ -25,7 +25,7 @@ use reprisescene::Input;
 use crate::compositor::State;
 use crate::window::WindowId;
 
-/// The drag objects clients made, one per data source.
+/// One per data source.
 #[derive(Default)]
 pub struct ToplevelDrags(Vec<Entry>);
 
@@ -52,7 +52,7 @@ pub struct Manager;
 pub struct Drag;
 
 impl State {
-    /// The window the running drag carries, with the pointer's place in it.
+    /// With the pointer's place in it.
     fn carried(&self) -> Option<(WindowId, Point<i32, Logical>)> {
         let source = self.drag_source()?.data_source()?.clone();
         let e = self.toplevel_drags.0.iter().find(|e| e.source == source)?;
@@ -60,7 +60,7 @@ impl State {
         Some((self.window_for_surface(&a.surface)?, a.offset))
     }
 
-    /// Where the carried `w`'s frame goes with the pointer at `pos`; None for another window.
+    /// With the pointer at `pos`; None for another window.
     pub(crate) fn carried_frame_at(
         &self,
         w: WindowId,
@@ -73,8 +73,7 @@ impl State {
         Some((x, y))
     }
 
-    /// A drag started or a window was attached to it: the window lets the pointer through to
-    /// the drop targets beneath for as long as it is carried.
+    /// The window lets the pointer through to the drop targets beneath while it is carried.
     pub(crate) fn carry_start(&mut self) {
         let Some((w, _)) = self.carried() else {
             return;
@@ -87,7 +86,7 @@ impl State {
         }
     }
 
-    /// The drag moved to `pos`: the carried window follows it, unless maximized or fullscreen.
+    /// A maximized or fullscreen window stays put.
     pub(crate) fn carry_to(&mut self, pos: Point<f64, Logical>) {
         let Some((w, _)) = self.carried() else {
             return;
@@ -100,8 +99,7 @@ impl State {
         }
     }
 
-    /// The drag of `source` ended: the carried window stays where it is and takes the pointer
-    /// again.
+    /// The window stays where it is and takes the pointer again.
     pub(crate) fn carry_end(&mut self, source: &WlDataSource) {
         let Some(e) = self
             .toplevel_drags
@@ -116,7 +114,7 @@ impl State {
         }
     }
 
-    /// `w` unmapped: a drag carrying it lets go of it, and a later attach may carry it again.
+    /// A later attach may carry `w` again.
     pub(crate) fn carry_unmapped(&mut self, w: WindowId) {
         let Some(surface) = self.win(w).map(|w| w.wl_surface().clone()) else {
             return;
@@ -131,8 +129,7 @@ impl State {
         }
     }
 
-    /// `surface`'s window is carried by `source`'s drag no more; that drag, if still running,
-    /// goes on as a plain one.
+    /// The drag, if still running, goes on as a plain one.
     fn let_go(&mut self, source: &WlDataSource, surface: &WlSurface) {
         if let Some(s) = self
             .drag_source()
@@ -295,8 +292,8 @@ mod tests {
         }
     }
 
-    /// A drag from `browser`'s strip at its client's (50, 20) that carries a window mapped at
-    /// 200x150 with the pointer at (30, 10) in it: the strip, the carried window and the press.
+    /// From `browser`'s strip at its client's (50, 20), carrying a 200x150 window with the pointer
+    /// at (30, 10) in it: the strip, the window and the press.
     fn tear_off(h: &mut Harness, c: &mut TestClient) -> (Toplevel, Toplevel, (i32, i32)) {
         let strip = h.map_toplevel(c, "browser", 400, 300);
         let (sx, sy) = h.state.win(strip.id).unwrap().client_origin();

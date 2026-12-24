@@ -5,13 +5,12 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// A decode on its thread; true once a spare stands in for that thread, which then ends.
+/// True once a spare stands in for its thread, which then ends.
 type Job = Box<dyn FnOnce() -> bool + Send>;
 
-/// Threads that read and decode tray items' named icons and notification pictures, shared by
-/// every app; each starts at a decode and ends after `idle` without one. A read still running past `within` (a mount that stopped answering) gets a spare
-/// thread in its place, up to `spare` at once, and its own thread ends when the read returns; an
-/// app floods only its own share of the queue.
+/// Threads that read and decode tray items' named icons and notification pictures, shared by every
+/// app. A read still running past `within` (a mount that stopped answering) gets a spare thread in
+/// its place, and an app floods only its own share of the queue.
 pub(super) struct Decoders {
     jobs: async_channel::Sender<Job>,
     /// Where spares take jobs from.
@@ -31,7 +30,7 @@ pub(super) struct Limits {
     pub(super) threads: usize,
     /// Decodes waiting for a thread, every app's.
     pub(super) queue: usize,
-    /// Decodes one app may have queued or running; past it a call is refused at once.
+    /// Queued or running; past it a call is refused at once.
     pub(super) per_app: usize,
     /// How long a decode may wait for a thread.
     pub(super) wait: Duration,
@@ -39,22 +38,21 @@ pub(super) struct Limits {
     pub(super) within: Duration,
     /// Spare threads that may run at once.
     pub(super) spare: usize,
-    /// How long a thread waits for its next decode before it ends.
+    /// A thread without a decode ends after this.
     pub(super) idle: Duration,
 }
 
-/// A job's [`AtomicU8`]: running, ended, or past `within` with a spare in its thread's place.
+/// A job's state; the third has a spare in its thread's place.
 const RUNNING: u8 = 0;
 const ENDED: u8 = 1;
 const STOOD_IN: u8 = 2;
 
-/// What a job tells its caller: that it has a thread, then its result.
 enum Progress<T> {
     Started,
     Done(T),
 }
 
-/// One of an app's held decodes, given back however the job ends: run, skipped or dropped.
+/// One of an app's held decodes, given back however the job ends.
 struct Held {
     app: String,
     held: Arc<Mutex<HashMap<String, usize>>>,
@@ -85,7 +83,7 @@ impl Decoders {
         }
     }
 
-    /// A thread for the job just queued, unless one has taken it or all of them run.
+    /// For the job just queued, unless one has taken it or all run.
     fn add_thread(&self) {
         let mut threads = lock(&self.threads);
         if *threads >= self.limits.threads || self.queue.is_empty() {
@@ -118,8 +116,8 @@ impl Decoders {
             .map(drop)
     }
 
-    /// `decode`'s result for `app`; None past the app's share, `wait` or `within`. A decode whose
-    /// caller has given up is skipped.
+    /// None past the app's share, `wait` or `within`. A decode whose caller has given up is
+    /// skipped.
     pub(super) async fn run<T: Send + 'static>(
         &self,
         app: &str,
@@ -161,8 +159,7 @@ impl Decoders {
         done
     }
 
-    /// A spare in place of the thread running the job `state` tracks, unless the job ended or
-    /// `spare` spares run already.
+    /// For the thread running the job `state` tracks, unless the job ended or `spare` spares run.
     fn stand_in(&self, state: &AtomicU8) {
         let spare = self.limits.spare;
         let free = |n: usize| (n < spare).then_some(n + 1);

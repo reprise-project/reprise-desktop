@@ -21,9 +21,8 @@ use crate::{
 };
 
 impl State {
-    /// The x of the drag's point, else the pointer's ([`State::drag_point`]), inside task button
-    /// `i` of `bar`, logical px from the button's left edge, as the last draw laid the row out;
-    /// None if `i` is stale.
+    /// Logical px of the drag point ([`State::drag_point`]) from button `i`'s left edge, as the
+    /// last draw laid the row out.
     pub(super) fn task_pointer_x(&self, bar: &Bar, i: usize) -> Option<i32> {
         let r = bar.layout.tasks.get(i)?;
         let s = self.bar_drawn(&bar.output).shown;
@@ -85,9 +84,8 @@ impl State {
         (self.bar_hit(bar, p.x, p.y) == TaskbarHit::Task(i)).then_some(i)
     }
 
-    /// Draw `bar` without asking for a frame; whether anything it shows changed. An output out
-    /// of the layout has an empty box: its bar hides and forgets its buttons, so neither a stale
-    /// bar nor a closed window can be hit.
+    /// Whether anything it shows changed; asks for no frame. An output out of the layout has an
+    /// empty box: its bar hides and forgets its buttons, so neither can be hit.
     pub(super) fn redraw_taskbar_with(&mut self, bar: &mut Bar, tasks: &TaskWindows) -> bool {
         #[cfg(test)]
         {
@@ -96,7 +94,7 @@ impl State {
         let waits = self.icons.waits();
         let before = BarLook::of(&self.scene, bar);
         let b = self.layout_box(Some(&bar.output));
-        // A bar whose output no longer has one draws nothing until `sync_bars` drops it.
+        // A bar whose output no longer has one waits for `sync_bars` to drop it.
         if b.width <= 0 || !self.has_bar(&bar.output) {
             self.scene.set_enabled(bar.tree, false);
             self.scene.set_enabled(bar.orb_tree, false);
@@ -167,9 +165,7 @@ impl State {
         let calling = (self.tray.as_ref()).map_or_else(Vec::new, |t| t.calling());
         let icons = &mut self.icons;
         let pinned = self.config.taskbar.pinned;
-        // No band with Toolbars > Quick Launch unchecked, nor while
-        // `pinned` puts the Quick Launch items on the task row, which
-        // shows them whatever the band would.
+        // While `pinned`, the Quick Launch items are on the task row.
         let quick_icons: Vec<Option<Arc<Canvas>>> = if pinned || !self.bar_shared.quick_shown {
             Vec::new()
         } else {
@@ -481,9 +477,8 @@ impl State {
             self.text.for_target(target),
             self.start_text.for_target(target),
         );
-        // The orb's own buffer: its rows past the bar, and held the whole
-        // orb, which then stands over the menu unless a fullscreen window
-        // covers the bar.
+        // The orb's rows past the bar, and while held the whole orb, which then stands over the
+        // menu unless a fullscreen window covers the bar.
         let draw_orb = |state: &TaskbarState| {
             layout.start_orb(state.start_pressed).map(|r| {
                 let mut c = Canvas::new(r.width as u32, r.height as u32);
@@ -583,13 +578,13 @@ impl State {
         painted || BarLook::of(&self.scene, bar) != before
     }
 
-    /// `lay_bar`, then a frame on the bar's output.
+    /// `lay_bar`, then asks for a frame.
     pub(crate) fn place_bar(&mut self, bar: &mut Bar) {
         self.lay_bar(bar);
         crate::backend::schedule(self, &bar.output);
     }
 
-    /// Place `bar`'s nodes and glass for its slide and hide state.
+    /// For the bar's slide and hide state.
     fn lay_bar(&mut self, bar: &mut Bar) {
         let p = self.bar_drawn(&bar.output);
         let rows = self.shown_rows(bar);
@@ -635,15 +630,13 @@ impl State {
             .set(&mut self.scene, &self.glass, bar.glass_tree, pane);
     }
 
-    /// The rows of `bar` its output shows, bar-local logical px: fewer while it slides or
-    /// hides.
+    /// Bar-local logical px; fewer while the bar slides or hides.
     fn shown_rows(&self, bar: &Bar) -> Rect {
         let p = self.bar_drawn(&bar.output);
         crate::barplace::on_output(&p, self.layout_box(Some(&bar.output)))
     }
 
-    /// Shows Start's cell and orb as far as `bar`'s glow has faded at `now`; the last frame is
-    /// the bar's picture at rest.
+    /// The last frame is the bar's picture at rest.
     fn redraw_start(&mut self, bar: &mut Bar, now: Instant) {
         let Some(m) = &bar.start_mix else { return };
         let l = bar.start_glow.level(now);
@@ -682,8 +675,8 @@ impl State {
         .unwrap_or(false)
     }
 
-    /// Show `orb` and `part`, the picture of one rect of the bar in device pixels, on `bar`'s
-    /// buffers. The rest of the bar stays as shown, and so does an orb that is not fresh.
+    /// `part` is the picture of one rect of the bar in device pixels; the rest stays as shown, and
+    /// so does an orb that is not fresh.
     fn upload_bar(
         &mut self,
         bar: &mut Bar,
@@ -695,9 +688,8 @@ impl State {
         let covered = self.under_fullscreen(bar);
         let rows = self.shown_rows(bar);
         let scene = &mut self.scene;
-        // `lay_bar` sizes the buffer to the rows it shows.
-        // Pixels changed only in rows a hidden bar keeps off its output ask no frame: the slide
-        // that brings them on asks for its own.
+        // `lay_bar` sizes the buffer to the rows it shows. A change in rows a hidden bar keeps off
+        // its output asks for no frame; the slide that brings them on does.
         let mut painted = part.is_some_and(|(canvas, r)| {
             let (w, h) = (canvas.width as i32, canvas.height as i32);
             let whole = (bar.layout.width * scale, bar.layout.height * scale);
@@ -749,15 +741,13 @@ impl State {
     }
 }
 
-/// What `upload_bar` did: where the orb went (`Bar::orb_up`) and whether the bar's or the
-/// orb's pixels changed.
+/// `orb_up` as in [`Bar::orb_up`]; `painted` when the bar's or the orb's pixels changed.
 struct Upload {
     orb_up: Option<bool>,
     painted: bool,
 }
 
-/// What a bar's nodes show apart from their pixels: places, flags, opacity, the orb's parent,
-/// the buffer's size and scale, and the glass node. The glass pane is the buffer's rows.
+/// What a bar's nodes show apart from their pixels. The glass pane is the buffer's rows.
 #[derive(PartialEq)]
 struct BarLook {
     nodes: Vec<NodeLook>,
@@ -767,7 +757,7 @@ struct BarLook {
     glass: Vec<NodeId>,
 }
 
-/// A node's place, enabled flag and opacity.
+/// Place, enabled flag and opacity.
 type NodeLook = (Option<(i32, i32)>, bool, Option<f32>);
 
 impl BarLook {

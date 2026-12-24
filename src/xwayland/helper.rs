@@ -1,6 +1,12 @@
-//! A second X11 connection beside Smithay's window manager, on its own thread so a round trip never holds up the event loop. It gives the X input focus to the window Reprise focuses and keeps it with that window's program, reads `_NET_WM_ICON`, keeps RandR's primary output on the primary screen, hears X11 programs' bells (XKB `BellNotify`, on a second thread), and counts X11 programs (X-Resource) as top-level windows go, saying so once none has been connected for [`IDLE_GRACE`], which stops the server. Xwayland's `-terminate` never fires, since this connection and the window manager's keep it up.
+//! A second X11 connection beside Smithay's window manager, on its own thread so a round trip never
+//! holds up the event loop. It gives the X input focus to the window Reprise focuses and keeps it
+//! with that window's program, reads `_NET_WM_ICON`, keeps RandR's primary output on the primary
+//! screen, hears bells (XKB `BellNotify`, on a second thread), and counts X11 programs (X-Resource)
+//! as top-level windows go: with none connected for [`IDLE_GRACE`] the server stops. Xwayland's
+//! `-terminate` never fires, since this connection and the window manager's keep it up.
 //!
-//! A third connection, on a thread of its own, takes the census an X11 file copy or drag may lose its sandbox mark by (`census`), so no queue of icon reads stands before it.
+//! The sandbox census has a third connection and thread (`census`), so no queue of icon reads
+//! stands before it.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
@@ -108,8 +114,7 @@ const COUNT_IDLE_EVERY: Duration = Duration::from_secs(60);
 /// The least time between two counts that windows going asked for.
 const RECOUNT_GAP: Duration = Duration::from_millis(250);
 
-/// Bells closer together than this after a passed-on one are dropped, so a program ringing in a
-/// loop wakes the compositor five times a second at most.
+/// So a program ringing in a loop wakes the compositor five times a second at most.
 const BELL_GAP: Duration = Duration::from_millis(200);
 
 /// How long after the X input focus moved to look where it went: one look answers a burst of events.
@@ -575,8 +580,7 @@ struct FocusKeeper<'a> {
 }
 
 impl FocusKeeper<'_> {
-    /// Hears the focus leave `window`. One gone by now answers with an error event, which nothing
-    /// waits for, as for the requests in [`Self::give`].
+    /// One gone by now answers with an error event nothing waits for, as in [`Self::give`].
     fn watch(&self, window: u32) -> Result<(), ConnectionError> {
         let events = ChangeWindowAttributesAux::new().event_mask(EventMask::FOCUS_CHANGE);
         self.conn
@@ -667,7 +671,6 @@ impl FocusKeeper<'_> {
         [NONE, InputFocus::POINTER_ROOT.into(), self.root].contains(&at)
     }
 
-    /// Whether `at` is neither in `f` nor its program's.
     fn is_another(&self, f: Focus, at: u32) -> bool {
         at != f.window && !self.is_program_of(f, at) && !self.is_within(f, at)
     }
@@ -694,8 +697,7 @@ impl FocusKeeper<'_> {
     }
 }
 
-/// Asks RandR for output and screen changes on `root`; whether the server speaks RandR 1.3, which
-/// has the primary output.
+/// Whether the server speaks RandR 1.3, which has the primary output.
 fn listen_for_outputs(conn: &RustConnection, root: u32) -> bool {
     let speaks = (conn.extension_information(randr::X11_EXTENSION_NAME)).is_ok_and(|e| e.is_some())
         && (conn.randr_query_version(1, 3).ok())
@@ -736,9 +738,8 @@ fn set_primary(conn: &RustConnection, root: u32, name: &str, randr: bool) {
 /// The longest `RESOURCE_MANAGER` rewritten, in 32-bit units; a longer one is left as it is.
 const MAX_RESOURCES_LEN: u32 = 1 << 16;
 
-/// Writes `RESOURCE_MANAGER` on `root` with its `Xft.dpi` line set to `value`
-/// ([`super::scale::with_xft_dpi`]), under a server grab so no `xrdb -merge` lands between the
-/// read and the write; the value the line had.
+/// Under a server grab, so no `xrdb -merge` lands between the read and the write. Returns the value
+/// the line had.
 fn set_xft_dpi(
     conn: &RustConnection,
     root: u32,
@@ -804,12 +805,10 @@ fn listen_for_bells(conn: &RustConnection) {
     }
 }
 
-/// The connection's events until it closes: each bell goes back as [`Back::Bell`], at most one
-/// per [`BELL_GAP`], a child of the root destroyed asks a count (`recount`), a maximize
-/// request naming one axis goes back as [`Back::Maximize`], a startup message (`started`: the
-/// types of its first and its other pieces) as [`Back::Started`], and the focus moving asks where
-/// it went (`recount`). Errors for requests nobody waits on (a focus on a window that just
-/// unmapped) arrive here too and are dropped.
+/// Reads events until the connection closes. A child of the root destroyed and the focus moving ask
+/// the helper to look (`recount`); bells, one-axis maximize requests and startup messages
+/// (`started`: the types of their first and other pieces) go back. Errors for requests nobody waits
+/// on (a focus on a window that just unmapped) arrive here too and are dropped.
 fn read_events(
     conn: &RustConnection,
     root: u32,
@@ -883,7 +882,6 @@ fn read_events(
     }
 }
 
-/// `_NET_WM_STATE` and its two maximize axes.
 #[derive(Clone, Copy)]
 struct MaxAtoms {
     state: u32,
@@ -899,11 +897,10 @@ pub enum StateChange {
     Toggle,
 }
 
-/// The maximize request in a `_NET_WM_STATE` message (`data`, for `window`, at `now`) that names
-/// one axis and nothing else, which Smithay's window manager drops: it acts only on a message
-/// naming both. Tools such as xdotool send one message per axis, so a message naming the other
-/// axis of the same window with the same change within [`AXIS_PAIR_GAP`] of it (`last`) is the
-/// same request and is dropped. A message also naming another state is left to Smithay.
+/// Smithay's window manager drops a maximize request naming one axis: it acts only on a message
+/// naming both. Tools such as xdotool send one message per axis, so one naming the other axis of
+/// the same window with the same change within [`AXIS_PAIR_GAP`] (`last`) is the same request and
+/// is dropped. A message also naming another state is left to Smithay.
 fn one_axis(
     axes: MaxAtoms,
     window: u32,
@@ -955,7 +952,7 @@ fn top_of(conn: &RustConnection, root: u32, window: u32) -> u32 {
     w
 }
 
-/// The X11 programs among the server's clients, as X-Resource lists them: all but the server (base 0), this connection (`own`) and the window manager's, which owns `wm_window`.
+/// Without the server (base 0), this connection (`own`) and the owner of `wm_window`.
 fn programs(
     clients: impl Iterator<Item = (u32, u32)>,
     own: &[u32],
@@ -990,7 +987,8 @@ impl IdleClock {
     }
 }
 
-/// The `_NET_WM_ICON` image (width, height, ARGB pixels, repeated) whose width is closest to the preferred size, premultiplied, one over `MAX_CLIENT_ICON` a side scaled down to it. Empty ones and a truncated last one are skipped.
+/// The image (width, height, ARGB pixels, repeated) whose width is closest to the preferred size,
+/// premultiplied and at most `MAX_CLIENT_ICON` a side. Skips empty ones and a truncated last one.
 pub fn best_icon(data: &[u32]) -> Option<IconSource> {
     let mut best: Option<(u32, u32, &[u32])> = None;
     let mut rest = data;

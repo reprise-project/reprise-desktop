@@ -1,29 +1,23 @@
-//! Window arrangement for the taskbar menu: Cascade, Tile Horizontally and
-//! Tile Vertically. Pure geometry; the compositor un-maximizes the windows
-//! and applies the frame rects these return, top row first.
+//! Geometry of the taskbar menu's Cascade and Tile rows. The compositor un-maximizes the windows
+//! and applies the frame rects returned here.
 
 use crate::raster::Rect;
 
-/// What the taskbar menu's Undo row puts back: the last Cascade or Tile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Undo {
     Cascade,
     Tile,
 }
 
-/// Cascade `count` windows across `usable`: each the same size, three
-/// quarters of the area at most, offset from the last by `step` down and
-/// right, with no slot past the area's bottom-right corner. `step` is the
-/// caption height (`cascade_step`). Windows never shrink below a third of
-/// the area: a long list first tightens the step, then, at one pixel a step,
-/// wraps back to the corner.
+/// Windows of one size, each `step` (the caption height) down and right of the last, inside
+/// `usable`. A long list first tightens the step, so windows stay at least a third of the area,
+/// then at one pixel a step wraps back to the corner.
 pub fn cascade(count: usize, usable: Rect, step: i32) -> Vec<Rect> {
     if count == 0 {
         return Vec::new();
     }
     let n = count as i32;
     let step = step.max(1);
-    // The spread leaves at least a third of the area for the windows.
     let max_spread_x = (usable.width * 2 / 3).max(0);
     let max_spread_y = (usable.height * 2 / 3).max(0);
     let slots = n.min(max_spread_x.min(max_spread_y) + 1);
@@ -45,9 +39,7 @@ pub fn cascade(count: usize, usable: Rect, step: i32) -> Vec<Rect> {
 /// buttons with it.
 const TILE_MIN: (i32, i32) = (500, 200);
 
-/// Tile `count` windows in horizontal bands, each the full width and a
-/// share of the height ("Tile Windows Horizontally"), in as many columns as
-/// keep the bands [`TILE_MIN`] high.
+/// Full-width bands, in as many columns as keep them [`TILE_MIN`] high.
 pub fn tile_horizontal(count: usize, usable: Rect) -> Vec<Rect> {
     let (cols, rows) = most_tiles(usable);
     let columns = parts(count, count.div_ceil(rows).min(cols));
@@ -59,9 +51,7 @@ pub fn tile_horizontal(count: usize, usable: Rect) -> Vec<Rect> {
         .collect()
 }
 
-/// Tile `count` windows in vertical columns, each the full height and a
-/// share of the width ("Tile Windows Vertically"), in as many rows as keep
-/// the columns [`TILE_MIN`] wide, but two columns at least.
+/// Full-height columns, in as many rows as keep them [`TILE_MIN`] wide, but at least two columns.
 pub fn tile_vertical(count: usize, usable: Rect) -> Vec<Rect> {
     let (cols, _) = most_tiles(usable);
     let rows = parts(count, count.div_ceil(cols.max(2)));
@@ -80,22 +70,19 @@ fn most_tiles(usable: Rect) -> (usize, usize) {
     )
 }
 
-/// `count` windows shared out over `lines` rows or columns, the first ones
-/// taking the odd windows.
+/// The first lines take the odd windows.
 fn parts(count: usize, lines: usize) -> Vec<usize> {
     (0..lines)
         .map(|i| count / lines + usize::from(i < count % lines))
         .collect()
 }
 
-/// Each row or column of `windows` with its strip of `total`.
 fn lines(windows: &[usize], total: i32) -> impl Iterator<Item = ((i32, i32), usize)> {
     strips(windows.len(), total).zip(windows.iter().copied())
 }
 
-/// `total` cut into `count` equal strips, each its start and length. The last
-/// one takes any remainder, so the strips meet the far edge exactly. A strip
-/// is at least one pixel, so a list longer than that wraps back to the first.
+/// Start and length of each. The last strip takes the remainder; a list longer than `total` pixels
+/// wraps back to the first.
 fn strips(count: usize, total: i32) -> impl Iterator<Item = (i32, i32)> {
     let count = count as i32;
     let slots = count.clamp(1, total.max(1));
@@ -131,7 +118,6 @@ mod tests {
     fn cascade_stops_spreading_for_a_long_list() {
         let u = Rect::new(0, 0, 300, 300);
         let r = cascade(50, u, 24);
-        // Never below a third of the area.
         assert!(r[0].width >= 100, "{}", r[0].width);
         assert!(r.last().unwrap().right() <= u.right());
     }

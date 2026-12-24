@@ -18,12 +18,10 @@ use smithay::{
 
 use crate::compositor::{ClientState, State};
 
-/// The globals a sandboxed client must not see, by interface name: they read
-/// the screen, the clipboard, other windows, typed keys or when the user is
-/// at the computer, inject input,
-/// reshape or recolour the desktop, keep a window over the others (and so over a
-/// permission prompt), or name what a program starts with at the next login. The portal reaches
-/// the rest on the sandbox's behalf.
+/// Hidden from sandboxed clients. These globals read the screen, the clipboard, other windows, typed
+/// keys or when the user is at the computer, inject input, reshape or recolour the desktop, keep a
+/// window over the others (and so over a permission prompt), or name what a program starts with at
+/// the next login. The portal reaches the rest on the sandbox's behalf.
 pub const PRIVILEGED_GLOBALS: &[&str] = &[
     "reprise_input_v1",
     "reprise_framed_source_manager_v1",
@@ -58,26 +56,22 @@ pub fn is_privileged(name: &str) -> bool {
     PRIVILEGED_GLOBALS.contains(&name)
 }
 
-/// The privileged globals only the installed reprise-portal sees.
+/// Only the installed reprise-portal sees these.
 const PORTAL_GLOBALS: &[&str] = &["reprise_input_v1", "reprise_framed_source_manager_v1"];
 
-/// The clipboard managers' globals, which `[clipboard] trusted_apps` opens
-/// to the sandboxed apps it names. A password manager in Flatpak copies
-/// through them (arboard); its fallback, an X11 selection, is refused
-/// while a Wayland window has the focus.
+/// `[clipboard] trusted_apps` opens these to the sandboxed apps it names. A password manager in
+/// Flatpak copies through them (arboard); its fallback, an X11 selection, is refused while a
+/// Wayland window has the focus.
 const DATA_CONTROL_GLOBALS: &[&str] = &[
     "zwlr_data_control_manager_v1",
     "ext_data_control_manager_v1",
 ];
 
-/// The sandbox engine name Flatpak gives its security contexts. Another
-/// engine's app id means what that engine says it means, so only Flatpak's
-/// is matched against `trusted_apps`.
+/// As Flatpak names itself in its security contexts. Another engine's app id means what that engine
+/// says it means, so only Flatpak's is matched against `trusted_apps`.
 pub const FLATPAK_ENGINE: &str = "org.flatpak";
 
-/// Whether a sandboxed client whose sandbox `engine` named it `app_id` may
-/// see the privileged global `name`: only a data control global, and only
-/// for a Flatpak app in `trusted`.
+/// Only a data control global, and only for a Flatpak app in `trusted`.
 pub fn sandbox_may_bind(
     name: &str,
     engine: Option<&str>,
@@ -109,13 +103,12 @@ impl From<&SecurityContext> for Sandbox {
     }
 }
 
-/// What a client's process showed of a sandbox as it connected.
+/// As the client connected.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Process {
     #[default]
     Host,
-    /// Its root holds Flatpak's `/.flatpak-info`, which a Flatpak app has even without a
-    /// security context.
+    /// Its root holds `/.flatpak-info`, which a Flatpak app has even without a security context.
     Flatpak,
     /// It runs in a strict or devmode snap ([`Placement::Snap`]); a classic one is `Host`.
     Snap,
@@ -123,27 +116,25 @@ pub enum Process {
     Unknown,
 }
 
-/// What the filter knows of one client, fixed when it connects.
+/// Fixed when the client connects.
 #[derive(Debug, Default)]
 pub struct ClientSandbox {
-    /// The sandbox engine and app id of the sandbox socket it came in
-    /// on (wp-security-context-v1), when it came in on one.
+    /// Set when it came in on a sandbox's socket (wp-security-context-v1).
     pub context: Option<Sandbox>,
     pub process: Process,
     /// As it connected, the Flatpak app id its scope and `/.flatpak-info` agreed on, or the snap
     /// `<snap>_<app>` its process showed.
     pub app_id: Option<String>,
-    /// The pid it connected with, which names its process only while [`Self::pidfd`] runs.
+    /// Names its process only while [`Self::pidfd`] runs.
     pub pid: Option<i32>,
-    /// The process that connected, held from then on.
+    /// Held from the connect on.
     pub pidfd: Option<OwnedFd>,
-    /// The command name its process had as it connected.
+    /// As it connected.
     pub comm: Option<String>,
 }
 
 impl ClientSandbox {
-    /// A client on `stream`, in the sandbox `context` when it came in on
-    /// a sandbox's socket.
+    /// `context` is set when `stream` came in on a sandbox's socket.
     pub fn of_stream(stream: &UnixStream, context: Option<Sandbox>) -> ClientSandbox {
         let pid = smithay::reexports::rustix::net::sockopt::socket_peercred(stream)
             .ok()
@@ -169,15 +160,13 @@ impl ClientSandbox {
         sandbox
     }
 
-    /// Its pid while the process that connected runs; once that exited the number may name
-    /// another process.
+    /// None once the process that connected exited: the number may name another process.
     pub fn live_pid(&self) -> Option<i32> {
         self.pid
             .filter(|_| (self.pidfd.as_ref()).is_some_and(|fd| !crate::hang::exited(fd)))
     }
 
-    /// What `read` finds under `/proc` of its [`Self::live_pid`], kept only when the process
-    /// still runs after the read.
+    /// What `read` finds under `/proc`, kept only when the process still runs after the read.
     pub(crate) fn read_live<T>(&self, read: impl FnOnce(i32) -> Option<T>) -> Option<T> {
         let found = read(self.live_pid()?);
         self.live_pid().and(found)
@@ -197,8 +186,7 @@ impl ClientSandbox {
         })
     }
 
-    /// The app id the document portal lends it documents under: its [`Self::flatpak_app`], or a
-    /// snap's `snap.<instance name>`.
+    /// The app id the document portal lends it documents under: a snap's is `snap.<instance name>`.
     pub fn portal_app(&self) -> Option<String> {
         if let Some(app) = self.flatpak_app() {
             return Some(app);
@@ -218,10 +206,9 @@ impl ClientSandbox {
             .filter(|id| !id.is_empty())
     }
 
-    /// Whether the client runs an installed reprise-portal, read afresh
-    /// from its live pid. Same-user code that runs the portal binary itself (a
-    /// preload, ptrace) still passes: the check keeps other clients from
-    /// binding directly, it is no boundary against the user.
+    /// Read afresh from the client's live pid. Same-user code that runs the portal binary itself (a
+    /// preload, ptrace) still passes: the check keeps other clients from binding directly, it is no
+    /// boundary against the user.
     fn is_portal(&self) -> bool {
         #[cfg(test)]
         if self.pid == Some(TEST_PORTAL_PID) {
@@ -234,8 +221,7 @@ impl ClientSandbox {
     }
 }
 
-/// What a client's process, `pidfd` and `pid` as it connected, shows of a sandbox
-/// ([`reprisebus::peer::placement`]), with its Flatpak app id
+/// What the process shows of a sandbox ([`reprisebus::peer::placement`]), with its Flatpak app id
 /// ([`reprisebus::peer::scoped_flatpak_app`]) or snap `<snap>_<app>`.
 fn inspect(pidfd: std::os::fd::BorrowedFd<'_>, pid: i32) -> (Process, Option<String>) {
     let proc = std::path::Path::new("/proc");
@@ -262,10 +248,10 @@ fn peer_pidfd(stream: &UnixStream, pid: i32) -> Option<OwnedFd> {
     }
 }
 
-/// Where an X client's pid, as X-Resource recorded it at connect, places it for the marks.
+/// Where the pid X-Resource recorded at connect places an X client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum X11Client {
-    /// A live process outside any sandbox.
+    /// Outside any sandbox.
     Host,
     /// A Flatpak or snap process.
     Sandboxed,
@@ -276,7 +262,7 @@ pub enum X11Client {
     Ours,
 }
 
-/// Where X client `pid` runs, read under `proc`; `own` is the compositor's pid.
+/// Read under `proc`; `own` is the compositor's pid.
 pub fn x11_client(pid: Option<u32>, own: u32, proc: &std::path::Path) -> X11Client {
     let Some(pid) = pid else {
         return X11Client::Unplaced;
@@ -297,7 +283,7 @@ pub fn x11_host(pid: i32, proc: &std::path::Path) -> bool {
     u32::try_from(pid).is_ok_and(|p| matches!(place_pid(p, proc), Placement::Host { .. }))
 }
 
-/// Where process `pid` runs, read under `proc` through a pidfd opened now.
+/// Read under `proc` through a pidfd opened now.
 fn place_pid(pid: u32, proc: &std::path::Path) -> Placement {
     let (Ok(signed), Ok(pidfd)) = (i32::try_from(pid), pidfd::open(pid)) else {
         return Placement::Unknown;
@@ -321,8 +307,7 @@ pub fn x11_owner_app(pid: u32, proc: &std::path::Path) -> Option<String> {
     reprisebus::peer::scoped_flatpak_app(pidfd.as_fd(), signed, proc)
 }
 
-/// The app X client `pid`'s windows are named after when it runs in a Flatpak or a snap, read
-/// under `proc` by [`reprisebus::peer::unit_app`].
+/// For a client in a Flatpak or a snap, read under `proc` ([`reprisebus::peer::unit_app`]).
 pub fn x11_sandbox_app(
     pidfd: std::os::fd::BorrowedFd<'_>,
     pid: i32,
@@ -354,11 +339,8 @@ pub fn test_proc(unit: &str, info: Option<&str>) -> std::path::PathBuf {
 #[cfg(test)]
 pub const TEST_PORTAL_PID: i32 = i32::MAX;
 
-/// Whether a client may see and bind the global `name`: a privileged
-/// global is hidden from a sandboxed client, except data control for the
-/// sandboxed apps in `trusted`, and the [`PORTAL_GLOBALS`] from every
-/// client but the portal (`is_portal`, asked only then). Every other global
-/// stays visible.
+/// A sandboxed client sees no privileged global but data control for the apps in `trusted`; the
+/// [`PORTAL_GLOBALS`] only the portal does (`is_portal`, asked only then).
 pub fn visible(
     name: &str,
     sandbox: &ClientSandbox,
@@ -369,9 +351,8 @@ pub fn visible(
         return true;
     }
     if sandbox.sandboxed() {
-        // The engine and app id are the sandbox's word (Flatpak's), not
-        // the app's: a client that already has a security context gets
-        // no manager to open another under someone else's id.
+        // The engine and app id are the sandbox's word, not the app's: a client with a security
+        // context gets no manager to open another under someone else's id.
         let ctx = sandbox.context.as_ref();
         let app_id = ctx.and_then(|c| c.app_id.as_deref());
         let engine = ctx.and_then(|c| c.engine.as_deref());
@@ -407,7 +388,7 @@ fn with_trusted<R>(f: impl FnOnce(&RwLock<Vec<String>>) -> R) -> R {
     f(&TRUSTED)
 }
 
-/// Take `[clipboard] trusted_apps` from a (re)loaded config.
+/// From a (re)loaded config.
 pub fn set_trusted(apps: &[String]) {
     with_trusted(|t| {
         if let Ok(mut t) = t.write() {
@@ -444,8 +425,7 @@ pub fn security_context_state(
     SecurityContextState::new::<State, _>(dh, filter("wp_security_context_manager_v1"))
 }
 
-/// A sandbox opened a listening socket: every client on it carries the
-/// sandbox's context.
+/// Every client on the sandbox's socket carries its context.
 impl SecurityContextHandler for State {
     fn context_created(&mut self, source: SecurityContextListenerSource, context: SecurityContext) {
         log::info!(
@@ -493,11 +473,10 @@ pub fn window_app(win: &crate::window::Window) -> Result<Option<String>, ()> {
     }
 }
 
-/// Whether `win` may go by desktop id `app`, for a raise granted to it or a start at the next
-/// login. A sandboxed program picks its window's app id or X11 class itself, so only its own
-/// Flatpak app id (the one its scope and `/.flatpak-info` agree on) or snap `<snap>_<app>`
-/// counts. An X11 window is placed by its process ([`crate::window::Window::x11_live_pid`]) and fails
-/// when that can't be placed.
+/// For a raise granted to `win` or a start at the next login. A sandboxed program picks its
+/// window's app id or X11 class itself, so only its own Flatpak app id (the one its scope and
+/// `/.flatpak-info` agree on) or snap `<snap>_<app>` counts. An X11 window is placed by its process
+/// ([`crate::window::Window::x11_live_pid`]) and fails when that can't be placed.
 pub fn may_claim(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) -> bool {
     if win.x11().is_some() {
         return x11_claims(win.x11_live_pid(), app, std::path::Path::new("/proc"));
@@ -517,8 +496,7 @@ pub fn may_claim(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) 
         .is_some_and(|id| names(&id, app))
 }
 
-/// Whether `win` is a sandboxed program's window whose own sandbox app is `app`: [`may_claim`]
-/// without the pass it gives a window from outside a sandbox.
+/// [`may_claim`] without the pass it gives a window from outside a sandbox.
 pub fn sandboxed_as(win: &crate::window::Window, app: &reprisefs::apps::DesktopId) -> bool {
     let sandboxed = match win.x11() {
         Some(_) => (win.x11_live_pid().and_then(|p| u32::try_from(p).ok())).is_some_and(|p| {
@@ -548,7 +526,6 @@ fn x11_claims(pid: Option<i32>, app: &reprisefs::apps::DesktopId, proc: &std::pa
     }
 }
 
-/// Whether sandbox app id `id` names desktop id `app`.
 fn names(id: &str, app: &reprisefs::apps::DesktopId) -> bool {
     reprisefs::apps::AppId::new(id).is_some_and(|id| app.matches_app_id(&id))
 }
@@ -593,7 +570,6 @@ mod tests {
         }
     }
 
-    /// What a child process does once it has connected.
     #[derive(Clone, Copy, Debug)]
     enum Child {
         /// Exits, and is reaped before the accept.

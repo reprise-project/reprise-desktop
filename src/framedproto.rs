@@ -1,6 +1,5 @@
 //! `reprise_framed_source_manager_v1`: ext-image-capture sources of a window with its frame, for
-//! the portal's Screenshot box alone. A source carries the window and [`Framed`]; `capture` draws
-//! it from the window's scene tree.
+//! the portal's Screenshot box alone.
 
 use smithay::reexports::wayland_protocols::ext::foreign_toplevel_list::v1::server::ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1;
 use smithay::reexports::wayland_protocols::ext::image_capture_source::v1::server::ext_image_capture_source_v1::ExtImageCaptureSourceV1;
@@ -21,8 +20,7 @@ use proto::reprise_framed_source_manager_v1::{self, RepriseFramedSourceManagerV1
     clippy::all
 )]
 pub mod proto {
-    // The scanner macros open the XML with File::open, which leaves cargo no
-    // dependency edge; this keeps an edit to the protocol rebuilding us.
+    // The scanner macros give cargo no dependency edge on the XML; this makes one.
     const _: &[u8] = include_bytes!("../protocols/reprise-framed-source-v1.xml");
 
     use smithay::reexports::wayland_protocols::ext::foreign_toplevel_list::v1::server::*;
@@ -93,8 +91,7 @@ impl Dispatch2<RepriseFramedSourceManagerV1, State> for FramedData {
     }
 }
 
-/// A source over a listed window, tagged with it and [`Framed`]. One for a handle no longer
-/// listed stays untagged, so its sessions stop at once.
+/// One for a handle no longer listed stays untagged, so its sessions stop at once.
 fn create_source(
     state: &mut State,
     source: New<ExtImageCaptureSourceV1>,

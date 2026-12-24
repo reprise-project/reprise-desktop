@@ -12,14 +12,12 @@ use smithay::reexports::calloop::{
 use crate::compositor::State;
 use crate::window::WindowId;
 
-/// The flash timer and when it fires.
 #[derive(Default)]
 pub struct Flash {
     timer: Option<(RegistrationToken, Instant)>,
 }
 
 impl State {
-    /// `w` asks for attention: its button starts flashing, again if it already asked.
     pub fn ask_attention(&mut self, w: WindowId) {
         let now = Instant::now();
         let Some(win) = self.win_mut(w) else {
@@ -29,8 +27,7 @@ impl State {
         arm(self, now);
     }
 
-    /// Whether `w`'s task button flashes at `now` from an ask; with no flash time a button that
-    /// is lit counts, since asking again would show nothing new.
+    /// With no flash time a lit button counts: asking again would show nothing new.
     pub fn attention_flashing(&self, w: WindowId, now: Instant) -> bool {
         let flash_for = flash_for(self);
         let since = self.win(w).and_then(|x| x.attention);
@@ -41,8 +38,7 @@ impl State {
         }
     }
 
-    /// `w` no longer wants attention; true if it did. An X11 window loses its demands-attention
-    /// state too.
+    /// True if it was set.
     pub fn clear_attention(&mut self, w: WindowId) -> bool {
         let Some(win) = self.win_mut(w) else {
             return false;
@@ -60,9 +56,8 @@ impl State {
         had
     }
 
-    /// An X11 window's urgency (WM_HINTS UrgencyHint or `_NET_WM_STATE_DEMANDS_ATTENTION`) is
-    /// `urgent` now: becoming urgent asks for attention unless the window has focus. Withdrawing
-    /// it leaves the button lit until the user focuses the window.
+    /// `urgent` is WM_HINTS UrgencyHint or `_NET_WM_STATE_DEMANDS_ATTENTION`. Withdrawing it leaves
+    /// the button lit until the window is focused.
     pub fn x11_urgency(&mut self, w: WindowId, urgent: bool) {
         let focused = self.focused == Some(w);
         let Some(win) = self.win_mut(w) else {
@@ -79,8 +74,7 @@ impl State {
 }
 
 impl State {
-    /// A program's launcher entry turned `urgent` on for the app key `app`: each of the app's
-    /// windows that is mapped and unfocused asks for attention.
+    /// The launcher entry of app key `app` turned urgent: its unfocused windows ask for attention.
     pub fn launcher_urgent(&mut self, app: &str) {
         let index = &self.app_index;
         let asks: Vec<WindowId> = (self.windows.iter())
@@ -107,14 +101,13 @@ pub fn flash_for(state: &State) -> Duration {
     Duration::from_secs(state.config.taskbar.attention_flash.into())
 }
 
-/// The phase of a window that began asking `since` (None: it does not), at `now`.
 pub fn phase(since: Option<Instant>, now: Instant, flash_for: Duration) -> Attention {
     since.map_or(Attention::None, |t| {
         Attention::after(now.saturating_duration_since(t), flash_for)
     })
 }
 
-/// When the next of `asks` (each window's ask) changes phase, seen at `now`; None once none flashes.
+/// None once none flashes.
 fn next_change(
     asks: impl Iterator<Item = Instant>,
     now: Instant,
@@ -126,7 +119,6 @@ fn next_change(
     .min()
 }
 
-/// Sets the timer for the next phase change of any flashing button, or drops it when none flashes.
 fn arm(state: &mut State, now: Instant) {
     let asks = state.windows.iter().filter_map(|w| w.attention);
     let due = next_change(asks, now, flash_for(state));

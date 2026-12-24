@@ -1,15 +1,10 @@
-//! The zoomed magnifier's focus in programs that publish it only over AT-SPI (GTK, Qt): while
-//! a zoomed output follows the focus, a thread on the accessibility bus hears each object that
-//! gains `focused`, reads its extents in window coordinates (`Component.GetExtents`) and posts
-//! them with the sender's pid; `focusproto::heard` keeps them for the surface hearing the keys.
+//! The zoomed magnifier's focus in programs that publish it only over AT-SPI (GTK, Qt): a thread on
+//! the accessibility bus hears each object that gains `focused` and reads its extents in window
+//! coordinates; `focusproto::heard` takes them.
 //!
-//! GTK 3 gives window coordinates relative to its surface, GTK 4 relative to its window geometry
-//! (inside the shadow it draws), and Qt relative to its window's content, which is the surface
-//! under server-side decorations; the sender's `ToolkitName` and `Version` say which
-//! ([`origin_of`]). The thread asks the registry for `object:state-changed:focused`, so toolkits
-//! send it only while the thread listens. A sender's reads go one at a time,
-//! at least [`GAP`] apart, the latest focus replacing one still waiting; a read that takes over
-//! [`DEADLINE`] is dropped, so a hung program never holds the next.
+//! The thread asks the registry for the event, so toolkits send it only while the thread listens. A
+//! sender's reads go one at a time, the latest focus replacing one still waiting, and one that
+//! takes over [`DEADLINE`] is dropped, so a hung program never holds the next.
 
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -34,18 +29,17 @@ const WINDOW: u32 = 1;
 
 const GAP: Duration = Duration::from_millis(50);
 const DEADLINE: Duration = Duration::from_millis(500);
-/// How long the registry may take to note the events; the focus is heard meanwhile.
+/// For the registry to note the event; the focus is heard meanwhile.
 const REGISTER_WAIT: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(2);
-/// Signals queued for the thread; past it the oldest go.
+/// Signals queued; past it the oldest go.
 const QUEUE: NonZeroUsize = NonZeroUsize::new(64).expect("not zero");
-/// A focus event's body holds a name, two numbers, a reference and an empty dict.
+/// Bytes; the body holds a name, two numbers, a reference and an empty dict.
 const MAX_EVENT: usize = 4096;
 const MAX_PATH: usize = 1024;
 const MAX_SENDERS: usize = 64;
 
-/// A focused object's extents, in its window's coordinates, its program, and when its focus
-/// event came.
+/// `rect` is in the window's coordinates; `at` is when the focus event came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heard {
     pub who: Who,
@@ -53,7 +47,6 @@ pub struct Heard {
     pub at: Instant,
 }
 
-/// A sender's pid and where its window coordinates start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Who {
     pub pid: u32,
@@ -67,7 +60,8 @@ pub enum Origin {
     Geometry,
 }
 
-/// Where the window coordinates of toolkit `name` at `version` start.
+/// GTK 4 counts from its window geometry, inside the shadow it draws, and GTK 3 from its surface.
+/// Qt counts from the window's content, which is the surface under server-side decorations.
 fn origin_of(name: &str, version: &str) -> Origin {
     let major = version
         .split('.')
@@ -80,19 +74,19 @@ fn origin_of(name: &str, version: &str) -> Origin {
     }
 }
 
-/// The loop's end of the listener: the channel it posts to, and the listener while one runs.
+/// `tx` stays for the next listener.
 #[derive(Default)]
 pub struct Spi {
     tx: Option<channel::Sender<Heard>>,
     listener: Option<Listener>,
 }
 
-/// A running listener; dropping it ends the thread and leaves the bus, which drops its events.
+/// Dropping it ends the thread and leaves the bus, which drops its events.
 struct Listener {
     _stop: async_channel::Sender<()>,
 }
 
-/// Listens while `on`, in the user's session only.
+/// Only in the user's session.
 pub fn sync(state: &mut State, on: bool) {
     if !on {
         state.magnifier.focus_reports.spi.listener = None;
@@ -154,7 +148,7 @@ fn listen(tx: channel::Sender<Heard>) -> Option<Listener> {
     }
 }
 
-/// The level a failed connect logs at after `failed` failures in a row: only the first is told.
+/// Only the first of `failed` failures in a row is told.
 fn retry_level(failed: u32) -> log::Level {
     match failed {
         0 => log::Level::Info,
@@ -170,7 +164,7 @@ async fn connect_and_follow(tx: &channel::Sender<Heard>) -> zbus::Result<()> {
     follow(&conn, |h| tx.send(h).is_ok()).await
 }
 
-/// Follows focus events on the accessibility bus `conn` until it closes or `post` refuses.
+/// Until `conn`, on the accessibility bus, closes or `post` refuses.
 async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::Result<()> {
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
@@ -192,7 +186,7 @@ async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::
         let step = if reads.is_empty() {
             event.await
         } else {
-            // Reads first: a flood of events would otherwise keep them from finishing.
+            // Reads first, or a flood of events would keep them from finishing.
             future::or(async { Step::Read(reads.next().await) }, event).await
         };
         let next = match step {
@@ -219,7 +213,7 @@ async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::
     }
 }
 
-/// Asks the registry for the focus event, so toolkits send it while `conn` is on the bus.
+/// Toolkits then send the event while `conn` is on the bus.
 async fn register(conn: &zbus::Connection) {
     let body = (EVENT, Vec::<&str>::new());
     let call = conn.call_method(
@@ -238,7 +232,7 @@ async fn register(conn: &zbus::Connection) {
     }
 }
 
-/// The sender and object path of a signal that says an object gained the focus.
+/// The sender and the object's path.
 fn focused(msg: &zbus::Message) -> Option<(String, String)> {
     let header = msg.header();
     let path = header.path()?.as_str();
@@ -257,8 +251,7 @@ fn focused(msg: &zbus::Message) -> Option<(String, String)> {
     gained.then(|| (sender, path.to_owned()))
 }
 
-/// A read of one sender's focused object, whose focus event came at `heard`, to start no earlier
-/// than `not_before`.
+/// Of one sender's focused object; the focus event came at `heard`.
 #[derive(Debug, PartialEq, Eq)]
 struct Read {
     sender: String,
@@ -268,7 +261,7 @@ struct Read {
     not_before: Instant,
 }
 
-/// A read's outcome: the sender and the extents, each when learned in time.
+/// None is what was not learned in time.
 struct Done {
     sender: String,
     who: Option<Who>,
@@ -318,7 +311,7 @@ async fn extents(conn: &zbus::Connection, dbus: &zbus::fdo::DBusProxy<'_>, r: Re
     }
 }
 
-/// `property` of `sender`'s `Application` interface, a string.
+/// Of `sender`'s `Application` interface.
 async fn toolkit(conn: &zbus::Connection, sender: &str, property: &str) -> Option<String> {
     let reply = conn
         .call_method(
@@ -337,8 +330,7 @@ async fn toolkit(conn: &zbus::Connection, sender: &str, property: &str) -> Optio
     }
 }
 
-/// Per sender: one read at a time, reads at least [`GAP`] apart, and the latest focus heard
-/// during a read kept for the next.
+/// Per sender: one read at a time, at least [`GAP`] apart; the latest focus heard meanwhile waits.
 #[derive(Default)]
 struct Limiter {
     senders: HashMap<String, Sender>,
@@ -353,7 +345,7 @@ struct Sender {
 }
 
 impl Limiter {
-    /// The focus at `sender` moved to `path`: the read to start, unless one of its is under way.
+    /// The read to start; None while one of `sender`'s is under way.
     fn heard(&mut self, sender: &str, path: String, now: Instant) -> Option<Read> {
         if !self.senders.contains_key(sender) && self.senders.len() >= MAX_SENDERS {
             self.senders.retain(|_, s| s.busy);
@@ -369,7 +361,7 @@ impl Limiter {
         Some(s.start(sender, path, now, now))
     }
 
-    /// `sender`'s read ended, its program learned or not: the read of a focus heard meanwhile.
+    /// The read of a focus heard meanwhile.
     fn done(&mut self, sender: &str, who: Option<Who>, now: Instant) -> Option<Read> {
         let s = self.senders.get_mut(sender)?;
         s.busy = false;
@@ -497,7 +489,6 @@ mod tests {
         );
     }
 
-    /// A GTK 4 program's root.
     struct Application;
 
     #[zbus::interface(name = "org.a11y.atspi.Application")]
@@ -513,8 +504,7 @@ mod tests {
         }
     }
 
-    /// A program's object at `/ok` that lies at 10,20 30x40 in window coordinates, and one at
-    /// `/hung` that never answers.
+    /// `/ok` lies at 10,20 30x40 in window coordinates; `/hung` never answers.
     struct Objects {
         coord_types: Arc<std::sync::Mutex<Vec<u32>>>,
     }

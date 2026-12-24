@@ -1,7 +1,5 @@
 use super::*;
 
-/// Renders the key aid prompts to `target/key-aid-preview.png`. Run
-/// with `cargo test key_aid_preview -- --ignored`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_key_aid_preview() {
@@ -36,9 +34,6 @@ fn render_key_aid_preview() {
     reprisekit::raster::write_preview(&out, "key-aid-preview.png");
 }
 
-/// Renders the dialogs to `target/dialogs-preview.png`, and under Blue
-/// to `target/dialogs-blue-preview.png`, for eyeballing. Run with
-/// `cargo test preview -- --ignored`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_dialogs_preview() {
@@ -118,7 +113,6 @@ fn dialogs_preview(theme: &Theme, file: &str) {
     reprisekit::raster::write_preview(&out, file);
 }
 
-/// `dialog` with its drop list `list` over it at `at`, on a canvas grown to hold both.
 fn with_drop(dialog: &Canvas, list: &Canvas, at: Rect) -> Canvas {
     let all = Rect::new(0, 0, dialog.width as i32, dialog.height as i32).union(&at);
     let mut c = Canvas::new(all.width as u32, all.height as u32);

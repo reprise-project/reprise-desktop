@@ -1,12 +1,11 @@
 //! Restart Into: the boot loader entries logind lists (`BootLoaderEntries`) and firmware setup,
-//! offered by the Turn Off Computer panel's Restart Into... and the Shut down options' Restart into
-//! when logind can set them. A pick restarts through [`crate::sessionend::begin_into`], which clears
-//! a target of the other kind logind still holds, sets the one-shot target just before the reboot
-//! and clears it when the reboot does not happen; any other power action but Stand By clears what
-//! logind still holds ([`aimed`]) first.
+//! offered when logind can set them. A pick restarts through [`crate::sessionend::begin_into`],
+//! which clears a target of the other kind logind still holds, sets the one-shot target just before
+//! the reboot and clears it when the reboot does not happen; any other power action but Stand By
+//! first clears what logind still holds ([`aimed`]).
 //!
-//! logind lists entry ids only. A type #1 entry's title is read from its file on the boot
-//! partition when the user may read it; anything else shows its id tidied up ([`pretty`]).
+//! logind lists entry ids only. A type #1 entry's title is read from its file on the boot partition
+//! when the user may read it; anything else shows its id tidied up ([`pretty`]).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -21,14 +20,14 @@ const LOGIND: &str = "org.freedesktop.login1";
 const LOGIND_PATH: &str = "/org/freedesktop/login1";
 const LOGIND_MANAGER: &str = "org.freedesktop.login1.Manager";
 const CALL_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long setting or clearing a target may take, its password prompt included. logind gives up
-/// on the prompt after 25 s but leaves it open; either timeout withdraws it.
+/// The password prompt included: logind gives up on it after 25 s but leaves it open, and either
+/// timeout withdraws it.
 const ASK_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Where the boot partition's `loader/entries` may be mounted, per the Boot Loader Specification.
+/// Mount points per the Boot Loader Specification.
 const ENTRY_ROOTS: [&str; 3] = ["/efi", "/boot", "/boot/efi"];
 
-/// The most of an entry file read for its title.
+/// Read for the title, at most.
 const ENTRY_READ: u64 = 64 * 1024;
 
 /// systemd-boot's own entries that a restart has no use for: firmware setup has its own row.
@@ -38,7 +37,6 @@ const HIDDEN: [&str; 3] = [
     "auto-reboot",
 ];
 
-/// Somewhere to restart into.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BootTarget {
     /// The boot loader entry id; None for firmware setup.
@@ -76,7 +74,7 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Aimed {
     Set(BootTarget),
-    /// logind could not say whether it holds one of this kind.
+    /// logind could not say.
     Unknown(Kind),
 }
 
@@ -98,7 +96,7 @@ fn offered(answer: &str) -> Option<bool> {
     }
 }
 
-/// What logind on `conn` offers to restart into: its entries, then firmware setup.
+/// The entries, then firmware setup.
 pub async fn offer(conn: &zbus::Connection) -> zbus::Result<Vec<BootTarget>> {
     let proxy = manager(conn).await?;
     let can = async |method: &str| {
@@ -126,7 +124,7 @@ pub(crate) async fn manager(conn: &zbus::Connection) -> zbus::Result<zbus::Proxy
         .await
 }
 
-/// Set logind's one-shot `target` for the next reboot.
+/// One-shot, for the next reboot.
 pub async fn aim(
     conn: &zbus::Connection,
     target: &BootTarget,
@@ -150,7 +148,6 @@ pub async fn aim(
     Ok(())
 }
 
-/// Clear logind's one-shot target of `kind`.
 pub async fn unaim(conn: &zbus::Connection, kind: Kind, interactive: bool) -> zbus::Result<()> {
     let proxy = manager(conn).await?;
     let auth = auth(interactive);
@@ -177,8 +174,7 @@ fn auth(interactive: bool) -> zbus::proxy::MethodFlags {
     }
 }
 
-/// What logind on `conn` holds for the next boot, whoever set it: the targets set, and the kinds
-/// it could not say about.
+/// What logind holds for the next boot, whoever set it, and the kinds it could not say about.
 pub async fn aimed(conn: &zbus::Connection) -> Vec<Aimed> {
     let unknown = vec![Aimed::Unknown(Kind::Entry), Aimed::Unknown(Kind::Firmware)];
     let proxy = match manager(conn).await {
@@ -253,8 +249,7 @@ fn title_under(roots: &[PathBuf], id: &str) -> Option<String> {
         .find_map(|p| read_title(&p))
 }
 
-/// The `title` line of the entry file at `path`, read only when it is a regular file (a FIFO would
-/// block the job) and only its first [`ENTRY_READ`] bytes.
+/// Only from a regular file (a FIFO would block the job) and only its first [`ENTRY_READ`] bytes.
 fn read_title(path: &Path) -> Option<String> {
     use std::io::Read;
     if !std::fs::metadata(path).ok()?.is_file() {
@@ -272,8 +267,7 @@ fn read_title(path: &Path) -> Option<String> {
     })
 }
 
-/// Entry id `id` as a title: without `auto-` and its file extension, words apart, the first
-/// capitalised.
+/// Without `auto-` and the file extension, words apart, the first capitalised.
 fn pretty(id: &str) -> String {
     let stem = id.strip_prefix("auto-").unwrap_or(id);
     let stem = (stem.strip_suffix(".conf"))
@@ -321,9 +315,7 @@ fn answered(state: &mut State, targets: Vec<BootTarget>) {
 }
 
 impl State {
-    /// The Turn Off Computer panel for the `[power]` commands, Restart Into... in it when there is
-    /// somewhere to restart into and the Install updates check box, checked, while the last answer
-    /// had an update prepared. Asks logind and PackageKit again for the next one.
+    /// As the last answers of logind and PackageKit have it; asks both again for the next one.
     pub fn turn_off_dialog(&mut self) -> Dialog {
         let disconnect = crate::console::disconnect_offered(self);
         let mut d = Dialog::turn_off(&self.config.power, disconnect);
@@ -335,7 +327,7 @@ impl State {
     }
 }
 
-/// The rows that list `targets`: the entries, then firmware setup under a separator.
+/// The entries, then firmware setup under a separator.
 pub fn menu_items(targets: &[BootTarget]) -> Vec<MenuItem> {
     let mut items = Vec::new();
     for t in targets {
@@ -362,8 +354,7 @@ pub fn target_at(targets: &[BootTarget], idx: usize) -> Option<BootTarget> {
     None
 }
 
-/// Restart Into... on the top dialog was pressed: list the targets under it, the first row lit
-/// when the keyboard pressed it.
+/// Under the top dialog's Restart Into..., the first row lit when the keyboard pressed it.
 pub fn open_menu(state: &mut State, keys: bool) {
     let Some(v) = state.dialogs.views.last() else {
         return;
@@ -389,8 +380,7 @@ pub fn open_menu(state: &mut State, keys: bool) {
     }
 }
 
-/// A target was picked: the panel it came from closes and the computer restarts into it, with the
-/// update as the panel's Install updates check box says.
+/// The panel `target` came from closes, and its Install updates check box counts.
 pub fn pick(state: &mut State, target: BootTarget) {
     let from = (state.dialogs.views.last()).filter(|v| {
         (v.dialog.buttons.iter()).any(|b| b.action == crate::dialog::DialogAction::RestartInto)

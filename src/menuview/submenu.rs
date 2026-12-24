@@ -1,5 +1,3 @@
-//! Submenus: the rows a submenu row opens and placing them beside it.
-
 use reprisekit::tr;
 use std::{path::PathBuf, rc::Rc};
 
@@ -300,7 +298,7 @@ impl State {
         Some((items, kind, false, waits))
     }
 
-    /// The Programs menu's rows: a folder per program group, each opening its programs.
+    /// A folder per program group, each opening its programs.
     pub(crate) fn program_groups_rows(&mut self, px: i32) -> (Vec<MenuItem>, MenuKind, RowIcons) {
         let apps: Rc<[AppEntry]> = Rc::from(self.app_index.as_slice());
         let groups = reprisefs::apps::group(&apps);
@@ -315,9 +313,8 @@ impl State {
         (items, MenuKind::Groups { apps, groups }, icons)
     }
 
-    /// A Documents menu's rows from the last recent read and check: with `with_dirs` the document
-    /// folders, then the recent files, else the recent files alone (Recent Items). A file sharing
-    /// its name with another listed one shows its folder after the name.
+    /// From the last recent read and check. Without `with_dirs` the recent files alone (Recent
+    /// Items). A file sharing its name with another listed one shows its folder after the name.
     pub(crate) fn documents_rows(
         &mut self,
         px: i32,
@@ -393,9 +390,8 @@ impl State {
         (items, kind, icons)
     }
 
-    /// The submenu desktop row `command` opens: Arrange Icons By, New, Open
-    /// With (listing `open_with`'s programs) or Send To (Mail Recipient greyed when it sends a
-    /// `folder`).
+    /// Arrange Icons By, New, Open With (`open_with`'s programs) or Send To (Mail Recipient greyed
+    /// when it sends a `folder`).
     fn desktop_submenu(
         &mut self,
         command: DesktopCommand,
@@ -489,7 +485,7 @@ impl State {
         }
         let parent_rect = menu_rect(parent);
         let output = parent.output.clone();
-        // A submenu of a Start panel popup opens in its parent's look; other submenus in the theme's.
+        // A Start panel popup's submenu keeps its parent's look.
         let skin = match parent.skin {
             Skin::BlueStart => Skin::BlueStart,
             Skin::Options | Skin::StartPopup => Skin::StartPopup,
@@ -530,13 +526,12 @@ impl State {
         self.redraw_menu(depth + 1);
     }
 
-    /// The room a Documents submenu beside `parent` grows into ([`room_beside_menu`]).
+    /// See [`room_beside_menu`].
     fn documents_room(&self, parent: Rect, usable: Rect) -> i32 {
         room_beside_menu(parent, usable, self.config.theme.text.len(RECENT_LEAST))
     }
 
-    /// How far down a submenu standing at `y` on `output` casts its shadow: set while the Start
-    /// menu is open there.
+    /// For a submenu standing at `y` on `output`: set while the Start menu is open there.
     fn submenu_shadow_floor(&self, output: &Output, y: i32) -> Option<i32> {
         let start_open = (self.bars.iter()).any(|b| b.output == *output && b.start_pressed);
         start_open
@@ -547,7 +542,7 @@ impl State {
             .flatten()
     }
 
-    /// A Documents submenu at `depth` takes the room beside its parent as it stands now.
+    /// As the room beside its parent is now.
     pub(super) fn rewiden_documents(&mut self, depth: usize, usable: Rect) {
         let Some(parent) = depth.checked_sub(1).and_then(|p| self.menus.get(p)) else {
             return;
@@ -560,7 +555,7 @@ impl State {
         }
     }
 
-    /// Places the submenu at `depth` beside its row again, after it or its parent changed size.
+    /// After it or its parent changed size.
     pub(super) fn place_submenu_again(&mut self, depth: usize, usable: Rect) {
         let Some(parent) = depth.checked_sub(1).and_then(|p| self.menus.get(p)) else {
             return;
@@ -587,12 +582,9 @@ impl State {
     }
 }
 
-/// The Control Panel menu's rows out of the app index `index`, sorted by name: the settings
-/// programs and, while Settings is one of them, a row per page of
-/// [`repriseconf::pages::CONTROL_PANEL`] (those with a row id in `shown`, when given) running
-/// Settings on that page. Another's program named like a page gives way to it, even while the
-/// page is hidden. A row is told apart only from the other rows of its name
-/// ([`reprisefs::apps::shown_names`] over the listed rows).
+/// From the app index, sorted by name: the settings programs and, while Settings is one of them, a
+/// row per page of [`repriseconf::pages::CONTROL_PANEL`] (those with a row id in `shown`, when
+/// given). Another's program named like a page gives way to it, even while the page is hidden.
 pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -> AppRows {
     let mut rows = reprisefs::apps::control_panel(index);
     let mut apps = index.to_vec();
@@ -639,8 +631,7 @@ fn menu_rect(m: &Menu) -> Rect {
     Rect::new(m.x, m.y, m.layout.width, m.layout.height)
 }
 
-/// Where a submenu laid out as `layout` in `skin` opens beside row `row` of `parent`, inside
-/// `usable`; None when `parent` has no such row.
+/// Inside `usable`; None when `parent` has no row `row`.
 pub(super) fn place_beside(
     parent: &Menu,
     row: usize,
@@ -665,8 +656,8 @@ pub(super) fn place_beside(
     })
 }
 
-/// The widest a recent files submenu gets: the wider room beside `parent`, so a long name is cut
-/// rather than the menu covering its parent; all of `usable` when neither side has `least`.
+/// The wider side, so a long name is cut rather than the menu covering its parent; all of `usable`
+/// when neither side has `least`.
 fn room_beside_menu(parent: Rect, usable: Rect, least: i32) -> i32 {
     let clear = (usable.right() - parent.right()).max(parent.x - usable.x);
     if clear >= least { clear } else { usable.width }

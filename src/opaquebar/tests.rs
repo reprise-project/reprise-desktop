@@ -10,7 +10,7 @@ fn onyx(extra: &str) -> (Harness, TestClient) {
     (h, c)
 }
 
-/// Each bar's output name and whether it is opaque, after the loop turn ends.
+/// By output name, after the loop turn ends.
 fn opaque(h: &mut Harness) -> Vec<(String, bool)> {
     h.dispatch();
     let mut bars: Vec<(String, bool)> = (h.state.bars.iter())

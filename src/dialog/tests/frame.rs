@@ -241,8 +241,6 @@ fn an_inactive_dialog_has_a_grey_caption_and_no_default_ring() {
     );
 }
 
-/// Under Glass a form dialog's default button draws as a plain one
-/// while the dialog is inactive: a 707070 top line, not 3C7EB1.
 #[test]
 fn an_inactive_glass_form_dialog_draws_its_default_button_plain() {
     use reprisekit::controls::form::Control;
@@ -532,7 +530,6 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
     );
 }
 
-/// The Location prompt, a plain form dialog, laid out for `theme`.
 fn location_prompt(theme: &Theme, text: &TextRenderer) -> Dialog {
     let fields = reprisekit::controls::locationprompt::Fields {
         program: "Maps".into(),
@@ -587,7 +584,6 @@ fn a_blue_client_area_starts_under_the_styles_caption() {
     assert_eq!(blue.size, (classic.size.0, classic.size.1 + 8));
 }
 
-/// A press on a Welcome panel's button gives it the focus; let go off it, nothing acts.
 #[test]
 fn a_press_on_a_welcome_button_takes_the_focus() {
     use reprisekit::powerpanel::Part;

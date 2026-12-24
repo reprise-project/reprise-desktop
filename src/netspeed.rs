@@ -1,5 +1,5 @@
-//! The network speed the taskbar shows, read from sysfs once a second while the meter is on and
-//! somebody can see it, or a tooltip carrying it is up or pending, and not at all otherwise.
+//! The network speed the taskbar shows, read from sysfs once a second while the meter or a tooltip
+//! carrying it can be seen, and not at all otherwise.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -28,15 +28,15 @@ fn wanted(state: &State) -> bool {
     (state.config.taskbar.network_meter && bars_seen(state)) || crate::tooltip::shows_speed(state)
 }
 
-/// Whether the desktop is unlocked with a screen on.
+/// The desktop is unlocked with a screen on.
 fn bars_seen(state: &State) -> bool {
     let outputs = state.scene.outputs();
     !state.desktop_locked()
         && (outputs.iter()).any(|o| crate::backend::output_power(state, o) != Some(false))
 }
 
-/// Start or stop sampling to match what is shown; cheap, so callers need not check first. A lock
-/// or dark screens need no call: the next tick stops.
+/// Starts or stops sampling; cheap, so callers need not check first. A lock or dark screens need no
+/// call: the next tick stops.
 pub fn sync(state: &mut State) {
     match (wanted(state), state.netspeed.timer.is_some()) {
         (true, false) => {
@@ -66,7 +66,7 @@ pub fn sync(state: &mut State) {
     }
 }
 
-/// Read the counters now; whether the readings changed.
+/// Returns whether the readings changed.
 pub fn sample(state: &mut State) -> bool {
     #[cfg(test)]
     {
@@ -96,12 +96,12 @@ pub fn sampling(state: &State) -> bool {
     state.netspeed.timer.is_some()
 }
 
-/// The meter's two readings; None until two samples are in.
+/// None until two samples are in.
 pub fn lines(state: &State) -> Option<[String; 2]> {
     state.netspeed.rate.map(netspeed::lines)
 }
 
-/// Both readings on one line, for a tooltip.
+/// For a tooltip.
 pub fn line(state: &State) -> Option<String> {
     state.netspeed.rate.map(netspeed::line)
 }

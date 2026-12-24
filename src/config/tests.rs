@@ -6,7 +6,6 @@ use reprisekit::theme::Color;
 
 mod keybinds;
 
-/// The action the first bind on `keys` runs, as a key press finds it.
 fn action_on(c: &Config, keys: &str) -> Option<Action> {
     let (mods, keysym) = parse_keybind(keys).unwrap();
     (c.keybinds.iter())
@@ -496,7 +495,7 @@ fn load_unreadable_file_gives_defaults_and_a_notice() {
     assert!(notice.is_some(), "a path that cannot be read gets a notice");
 }
 
-/// An unknown key or bad value costs only its own top-level key at login; `Config::parse` refuses the same file whole.
+/// `Config::parse` refuses the same file whole.
 #[test]
 fn load_drops_only_the_keys_that_fail() {
     let text = "terminal = \"foot\"\n\

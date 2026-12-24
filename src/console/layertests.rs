@@ -11,7 +11,7 @@ use crate::harness::{Harness, LockScreen, TestClient, Toplevel};
 
 const A: u32 = 30;
 
-/// eDP-1 at 0,0 with the password "hunter2"; no lock mode yet.
+/// eDP-1 at 0,0 with the password "hunter2".
 fn computer() -> Harness {
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
@@ -19,7 +19,7 @@ fn computer() -> Harness {
     h
 }
 
-/// Lock mode with REMOTE-1 at 1920,0 and REMOTE-2 at 3200,0, 1280x720 each.
+/// REMOTE-1 at 1920,0 and REMOTE-2 at 3200,0, 1280x720 each.
 fn begin(h: &mut Harness) -> (TestClient, LockScreen) {
     let mut portal = h.connect_portal();
     let lock = portal.lock_screen();
@@ -29,7 +29,6 @@ fn begin(h: &mut Harness) -> (TestClient, LockScreen) {
     (portal, lock)
 }
 
-/// The output and size of the layer surface made last.
 fn last_layer(h: &Harness) -> (String, (i32, i32)) {
     let l = h
         .state

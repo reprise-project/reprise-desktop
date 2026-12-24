@@ -1,12 +1,12 @@
 //! Dead keys and the Compose key for the login and lock screens, Reprise's own fields and the
 //! focused client's text input: one xkb compose table from the user's locale (and `~/.XCompose`),
-//! and a state for each, fed one keysym per press ([`reprisekit::compose`]).
+//! with a state for each.
 
 use reprisekit::compose::{Fed, Press, Sequence};
 use smithay::input::keyboard::xkb::{self, compose};
 use zeroize::Zeroizing;
 
-/// The composed text, however long `~/.XCompose` makes it; empty for a sequence that types none.
+/// However long `~/.XCompose` makes it; empty for a sequence that types none.
 fn whole_text(state: &compose::State) -> Zeroizing<String> {
     let read = |buf: *mut libc::c_char, len: usize| {
         // SAFETY: `state` is live for the call, which writes at most `len` bytes at `buf`; with a
@@ -29,7 +29,7 @@ fn locale(var: impl Fn(&str) -> Option<String>) -> String {
         .unwrap_or_else(|| "C".into())
 }
 
-/// The user's table; None when the locale has no Compose file, and nothing then composes.
+/// None when the locale has no Compose file; nothing then composes.
 pub fn table_from_locale() -> Option<compose::Table> {
     let locale = locale(|v| std::env::var(v).ok());
     if locale.contains('\0') {
@@ -39,7 +39,6 @@ pub fn table_from_locale() -> Option<compose::Table> {
     compose::Table::new_from_locale(&ctx, locale.as_ref(), compose::COMPILE_NO_FLAGS).ok()
 }
 
-/// One field's sequence over the user's table.
 pub struct Compose {
     state: compose::State,
     sequence: Sequence,
@@ -106,7 +105,7 @@ mod tests {
     use super::*;
     use crate::keys;
 
-    /// What a field hears of the presses `syms`: composed text, and the keys that keep their own use.
+    /// Composed text, and the keys that keep their own use.
     fn pressed(c: &mut Compose, syms: &[u32]) -> (String, Vec<u32>) {
         let (mut text, mut through) = (String::new(), Vec::new());
         for &sym in syms {

@@ -779,7 +779,6 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     assert!(h.state.notify.parked.is_empty());
 }
 
-/// A critical balloon on screen since `past`.
 fn critical_up_20_s(h: &mut crate::harness::Harness, past: Instant) {
     h.output("TEST-1", 1024, 768);
     let mut crit = note(1, "Power");
@@ -815,8 +814,6 @@ fn a_critical_balloon_replaced_often_keeps_its_time_up_and_its_clock() {
     assert!(h.state.notify.stack[0].item.is(2), "it still steps aside");
 }
 
-/// An open reply row collapses once idle, but not while the pointer rests in the balloon; a
-/// collapsed balloon expires on its own timeout.
 #[test]
 fn an_idle_reply_row_collapses_unless_the_pointer_is_in_the_balloon() {
     assert_eq!(due_step(true, false), Due::Collapse);
@@ -1037,7 +1034,7 @@ fn reply_note(id: u32, app: &str) -> Notification {
     n
 }
 
-/// Layout point inside balloon `i`'s button `k`, where the pointer finds it now.
+/// Layout point inside it, where the pointer finds it now.
 fn button_spot(v: &NotifyView, i: usize, k: usize) -> (f64, f64) {
     let b = &v.stack[i];
     let d = b.drawn.as_ref().expect("painted");
@@ -1048,7 +1045,7 @@ fn button_spot(v: &NotifyView, i: usize, k: usize) -> (f64, f64) {
     (mid(x, r.x, ox, r.width), mid(y, r.y, oy, r.height))
 }
 
-/// What the sender of notification `id` has been told since the last call.
+/// What its sender has been told since the last call.
 fn signals_to(heard: &async_channel::Receiver<crate::tray::TrayCommand>, id: u32) -> Vec<String> {
     use crate::tray::TrayCommand;
     std::iter::from_fn(|| heard.try_recv().ok())
@@ -1812,7 +1809,7 @@ fn a_press_with_no_motion_before_it_holds_the_stack() {
     assert!(hovered(&v), "held from the press on");
 }
 
-/// Layout point inside sheet `i`'s close spot, at its rest place.
+/// Layout point, at its rest place.
 fn close_spot(v: &NotifyView, i: usize) -> (f64, f64) {
     let b = &v.stack[i];
     let d = b.drawn.as_ref().unwrap();
@@ -1885,7 +1882,6 @@ fn a_sheet_slid_under_a_still_pointer_lights_its_close() {
     assert!(v.stack[1].pointer_in && hovered(&v));
 }
 
-/// Places and layouts for three Droplets by the taskbar, sheet `open` (if any) open.
 fn droplet_slots(open: Option<usize>) -> Vec<((i32, i32), Drawn)> {
     let area = Rect::new(0, 0, 1920, 1040);
     let drawn: Vec<Drawn> = (0..3)

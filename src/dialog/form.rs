@@ -54,7 +54,6 @@ pub enum Measured {
     },
 }
 
-/// What a box on a [`Template`] shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TemplateBox {
     pub template: Template,
@@ -62,7 +61,6 @@ pub struct TemplateBox {
     /// Leaves the 32 px icon's room beside the text.
     pub icon: bool,
     pub buttons: Vec<String>,
-    /// The buttons drawn greyed and inert.
     pub greyed: Vec<usize>,
     pub default: usize,
     /// The text's room at least, as `dlgtemplate::Fields::text_h` says.
@@ -186,8 +184,8 @@ impl FormDialog {
         }
     }
 
-    /// Build a measured form again for text set at `px` that grows by `u` on an output at
-    /// `scale`, keeping what its controls hold; the frame is fitted again after.
+    /// Builds a measured form again, keeping what its controls hold; the frame is fitted again
+    /// after.
     pub(super) fn remeasure(&mut self, text: &TextRenderer, px: u32, u: TextUnits, scale: i32) {
         let Some(m) = &self.measured else {
             return;
@@ -267,7 +265,6 @@ impl FormDialog {
         &mut self.form
     }
 
-    /// The form's "icon" picture.
     pub fn icon(&self) -> Option<&crate::raster::Canvas> {
         use reprisekit::controls::form::Control;
         match self.form.item("icon").map(|i| &i.control) {
@@ -313,7 +310,6 @@ impl FormDialog {
         }
     }
 
-    /// The field's text, trimmed.
     pub fn field_text(&self) -> Option<String> {
         use reprisekit::controls::form::Control;
         match &self.form.item(FIELD)?.control {
@@ -358,14 +354,12 @@ impl FormDialog {
         })
     }
 
-    /// Whether the form draws the red exclamation badge over its icon.
     pub fn badge(&self) -> bool {
         matches!(&self.measured, Some(Measured::Template(t)) if t.badge)
     }
 
     pub(super) fn key(&mut self, key: Key) -> Outcome {
-        // Backspace goes in as an edit key; the form turns it back into
-        // `Key::Backspace` (and an insert into `Char` or `Space`) when no
+        // The form turns it back into `Key::Backspace` (an insert into `Char` or `Space`) when no
         // edit field has the focus.
         let k = match key {
             Key::Backspace => Key::Edit(EditKey::Backspace { word: false }),
@@ -405,7 +399,6 @@ impl FormDialog {
     }
 }
 
-/// The session-end prompt's events: End Now and Cancel go to the host.
 fn session_end_event(ev: reprisekit::controls::form::Event) -> Outcome {
     use reprisekit::controls::endsession::choice;
     use reprisekit::controls::form::Event;
@@ -441,7 +434,6 @@ fn message_event(
     }
 }
 
-/// The untrusted launcher box `ask`'s events ([`reprisefs::program::LauncherAsk::buttons`]):
 /// Allow Launching (while the file holds the bytes it showed) and Open as Text answer for the file
 /// at `path`; Enter presses Cancel.
 fn launcher_event(
@@ -472,8 +464,6 @@ fn launcher_event(
     }
 }
 
-/// The location prompt's events: Allow, Deny and closing it answer for
-/// the program `desktop_id`.
 fn location_event(
     fd: &FormDialog,
     desktop_id: String,

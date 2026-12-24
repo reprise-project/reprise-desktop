@@ -16,12 +16,12 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-/// Largest `IconPixmap` side read; the whole property must stay under 4 MiB, so a 1024 px
-/// entry never arrives. Electron apps send only 512 px.
+/// A property must stay under 4 MiB, so a 1024 px entry never arrives. Electron apps send only
+/// 512 px.
 const MAX_PIXMAP_SIDE: i32 = MAX_ICON_DIMENSION as i32;
 
-/// For each of `sizes`, the px the icon is drawn at ([`icon_sizes`]), the smallest
-/// `IconPixmap` entry at least that wide, else the widest, shrunk to the widest size it serves.
+/// For each size the smallest entry at least that wide, else the widest, shrunk to the widest size
+/// it serves.
 pub fn item_pixmaps(raw: &[(i32, i32, &[u8])], sizes: &[i32]) -> Vec<IconSource> {
     let usable = || {
         raw.iter()
@@ -57,9 +57,8 @@ pub fn item_pixmaps(raw: &[(i32, i32, &[u8])], sizes: &[i32]) -> Vec<IconSource>
         .collect()
 }
 
-/// Byte length of a `w`x`h` ARGB32 pixmap, or `None` for a non-positive
-/// side, a side past [`MAX_PIXMAP_SIDE`] (an SNI peer controls `w`/`h`), or
-/// a buffer of `have` bytes too short for it.
+/// None for a side out of range (an SNI peer controls `w` and `h`) or a buffer of `have` bytes too
+/// short.
 fn pixmap_len(w: i32, h: i32, have: usize) -> Option<usize> {
     if !(1..=MAX_PIXMAP_SIDE).contains(&w) || !(1..=MAX_PIXMAP_SIDE).contains(&h) {
         return None;
@@ -68,9 +67,7 @@ fn pixmap_len(w: i32, h: i32, have: usize) -> Option<usize> {
     (have >= len).then_some(len)
 }
 
-/// Convert one `IconPixmap` entry (ARGB32, big-endian per pixel, straight
-/// alpha) into premultiplied source pixels; `None` where [`pixmap_len`]
-/// rejects it.
+/// From ARGB32, big-endian per pixel, straight alpha. None where [`pixmap_len`] rejects it.
 pub(super) fn pixmap_to_source(w: i32, h: i32, argb_be: &[u8]) -> Option<IconSource> {
     let len = pixmap_len(w, h, argb_be.len())?;
     let pixels = argb_be[..len]
@@ -86,15 +83,13 @@ pub(super) fn pixmap_to_source(w: i32, h: i32, argb_be: &[u8]) -> Option<IconSou
     })
 }
 
-/// Sizes a notification's icons are decoded at; 48 and 96 px feed the Glass sheet's icon slot.
+/// 48 and 96 px feed the Glass sheet's icon slot.
 pub const NOTIFY_SIZES: [i32; 4] = [16, 32, 48, 96];
-/// Sizes an action's icon is decoded at: its button's 16 px at scale 1 and 2.
+/// Its button's 16 px at scale 1 and 2.
 pub const ACTION_ICON_SIZES: [i32; 2] = [16, 32];
 
-/// A peer-named icon (a theme name or an absolute path, with `extra`
-/// directories searched first) decoded at each of `sizes`. Only the D-Bus
-/// thread calls this: the file is the peer's choice, and even an SVG inside
-/// the decoder's budget can take a second to draw.
+/// `extra` directories are searched first. Only for the D-Bus thread: the file is the peer's
+/// choice, and even an SVG inside the decoder's budget can take a second to draw.
 pub fn decode_named_at(
     icons: &mut IconCache,
     name: &str,
@@ -115,7 +110,7 @@ pub enum IconFiles {
     Host,
     /// Only where its sandbox lets the program open them itself.
     Confined(Confined),
-    /// Nowhere: a name is looked up in the theme only.
+    /// A name is looked up in the theme only.
     Refused,
 }
 
@@ -125,7 +120,6 @@ impl IconFiles {
         decode_bytes(path, bytes, px, matches!(self, IconFiles::Host))
     }
 
-    /// [`IconFiles::decode`] at each of `sizes`.
     fn decode_at(&self, path: &Path, bytes: &[u8], sizes: &[u32]) -> Vec<Option<Canvas>> {
         decode_bytes_at(path, bytes, sizes, matches!(self, IconFiles::Host))
     }
@@ -139,10 +133,10 @@ impl IconFiles {
     }
 }
 
-/// The most one decode of an item's names reads of the files they name, all three together.
+/// What one decode of an item's three names may read in all.
 pub const FETCH_BYTES: u64 = 2 * MAX_ICON_BYTES;
 
-/// One decode's reads of an item's files, [`FETCH_BYTES`] in all.
+/// Counts one decode's reads against [`FETCH_BYTES`].
 struct Reads<'a> {
     files: &'a IconFiles,
     left: u64,
@@ -172,8 +166,8 @@ impl Reads<'_> {
     }
 }
 
-/// An item's icon, attention and overlay `names` (None where pixmaps stand in) at each of
-/// `sizes`, their files read through `files`; `icons` is locked only for theme lookups.
+/// `names` are the icon, attention and overlay names, None where pixmaps stand in. `icons` is
+/// locked only for theme lookups.
 pub fn decode_item_icons(
     icons: &Mutex<IconCache>,
     files: &IconFiles,
@@ -245,7 +239,7 @@ fn closest_at(sources: &[IconSource], px: i32) -> Option<usize> {
     (0..sources.len()).min_by_key(|&i| (sources[i].width as i32 - px).abs())
 }
 
-/// The ones of `sources` that [`closest`] draws from at any of `sizes`.
+/// Those [`closest`] draws from at any of `sizes`.
 pub fn drawn_from(sources: &[IconSource], sizes: &[i32]) -> Vec<IconSource> {
     let drawn: Vec<usize> = (sizes.iter())
         .filter_map(|&px| closest_at(sources, px))
@@ -256,15 +250,13 @@ pub fn drawn_from(sources: &[IconSource], sizes: &[i32]) -> Vec<IconSource> {
         .collect()
 }
 
-/// `art` as interface `i` draws it at each of `sizes`.
 pub fn art_sources(i: Interface, art: TrayArt, sizes: &[i32]) -> Vec<IconSource> {
     (sizes.iter())
         .map(|&px| reprisekit::interfaces::tray_art(i, art, px).into())
         .collect()
 }
 
-/// The px an item's icon is drawn at, each once and ascending: a tray cell's `cell` px and the
-/// Customize list's `list` px, at each draw scale in `scales`.
+/// Px, each once and ascending: a tray cell's and the Customize list's at each draw scale.
 pub fn icon_sizes(scales: &[i32], cell: i32, list: i32) -> Vec<i32> {
     let mut sizes: Vec<i32> = scales.iter().flat_map(|&s| [cell * s, list * s]).collect();
     sizes.sort_unstable();
@@ -272,8 +264,7 @@ pub fn icon_sizes(scales: &[i32], cell: i32, list: i32) -> Vec<i32> {
     sizes
 }
 
-/// [`icon_sizes`] at the outputs' draw scales (1 with no output) and the text size's cell and
-/// list icons.
+/// [`icon_sizes`] at the outputs' draw scales and the text size.
 pub(super) fn drawn_sizes(state: &State) -> Vec<i32> {
     let mut scales: Vec<i32> = (state.scene.outputs().iter())
         .map(|o| state.draw_scale_at(Some(o)))
@@ -286,8 +277,8 @@ pub(super) fn drawn_sizes(state: &State) -> Vec<i32> {
     icon_sizes(&scales, theme.icon_size(), list)
 }
 
-/// After a text size or an output change: has the D-Bus thread decode item icons at the new
-/// [`drawn_sizes`], when they differ from the ones it has.
+/// After a text size or an output change, when [`drawn_sizes`] differ from the ones the D-Bus
+/// thread has.
 pub fn sync_icon_sizes(state: &mut State) {
     let sizes = drawn_sizes(state);
     let Some(tray) = state.tray.as_mut() else {
@@ -299,8 +290,8 @@ pub fn sync_icon_sizes(state: &mut State) {
     }
 }
 
-/// `item`'s icon at `px`: its attention icon while it needs attention and has one, else its own,
-/// with its overlay at half the size as the badge. None when it has no icon.
+/// The attention icon while the item needs attention, with the overlay at half the size as the
+/// badge.
 pub fn item_canvas(item: &TrayItem, px: i32) -> Option<TrayIcon> {
     let attention = &item.attention;
     let wants =

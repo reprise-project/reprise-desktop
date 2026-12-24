@@ -25,12 +25,10 @@ pub struct Remembered {
     /// path a sandboxed app sent, so [`trusted_icons`] drops such a path.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub icon_trusted: bool,
-    /// The item's [`TrayItem::app_id`] when picked, so a Mute holds while no item of it is
-    /// registered.
+    /// The item's [`TrayItem::app_id`], so a Mute holds while no item of it is registered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_id: Option<String>,
-    /// The item's [`TrayItem::art`] id when picked, drawn in place of `icon` by an interface
-    /// with its own picture for it.
+    /// The item's [`TrayItem::art`] id, for an interface with its own picture for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<String>,
 }
@@ -41,7 +39,7 @@ impl Remembered {
     }
 }
 
-/// `choices` as loaded, a path icon kept only where the row says it can be read.
+/// Drops the path icons of rows without `icon_trusted`.
 pub fn trusted_icons(mut choices: BTreeMap<String, Remembered>) -> BTreeMap<String, Remembered> {
     for r in choices.values_mut() {
         if !r.icon_trusted && r.icon.as_deref().is_some_and(|i| i.contains('/')) {
@@ -63,8 +61,8 @@ fn first_line<'a>(texts: &[&'a String]) -> &'a str {
         .unwrap_or("")
 }
 
-/// A live row's name and the line under it: Glass names the item by its title and puts its tip
-/// under that; Classic lists it by its tip.
+/// A name and the line under it. Glass names the item by its title with its tip below; Classic
+/// lists it by its tip.
 fn live_words(w: Wording, i: &TrayItem) -> (String, String) {
     match w {
         Wording::Glass => (
@@ -75,8 +73,7 @@ fn live_words(w: Wording, i: &TrayItem) -> (String, String) {
     }
 }
 
-/// A remembered row's name and the line under it: the kept name, else its key; Glass repeats
-/// it under the name.
+/// The kept name, else the key; Glass repeats it below.
 fn past_words(w: Wording, key: &str, r: &Remembered) -> (String, String) {
     let name = if r.name.is_empty() { key } else { &r.name };
     let detail = match w {
@@ -139,9 +136,8 @@ pub fn customize(state: &mut State) {
     state.open_dialog(crate::dialog::Dialog::tray_customize(t));
 }
 
-/// `choices` after the Customize dialog's OK picked `picked`: an Auto
-/// pick forgets its key, any other keeps it with the name, icon and app of
-/// the registered item that has it, or what was kept before.
+/// After the Customize dialog's OK. An Auto pick forgets its key; any other keeps the name, icon
+/// and app of the registered item with that key, or what was kept before.
 pub(super) fn remember(
     choices: &mut BTreeMap<String, Remembered>,
     picked: &[(String, Behaviour)],
@@ -179,8 +175,7 @@ pub(super) fn remember(
     }
 }
 
-/// Opens the system icons' list over the Customize dialog `customize`, each On or Off as
-/// `[taskbar] icons_off` has it.
+/// Over the Customize dialog `customize`, On or Off as `[taskbar] icons_off` has them.
 pub fn system_icons(state: &mut State, customize: Option<u64>) {
     let theme = &state.config.theme;
     let (wording, metrics) = (Wording::of(theme), theme.controls());
@@ -189,8 +184,8 @@ pub fn system_icons(state: &mut State, customize: Option<u64>) {
     state.open_dialog_over_id(crate::dialog::Dialog::tray_customize(t), customize);
 }
 
-/// The system icons' rows in wording `w`: each with its item's picture and tip while one shows
-/// it (the clock its date), else a picture of its own.
+/// With the item's picture and tip while one shows the icon (the clock its date), else a picture of
+/// its own.
 fn system_entries(state: &mut State, w: Wording) -> Vec<Entry> {
     let interface = state.config.interface;
     let list = shellview::list_icon_px(state.config.theme.controls().text);
@@ -256,7 +251,7 @@ fn theme_icon(icon: SystemIcon) -> &'static str {
     }
 }
 
-/// The system icons turned off by `picked`, a system list's OK, in [`SystemIcon::ALL`]'s order.
+/// In [`SystemIcon::ALL`]'s order.
 pub(super) fn picked_off(picked: &[(String, Behaviour)]) -> Vec<SystemIcon> {
     let off = |i: &SystemIcon| (picked.iter()).any(|(k, b)| k == i.name() && *b == Behaviour::Hide);
     SystemIcon::ALL.into_iter().filter(off).collect()
@@ -295,8 +290,8 @@ pub fn apply_choices(state: &mut State, picked: Choices) {
     replace_all(state);
 }
 
-/// Program `key` takes choice `b`, kept and applied as a Customize OK picking it would. An open
-/// Customize dialog's row for it shows `b` too, so the dialog's OK does not undo it.
+/// As a Customize OK picking `b` would. An open Customize dialog's row shows `b` too, so the
+/// dialog's OK does not undo it.
 pub(super) fn pick(state: &mut State, key: String, b: Behaviour) {
     let mut redraw = Vec::new();
     for (n, v) in state.dialogs.views.iter_mut().enumerate() {
@@ -322,8 +317,7 @@ pub(super) fn pick(state: &mut State, key: String, b: Behaviour) {
     crate::access::touch(state);
 }
 
-/// Icons `keys` (icon files or theme names) landed: the rows of an open Customize dialog that
-/// wear one take it, and an open system icons' list takes its pictures again.
+/// For open Customize and system icons' lists. `keys` are icon files or theme names.
 pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
     let lists =
         |l| (state.dialogs.views.iter()).any(|v| v.dialog.tray().is_some_and(|t| t.list == l));
@@ -365,8 +359,7 @@ pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
     }
 }
 
-/// Gives a system icons' list the pictures and lines of `system`, its rows as
-/// [`system_entries`] lists them now; true if any changed.
+/// `system` is [`system_entries`] as of now; true if any row changed.
 fn take_system(t: &mut TrayCustomize, system: &[Entry]) -> bool {
     let mut changed = false;
     for e in &mut t.entries {
@@ -380,8 +373,7 @@ fn take_system(t: &mut TrayCustomize, system: &[Entry]) -> bool {
     changed
 }
 
-/// The interface changed to `state.config.interface`: an open Customize dialog's rows, and an
-/// open system icons' list's, take its words and pictures.
+/// Open lists take the interface's words and pictures.
 pub(crate) fn customize_interface_changed(state: &mut State) {
     let w = Wording::of(&state.config.theme);
     let system_open = (state.dialogs.views.iter())
@@ -419,8 +411,7 @@ pub(crate) fn customize_interface_changed(state: &mut State) {
     }
 }
 
-/// Gives each of `t`'s rows its name and the line under it in wording `w`: a live row from the
-/// item of `items` with its key, a remembered row from `choices`.
+/// A live row's words come from `items`, a remembered one's from `choices`.
 pub(super) fn reword(
     t: &mut TrayCustomize,
     w: Wording,
@@ -440,8 +431,8 @@ pub(super) fn reword(
     }
 }
 
-/// Gives each of `t`'s rows its icon under interface `i`: a live row what `live` draws for its
-/// key at the list's px, a remembered row its art or kept icon from `choices`.
+/// `live` draws the icon of a key's item at the list's px; a remembered row takes its art or kept
+/// icon from `choices`.
 pub(super) fn repicture(
     t: &mut TrayCustomize,
     live: impl Fn(&str, i32) -> Option<Arc<[IconSource]>>,
@@ -463,8 +454,8 @@ pub(super) fn repicture(
     }
 }
 
-/// A live row's icon: interface `i`'s picture for the item's art at [`list_sizes`], else its
-/// pixmaps, else its named icon, else `stand_in`, as the bar draws it.
+/// As the bar draws it: the art's picture under interface `i`, else the pixmaps, the named icon,
+/// `stand_in`.
 pub(super) fn live_icon(
     i: Interface,
     item: &TrayItem,
@@ -479,12 +470,10 @@ pub(super) fn live_icon(
     }
 }
 
-/// The stand-in icon at [`list_sizes`], for a live row whose item has no picture.
 fn stand_in(icons: &mut IconCache, list: i32) -> Arc<[IconSource]> {
     past_icon(icons, None, list).into()
 }
 
-/// A remembered row's icon: interface `i`'s picture for its art, else [`past_icon`].
 fn past_row_icon(
     icons: &mut IconCache,
     i: Interface,
@@ -496,8 +485,8 @@ fn past_row_icon(
         .into()
 }
 
-/// Gives `t`'s remembered rows whose kept icon is `file` their icon again, unless interface `i`
-/// draws their art; true if any did.
+/// For remembered rows whose kept icon is `file`, unless interface `i` draws their art; true if any
+/// changed.
 pub(super) fn refill_past(
     t: &mut TrayCustomize,
     choices: &BTreeMap<String, Remembered>,
@@ -520,8 +509,7 @@ pub(super) fn refill_past(
     refilled
 }
 
-/// The px a Customize row's icon is kept at: 16 and 32 px and the list's icon px `list` and twice
-/// that, for scale 2.
+/// 16 and 32 px, and the list's px at scale 1 and 2.
 fn list_sizes(list: i32) -> Vec<i32> {
     let mut sizes = vec![16, 32, list, 2 * list];
     sizes.sort_unstable();
@@ -529,14 +517,13 @@ fn list_sizes(list: i32) -> Vec<i32> {
     sizes
 }
 
-/// A remembered item's art as interface `i` draws it at [`list_sizes`]; None without art.
+/// None without art.
 pub(super) fn past_art(i: Interface, r: &Remembered, list: i32) -> Option<Vec<IconSource>> {
     Some(art_sources(i, r.art()?, &list_sizes(list)))
 }
 
-/// A remembered item's icon for the Customize list at [`list_sizes`], never read or drawn from an
-/// SVG on the loop: one not ready yet shows the stand-in until [`customize_icon_landed`] refills
-/// the row.
+/// Never read or drawn from an SVG on the loop: one not ready yet shows the stand-in until
+/// [`customize_icon_landed`] refills the row.
 pub(super) fn past_icon(icons: &mut IconCache, name: Option<&str>, list: i32) -> Vec<IconSource> {
     let name = name.unwrap_or(crate::icon::STAND_IN);
     list_sizes(list)

@@ -1,9 +1,6 @@
-//! The security page on the scene: `reprisekit::security`'s page on the output under the pointer
-//! and its backdrop over every other output, each cover a tree in `layers.menu` tagged
-//! `SceneOwner::Security`, opened by the `security` bind (Ctrl+Alt+Delete by default). It takes
-//! every key press and the pointer while up and locks nothing by itself; Escape, Cancel, a pick,
-//! the lock, losing a covered output and a reload that moves the bar close it. A look, scale,
-//! font or layout change draws it again.
+//! The security page: `reprisekit::security`'s page on the output under the pointer and its
+//! backdrop over every other output. It takes every key press and the pointer while up and locks
+//! nothing by itself; the lock, losing a covered output and a reload that moves the bar close it.
 
 use reprisekit::controls::endsession::Goal;
 use reprisekit::interfaces::security::{draw_security, security_layout};
@@ -23,11 +20,9 @@ use crate::output::upload_scaled;
 use crate::raster::Rect;
 use crate::startmenu::{MenuItem, MenuStyle};
 
-/// The program Change a password opens, on your account's Password tab.
 const ACCOUNTS: &str = "reprise-accounts";
 const PASSWORD_COMMAND: &str = "reprise-accounts --remote-password";
 
-/// `State::security`: the open page.
 #[derive(Default)]
 pub struct SecurityView {
     shown: Option<Shown>,
@@ -35,7 +30,7 @@ pub struct SecurityView {
 
 struct Shown {
     model: Security,
-    /// The output the page shows on; the others show its backdrop.
+    /// The other outputs show only the backdrop.
     output: Output,
     /// Layout coordinates.
     layout: SecurityLayout,
@@ -49,8 +44,8 @@ impl SecurityView {
     }
 }
 
-/// The items this page cannot do: Switch User without a login screen to switch to, Change a
-/// password without the accounts program or `passwd`.
+/// Switch User needs a login screen to switch to, Change a password the accounts program and
+/// `passwd`.
 fn greyed(state: &State) -> Vec<Item> {
     let find = reprisefs::autostart::find_program;
     let mut greyed = Vec::new();
@@ -63,7 +58,7 @@ fn greyed(state: &State) -> Vec<Item> {
     greyed
 }
 
-/// The `security` bind: open the page, closing every other popup; a second press leaves it be.
+/// Closes every other popup; a second press leaves the page be.
 pub fn open(state: &mut State) {
     if state.security.shown.is_some() || state.desktop_locked() {
         return;
@@ -116,8 +111,8 @@ pub fn hide(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// The output the page shows on while it is up, or a covered output the scene lost, so
-/// `Popup::close_off_scene` closes the page with any of them.
+/// The page's output, or a covered one the scene lost, so `Popup::close_off_scene` closes the page
+/// with any of them.
 pub fn open_on(state: &State) -> Option<Output> {
     let s = state.security.shown.as_ref()?;
     let outputs = state.scene.outputs();
@@ -125,8 +120,6 @@ pub fn open_on(state: &State) -> Option<Output> {
     Some(gone.map_or(&s.output, |c| &c.output).clone())
 }
 
-/// Paint every cover again: the backdrop, Glass's wallpaper unless a High Contrast scheme is
-/// worn, and the page in the interface in force.
 pub(crate) fn redraw(state: &mut State) {
     let color = (crate::logonview::backdrop(state))
         .unwrap_or_else(|| state.config.theme.colors.background.as_f32());
@@ -176,7 +169,7 @@ pub(crate) fn redraw(state: &mut State) {
     crate::access::touch(state);
 }
 
-/// A job's wallpaper picture for `output` landed: show it behind the page too.
+/// A job's wallpaper picture for `output` landed.
 pub fn repaint_wall(state: &mut State, output: &Output) {
     let Some(s) = state.security.shown.as_ref() else {
         return;
@@ -204,7 +197,7 @@ fn draw_page(state: &mut State, output: &Output, screen: BufferId) {
     upload_scaled(&mut state.scene, screen, &canvas, scale);
 }
 
-/// The part at layout point (`lx`, `ly`), when the page is up there.
+/// (`lx`, `ly`) are layout coordinates.
 pub fn hit(state: &State, lx: f64, ly: f64) -> Option<Part> {
     let s = state.security.shown.as_ref()?;
     security::hit(&s.layout, lx.floor() as i32, ly.floor() as i32)
@@ -277,8 +270,6 @@ fn pick(state: &mut State, item: Item) {
     }
 }
 
-/// The lock's power choices over the power button: Stand By when `[power] standby` is set,
-/// Restart and Turn Off.
 fn open_power_menu(state: &mut State) {
     let Some(s) = state.security.shown.as_ref() else {
         return;
@@ -305,8 +296,6 @@ fn open_power_menu(state: &mut State) {
     state.redraw_menu(0);
 }
 
-/// A row of the page's power menu: the page goes and the computer stands by, restarts or turns
-/// off as the Turn Off box would have it.
 pub fn power_pick(state: &mut State, p: LockPower) {
     hide(state);
     let cfg = &state.config.power;

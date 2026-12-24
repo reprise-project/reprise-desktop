@@ -1,8 +1,6 @@
-//! The compositor's own edit fields: which one has the keyboard, and its
-//! caret. One timer toggles the caret every 530 ms; any edit or click
-//! restarts it with the caret shown. A client's surface holding the seat's
-//! keyboard is withheld from it while Reprise takes the keys, so its field
-//! unlights too.
+//! The compositor's own edit fields: which one has the keyboard, and its caret, which any edit or
+//! click restarts shown. While Reprise takes the keys, the client surface with the seat's keyboard
+//! is withheld from it, so its field unlights too.
 
 use std::time::Duration;
 
@@ -24,7 +22,6 @@ pub enum Editor {
     StartPanel,
     Dialog,
     Rename,
-    /// A Start menu row's rename box (`menuview::startedit`).
     StartRename,
     ClipView,
     EmojiView,
@@ -52,9 +49,7 @@ impl Default for Caret {
 }
 
 impl State {
-    /// The field with the keyboard, in priority order: a Start menu row's rename box, launcher,
-    /// Start menu search, clipboard history, emoji picker, notification reply, top dialog,
-    /// rename. Keys, the clipboard and the caret go to it.
+    /// The field that keys, the clipboard and the caret go to, in priority order.
     pub fn editor(&self) -> Option<Editor> {
         if self.start_renaming().is_some() {
             return Some(Editor::StartRename);
@@ -102,9 +97,8 @@ impl State {
         modes
     }
 
-    /// Redraws the rename box, desktop marks, top dialog or balloon reply that typing moved to or
-    /// from, drops the unoffered pick of a field that lost the keys ([`State::follow_pick_field`])
-    /// and queues `follow_client_keyboard`; called wherever what takes the keys may change.
+    /// Call wherever what takes the keys may change: redraws the fields typing moved between and
+    /// queues `follow_client_keyboard`.
     pub(crate) fn follow_field_keyboard(&mut self) {
         // Once the event is done: it may open a switcher or a menu only after this.
         self.handle.insert_idle(|s| s.follow_after_event());
@@ -139,27 +133,26 @@ impl State {
         modes
     }
 
-    /// Whether the seat's keyboard should be withheld from its client surface now.
     pub(crate) fn withholds_client(&self) -> bool {
         withholds(&self.client_letter_modes())
     }
 
-    /// `follow_client_keyboard` once an event is done; a give-back waits for a queued reader
-    /// sync, so the closed popup's tree loses the focus before the window takes it back.
+    /// A give-back waits for a queued reader sync, so the closed popup's tree loses the focus
+    /// before the window takes it back.
     pub(crate) fn follow_after_event(&mut self) {
         if self.withholds_client() || !crate::access::sync_queued(self) {
             self.follow_client_keyboard();
         }
     }
 
-    /// The client surface hearing the seat's keys: its keyboard focus, unless withheld.
+    /// The seat's keyboard focus, unless withheld.
     pub(crate) fn client_hearing_keys(&self) -> Option<WlSurface> {
         let keyboard = self.seat.get_keyboard()?;
         keyboard.current_focus().filter(|_| !keyboard.is_withheld())
     }
 
-    /// Withholds the seat's keyboard from its client surface while a letter would not reach it
-    /// (`field_letter_route`), and gives it back after; see `closes_client_popups`.
+    /// Withholds the seat's keyboard from its client surface while a letter would not reach it, and
+    /// gives it back after.
     pub(crate) fn follow_client_keyboard(&mut self) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
@@ -195,9 +188,8 @@ impl State {
         self.follow_frame_keys();
     }
 
-    /// Whether a shell surface holds the keys the focused window would hear: the seat's keyboard
-    /// is withheld for anything but the window's own window menu or its keyboard move or size, or
-    /// a layer surface or one of its popups has it.
+    /// Whether a shell surface holds the keys the focused window would hear. The window's own menu
+    /// and its keyboard move or size do not count.
     pub(crate) fn shell_holds_keys(&self) -> bool {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return false;
@@ -210,8 +202,8 @@ impl State {
             || (keyboard.current_focus()).is_some_and(|f| crate::layer::is_layer_or_popup(self, &f))
     }
 
-    /// Redraws the focused window's frame when [`State::shell_holds_keys`] changed since the last
-    /// call; called after every keyboard move ([`State::draws_active`]).
+    /// Call after every keyboard move: redraws the focused window's frame when what
+    /// [`State::draws_active`] reads changed.
     pub(crate) fn follow_frame_keys(&mut self) {
         let held = self.shell_holds_keys();
         if std::mem::replace(&mut self.caret.shell_keys, held) != held
@@ -221,8 +213,8 @@ impl State {
         }
     }
 
-    /// A layer surface that takes no keys (a bar whose menu just closed) gets none back: the
-    /// active window does, as Escape closes the popup that took the keys.
+    /// A layer surface that takes no keys (a bar whose menu just closed) gets none back: the active
+    /// window does.
     fn refocus_window_over_keyless_layer(&mut self) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
@@ -283,7 +275,7 @@ impl State {
     }
 }
 
-/// Whether `modes` withhold the client's keyboard: a letter would not reach it.
+/// Whether a letter would not reach the client.
 fn withholds(modes: &Modes) -> bool {
     // A locker hears keys through the seat; the login screen has no client to withhold from.
     !matches!(
@@ -292,7 +284,7 @@ fn withholds(modes: &Modes) -> bool {
     )
 }
 
-/// The popups that take every key close a client's open popups, as a press outside them would.
+/// Popups that take every key close a client's popups, as a press outside them would.
 fn closes_client_popups(m: &Modes) -> bool {
     !m.locked
         && !m.greeter

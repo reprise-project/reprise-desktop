@@ -45,20 +45,19 @@ pub struct BarShared {
     pub quick_shown: bool,
     quick_moved: bool,
     quick_ghost: Option<BufferId>,
-    /// The task rows' places when the held task button began a row drag.
+    /// As they were when a row drag began.
     row_before: RowPlaces,
     pub(crate) outline: Option<(TreeId, Rect)>,
-    /// A size drag's live `[taskbar]` (`side_width`, `rows`).
+    /// A size drag's live `side_width` and `rows`.
     pub(crate) size_drag: Option<(i32, i32)>,
     spot_timer: Option<smithay::reexports::calloop::RegistrationToken>,
     pub(crate) reveal_idle: Vec<(TreeId, smithay::reexports::calloop::RegistrationToken)>,
     pub(crate) tray_pointer: Option<TreeId>,
     pub keys: Option<crate::barkeys::BarKeys>,
-    /// Open `hold_taskbars` scopes, and whether a `redraw_taskbars` inside one is owed.
+    /// Open `hold_taskbars` scopes, and whether one owes a redraw.
     held: u32,
     owed: bool,
-    /// The tray's own cells as last drawn, by cell and px: a redraw drawing one the same keeps it,
-    /// so the bar sees no change.
+    /// By cell and px: a redraw drawing one the same keeps it, so the bar sees no change.
     pub(crate) builtin_icons: Vec<(
         crate::tray::builtin::Builtin,
         i32,
@@ -91,7 +90,7 @@ impl BarShared {
         shared
     }
 
-    /// The bar's keys of the state file: locked, the bands and whether Quick Launch shows.
+    /// From the state file.
     pub fn take_saved(&mut self, p: &crate::state::Persisted) {
         self.locked = p.taskbar_locked.unwrap_or(true);
         self.bands = p.bands;
@@ -115,12 +114,12 @@ struct TaskDialog {
     active: bool,
 }
 
-/// Under `[taskbar] per_monitor_buttons`, the screens showing a bar with their boxes, while there
-/// are two or more; [`crate::taskbar::screen_of`] picks each button's.
+/// Set only under `[taskbar] per_monitor_buttons` with two or more screens;
+/// [`crate::taskbar::screen_of`] picks each button's.
 type Screens = Vec<(Output, Rect)>;
 
 impl TaskWindows {
-    /// The task buttons the bar on `output` shows: all of them, or with `screens` those on its own.
+    /// All of them, or with `screens` those on the bar's own.
     pub fn gather(state: &State, screens: Option<&Screens>, output: &Output) -> TaskWindows {
         let here = |r: Rect| screens.is_none_or(|s| task_screen(s, r) == Some(output));
         let windows: Vec<WindowId> = (state.task_windows().into_iter())
@@ -175,7 +174,7 @@ struct StartMix {
     /// Start's cell and its orb.
     dark: (Canvas, Option<Canvas>),
     lit: (Canvas, Option<Canvas>),
-    /// The cell's place in the bar, device px.
+    /// The cell in the bar, device px.
     at: Rect,
     held: bool,
     target: reprisekit::raster::Target,
@@ -202,23 +201,22 @@ pub struct Bar {
     orb_tree: TreeId,
     pub(crate) orb_up: Option<bool>,
     pub layout: TaskbarLayout,
-    /// The task row's slots as shown; `shown` maps them back to their stored order.
+    /// As shown; `shown` maps them back to their stored order.
     pub slots: Vec<crate::taskbar::Slot<WindowId>>,
     pub shown: crate::taskbar::Shown,
     pub start_pressed: bool,
     quick_hot: Option<usize>,
     pub quick_pressed: Option<usize>,
     pager_hot: Option<usize>,
-    /// The pager number a held task button would drop its windows on.
+    /// Where a held task button would drop its windows.
     pager_drop: Option<usize>,
     start_hot: bool,
     pub start_glow: HoverFade,
     start_mix: Option<StartMix>,
-    /// The bar as last drawn, so a redraw on the same layout draws again only the cells that
-    /// changed. While `start_mix` holds one, Start's cell is between its lit and unlit pictures and
-    /// `state` has it unlit.
+    /// As last drawn, so a redraw on the same layout draws only the cells that changed. While
+    /// `start_mix` holds one, `state` has Start unlit.
     pub(crate) drawn: Option<DrawnBar>,
-    /// Drawn over opaque glass: its output shows a maximized window ([`crate::opaquebar`]).
+    /// Its output shows a maximized window ([`crate::opaquebar`]).
     pub(crate) opaque: bool,
     /// By key, so a button closing under the pointer lights no neighbour that
     /// slides into its place.
@@ -226,47 +224,45 @@ pub struct Bar {
     task_held: Option<usize>,
     /// Logical px from the button's left edge.
     task_hot_x: Option<i32>,
-    /// The hot button's spot strength, rising from 0 as the pointer enters it.
     spot_fade: Tween,
     /// The last draw drew the spot part-faded, so the tick draws it again.
     spot_fading: bool,
     task_hot_x_drawn: Option<i32>,
     show_desktop_hot: bool,
-    /// The » cell under the pointer: the task row's (More) or Quick Launch's (QuickMore).
+    /// The » cell under the pointer: More or QuickMore.
     more_hot: Option<TaskbarHit>,
     pub(crate) chevron_hot: bool,
     pub chevron_held: bool,
     pub task_slides: Vec<(taskslide::Key, reprisekit::anim::Slide)>,
     pub task_float: Option<(taskslide::Key, reprisekit::anim::Slide)>,
     pub task_float_drawn: Option<i32>,
-    /// Buttons new to the row fading in, by key.
+    /// Of buttons new to the row, by key.
     pub task_fades: Vec<(taskslide::Key, reprisekit::anim::Tween)>,
     pub task_ghosts: Vec<taskslide::Ghost>,
     pub task_row_source: taskslide::RowSource,
     quick_drop: Option<usize>,
     /// A tray icon dragged along this bar's row (`tray::drag`).
     pub tray_drag: Option<reprisekit::taskbar::TrayDrag>,
-    /// A release now would hide the dragged tray icon (`tray::drag::hides`): the ^ cell or arrow
-    /// draws held.
+    /// A release now would hide the dragged tray icon: the ^ cell or arrow draws held.
     pub tray_drop_hides: bool,
     pub tray_open: bool,
     pub tray_reveal: reprisekit::anim::Slide,
     pub tray_reveal_drawn: i32,
     #[cfg(test)]
     pub draws: usize,
-    /// Per redraw over a kept bar picture, the part it drew again; None for none.
+    /// Per redraw over a kept picture, the part drawn again.
     #[cfg(test)]
     pub drawn_parts: Vec<Option<Rect>>,
 }
 
 impl Bar {
-    /// Drops the kept picture and a Start glow's pictures, so the next draw starts afresh.
+    /// The next draw starts afresh.
     pub(crate) fn drop_picture(&mut self) {
         self.drawn = None;
         self.start_mix = None;
     }
 
-    /// The parts held down and the parts lit under the pointer, for [`crate::inputdump`].
+    /// For [`crate::inputdump`].
     pub(crate) fn input_parts(&self) -> String {
         format!(
             "held start={} quick={:?} task={:?} chevron={} tray_drag={}; \
@@ -286,7 +282,7 @@ impl Bar {
         )
     }
 
-    /// A copy of the picture the bar's buffer shows, in device pixels.
+    /// In device pixels.
     pub(crate) fn picture(&self, scene: &DeskScene) -> Option<Canvas> {
         let layout = &self.drawn.as_ref()?.layout;
         let pixels = scene.buffer_canvas(self.buffer)?;
@@ -315,10 +311,9 @@ fn to_next_minute() -> Duration {
     Duration::from_millis(((60 - tm.tm_sec.clamp(0, 60)) * 1000 + 100) as u64)
 }
 
-/// The Quick Launch buttons, seeding the folder on a first login; an order file the folder lacks
-/// is written from the seed or the state file's older `legacy` order, read only then (None when
-/// the state file was not read or holds none, which writes nothing). Err when the folder or its
-/// order file is there and does not read.
+/// Seeds the folder on a first login. An order file the folder lacks is written from the seed or
+/// the state file's older `legacy` order. Err when the folder or its order file is there and does
+/// not read.
 pub fn load_quicklaunch(
     config: &crate::config::Config,
     legacy: impl FnOnce() -> Option<Vec<String>>,
@@ -358,7 +353,7 @@ pub(crate) fn app_icon(
     app_icon_waiting(icons, index, app_id, px).0
 }
 
-/// [`app_icon`], with the icon file or theme name it waits on when that is not ready at `px`.
+/// With the icon file or theme name it waits on when that is not ready at `px`.
 pub(crate) fn app_icon_waiting(
     icons: &mut IconCache,
     index: &[reprisefs::apps::AppEntry],
@@ -377,7 +372,6 @@ pub(crate) fn app_icon_waiting(
     }
 }
 
-/// The theme icon name or icon file [`app_icon`] draws for `app_id`.
 pub(crate) fn app_icon_name<'a>(
     icons: &mut IconCache,
     index: &'a [reprisefs::apps::AppEntry],
@@ -387,17 +381,16 @@ pub(crate) fn app_icon_name<'a>(
     if app_id.is_empty() {
         return None;
     }
-    // The app id is a client-chosen string used as a theme icon name; one
-    // with a path separator would be taken for a file path, so it only
-    // ever goes through the `.desktop` match below.
+    // A client chooses its app id: one with a path separator would be taken for a file path, so it
+    // only goes through the `.desktop` match below.
     if !app_id.contains('/') && icons.get_unread(app_id, px) != Some(None) {
         return Some(app_id);
     }
     reprisefs::apps::AppId::new(app_id).and_then(|a| reprisefs::apps::icon_for_app_id(index, &a))
 }
 
-/// What orders the task rows of every desktop: the Quick Launch items' files in order, the anchor
-/// and seq of every window and dialog (see `anchor_units`), and each window's `restored_rank`.
+/// What orders the task rows of every desktop: the Quick Launch files in order, then each window's
+/// and dialog's anchor and seq, and a window's `restored_rank`.
 #[derive(Default)]
 struct RowPlaces {
     pins: Vec<String>,
@@ -408,8 +401,7 @@ struct RowPlaces {
 /// An unpinned unit of the task row to anchor: its windows, its dialog's id and its new anchor.
 pub(crate) type Anchored = (Vec<WindowId>, Option<u64>, usize);
 
-/// The windows and dialog behind each of `anchors`' button ranges in `bar`'s stored row as last drawn, with
-/// their anchors; a window or dialog may have closed since.
+/// From `bar`'s stored row as last drawn; a window or dialog may have closed since.
 fn anchored(bar: &Bar, anchors: &[(std::ops::Range<usize>, usize)]) -> Vec<Anchored> {
     let stored = bar.shown.order(&bar.slots);
     anchors
@@ -424,8 +416,7 @@ fn anchored(bar: &Bar, anchors: &[(std::ops::Range<usize>, usize)]) -> Vec<Ancho
         .collect()
 }
 
-/// A Quick Launch item's or pin's icon `name` at `px` ([`crate::quicklaunch::icon_names`]), its
-/// file never read on the loop.
+/// Its file is never read on the loop.
 pub(crate) fn quick_icon(
     icons: &mut IconCache,
     name: Option<&str>,
@@ -469,7 +460,7 @@ pub(crate) fn glow_colour(glow: TaskGlow, icon: &Canvas) -> Option<Color> {
 }
 
 impl State {
-    /// The windows with a task button on the current desktop ([`State::has_task_button`]).
+    /// On the current desktop.
     pub fn task_windows(&self) -> Vec<WindowId> {
         self.windows
             .iter()
@@ -478,12 +469,9 @@ impl State {
             .collect()
     }
 
-    /// Whether `w` has a task button on its desktop: mapped, not owned by another, and not a
-    /// message box or help dialog unless minimized or its program shows no other task button,
-    /// so a program whose only windows are boxes or sheets can still be brought up. The modal
-    /// prompt of a desktop delete job (Confirm File Delete for Delete or a drop on the Recycle
-    /// Bin) asks for the desktop and gets none; the job's progress window, a prompt that gates
-    /// nothing, keeps its button.
+    /// A message box or help dialog has one only while minimized or when its program shows no
+    /// other, so a program whose only windows are boxes can still be brought up. The modal prompt
+    /// of a desktop delete job asks for the desktop and gets none.
     pub fn has_task_button(&self, w: &crate::window::Window) -> bool {
         use smithay::reexports::wayland_server::Resource;
         let lone_box = w.dialog_tag == crate::window::DialogTag::Prompt && w.is_modal();
@@ -504,9 +492,8 @@ impl State {
                 .any(|x| x.id != w.id && listed(x) && x.wl_surface().client() == client)
     }
 
-    /// The window whose task button is active: the focused window, or for a focused window with
-    /// no button of its own (a box), the nearest one up its owner chain with a button. None while
-    /// that window is minimized.
+    /// The focused window, or for a box without a button the nearest one up its owner chain with
+    /// one. None while that window is minimized.
     pub fn active_task_window(&self) -> Option<WindowId> {
         let mut at = self.focused?;
         // A parent cycle ends after one lap of the window list.
@@ -520,9 +507,8 @@ impl State {
         None
     }
 
-    /// Where `w`'s task button shows (layout coordinates), on the bar of `w`'s screen, or on any
-    /// bar for a screen without one: the » cell when the button waits behind it. None when that
-    /// bar is hidden or has no button for it.
+    /// In layout coordinates: the » cell when the button waits behind it. None when its bar is
+    /// hidden or has no button for it.
     pub fn task_button_rect(&self, w: WindowId) -> Option<Rect> {
         let home = self.window_output(w);
         match (self.bars.iter()).find(|b| Some(&b.output) == home) {
@@ -557,8 +543,8 @@ impl State {
         (screens.len() > 1).then_some(screens)
     }
 
-    /// Redraw the bars when `w`'s task button is not on its screen's bar alone (per-monitor
-    /// buttons), after a move or resize.
+    /// After a move or resize under per-monitor buttons: redraws the bars when the button's screen
+    /// changed.
     pub fn follow_task_screen(&mut self, w: WindowId) {
         let listed =
             (self.win(w)).filter(|x| self.has_task_button(x) && self.on_current_desktop(w));
@@ -567,7 +553,6 @@ impl State {
         }
     }
 
-    /// [`State::follow_task_screen`] for dialog `id`.
     pub fn follow_dialog_screen(&mut self, id: u64) {
         let v = (self.dialogs.views.iter()).find(|v| v.id == id && v.dialog.on_taskbar());
         if let Some(r) = v.map(|v| v.rect()) {
@@ -587,7 +572,7 @@ impl State {
         }
     }
 
-    /// One taskbar per output that [`State::has_bar`]; the login screen has none.
+    /// The login screen has none.
     pub fn sync_bars(&mut self) {
         let outputs = if self.host == crate::compositor::Host::Greeter {
             Vec::new()
@@ -689,8 +674,8 @@ impl State {
         }
     }
 
-    /// The outputs bar `tree` draws on: those its trees show on, and its own unless its trees lie
-    /// there wholly covered (a lock cover, an opaque window).
+    /// Its own output too, unless its trees lie there wholly covered (a lock cover, an opaque
+    /// window).
     pub(crate) fn bar_outputs(&self, tree: TreeId) -> Vec<Output> {
         let Some(b) = self.bar(tree) else {
             return Vec::new();
@@ -712,8 +697,7 @@ impl State {
         self.bars.iter_mut().find(|b| b.tree == tree)
     }
 
-    /// Run `f` on bar `tree` taken out of `bars`, so it may use the rest
-    /// of the state freely; `f` must not look bars up.
+    /// Takes the bar out of `bars` for `f`, which must not look bars up.
     pub(crate) fn with_bar<R>(
         &mut self,
         tree: TreeId,
@@ -726,8 +710,7 @@ impl State {
         Some(r)
     }
 
-    /// After a resume: the minute timer runs on the monotonic clock, which stood still through
-    /// the sleep, so the clock redraws now and the timer is set again from the wall clock.
+    /// The minute timer runs on the monotonic clock, which stood still through the sleep.
     pub fn clock_resumed(&mut self) {
         let Some(t) = self.clock_timer.take() else {
             return;
@@ -758,9 +741,8 @@ impl State {
         }
     }
 
-    /// Run `f` with `redraw_taskbars` held: calls inside it only mark the bars owed, and they
-    /// redraw once as the outermost scope ends. Code inside reads the bars as last drawn; the
-    /// preview panel follows the redrawn bars after (`taskpreview::bars_redrawn`).
+    /// `redraw_taskbars` calls inside `f` only mark the bars owed; they redraw once as the
+    /// outermost scope ends. Code inside reads the bars as last drawn.
     pub fn hold_taskbars<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         self.bar_shared.held += 1;
         let r = f(self);
@@ -849,8 +831,8 @@ impl State {
             .unwrap_or(0)
     }
 
-    /// Whether `output` shows a taskbar: every output does, or with `[taskbar] all_displays` off
-    /// the primary of its side alone, the computer's own or the remote one in lock mode.
+    /// With `[taskbar] all_displays` off only the primary of its side has one, the computer's own
+    /// or the remote one in lock mode.
     pub(crate) fn has_bar(&self, output: &Output) -> bool {
         if self.config.taskbar.all_displays {
             return true;
@@ -862,7 +844,7 @@ impl State {
         primary.as_ref().map(|p| self.copy_source(p).unwrap_or(p)) == Some(output)
     }
 
-    /// The bar on `output`, else with one bar per side the one on `output`'s side, else the first.
+    /// Else the one on `output`'s side, else the first.
     pub(crate) fn bar_for(&self, output: &Output) -> Option<&Bar> {
         if let Some(b) = self.bars.iter().find(|b| b.output == *output) {
             return Some(b);
@@ -890,8 +872,7 @@ impl State {
             self.side_clock_w(),
             b,
         );
-        // A size drag lays the bars out at the dragged size; windows keep the
-        // configured one until the release.
+        // Windows keep the configured size until the release.
         let hide = tb.auto_hide.then_some(hidden);
         match self.bar_shared.size_drag {
             Some(size) => {
@@ -938,8 +919,7 @@ impl State {
     }
 }
 
-/// The icon theme's start-here at the orb's size at draw scale `scale`, when `start_icon` asks for
-/// it; None for the Reprise mark. One still decoding draws blank until the bar draws again.
+/// None for the Reprise mark. An icon still decoding draws blank until the bar draws again.
 pub fn start_icon(
     config: &crate::config::Config,
     icons: &mut IconCache,
@@ -950,7 +930,6 @@ pub fn start_icon(
 
 pub const START_ICON: &str = "start-here";
 
-/// The device px [`start_icon`] fetches at, when it fetches.
 pub fn start_icon_px(config: &crate::config::Config, scale: i32) -> Option<i32> {
     let px = config.theme.taskbar_shape().start_icon * scale;
     config.start_icon.then_some(px)

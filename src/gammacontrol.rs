@@ -1,5 +1,5 @@
-//! wlr-gamma-control-unstable-v1, the protocol side: one client at a time holds an output's gamma
-//! ramp; `nightlight` implements the handler and steps aside while it does.
+//! wlr-gamma-control-unstable-v1: one client at a time holds an output's gamma ramp, and
+//! `nightlight` steps aside while it does.
 //!
 //! Follows niri's `src/protocols/gamma_control.rs` (GPL-3.0-or-later).
 
@@ -21,17 +21,15 @@ use smithay::{
 
 const VERSION: u32 = 1;
 
-/// The compositor's side of gamma control.
 pub trait GammaControlHandler {
     fn gamma_control_state(&mut self) -> &mut GammaControlState;
-    /// Entries per channel `output` takes, None when it takes no ramp.
+    /// Entries per channel; None when it takes no ramp.
     fn gamma_size(&mut self, output: &Output) -> Option<u32>;
-    /// A client's ramp (red, green, blue, `gamma_size` each), or None when the client let go.
-    /// Returns whether it took.
+    /// Red, green, blue, `gamma_size` each; None when the client let go. Returns whether it took.
     fn set_gamma(&mut self, output: &Output, ramp: Option<Vec<u16>>) -> bool;
 }
 
-/// The live controls, one per output at most. Failed ones are dropped.
+/// One per output at most.
 pub struct GammaControlState {
     controls: Vec<(Output, ZwlrGammaControlV1)>,
 }
@@ -63,13 +61,11 @@ impl GammaControlState {
         }
     }
 
-    /// Whether a client holds `output`'s gamma.
     pub fn held(&self, output: &Output) -> bool {
         self.controls.iter().any(|(o, _)| o == output)
     }
 
-    /// Outputs went away: their controls fail.
-    /// Sends `failed` to the client holding `output`'s gamma and lets it go; false when none did.
+    /// False when no client held `output`'s gamma.
     pub fn fail(&mut self, output: &Output) -> bool {
         let before = self.controls.len();
         self.controls.retain(|(o, c)| {
@@ -145,8 +141,8 @@ where
     }
 }
 
-/// The ramp in `fd`: exactly `gamma_size` entries per channel, native endian, there already.
-/// Every read is non-blocking, so a pipe the client never fills fails instead of stalling the loop.
+/// Native endian. Reads are non-blocking, so a pipe the client never fills fails instead of
+/// stalling the loop.
 fn read_ramp(fd: BorrowedFd, gamma_size: u32) -> Result<Vec<u16>, String> {
     let len = gamma_size as usize * 3 * 2;
     let mut bytes = vec![0u8; len + 1];

@@ -1,4 +1,5 @@
-//! Smithay reports through `tracing`; this hands its events to the `log` logger so the session log keeps one format and filter (`RUST_LOG`). Spans are dropped: Smithay opens one per key press and client bind, which would bury the log.
+//! Hands Smithay's `tracing` events to the `log` logger, so the session log keeps one format and
+//! filter (`RUST_LOG`). Spans are dropped: Smithay opens one per key press and client bind.
 
 use std::fmt::Write as _;
 

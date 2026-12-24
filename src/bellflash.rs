@@ -1,6 +1,5 @@
 //! `[accessibility] visual_bell`: a ring flashes the window that rang, or every screen, white
-//! fading out. A window that can't be seen (minimized, on another desktop, or no window at all)
-//! flashes the screens instead.
+//! fading out. A window that can't be seen flashes the screens.
 
 use std::time::{Duration, Instant};
 
@@ -12,22 +11,19 @@ use crate::config::VisualBell;
 use crate::window::WindowId;
 
 const FLASH: Duration = Duration::from_millis(300);
-/// The white's alpha as a flash starts.
 const PEAK: f32 = 0.5;
-/// Flashes start at least this far apart, so a bell rung in a loop flashes at most three times a
-/// second.
+/// Limits a bell rung in a loop to three flashes a second.
 const MIN_GAP: Duration = Duration::from_millis(400);
 
-/// The flash on the scene: its rects and when it started.
 #[derive(Default)]
 pub struct BellFlash {
     rects: Vec<RectId>,
-    /// The window flashing, None for the screens.
+    /// None for the screens.
     window: Option<WindowId>,
     since: Option<Instant>,
 }
 
-/// The white at `elapsed` into a flash, premultiplied; None once it is over.
+/// Premultiplied; None once the flash is over.
 fn color(elapsed: Duration) -> Option<[f32; 4]> {
     (elapsed < FLASH).then(|| {
         let a = PEAK * (1.0 - elapsed.as_secs_f32() / FLASH.as_secs_f32());
@@ -36,8 +32,7 @@ fn color(elapsed: Duration) -> Option<[f32; 4]> {
 }
 
 impl State {
-    /// A ring from `window` (None: no window, or one not on screen) at `now`: flash as
-    /// `visual_bell` says, unless the last flash started within [`MIN_GAP`].
+    /// `window` is None for no window or one not on screen.
     pub fn flash_bell(&mut self, window: Option<WindowId>, now: Instant) {
         let mode = self.config.accessibility.visual_bell;
         if mode == VisualBell::None
@@ -72,7 +67,7 @@ impl State {
             && !self.window_locked(w)
     }
 
-    /// A rect over `w`'s whole frame, above its client and popups.
+    /// Above the window's client and popups.
     fn flash_window(&mut self, w: WindowId, color: [f32; 4]) -> Vec<RectId> {
         let Some(win) = self.win(w) else {
             return Vec::new();
@@ -84,7 +79,7 @@ impl State {
         vec![r]
     }
 
-    /// A rect over each unlocked output, above the windows, panels and menus.
+    /// On each unlocked output, above the windows, panels and menus.
     fn flash_screens(&mut self, color: [f32; 4]) -> Vec<RectId> {
         let outputs: Vec<Output> = (self.scene.outputs().iter())
             .filter(|o| !self.locked_on(o))
@@ -114,7 +109,6 @@ fn redraw(state: &mut State) {
     }
 }
 
-/// Before a frame: fade the flash, or take it away once it is over.
 pub fn frame(state: &mut State) {
     frame_at(state, Instant::now());
 }
@@ -141,7 +135,7 @@ fn frame_at(state: &mut State, now: Instant) {
     }
 }
 
-/// Take the flash's rects off the scene; its start time stays for [`MIN_GAP`].
+/// The start time stays for [`MIN_GAP`].
 fn end(state: &mut State) {
     for r in std::mem::take(&mut state.bell_flash.rects) {
         state.scene.destroy(r);

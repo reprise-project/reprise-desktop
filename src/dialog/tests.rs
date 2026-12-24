@@ -29,9 +29,7 @@ mod welcome;
 
 use crate::theme::FontConfig;
 
-/// The test fonts' UI face, for tests that pin exact pixels.
-/// A two-button message box over a file named `name`, Yes the default: the plain prompt the
-/// frame and fit tests draw in every look.
+/// The plain prompt the frame and fit tests draw in every look.
 fn yes_no(name: &str) -> Dialog {
     let t = TemplateBox {
         template: Template::MessageBox,
@@ -58,7 +56,6 @@ struct Laid {
     field: Option<Rect>,
     drop: Option<Rect>,
     buttons: Vec<Rect>,
-    /// The look's control sizes the form was laid out with.
     controls: ControlMetrics,
 }
 
@@ -70,12 +67,10 @@ impl std::ops::Deref for Laid {
     }
 }
 
-/// `d` fitted to `theme` and laid out on a scale 1 output.
 fn laid(theme: &Theme, text: &TextRenderer, d: &mut Dialog) -> Laid {
     laid_at(theme, text, d, 1)
 }
 
-/// [`laid`] on an output at `scale`.
 fn laid_at(theme: &Theme, text: &TextRenderer, d: &mut Dialog, scale: i32) -> Laid {
     use reprisekit::controls::{dlgtemplate::BUTTON_IDS, form::Control};
     d.fit(theme, text, scale);
@@ -124,7 +119,6 @@ fn field_combo(d: &Dialog) -> Option<&combo::Combo> {
     }
 }
 
-/// [`field_combo`] to change.
 fn field_combo_mut(d: &mut Dialog) -> &mut combo::Combo {
     use reprisekit::controls::form::Control;
     let f = d.form_mut().expect("a form");
@@ -177,7 +171,6 @@ fn the_welcome_panels_name_an_icon_for_their_caption_and_task_button() {
     }
 }
 
-/// The Turn Off panel of a console session.
 fn turn_off() -> Dialog {
     Dialog::turn_off(&power(), false)
 }

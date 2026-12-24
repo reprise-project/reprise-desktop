@@ -1,7 +1,5 @@
-//! The context menu of a file or folder found by search: the desktop's icon menu
-//! (`desktopview::icon_menu`), acting on the path as its icon would, with Open file
-//! location after its Open group. Rename is greyed, as a search row has no field to
-//! rename in.
+//! The icon menu (`desktopview::icon_menu`) for a file or folder found by search: with Open file
+//! location added, and Rename greyed, as a search row has no field to rename in.
 
 use std::path::{Path, PathBuf};
 
@@ -17,7 +15,6 @@ use crate::desktop::{self, Target};
 use crate::desktopview::{DesktopCommand, IconMenu, entry, icon_menu};
 use crate::dragview::{DragSource, DropOp, DropTarget};
 
-/// The icon menu `m` of a found folder or file, with Open file location and Rename greyed.
 pub fn file_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     let (mut items, mut commands) = icon_menu(m);
     let after_open = items
@@ -34,8 +31,6 @@ pub fn file_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     (items, commands)
 }
 
-/// The rows of a found `path` of type `mime` from its `facts`: the file verbs, and Allow
-/// Launching for an untrusted application `.desktop` file, Run as... for a trusted one.
 fn found_menu(
     path: &Path,
     facts: &desktop::FileFacts,
@@ -66,7 +61,7 @@ fn found_menu(
 }
 
 impl State {
-    /// The menu of a found `path`, built from the `facts` its search read.
+    /// `facts` come from the search's read.
     pub(crate) fn file_menu_rows(
         &self,
         path: &Path,
@@ -84,8 +79,6 @@ impl State {
         file_menu(m)
     }
 
-    /// The menu of found file `row` of `section` in `search`, its commands carrying the path
-    /// and the facts the search read.
     pub(crate) fn found_file_menu(
         &self,
         search: &crate::search::FileSearch,
@@ -104,9 +97,8 @@ impl State {
         Some((items, kind))
     }
 
-    /// How a found folder, program or web link opens, from its `facts`: as its icon on the desktop
-    /// would. A file opens through [`State::open_document`], a launcher through
-    /// [`State::launch_launcher`].
+    /// As its icon on the desktop would. A file opens through [`State::open_document`], a launcher
+    /// through [`State::launch_launcher`].
     fn found_opening(&self, facts: &desktop::FileFacts) -> Result<Opening, apps::ExecRefused> {
         Ok(match &facts.target {
             Target::Open(dir) if facts.is_dir => Opening {
@@ -120,14 +112,11 @@ impl State {
         })
     }
 
-    /// Open a found path as its `facts` say: a program runs, a file opens as
-    /// [`State::open_document`] says and goes into the recent files once it does.
     pub(crate) fn open_found(&mut self, facts: &desktop::FileFacts) {
         let how = Confirm::on_open(self.config.confirm_scripts);
         self.open_found_as(facts, self.config.script_open, how);
     }
 
-    /// [`Self::open_found`], a script running as `open` says.
     fn open_found_as(&mut self, facts: &desktop::FileFacts, open: ScriptOpen, how: Confirm) {
         match &facts.target {
             Target::Run(file, program) => self.run_program(file, *program, open, how),
@@ -140,7 +129,6 @@ impl State {
         }
     }
 
-    /// Row `cmd` of `file_menu` picked for `path`, whose `facts` built the menu.
     pub(crate) fn file_command(
         &mut self,
         cmd: DesktopCommand,
@@ -216,13 +204,12 @@ impl State {
         }
     }
 
-    /// Explorer on `path`'s folder with `path` selected; the launcher's
-    /// Ctrl+Enter too.
+    /// The launcher's Ctrl+Enter too.
     pub(crate) fn open_file_location(&mut self, path: &Path) {
         self.spawn_argv_activated(&apps::open_location_argv(path));
     }
 
-    /// `f` over the desktop's MIME database, an empty one without a desktop.
+    /// An empty database without a desktop.
     pub(crate) fn with_mime<R>(&self, f: impl FnOnce(&apps::MimeDb) -> R) -> R {
         match self.desktop.as_ref() {
             Some(v) => f(&v.mime),
@@ -245,8 +232,7 @@ mod tests {
             .collect()
     }
 
-    /// A found path's menu comes from the facts its search read, with no stat: a path that is
-    /// gone keeps the folder or launcher rows it was found with.
+    /// No stat: a path that is gone keeps the rows it was found with.
     #[test]
     fn a_found_paths_menu_comes_from_its_facts() {
         let gone = Path::new("/nonexistent/reprise-found/tool.desktop");

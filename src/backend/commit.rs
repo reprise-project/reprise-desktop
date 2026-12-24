@@ -1,8 +1,7 @@
-//! Per-output commit threads. Main renders and assigns planes; each driven CRTC's thread runs
-//! the KMS commits (frames, power-off, gamma, link retrain) and finally drops the output's
-//! compositor, so a commit stuck in the kernel stalls that output alone. Main commits a
-//! cursor-only flip itself (`main_commits`). `Track` is main's view of one output; at most one
-//! job is outstanding per output.
+//! Per-output commit threads. Main renders and assigns planes; each driven CRTC's thread runs the
+//! KMS commits and finally drops the output's compositor, so a commit stuck in the kernel stalls
+//! that output alone. At most one job is outstanding per output. Main commits a cursor-only flip
+//! itself (`main_commits`).
 
 use std::{
     ops::{Deref, DerefMut},
@@ -13,11 +12,9 @@ use std::{
 
 use smithay::reexports::calloop::channel::Sender;
 
-/// What a job asks of the kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Queue the rendered frame; `modeset` when it carries a mode or connector change and so
-    /// commits blocking.
+    /// `modeset`: it carries a mode or connector change and so commits blocking.
     Flip {
         modeset: bool,
     },
@@ -26,28 +23,26 @@ pub enum Kind {
     Gamma,
     /// Set a BAD link-status back to GOOD.
     Retrain,
-    /// Turn the device off after a session return (`reset::plan`).
+    /// Turns the device off after a session return.
     Reset,
 }
 
 impl Kind {
-    /// Commits that wait in the kernel holding its modeset locks (on some drivers every
-    /// CRTC's) until they return.
+    /// Waits in the kernel holding its modeset locks, on some drivers every CRTC's.
     pub fn blocking(self) -> bool {
         self != Kind::Flip { modeset: false }
     }
 }
 
-/// How long a job may sit in the kernel, or a flip wait for its vblank, before the output is
-/// stalled (`Track::stall`).
+/// How long a job may sit in the kernel, or a flip wait for its vblank.
 pub const STALL: Duration = Duration::from_secs(2);
-/// After this long without its vblank a flip's commit has left the kernel's commit list (its
-/// 10 s flip_done wait, plus slack).
+/// By then a flip without its vblank has left the kernel's commit list (its 10 s flip_done wait,
+/// plus slack).
 pub const FLIP_LOST: Duration = Duration::from_secs(11);
-/// The longest wait between modeset tries (`Track::retry_at`).
+/// Between modeset tries.
 pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
-/// The wait after `tries` failures in a row: 1, 2, 4 ... `BACKOFF_MAX` s.
+/// 1, 2, 4 ... `BACKOFF_MAX` s.
 pub fn backoff_after(tries: u32) -> Duration {
     Duration::from_secs(1 << tries.min(5)).min(BACKOFF_MAX)
 }
@@ -62,9 +57,8 @@ pub fn quiet<'a, M: 'a>(
     !retiring && all.into_iter().all(|t| t.quiet(now))
 }
 
-/// Whether main may change a mode now: the session is `settled` (a paused device refuses every
-/// modeset), `quiet`, and no output's frame is on its thread, since that job holds the
-/// compositor a mode change goes through.
+/// Whether main may change a mode now. A paused device (not `settled`) refuses every modeset, and a
+/// job on a thread holds the compositor a mode change goes through.
 pub fn modes_settle<'a, M: 'a>(
     all: impl IntoIterator<Item = &'a Track<M>> + Clone,
     retiring: bool,
@@ -74,19 +68,18 @@ pub fn modes_settle<'a, M: 'a>(
     settled && quiet(all.clone(), retiring, now) && !all.into_iter().any(Track::busy)
 }
 
-/// Whether `own`'s next frame is held past `STALL`: its own job or flip stalled, or another
-/// output's stall keeps the device from going quiet, and no output renders until it is.
+/// Whether `own`'s next frame is held past `STALL`: another output's stall holds it too, since no
+/// output renders until the device is quiet.
 pub fn held<M>(own: &Track<M>, all: &[&Track<M>], retiring: bool, now: Instant) -> bool {
     own.stalled || (all.iter().any(|t| t.stalled) && !quiet(all.iter().copied(), retiring, now))
 }
 
 pub enum Job<P> {
     Run(Kind, P),
-    /// Drop the committer (and the compositor it holds) and end the thread.
+    /// Drops the committer and ends the thread.
     Exit,
 }
 
-/// A finished job, as the thread reports it or main's own cursor flip (`commit_here`).
 #[derive(Debug)]
 pub struct Done<O> {
     pub kind: Kind,
@@ -94,39 +87,35 @@ pub struct Done<O> {
     /// Around the commit itself, after any `REPRISE_COMMIT_DELAY` sleep.
     pub started: Instant,
     pub ended: Instant,
-    /// Main committed it (`commit_here`), not the thread.
+    /// By `commit_here`, not the thread.
     pub on_main: bool,
 }
 
 #[derive(Debug)]
 pub enum Reply<O> {
     Done(Done<O>),
-    /// The thread dropped its committer and ended.
     Exited,
 }
 
-/// Runs a job's commit on the thread. `Payload` is what main sends with a job, `Output` what
-/// a commit that took gives back.
+/// `Payload` is what main sends with a job, `Output` what a commit that took gives back.
 pub trait Committer: Send + 'static {
     type Payload: Send + 'static;
     type Output: Send + 'static;
     fn commit(&mut self, kind: Kind, payload: Self::Payload) -> Result<Self::Output, String>;
 }
 
-/// The frame calls of an output's compositor. Smithay's `DrmCompositor` queues a frame behind
-/// one still waiting for its vblank and commits it from `submitted`.
+/// The frame calls of an output's compositor.
 pub trait Frames {
-    /// Commit the rendered frame (`queue_frame`).
+    /// `queue_frame`.
     fn queue(&mut self) -> Result<(), String>;
-    /// The pending frame reached the screen (`frame_submitted`).
+    /// `frame_submitted`.
     fn submitted(&mut self) -> Result<(), String>;
     /// Power the CRTC off, dropping any pending frame.
     fn clear(&mut self) -> Result<(), String>;
 }
 
-/// An output's compositor and whether a frame it committed still waits for its vblank. A
-/// frame is never queued behind a pending one, so `submitted`, which main calls, never
-/// commits.
+/// Smithay's `DrmCompositor` commits a frame queued behind a pending one from `submitted`, which
+/// main calls. So a frame is never queued behind a pending one here.
 pub struct Scanout<C> {
     compositor: C,
     pending: bool,
@@ -140,13 +129,12 @@ impl<C: Frames> Scanout<C> {
         }
     }
 
-    /// Commits the rendered frame; fails while the last one waits for its vblank.
+    /// Fails while the last frame waits for its vblank.
     pub fn queue_frame(&mut self) -> Result<(), String> {
         off_main();
         self.queue()
     }
 
-    /// Commits a frame that only moved the cursor plane, on main (`main_commits`).
     pub fn queue_cursor_frame(&mut self) -> Result<(), String> {
         self.queue()
     }
@@ -176,8 +164,6 @@ impl<C: Frames> Scanout<C> {
     }
 }
 
-/// Frames are committed on the output's thread (main renders and assigns planes), except a
-/// cursor-only flip (`queue_cursor_frame`).
 fn off_main() {
     debug_assert_ne!(
         std::thread::current().name(),
@@ -199,8 +185,8 @@ impl<C> DerefMut for Scanout<C> {
     }
 }
 
-/// `REPRISE_COMMIT_DELAY=<connector>:<ms>[:modeset]`: that output's thread sleeps `ms` before
-/// each commit (only before modesets with `:modeset`), to provoke a commit stuck in the kernel.
+/// `REPRISE_COMMIT_DELAY=<connector>:<ms>[:modeset]`: that output's thread sleeps `ms` before each
+/// commit (or modeset), to provoke a commit stuck in the kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Delay {
     pub wait: Duration,
@@ -210,7 +196,6 @@ pub struct Delay {
 impl Delay {
     pub const VAR: &str = "REPRISE_COMMIT_DELAY";
 
-    /// The delay `value` sets for `connector`, if any.
     pub fn parse(value: &str, connector: &str) -> Option<Delay> {
         let mut parts = value.split(':');
         if parts.next()? != connector {
@@ -233,19 +218,16 @@ impl Delay {
     }
 }
 
-/// An output's commit thread. Dropping it closes the job queue; the thread ends after its
-/// current job without being waited for.
+/// Dropping it closes the job queue; the thread ends after its current job, not waited for.
 pub struct Thread<P> {
     jobs: mpsc::Sender<Job<P>>,
     handle: Option<JoinHandle<()>>,
     delay: Option<Delay>,
-    /// A cursor flip main committed took past `MAIN_SLOW` (`main_took`).
     main_slow: bool,
 }
 
 impl<P: Send + 'static> Thread<P> {
-    /// Starts `name`'s thread; every job's `Done` and the final `Exited` go to `replies`
-    /// tagged with `id`.
+    /// Every job's `Done` and the final `Exited` go to `replies` tagged with `id`.
     pub fn spawn<I, C>(
         name: &str,
         id: I,
@@ -301,48 +283,45 @@ impl<P: Send + 'static> Thread<P> {
         })
     }
 
-    /// Queues `job`; false when the thread is gone.
+    /// False when the thread is gone.
     pub fn send(&self, job: Job<P>) -> bool {
         self.jobs.send(job).is_ok()
     }
 
-    /// Whether main commits a cursor-only frame of `kind` itself (`main_commits`): never again
-    /// once one it committed was slow (`main_took`).
+    /// Never again once one main committed was slow (`main_took`).
     pub fn main_commits(&self, kind: Kind, ready: bool) -> bool {
         !self.main_slow && main_commits(kind, self.delay, ready)
     }
 
-    /// A cursor flip main committed took `took`, wall time, so main preempted under load counts
-    /// too. Past `MAIN_SLOW` this output's cursor flips go to the thread until the output is
-    /// enabled again (a new thread); true when this one sent them there.
+    /// `took` is wall time, so main preempted under load counts too. Past `MAIN_SLOW` the thread
+    /// commits this output's cursor flips until the output is enabled again; true when this one
+    /// caused it.
     pub fn main_took(&mut self, took: Duration) -> bool {
         let first = took > MAIN_SLOW && !self.main_slow;
         self.main_slow |= first;
         first
     }
 
-    /// Asks the thread to drop its committer and end once its current job is done.
+    /// The thread ends once its current job is done.
     pub fn exit(&mut self) -> Option<JoinHandle<()>> {
         let _ = self.jobs.send(Job::Exit);
         self.handle.take()
     }
 }
 
-/// A cursor flip main commits that takes longer than this freezes the pointer visibly; its
-/// output's cursor flips go back to the thread until it is enabled again (`Thread::main_took`).
+/// A cursor flip on main that takes longer freezes the pointer visibly.
 pub const MAIN_SLOW: Duration = Duration::from_millis(50);
 
-/// Whether main commits a frame that only moved the cursor plane itself instead of handing it to
-/// the thread: a page flip without a modeset, which the kernel queues without waiting, while
-/// `ready` (the device is `quiet` and the output's `Track` idle) and no `delay` holds that
-/// commit back. The flip then waits only on locks main's plane tests already take, and skips
-/// two wake-ups, a few hundred microseconds on a core in a deep idle state.
+/// Whether main commits a cursor-only frame itself, which skips two thread wake-ups (a few hundred
+/// microseconds from a deep idle state). The kernel queues such a flip without waiting but for the
+/// locks main's plane tests take anyway. `ready`: the device is `quiet` and the output's `Track`
+/// idle.
 pub fn main_commits(kind: Kind, delay: Option<Delay>, ready: bool) -> bool {
     ready && kind == (Kind::Flip { modeset: false }) && !delay.is_some_and(|d| d.applies(kind))
 }
 
-/// Commit `kind`, a flip `main_commits` allowed, on main as the thread would: `track` takes it
-/// as sent, and the caller finishes the returned `Done` as the thread's reply.
+/// Commits `kind`, which `main_commits` allowed, on main. The caller finishes the returned `Done`
+/// as if the thread had sent it.
 pub fn commit_here<C: Frames, M, O: Default>(
     track: &mut Track<M>,
     scanout: &mut Scanout<C>,
@@ -360,8 +339,7 @@ pub fn commit_here<C: Frames, M, O: Default>(
     }
 }
 
-/// Waits for `threads` until `deadline` has passed in total, then leaves the rest running.
-/// Returns how many were left.
+/// Waits for `threads` for `deadline` in total and returns how many still run.
 pub fn join_until(threads: Vec<JoinHandle<()>>, deadline: Duration) -> usize {
     let until = Instant::now() + deadline;
     let mut left = threads;
@@ -378,8 +356,7 @@ pub fn join_until(threads: Vec<JoinHandle<()>>, deadline: Duration) -> usize {
     }
 }
 
-/// One commit's timings: main to thread, the commit itself, thread back to main. A flip main
-/// committed has only the commit.
+/// One commit's timings; a flip on main has only `ioctl`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Times {
     pub to_thread: Duration,
@@ -387,7 +364,6 @@ pub struct Times {
     pub to_main: Duration,
 }
 
-/// The 99th percentile of each of `times`' fields.
 pub fn tail(times: &[Times]) -> Times {
     let p99 = |f: fn(&Times) -> Duration| {
         let mut v: Vec<Duration> = times.iter().map(f).collect();
@@ -405,11 +381,11 @@ pub fn tail(times: &[Times]) -> Times {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// Main owns the compositor; a frame may render.
+    /// A frame may render.
     Idle,
-    /// A job is on the thread, sent at `since`.
+    /// A job is on the thread.
     Busy { kind: Kind, since: Instant },
-    /// The flip went to the kernel at `since`; its vblank has not come.
+    /// The flip's vblank has not come.
     Flipping { since: Instant },
 }
 
@@ -420,7 +396,7 @@ pub struct After<M> {
     pub off: bool,
     /// A vblank that came during `Busy`, to handle now; the output is idle again.
     pub vblank: Option<M>,
-    /// A modeset failed or stalled: the next one waits this long (`Track::retry_at`).
+    /// The next modeset waits this long.
     pub backoff: Option<Duration>,
 }
 
@@ -432,7 +408,7 @@ pub struct Track<M> {
     reset: bool,
     off: bool,
     stalled: bool,
-    /// Modeset failures in a row, and when the next modeset may go.
+    /// Modeset failures in a row.
     tries: u32,
     retry_at: Option<Instant>,
 }
@@ -464,7 +440,6 @@ impl<M> Track<M> {
         matches!(self.phase, Phase::Busy { .. })
     }
 
-    /// How long the job has been on the thread, or the flip waited for its vblank.
     pub fn waited(&self, now: Instant) -> Option<Duration> {
         match self.phase {
             Phase::Idle => None,
@@ -483,8 +458,7 @@ impl<M> Track<M> {
         }
     }
 
-    /// True once, when the job or flip has waited past `STALL`; the output stays `stalled`
-    /// until it ends.
+    /// True once per stall; the output stays `stalled` until the job or flip ends.
     pub fn stall(&mut self, now: Instant) -> bool {
         if self.stalled || self.waited(now).is_none_or(|w| w <= STALL) {
             return false;
@@ -497,13 +471,12 @@ impl<M> Track<M> {
         self.stalled
     }
 
-    /// When the next modeset may go after failed or stalled ones.
+    /// When the next modeset may go.
     pub fn retry_at(&self) -> Option<Instant> {
         self.retry_at
     }
 
-    /// A job went to the thread, or main commits a cursor flip itself (`commit_here`). A frame
-    /// goes only from `Idle`; a power-off also from `Flipping`, whose vblank may then come
+    /// A frame goes only from `Idle`; a power-off also from `Flipping`, whose vblank may then come
     /// during the job.
     pub fn sent(&mut self, kind: Kind, now: Instant) {
         debug_assert!(!self.busy(), "one job at a time per output");
@@ -511,7 +484,7 @@ impl<M> Track<M> {
         self.stalled = false;
     }
 
-    /// The job was never queued (the thread is gone).
+    /// The thread is gone.
     pub fn unsent(&mut self) {
         self.idle_now();
     }
@@ -521,8 +494,7 @@ impl<M> Track<M> {
         self.stalled = false;
     }
 
-    /// The thread finished the job at `now`; `ok` says the commit took. A failed or stalled
-    /// modeset backs the next one off 1, 2, 4 ... `BACKOFF_MAX` s; one in time clears it.
+    /// `ok`: the commit took. A failed or stalled modeset backs the next one off.
     pub fn done(&mut self, ok: bool, now: Instant) -> After<M> {
         let (kind, waited) = match self.phase {
             Phase::Busy { kind, since } => (Some(kind), now.saturating_duration_since(since)),
@@ -557,7 +529,7 @@ impl<M> Track<M> {
         }
     }
 
-    /// A vblank came; Some when main handles it now, None when it waits for the `Done`.
+    /// None when it waits for the `Done`.
     pub fn vblank(&mut self, meta: M) -> Option<M> {
         if self.busy() {
             self.vblank = Some(meta);
@@ -567,9 +539,8 @@ impl<M> Track<M> {
         Some(meta)
     }
 
-    /// The session came back: a flip in flight may never see its vblank. Forgotten now when no
-    /// job is out (true), else when its `Done` comes; a vblank that came during the job is still
-    /// handed on, as that commit took. The compositor's pending frame is dropped separately.
+    /// The session came back, so a flip in flight may never see its vblank. False when a job is
+    /// out: its `Done` then forgets the flip, but still hands on a vblank that came during the job.
     pub fn reset(&mut self) -> bool {
         if self.busy() {
             self.reset = true;
@@ -589,7 +560,7 @@ impl<M> Track<M> {
         true
     }
 
-    /// Power on cancels an off still waiting for the job.
+    /// Cancels an off still waiting for the job.
     pub fn power_on(&mut self) {
         self.off = false;
     }
@@ -712,8 +683,7 @@ mod tests {
         assert!(t.idle());
     }
 
-    /// Smithay's `DrmCompositor`: a frame queued behind a pending one is committed by
-    /// `submitted`.
+    /// Smithay's `DrmCompositor`: `submitted` commits a frame queued behind a pending one.
     #[derive(Default)]
     struct Drm {
         pending: bool,

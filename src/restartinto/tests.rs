@@ -2,8 +2,8 @@ use super::*;
 use reprisebus::testbus::{bus, connect};
 use std::sync::{Arc, Mutex};
 
-/// logind's restart-into calls: answers `can_entry` and `can_firmware`, lists `ids`, keeps every
-/// target it is asked to set, and holds the targets set in its properties.
+/// Answers logind's restart-into calls, keeps every target it is asked to set, and holds the
+/// targets set in its properties.
 struct FakeLogind {
     can_entry: &'static str,
     can_firmware: &'static str,
@@ -91,8 +91,7 @@ impl FakeLogind {
     }
 }
 
-/// A fake logind on a bus of its own: a connection to it, what it was asked to set, and what it
-/// holds.
+/// On a bus of its own.
 pub(crate) struct Fake {
     _bus: reprisebus::testbus::Bus,
     _server: zbus::Connection,
@@ -102,7 +101,7 @@ pub(crate) struct Fake {
 }
 
 impl Fake {
-    /// Set `entry` and `firmware` as another program would, past the call log.
+    /// As another program would, past the call log.
     pub(crate) fn hold(&self, entry: &str, firmware: bool) {
         *self.held.lock().unwrap() = Held {
             entry: entry.into(),
@@ -111,7 +110,6 @@ impl Fake {
         };
     }
 
-    /// logind fails to read either target.
     pub(crate) fn unreadable(&self) {
         self.held.lock().unwrap().unreadable = true;
     }

@@ -250,7 +250,6 @@ fn precedence_runs_vt_lock_interaction_switcher_menu_dialog_rename_icons_binds_c
         ..Modes::default()
     };
     let enter = press(KEY_Return, 0);
-    // VT switching wins over everything, the lock included.
     assert_eq!(
         r(&all, &press(KEY_XF86Switch_VT_3, 0)),
         KeyRoute::VtSwitch(3)
@@ -475,7 +474,6 @@ fn the_switcher_bind_passes_a_dialog_but_not_a_welcome_panel() {
     let super_tab = press(KEY_Tab, MOD_LOGO);
     assert_eq!(r(&m, &alt_tab), KeyRoute::Binds(vec![Action::Cycle]));
     assert_eq!(r(&m, &super_tab), KeyRoute::Binds(vec![Action::Flip]));
-    // Other binds still go to the dialog.
     assert_eq!(r(&m, &press(KEY_r, MOD_LOGO)), KeyRoute::Dialog);
     let mut with_sd = binds();
     with_sd.push(Keybind {
@@ -667,7 +665,6 @@ fn super_shift_escape_and_vt_switches_are_never_captured() {
     assert_eq!(routed.route, KeyRoute::CaptureEscape);
     assert_eq!(routed.arm_super, Some(false));
     assert_eq!(r(&m, &press(KEY_XF86Switch_VT_2, 0)), KeyRoute::VtSwitch(2));
-    // Escape alone, or with one of the two modifiers, is the receiver's.
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::Captured);
     assert_eq!(r(&m, &press(KEY_Escape, MOD_LOGO)), KeyRoute::Captured);
     assert_eq!(r(&Modes::default(), &chord), KeyRoute::Client);
@@ -738,7 +735,6 @@ fn super_tap_arms_on_a_bare_press_and_fires_on_the_release() {
     let bare = route(&m, &press(KEY_Super_L, MOD_LOGO), &binds(), &[]);
     assert_eq!(bare.arm_super, Some(true));
     assert!(!bare.fire_super);
-    // Any other press disarms, and a Super+x chord never arms.
     assert_eq!(
         route(&m, &press(KEY_a, 0), &binds(), &[]).arm_super,
         Some(false)
@@ -1169,8 +1165,7 @@ fn a_config_bind_on_a_media_key_wins_over_the_default() {
         route(&m, &press(KEY_XF86AudioMute, 0), &binds, &[]).route,
         KeyRoute::Binds(vec![Action::Lock])
     );
-    // With a modifier held the default no longer applies either: the
-    // key is a chord now, and chords are the binds' business.
+    // A chord is the binds' business, so the default no longer applies.
     assert_eq!(
         route(&m, &press(KEY_XF86AudioMute, MOD_LOGO), &binds, &[]).route,
         KeyRoute::Client
@@ -1424,8 +1419,6 @@ fn the_open_emoji_picker_takes_every_press_except_its_own_bind() {
     );
 }
 
-/// A balloon's reply field, once clicked, takes every press, binds
-/// and Escape included, except the switchers' binds; unclicked, it takes none.
 #[test]
 fn a_clicked_reply_field_takes_every_press_but_the_switchers() {
     let m = Modes {
@@ -1526,7 +1519,6 @@ fn escape_cancels_a_bar_drag_and_other_keys_pass() {
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::BarDragCancel);
     assert_eq!(r(&m, &press(KEY_n, 0)), KeyRoute::Client);
     assert_eq!(r(&m, &release(KEY_Escape)), KeyRoute::Client);
-    // An open menu takes the Escape first.
     let menu = Modes {
         bar_drag: true,
         menus_open: true,
@@ -1630,8 +1622,7 @@ fn alt_tab_and_the_super_tap_work_during_a_drag() {
         ..m.clone()
     };
     assert!(route(&armed, &release(KEY_Super_L), &binds(), &[]).fire_super);
-    // A client inhibiting shortcuts hears no key during a drag, so the
-    // binds are Reprise's then too.
+    // An inhibiting client hears no key during a drag, so the binds are Reprise's then too.
     let inhibited = Modes {
         shortcuts_inhibited: true,
         ..m
@@ -1699,9 +1690,6 @@ fn mid_drag_escape_cancels_the_drag_and_no_key_picks_a_row_of_the_menus_it_left(
     );
 }
 
-/// Mid-drag with Start open, Shift pressed over a held Ctrl and the
-/// menu's arrows leave Ctrl picking the drop; a bind's own modifier
-/// and the switcher's are spent.
 #[test]
 fn a_menu_key_mid_drag_spends_no_held_modifier() {
     let menu = Modes {
@@ -1807,8 +1795,7 @@ fn no_chord_fires_during_a_drag() {
 
 #[test]
 fn modifiers_pressed_during_a_drag_fire_no_chord_after_it() {
-    // Shift and Alt pressed while the drag runs, each press spoiling the
-    // chord, then released once it has ended.
+    // Pressed while the drag runs, spoiling the chord, and released once it has ended.
     let mut st = ChordState::default();
     let mut fired = feed(&mut st, &[(SHIFT, KEY_Shift_L, true)]);
     st.spoil();
@@ -2004,8 +1991,6 @@ fn an_inhibiting_client_gets_the_binds_and_super_but_nothing_ahead_of_them() {
         ..m.clone()
     };
     assert!(!route(&armed, &release(KEY_Super_L), &binds(), &[]).fire_super);
-    // VT switches, the machine's keys, the lock and an open menu still
-    // come first.
     assert_eq!(r(&m, &press(KEY_XF86Switch_VT_2, 0)), KeyRoute::VtSwitch(2));
     assert_eq!(
         r(&m, &press(KEY_XF86AudioMute, 0)),
@@ -2034,7 +2019,6 @@ fn super_shift_escape_suspends_a_shortcuts_inhibitor() {
     assert_eq!(routed.route, KeyRoute::InhibitEscape);
     assert_eq!(routed.arm_super, Some(false));
     assert_eq!(r(&m, &press(KEY_Escape, 0)), KeyRoute::Client);
-    // A capture takes the chord first.
     let captured = Modes {
         captured: true,
         ..m
@@ -2060,8 +2044,6 @@ fn an_inhibiting_client_leaves_the_lock_the_magnifier_and_screenshots_to_reprise
     assert_eq!(ri(&press(KEY_d, MOD_LOGO)), KeyRoute::Client);
 }
 
-/// Keycodes for the chord tests: the left and right Alt and Shift,
-/// Ctrl, Tab and a letter.
 const ALT: u32 = 64;
 const RALT: u32 = 108;
 const SHIFT: u32 = 50;
@@ -2080,7 +2062,7 @@ fn chord_binds() -> Vec<Keybind> {
     b
 }
 
-/// Feed `(keycode, keysym, pressed)` events; the actions fired, in order.
+/// The actions `(keycode, keysym, pressed)` events fire, in order.
 fn feed(st: &mut ChordState, events: &[(u32, u32, bool)]) -> Vec<Action> {
     let binds = chord_binds();
     events
@@ -2140,7 +2122,6 @@ fn each_shift_tap_under_a_held_alt_fires_again() {
 #[test]
 fn another_key_or_a_button_in_between_cancels_the_chord() {
     let mut st = ChordState::default();
-    // Alt+Shift+Tab stays the switcher's.
     let fired = feed(
         &mut st,
         &[
@@ -2503,8 +2484,6 @@ fn the_desktop_takes_its_menu_clipboard_and_refresh_keys() {
         KeyRoute::IconType('v'),
         "a bare letter is type-ahead"
     );
-    // With nothing selected the menu is the desktop's, and Paste still
-    // lands there.
     let none = Modes {
         selected_icon: None,
         ..m

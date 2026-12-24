@@ -1,35 +1,31 @@
 //! Where a window goes when the outputs, their scale, the work areas or the text size change.
 //!
-//! Each window has at most one [`Way`]: the place the user gave it, kept relative to the output it
-//! was on (its home) while the layout keeps that place from it. One pass (`State::place_all`) puts
-//! every window from its way after each change; a window that resizes itself is put again on its
-//! own (`State::place_one`), moved but never cut. The rule for a window's frame:
+//! Each window has at most one [`Way`]: the place the user gave it, relative to the output it was
+//! on (its home), kept while the layout keeps the window from there. After each change one pass
+//! (`State::place_all`) puts every window from its way; a window that resizes itself is put again
+//! alone (`State::place_one`), moved but never cut.
 //! - On its home: the user's place, translated with the home, each edge sticking out of the work
-//!   area no further than it did at the user's place; the right and top edges win when the frame
-//!   is too large. A frame whose title bar's left end was on an output keeps it on one, its left
-//!   overhang dropped, and one whose caption buttons were keeps them, its top and right dropped.
-//!   A window that grew past its work area on its own, with no way a layout change made, or that
-//!   was larger than the area at its left edge with its caption buttons on no output
-//!   ([`Way::grown`]), keeps its left and top edges on the area instead, so its title bar's left
-//!   end stays reachable.
-//! - Home gone: centred on the output the pointer was on when it went (`lodged`), kept there
-//!   until the home comes back or that output goes too.
-//! - Maximized or fullscreen: its home is the output at its frame's origin; it stays in that
-//!   state and fills its home, or the output it is lodged on while the home is gone.
-//! - Only a change of the room a frame was laid out in (its work area, or its frame's chrome)
-//!   cuts it to the room, and gives the size back once there is room, at the text size it was
-//!   taken at. A window displaced onto a spot another's caption buttons hold steps a cascade step
-//!   at a time until they are clear, moved whole and never cut, and never out of a room it fits
-//!   in ([`spaced`]).
-//! - Each pass derives the frame from the user's place (held, then pulled for its caption
-//!   buttons, or centred when lodged). It keeps the spot an earlier pass stepped it to only while
-//!   that derived frame is the one the spot came from and the spot still passes the checks a new
-//!   step must pass ([`Bounds::takes`]); otherwise it spaces the frame again from the derived one.
-//!   So a second pass over any layout changes nothing.
+//!   area no further than it did there; the right and top edges win when the frame is too large. A
+//!   frame whose title bar's left end was on an output keeps it on one, its left overhang dropped;
+//!   one whose caption buttons were keeps them, its top and right overhang dropped. A
+//!   [`Way::grown`] window keeps its left and top edges on the area instead, so its title bar's
+//!   left end stays reachable.
+//! - Home gone: centred on the output the pointer was on when it went (`lodged`), until the home
+//!   comes back or that output goes too.
+//! - Maximized or fullscreen: its home is the output at its frame's origin; it stays in that state
+//!   and fills its home, or the output it is lodged on.
+//! - Only a change of its room (the work area, or the frame's chrome) cuts a frame, and gives the
+//!   size back once there is room, at the text size it was taken at. A window displaced onto
+//!   another's caption buttons steps clear of them, moved whole and never out of a room it fits in
+//!   ([`spaced`]).
+//! - Each pass derives the frame from the user's place. It keeps the spot an earlier pass stepped
+//!   it to only while the derived frame is the one the spot came from and the spot still passes
+//!   [`Bounds::takes`]; otherwise it spaces the frame again. So a second pass over any layout
+//!   changes nothing.
 //!
-//! Restore rects (`saved`, `saved_fullscreen`, `snapped`) follow the same rule without spacing.
-//! The way goes once the window is back at the user's place and size, or the user moves or
-//! sizes it; one a lock-mode carry took ([`Way::taken`]) stays until the user does.
+//! Restore rects (`saved`, `saved_fullscreen`, `snapped`) follow the same rule without spacing. The
+//! way goes once the window is back at the user's place and size, or the user moves or sizes it;
+//! one a lock-mode carry took ([`Way::taken`]) stays until the user does.
 
 use crate::raster::Rect;
 
@@ -43,7 +39,6 @@ pub struct Screen {
     pub connector: String,
 }
 
-/// One output in the layout: its name, box and work area.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Laid {
     pub screen: Screen,
@@ -63,7 +58,6 @@ pub struct Way {
     pub lodged: Option<Screen>,
     /// The frame origin relative to `home_box`.
     pub at: (i32, i32),
-    /// The frame size at the user's place.
     pub size: (i32, i32),
     /// The client size at the user's place and the text size it had then.
     pub client: (i32, i32),
@@ -121,8 +115,7 @@ pub struct Spot {
 }
 
 impl Way {
-    /// The way of a frame `r` with client `client` at text size `text`, on the outputs `laid`.
-    /// `buttons` is the frame's caption-button point.
+    /// `text` is the text size, `buttons` the frame's caption-button point.
     pub fn of(r: Rect, client: (i32, i32), text: u32, laid: &[Laid], buttons: (i32, i32)) -> Way {
         let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
         let larger = |l: &Laid| r.width > l.area.width || r.height > l.area.height;
@@ -242,7 +235,6 @@ pub fn held(at: (i32, i32), size: (i32, i32), room: Rect, grown: bool) -> (i32, 
     )
 }
 
-/// `size` cut to `room` on each axis, when `cut`.
 pub fn fitted(size: (i32, i32), room: Rect, cut: bool) -> (i32, i32) {
     match cut {
         true => (
@@ -278,7 +270,6 @@ pub fn left_of(laid: &[Laid], on: &Screen, x: i32) -> Vec<Rect> {
 }
 
 impl Bounds {
-    /// Whether an output in `left` lies at `r`'s rows.
     pub fn left_at(&self, r: Rect) -> bool {
         at_rows(&self.left, r)
     }
@@ -307,14 +298,13 @@ pub fn at_rows(boxes: &[Rect], r: Rect) -> bool {
     boxes.iter().any(|b| b.y < r.bottom() && b.bottom() > r.y)
 }
 
-/// `frame` stepped by cascade `step` along `axes` until its caption-button point (`buttons`)
-/// lies a step or more from each of `held`, in runs of ten that start a step further on; `frame`
-/// itself when no spot is free. The frame moves whole, right or down while it stays in the room,
-/// else left or up, to spots `bounds` takes. A spot inside the room comes first. A frame that fits
-/// in the room then takes one a step straight down or up inside it, and never leaves it. A larger
-/// one takes one further past the room's bottom or its left edge; then one a step straight down or
-/// up; then, when an output in `left` holds the frame's rows, one past the left edge onto it. A
-/// step never takes the frame past the room's right or top edge.
+/// `frame` stepped by cascade `step` along `axes` until its caption-button point (`buttons`) lies a
+/// step or more from each of `held`, in runs of ten that start a step further on; `frame` itself
+/// when no spot is free. It moves right or down while it stays in the room, else left or up, to
+/// spots `bounds` takes, those inside the room first. A frame that fits in the room then takes one
+/// a step straight down or up inside it, and never leaves it. A larger one goes past the room's
+/// bottom or left edge, then a step straight down or up, then, when an output in `left` holds its
+/// rows, past the left edge onto it; never past the right or top edge.
 pub fn spaced(
     frame: Rect,
     axes: (bool, bool),

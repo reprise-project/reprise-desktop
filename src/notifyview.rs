@@ -55,19 +55,17 @@ use stack::{
     take_all,
 };
 
-/// Default and clamp for how long a balloon stays up (ms). A request of 0 ("never") is held to
-/// `MAX_MS`, a time the sender names to `ASKED_MAX_MS`; a critical notification stays until
-/// dealt with unless it asks for a time.
+/// How long a balloon stays up, ms. A request of 0 ("never") is held to `MAX_MS`, a time the sender
+/// names to `ASKED_MAX_MS`; a critical one that names none stays until dealt with.
 const DEFAULT_MS: i32 = 7000;
 const MIN_MS: i32 = 3000;
 const MAX_MS: i32 = 20000;
 const ASKED_MAX_MS: i32 = 30000;
-/// How long a critical balloon that stays until dealt with holds its slot before it steps aside
-/// for the queue ([`stack::step_aside`]); `MAX_MS`, the longest a note asking for no time stays.
+/// How long an untimed critical balloon holds its slot before it steps aside for the queue
+/// ([`stack::step_aside`]).
 const CRITICAL_YIELD_MS: i32 = MAX_MS;
 
-/// An open reply row with no key or pointer in the balloon for this long collapses, and the balloon
-/// times out as usual so the queue behind it moves.
+/// An open reply row untouched this long collapses, so the queue behind it moves.
 const REPLY_IDLE: Duration = Duration::from_secs(120);
 
 /// How often a sheet's app line ("2 min ago") is redrawn.
@@ -76,13 +74,11 @@ const AGE_TICK: Duration = Duration::from_secs(60);
 /// Logical px.
 const TINT_PX: i32 = 48;
 
-/// What a notification without an icon of its own shows, here and in the center: the first of
-/// these that draws.
+/// For a notification without an icon of its own: the first of these that draws.
 const INFO_ICONS: [&str; 2] = ["dialog-information", "help-about"];
-/// [`INFO_ICONS`] for a critical notification, Reprise's own warning sign when the theme has none.
+/// Reprise's own warning sign when the theme has neither.
 const WARNING_ICONS: [&str; 2] = ["dialog-warning", "dialog-error"];
 
-/// The stock icon at `px` for a notification of `urgency` without one of its own.
 pub(crate) fn stock_icon(
     icons: &mut crate::icontheme::IconCache,
     urgency: Urgency,
@@ -110,7 +106,7 @@ const MAX_QUEUED: usize = 8;
 const BURST_AFTER: usize = 3;
 const BURST_WINDOW: Duration = Duration::from_secs(10);
 const BURST_LINES: usize = 3;
-/// The longest summary a burst balloon lists, so one long title leaves room for the others.
+/// So one long title leaves room for the others.
 const BURST_LINE_CHARS: usize = 63;
 
 struct Balloon {
@@ -124,7 +120,7 @@ struct Balloon {
     backdrop: Option<Backdrop>,
     buffer: BufferId,
     shown_at: Instant,
-    /// When it took its slot, kept through a replace: a critical one steps aside by it.
+    /// Kept through a replace: a critical one steps aside by it.
     up_since: Instant,
     clock: Clock,
     motion: Motion,
@@ -138,15 +134,14 @@ struct Balloon {
     hot: Option<NotifyHit>,
     reply: Option<ReplyField>,
     pointer_in: bool,
-    /// Counts the balloons shown, so each is a new node to a screen reader.
+    /// So each balloon is a new node to a screen reader.
     serial: u64,
     /// `None` until read under a look with sheets.
     tint: Option<Option<Color>>,
-    /// A Droplet's opening layers while it opens.
     opening: SheetOpening,
     /// The glass bead a Droplet drips from while it arrives.
     bead: Option<Bead>,
-    /// The last warm job sent for `opening`; a result for an earlier one is dropped.
+    /// A result for an earlier job is dropped.
     warm_gen: u64,
     glass: SheetGlass,
     /// What the buffer shows; `None` redraws it on the next paint.
@@ -170,7 +165,7 @@ impl Balloon {
     }
 }
 
-/// The "+N more" chip past a full stack of sheets; a press opens the history.
+/// The "+N more" chip past a full stack of sheets.
 struct Chip {
     tree: TreeId,
     buffer: BufferId,
@@ -188,8 +183,7 @@ pub struct NotifyView {
     leaving: Vec<Balloon>,
     chip: Option<Chip>,
     queue: VecDeque<Item>,
-    /// Critical notes that stepped aside for the queue, oldest first; they show again once nothing
-    /// queued would come up and a slot is free.
+    /// Critical notes that stepped aside for the queue, oldest first.
     parked: Vec<Notification>,
     recent: Arrivals,
     /// Text typed into reply rows that collapsed idle, by notification id; Reply brings it back.
@@ -207,34 +201,29 @@ pub struct NotifyView {
     last_input: Option<Instant>,
     input_timer: Option<RegistrationToken>,
     age_timer: Option<RegistrationToken>,
-    /// Wakes at each minute boundary while `[notifications] quiet_hours` is set.
+    /// While `[notifications] quiet_hours` is set.
     minute_timer: Option<RegistrationToken>,
-    /// Ends a timed Do Not Disturb.
     dnd_timer: Option<RegistrationToken>,
     /// The bar edge the stack was last placed by.
     edge: Option<Edge>,
-    /// The output the stack was last placed on; its sheets and chip draw only inside it.
+    /// Where the stack was last placed; its sheets and chip draw only inside it.
     output: Option<Output>,
     /// Outputs the stack left that still show it until their next frame.
     left: Vec<Output>,
-    /// A balloon or the chip is under the pointer, drawn or at rest, as of its last move, press or
-    /// paint: a sheet sliding into a closed one's slot keeps the stack held.
+    /// As of the pointer's last move, press or paint, so a sheet sliding into a closed one's slot
+    /// keeps the stack held.
     pointer_on: bool,
-    /// [`warm::warm_openings`] waits for the loop to go idle.
     warm_queued: bool,
-    /// The opening layers' painter thread, started by the first warm job, and its result source.
+    /// Started by the first warm job.
     warmer: Option<std::sync::mpsc::Sender<warm::WarmSend>>,
     warm_source: Option<RegistrationToken>,
-    /// Painter threads started; past [`warm::WARM_SPAWNS`] every opening paints in frame.
+    /// Past [`warm::WARM_SPAWNS`] every opening paints in frame.
     warm_spawns: u32,
     pub log: Log,
-    /// The history popup, while open.
     pub center: Option<crate::notifycenter::CenterView>,
-    /// The wheel's carry over the history popup.
     pub center_wheel: reprisekit::pointer::WheelCarry,
     shown: u64,
-    /// The conditions that turn Do Not Disturb on by themselves, as last checked; the bell shows
-    /// them.
+    /// The automatic conditions only, as last checked: `manual` stays false.
     pub quiet: Suppress,
     /// Open [`hold`] scopes, and the paint and history refresh owed when the outermost ends.
     held: u32,
@@ -242,12 +231,10 @@ pub struct NotifyView {
     owed_center: bool,
     /// Whether the last paint lit the reply field for typing ([`reply::reply_takes_typing`]).
     reply_keyed: bool,
-    /// Stack paints run, for tests that count them.
     #[cfg(test)]
     paints: usize,
 }
 
-/// How many notifications show at once: a stack of sheets, else one balloon.
 fn visible_cap(sheets: bool) -> usize {
     if sheets { 3 } else { 1 }
 }
@@ -264,7 +251,7 @@ fn droplets(state: &State) -> bool {
     sheets(state) && state.config.glass.notification.shape() == SheetShape::Droplet
 }
 
-/// A tree in the balloons layer for a balloon or the chip, left out of the glass.
+/// Left out of the glass.
 fn balloon_tree(state: &mut State) -> TreeId {
     let tree = state.scene.tree_create(state.layers.balloons);
     crate::glass::leave_out(&mut state.scene, tree);
@@ -272,7 +259,6 @@ fn balloon_tree(state: &mut State) -> TreeId {
     tree
 }
 
-/// Run `f` with every balloon and the chip out of the scene, for `State::own_stills`.
 pub fn without_balloons<T>(state: &mut State, f: impl FnOnce(&mut State) -> T) -> T {
     let layer = state.layers.balloons;
     state.scene.set_enabled(layer, false);
@@ -281,7 +267,7 @@ pub fn without_balloons<T>(state: &mut State, f: impl FnOnce(&mut State) -> T) -
     out
 }
 
-/// The balloon with the reply row open; at most one has it.
+/// At most one has it.
 fn replying(v: &NotifyView) -> Option<usize> {
     v.stack.iter().position(|b| b.reply.is_some())
 }
@@ -294,7 +280,6 @@ fn hovered(v: &NotifyView) -> bool {
     v.pointer_on && !v.stack.is_empty()
 }
 
-/// Whether a balloon is on screen.
 pub fn balloon_up(state: &State) -> bool {
     !state.notify.stack.is_empty()
 }
@@ -304,22 +289,20 @@ pub fn balloon_origins(state: &State) -> Vec<(i32, i32)> {
     state.notify.stack.iter().map(|b| b.at).collect()
 }
 
-/// Seconds since the epoch, for the history's time column.
+/// Seconds since the epoch.
 fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Whether `auto_dnd` holds balloons back for a full-screen window, on any screen and with or
-/// without the keyboard.
+/// On any screen, with or without the keyboard.
 fn held_by_fullscreen(state: &State) -> bool {
     state.config.notifications.auto_dnd
         && (state.windows.iter()).any(|w| w.fullscreen && state.shown_here(w.id))
 }
 
-/// A full-screen window may have come, gone or changed: [`suppress_changed`] when that starts or
-/// ends its hold. Whether it did.
+/// Returns whether the hold started or ended.
 pub fn fullscreen_changed(state: &mut State) -> bool {
     let changed = held_by_fullscreen(state) != state.notify.quiet.fullscreen;
     if changed {
@@ -328,8 +311,7 @@ pub fn fullscreen_changed(state: &mut State) -> bool {
     changed
 }
 
-/// What holds balloons back now: Do Not Disturb, a full-screen window and a screen being
-/// shared with anyone but the remote desktop server (with `auto_dnd`), the quiet hours.
+/// A screen shared only with the remote desktop server does not count.
 fn suppress(state: &State) -> Suppress {
     let tm = reprisefs::locale::localtime(now());
     let minute = (tm.tm_hour * 60 + tm.tm_min) as u32;
@@ -344,9 +326,8 @@ fn suppress(state: &State) -> Suppress {
     }
 }
 
-/// The focus, a capture or the clock moved: the bell redraws when the automatic Do Not Disturb
-/// changed, the queue's notes and the balloons on screen join the hold while it is on (critical
-/// ones and those passing it stay), and the balloons it held show once nothing holds them.
+/// While the automatic Do Not Disturb is on, the queue and the balloons on screen join the hold
+/// (critical ones and those passing it stay); once nothing holds them, they show.
 pub fn suppress_changed(state: &mut State) {
     let mut s = suppress(state);
     let manual = std::mem::take(&mut s.manual);
@@ -383,7 +364,6 @@ pub fn suppress_changed(state: &mut State) {
     changed(state);
 }
 
-/// Check [`suppress_changed`] at every minute boundary while quiet hours are set, and once now.
 /// Runs at startup and on each config reload.
 pub fn config_changed(state: &mut State) {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -413,11 +393,9 @@ pub fn config_changed(state: &mut State) {
     suppress_changed(state);
 }
 
-/// Notification `n` arrived: into the history unless it is transient, and a balloon unless Do Not
-/// Disturb or `[notifications] no_balloons` holds it back or the history is open, where it shows as
-/// a row instead. One the automatic Do Not Disturb holds back waits to show until it ends, and so
-/// does one arriving while a modal dialog has the focus, unless it is critical or transient. A
-/// replace swaps in place, keeping a reply being typed, over a modal dialog too.
+/// A balloon the automatic Do Not Disturb holds back waits until it ends, as does one arriving
+/// while a modal dialog has the focus, unless it is critical or transient. A replace swaps in
+/// place, over a modal dialog too.
 pub fn show(state: &mut State, n: Notification) {
     let looking = crate::notifycenter::is_open(state);
     if !n.transient {
@@ -488,8 +466,8 @@ pub fn show(state: &mut State, n: Notification) {
     changed(state);
 }
 
-/// Balloon `i` takes `n` in its slot: its clock starts over (but a critical one's that stays
-/// untimed), with no new arrival, and a reply being typed stays when `n` still offers one.
+/// Its clock starts over, but not that of a critical one that stays untimed. A reply being typed
+/// stays when `n` still offers one.
 fn replace(state: &mut State, i: usize, n: Notification) {
     let ms = clock_ms(&n);
     let keeps_clock = stack::untimed(&state.notify.stack[i].item) && timeout_ms(&n).is_none();
@@ -529,7 +507,6 @@ fn renew(
     b.reply.as_ref().map(|r| r.focused)
 }
 
-/// Draws every balloon on screen again, as after a look or fonts change.
 pub(crate) fn redraw_balloons(state: &mut State) {
     if !state.notify.stack.is_empty() {
         stack::forget_openings(&mut state.notify.stack);
@@ -546,9 +523,8 @@ fn changed(state: &mut State) {
     }
 }
 
-/// Runs `f` with the stack's paint, the bars' redraw and the history's refresh held: each runs
-/// once as the outermost scope ends, however many notifications `f` took in. Code inside reads
-/// the balloons as last painted.
+/// Holds the stack's paint, the bars' redraw and the history's refresh until the outermost scope
+/// ends. Code inside reads the balloons as last painted.
 pub fn hold<T>(state: &mut State, f: impl FnOnce(&mut State) -> T) -> T {
     state.hold_taskbars(|state| {
         state.notify.held += 1;
@@ -575,22 +551,19 @@ pub(crate) fn is_own(id: u32) -> bool {
     id >= OWN_FIRST
 }
 
-/// The id the last own notice took.
 #[cfg(test)]
 pub(crate) fn last_own(state: &State) -> u32 {
     state.notify.own_last
 }
 
-/// The title and text of the compositor's last own notice.
 #[cfg(test)]
 pub(crate) fn last_own_text(state: &State) -> Option<(String, String)> {
     let e = state.notify.log.get(last_own(state))?;
     Some((e.n.summary.clone(), e.n.body.clone()))
 }
 
-/// What one of the compositor's own notices is about. A new notice of a kind replaces the last
-/// one, entry and balloon; a saved screenshot or recording keeps an entry each, and only its
-/// balloon replaces the one before on screen.
+/// A new notice of a kind replaces the last, entry and balloon; a saved screenshot or recording
+/// keeps an entry each, and only its balloon replaces the one before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Own {
     Config,
@@ -612,7 +585,6 @@ impl Own {
         matches!(self, Own::Screenshot | Own::Recording)
     }
 
-    /// The id a replacing kind's notices take.
     fn fixed_id(self) -> u32 {
         u32::MAX - self as u32
     }
@@ -625,20 +597,18 @@ impl Own {
 
 const OWN_APP: &str = "Reprise";
 
-/// What one of the compositor's own notices does when its action is invoked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnAction {
     Run(Vec<OsString>),
-    /// The file opens in its default program.
+    /// In its default program.
     Open(std::path::PathBuf),
 }
 
-/// Show a notice from the compositor itself, up for the longest time a balloon stays.
+/// Up for the longest time a balloon stays.
 pub fn notice(state: &mut State, kind: Own, summary: &str, body: &str) {
     notice_with_actions(state, kind, summary, body, Vec::new());
 }
 
-/// `notice` with `image` as its icon.
 pub fn notice_with_image(state: &mut State, kind: Own, summary: &str, body: &str, image: Canvas) {
     show_own(
         state,
@@ -678,7 +648,7 @@ pub fn notice_with_actions(
     notice_with_picture(state, kind, summary, body, actions, Picture::default());
 }
 
-/// `notice_with_actions` with `picture` (as `tray::notify::canvas_sources` gives).
+/// `picture` is as `tray::notify::canvas_sources` gives.
 pub fn notice_with_picture(
     state: &mut State,
     kind: Own,
@@ -690,14 +660,12 @@ pub fn notice_with_picture(
     show_own(state, kind, summary, body, actions, picture);
 }
 
-/// Takes the notice of `kind`, one that replaces its last, out of the history with its balloon.
+/// For a kind that replaces its last notice.
 pub fn withdraw(state: &mut State, kind: Own) {
     close(state, kind.fixed_id(), REASON_CLOSED);
 }
 
-/// Shows an own notice under `kind`'s id, or for a kind that keeps its entries under the next
-/// counted id with the kind's last balloon taken down; its actions are kept beside those of the
-/// earlier ones the history still holds.
+/// A kind that keeps its entries takes the next counted id, and its last balloon comes down.
 fn show_own(
     state: &mut State,
     kind: Own,
@@ -744,9 +712,7 @@ fn show_own(
     show(state, n);
 }
 
-/// End notification `id` with `reason`: its balloon goes, it is closed in the history (taken out of
-/// it for `REASON_CLOSED`, the sender's own close), and `NotificationClosed` fires if it was still
-/// open.
+/// `REASON_CLOSED`, the sender's own close, takes it out of the history too.
 pub fn close(state: &mut State, id: u32, reason: u32) {
     let mut open = drop_balloon(state, id);
     let log = &mut state.notify.log;
@@ -770,8 +736,7 @@ pub fn take_back(state: &mut State, id: u32, sender: &str) {
     }
 }
 
-/// Take notification `id` out of the history (Delete on its row): its balloon goes, and it is
-/// dismissed if it was still open.
+/// For Delete on its row in the history.
 pub fn forget(state: &mut State, id: u32) {
     let open = drop_balloon(state, id) | state.notify.log.remove(id);
     if open {
@@ -780,7 +745,7 @@ pub fn forget(state: &mut State, id: u32) {
     changed(state);
 }
 
-/// Takes `id`'s balloon down without closing the notification; true when it had one of its own.
+/// Leaves the notification open; true when it had a balloon of its own.
 fn drop_balloon(state: &mut State, id: u32) -> bool {
     let v = &mut state.notify;
     v.log.unhold(id);
@@ -828,12 +793,8 @@ fn drop_balloon(state: &mut State, id: u32) -> bool {
     own
 }
 
-/// Run action `key` of notification `id`, from its balloon, its "..." menu or the history:
-/// `ActivationToken` fires with a trusted token the program can raise its window with, then
-/// `ActionInvoked`; the sender's next window may take focus, its program
-/// (by its bus identity, else [`Notification::key`], and the sending process) may raise a window
-/// it has without the token
-/// ([`crate::activation::Raises`]), and the notification closes unless it is resident.
+/// `ActivationToken` goes out before `ActionInvoked`. The sender's next window may take focus, and
+/// its program may raise a window it has without the token ([`crate::activation::Raises`]).
 pub fn invoke(state: &mut State, id: u32, key: &str) {
     if key == INLINE_REPLY {
         start_reply(state, id);
@@ -881,22 +842,17 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
     }
 }
 
-/// Clear All in the history: every notification in it still open is dismissed, and the history
-/// empties.
 pub fn clear_history(state: &mut State) {
     let ids = state.notify.log.clear();
     dismiss_cleared(state, ids);
 }
 
-/// A group's Clear in the history: every notification from program `key` leaves it, those still open
-/// dismissed.
 pub fn clear_app(state: &mut State, key: &str) {
     let ids = state.notify.log.clear_app(key);
     dismiss_cleared(state, ids);
 }
 
-/// Programs the app index named after their notifications came, as (key, name): the history, the
-/// held notices, the queue and the balloons take the name.
+/// For programs the app index named after their notifications came: (key, name).
 pub fn rename(state: &mut State, names: &[(String, String)]) {
     let v = &mut state.notify;
     for (key, app) in names {
@@ -930,14 +886,13 @@ fn dismiss_cleared(state: &mut State, ids: Vec<u32>) {
     changed(state);
 }
 
-/// Do Not Disturb on for good or off: the keybind and the history's check box.
+/// On for good, or off.
 pub fn set_dnd(state: &mut State, on: bool) {
     set_dnd_until(state, on, None);
 }
 
-/// Do Not Disturb on until `until` (seconds since the epoch; None for good) or off. Turning it on
-/// takes down the balloons it holds back, which stay open in the history, and the sheets still
-/// leaving.
+/// `until` in seconds since the epoch, None for good. The balloons it takes down stay open in the
+/// history.
 pub fn set_dnd_until(state: &mut State, on: bool, until: Option<i64>) {
     state.notify.log.dnd = on;
     state.notify.log.dnd_until = until.filter(|_| on);
@@ -971,8 +926,7 @@ pub fn set_dnd_until(state: &mut State, on: bool, until: Option<i64>) {
     changed(state);
 }
 
-/// Wake when a timed Do Not Disturb ends, and at least each minute so a clock change or a resume
-/// is caught; no timer while none is timed.
+/// Wakes at least each minute, so a clock change or a resume is caught.
 fn arm_dnd_timer(state: &mut State) {
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
     if let Some(t) = state.notify.dnd_timer.take() {
@@ -1020,7 +974,6 @@ fn close_transient(state: &mut State, items: &[Item]) {
     }
 }
 
-/// The history opened over the balloons' corner: every balloon comes down.
 pub fn hide_balloons(state: &mut State) {
     state.notify.log.held.clear();
     let v = &mut state.notify;
@@ -1030,14 +983,11 @@ pub fn hide_balloons(state: &mut State) {
     close_transient(state, &gone);
 }
 
-/// A notification's sender left the bus: its actions have nobody to run.
 pub fn sender_gone(state: &mut State, sender: &str) {
     state.notify.log.sender_gone(sender);
     crate::notifycenter::refresh(state);
 }
 
-/// What a new balloon for `n` plays under `cfg`: nothing with `sound` off, from a program in
-/// `no_sounds`, or at low urgency.
 fn balloon_sound<'a>(
     n: &'a Notification,
     cfg: &crate::config::NotificationsConfig,
@@ -1046,8 +996,7 @@ fn balloon_sound<'a>(
     n.sound.as_ref().filter(|_| on && n.urgency != Urgency::Low)
 }
 
-/// How long `n`'s balloon clock runs: [`timeout_ms`], and for a critical one that stays until
-/// dealt with, `CRITICAL_YIELD_MS` between checks whether it steps aside.
+/// An untimed critical one checks at this interval whether it steps aside.
 fn clock_ms(n: &Notification) -> Option<i32> {
     Some(timeout_ms(n).unwrap_or(CRITICAL_YIELD_MS))
 }
@@ -1070,8 +1019,6 @@ fn button_labels(n: &Notification) -> Vec<Cow<'_, str>> {
         .collect()
 }
 
-/// Action `key`'s label: the sender's `label`, else its key, `default` reading "Open" and
-/// `inline-reply` "Reply".
 pub fn action_label<'a>(key: &'a str, label: &'a str) -> Cow<'a, str> {
     match (label.is_empty(), key) {
         (false, _) => label.into(),
@@ -1081,7 +1028,6 @@ pub fn action_label<'a>(key: &'a str, label: &'a str) -> Cow<'a, str> {
     }
 }
 
-/// The menu rows for `actions`, each named by [`action_label`].
 pub fn action_items(actions: &[(String, String)]) -> Vec<MenuItem> {
     (actions.iter())
         .map(|(k, l)| MenuItem::entry(action_label(k, l).into_owned()))

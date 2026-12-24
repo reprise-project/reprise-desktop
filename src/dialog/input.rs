@@ -4,7 +4,6 @@ use reprisekit::controls::form::{FocusedEdit, Key};
 use reprisekit::pointer::{Lit, Shape};
 
 impl Dialog {
-    /// A key: a form, a Welcome panel or the tray's page takes it.
     pub fn key(&mut self, key: Key) -> Outcome {
         if let Some(f) = self.form_mut() {
             return match f.key(key) {
@@ -106,9 +105,8 @@ impl Dialog {
         Outcome::Nothing
     }
 
-    /// A right press, ahead of the edit menu: a form's field under it takes the keyboard, its
-    /// caret moving to the press unless the press is inside its selection. `false` when no
-    /// field is there.
+    /// Ahead of the edit menu: a field under the press takes the keyboard, its caret moving there
+    /// unless that is inside its selection. `false` when no field is there.
     pub fn right_press(&mut self, hit: Option<DialogHit>) -> bool {
         match hit {
             Some(DialogHit::Control(h)) => self.form_mut().is_some_and(|f| {
@@ -134,7 +132,6 @@ impl Dialog {
         self.form_mut()?.form.settle_pick()
     }
 
-    /// Puts `text` in Run's field, selected.
     pub fn set_field(&mut self, text: &str) -> Outcome {
         redraw_if(self.form_mut().is_some_and(|f| f.set_field(text)))
     }
@@ -174,7 +171,6 @@ impl Dialog {
         }
     }
 
-    /// A Welcome panel's button `i` takes the keyboard, as Tab gives it.
     fn focus_button(&mut self, i: usize) -> Outcome {
         if matches!(self.style, Style::Welcome(_)) {
             return self.welcome_focus(i);
@@ -237,14 +233,12 @@ impl Dialog {
         f.event(ev)
     }
 
-    /// The edit control that has the keyboard: a form's focused field or memo.
     pub fn focused_edit(&self) -> Option<FocusedEdit<'_>> {
         self.form()?.form.focused_edit()
     }
 
-    /// The balloon tip for button `i`: its label (access key stripped) over
-    /// its description. None on a plain button or a greyed one, which
-    /// shows nothing.
+    /// Button `i`'s label, access key stripped, and its description; None on a plain or a greyed
+    /// one.
     pub fn tip(&self, i: usize) -> Option<(String, String)> {
         let b = self.buttons.get(i).filter(|b| b.enabled)?;
         let tip = b.tip.clone()?;
@@ -258,8 +252,7 @@ impl Dialog {
         }
     }
 
-    /// The pointer went down on a Welcome panel's button `i`: it takes the focus and draws
-    /// pushed until the release. False (and nothing held) for a disabled button.
+    /// False (and nothing held) for a disabled button.
     pub fn press_button(&mut self, i: usize) -> bool {
         if !self.buttons.get(i).is_some_and(|b| b.enabled) {
             return false;
@@ -296,8 +289,8 @@ impl Dialog {
         self.pointer.holding()
     }
 
-    /// The pointer is taken away mid-press (the Start menu or another
-    /// overlay opened over it): whatever it held lets go without acting.
+    /// The pointer is taken away mid-press (an overlay opened): what it held lets go without
+    /// acting.
     pub fn cancel_press(&mut self) -> Outcome {
         self.pointer.clear();
         self.caption_box.clear();
@@ -323,8 +316,6 @@ impl Dialog {
         self.caption_box.release()
     }
 
-    /// The pointer went down on the caption's ? box: it draws pressed
-    /// while the pointer stays on it, and its release does nothing.
     pub fn press_help(&mut self) {
         self.help_box.press(Some(()), false);
     }
@@ -343,8 +334,7 @@ impl Dialog {
         self.pointer.holding() && self.pointer.motion(over)
     }
 
-    /// The pointer let go: the held button acts only if the release lands
-    /// on it. `None` when no button was held.
+    /// The held button acts only if the release lands on it; `None` when none was held.
     pub fn release_button(&mut self, over: Option<usize>) -> Option<Outcome> {
         if !self.pointer.holding() {
             return None;
@@ -360,10 +350,9 @@ impl Dialog {
         self.pointer.lit()
     }
 
-    /// The pointer rests on `over` at dialog point (`x`, `y`) with nothing
-    /// held: a Welcome panel's button or the page's control under it lights, and the one it
-    /// left goes cold. True when a look that is `styled` has something to redraw; Classic draws
-    /// no hot state, except a Welcome panel's hot icon.
+    /// Nothing is held. A Welcome panel's button or the page's control under the pointer lights.
+    /// True when there is something to redraw: Classic (not `styled`) draws no hot state, except a
+    /// Welcome panel's icon.
     pub fn hover(&mut self, over: Option<DialogHit>, (x, y): (i32, i32), styled: bool) -> bool {
         let button = self.live_button(over);
         let mut redraw = self.pointer.motion(button) && (styled || self.lights_icons());
@@ -382,8 +371,6 @@ impl Dialog {
         redraw
     }
 
-    /// The pointer over `over`: the form's own
-    /// ([`Form::shape`](reprisekit::controls::form::Form::shape)).
     pub fn shape(&self, over: Option<DialogHit>) -> Shape {
         let h = match over {
             Some(DialogHit::Control(h)) => Some(h),
@@ -404,13 +391,11 @@ impl Dialog {
         redraw
     }
 
-    /// Whether the pointer lights buttons in every look: a Welcome
-    /// panel's icon buttons draw hot under it.
+    /// A Welcome panel's icon buttons draw hot in every look.
     fn lights_icons(&self) -> bool {
         matches!(self.style, Style::Welcome(_))
     }
 
-    /// Press a Welcome panel's button `i`; a disabled one does nothing.
     pub fn press(&mut self, i: usize) -> Outcome {
         let Some(b) = self.buttons.get(i).filter(|b| b.enabled) else {
             return Outcome::Nothing;
@@ -422,7 +407,6 @@ impl Dialog {
     }
 }
 
-/// What a button doing `action` answers when pressed.
 pub(super) fn outcome_of(action: &DialogAction) -> Outcome {
     match action {
         DialogAction::Cancel => Outcome::Close,
@@ -443,7 +427,6 @@ pub(super) fn outcome_of(action: &DialogAction) -> Outcome {
     }
 }
 
-/// The tray dialog's part under the pointer, when it is on it.
 pub(crate) fn tray_part(over: Option<DialogHit>) -> Option<traycustomize::Hit> {
     match over {
         Some(DialogHit::Tray(h)) => Some(h),

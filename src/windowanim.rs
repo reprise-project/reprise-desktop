@@ -1,7 +1,6 @@
-//! Windows fading and growing as they open and shrinking as they close, and shrinking into their
-//! task button as they minimize and growing back out of it as they restore.
-//! The live window takes input from the moment it maps; only its picture
-//! waits.
+//! Windows fading and growing as they open and shrinking as they close, or into their task button
+//! as they minimize and back out as they restore. The live window takes input from the moment it
+//! maps; only its picture waits.
 
 use std::time::Instant;
 
@@ -116,7 +115,6 @@ pub fn toward(rect: Rect, to: Rect, k: f64) -> (Rect, f32) {
     (r, k.clamp(0.0, 1.0).sqrt() as f32)
 }
 
-/// How long a minimize or a restore takes.
 const MINIMIZE_MS: u32 = 250;
 
 /// How many windows a bulk minimize or restore animates, the topmost; the rest switch at once.
@@ -129,8 +127,7 @@ fn scaled_ms(left: f64) -> u32 {
         .max(1.0) as u32
 }
 
-/// Output frames an opening may be passed over in (one still per frame)
-/// before it gives up and shows whole.
+/// Output frames an opening may be passed over in (one still per frame) before it shows whole.
 const WAIT_FRAMES: u32 = 2;
 
 struct Shown {
@@ -154,8 +151,7 @@ struct Anim {
     /// A leaving window was its layer's top shown window or minimizing
     /// picture: its still stays there, over the window the focus raises next.
     top: bool,
-    /// How much of the window shows at the start: a closing mid-opening, and a
-    /// restore mid-minimize, go on from there.
+    /// How much of the window shows at the start: one that cuts another short goes on from there.
     from: f64,
     /// A minimize's or restore's task button (layout coordinates).
     button: Option<Rect>,
@@ -246,8 +242,7 @@ impl State {
         self.window_leaving(w, from, fx.window_close_ms, None);
     }
 
-    /// Called as `w` minimizes, before it hides: its picture shrinks into its task button,
-    /// going on from where a restore under way stood.
+    /// Called before `w` hides; it goes on from where a restore under way stood.
     pub fn window_minimizing(&mut self, w: WindowId) {
         let from = self.anim_shown(w);
         self.finish_window_anim(w);
@@ -258,8 +253,7 @@ impl State {
         self.window_leaving(w, from, scaled_ms(from), Some(button));
     }
 
-    /// Called once `w`, restored, shows again in its layer and place in the stack: its picture
-    /// grows back out of its task button, or turns back from where a minimize under way stood.
+    /// Called once `w` is back in its layer; it goes on from where a minimize under way stood.
     pub fn window_restoring(&mut self, w: WindowId) {
         let Some((tree, frame)) = self.win(w).map(|x| (x.tree, x.frame_rect())) else {
             return;
@@ -320,8 +314,7 @@ impl State {
         self.schedule_rect(frame.union(&button));
     }
 
-    /// Whether `w`'s minimize or restore animates. A window with an owned window showing (a
-    /// dialog) switches at once with it.
+    /// A window with an owned window showing (a dialog) switches at once with it.
     fn minimize_animates(&self, w: WindowId) -> bool {
         self.config.effects.minimize_animation
             && self.anim_shows(w, true)
@@ -350,8 +343,7 @@ impl State {
         self.quietly(pictured, f);
     }
 
-    /// Runs `f`, which minimizes or restores `windows` together: only the `BULK_ANIMS` topmost
-    /// animate.
+    /// Only the `BULK_ANIMS` topmost of `windows` animate.
     pub fn bulk_minimize(&mut self, windows: &[WindowId], f: impl FnOnce(&mut Self)) {
         let l = &self.layers;
         let layers = [l.windows, l.on_top, l.popups, l.fullscreen, l.menu];
@@ -427,8 +419,7 @@ impl State {
         })
     }
 
-    /// A commit that takes a mapped window's buffer away unmaps it: its closing
-    /// still is laid now, while the last buffer is still there.
+    /// Lays the closing still while the last buffer is there: this commit takes it away.
     pub fn closing_commit(&mut self, surface: &WlSurface) {
         let Some(w) = self.window_for_surface(surface) else {
             return;
@@ -444,9 +435,8 @@ impl State {
         }
     }
 
-    /// A client that quits without destroying its toplevel has its objects destroyed in no set
-    /// order, the `wl_surface` (and with it the surface's textures) often before the
-    /// `xdg_toplevel`: a mapped window's surface going takes its closing still first.
+    /// A client that quits has its objects destroyed in no set order, the `wl_surface` and its
+    /// textures often before the `xdg_toplevel`: the surface going takes the closing still first.
     pub fn closing_destroy(&mut self, surface: &WlSurface) {
         if let Some(w) = self.window_for_surface(surface)
             && self.win(w).is_some_and(|x| x.mapped)
@@ -533,8 +523,7 @@ impl State {
                     continue;
                 }
                 took = true;
-                // The one try: an opening that cannot have its still just
-                // shows.
+                // The one try: an opening that cannot have its still just shows.
                 if !self.take_opening(i, frame) {
                     self.complete_window_anim(i);
                     continue;
@@ -605,8 +594,7 @@ impl State {
         let tree = scene.tree_create(layer);
         scene.place_above(tree, wtree);
         scene.set_enabled(tree, false);
-        // The still holds the frame's art: out of what glass blurs, its own
-        // included.
+        // The still holds the frame's art: no glass blurs it, its own included.
         crate::glass::leave_out(scene, tree);
         let backdrop_tree = scene.tree_create(tree);
         let buffer = scene.buffer_create(tree);
@@ -649,9 +637,7 @@ impl State {
         .then_some(frame)
     }
 
-    /// Whether `w` shows as a window that animates: mapped and enabled on
-    /// the desktop shown, not minimized, fullscreen only for a minimize or restore (`fullscreen`),
-    /// not an X11 menu or tooltip (override-redirect), and no peek running.
+    /// `fullscreen`: a fullscreen window counts too, for a minimize or restore.
     fn anim_shows(&self, w: WindowId, fullscreen: bool) -> bool {
         self.win(w).is_some_and(|x| {
             x.mapped

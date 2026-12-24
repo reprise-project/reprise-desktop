@@ -1,9 +1,6 @@
-//! Snap groups across a restart, matched to restored windows as they map (`State::snap_on_map`).
-//! Only members of saved apps are kept. Within `session::DESKTOP_WINDOW` of the login, a window in
-//! no tab group takes the free slot saved with its app and title; failing that, unless its title
-//! is one of its app's windows saved outside any group, its app's first free slot. It goes back to
-//! that slot's zone, monitor and desktop, joining the members already back, and stays unsnapped
-//! when the monitor is gone. A closed window's slot stays empty.
+//! Snap groups across a restart. A restored window in no tab group takes the free slot saved with
+//! its app and title, else its app's first free one, unless its title is one of its app's windows
+//! saved outside any group. It stays unsnapped when the monitor is gone.
 
 use crate::outputset::MonitorId;
 use crate::session::{SavedApp, TitleMark};
@@ -11,10 +8,9 @@ use reprisekit::snaplayouts::ZoneLayout;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
-/// A snap group the session ended with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedSnap {
-    /// The monitor of the output it was on.
+    /// Of the output it was on.
     pub monitor: MonitorId,
     pub desktop: usize,
     /// Its layout (`ZoneLayout`).
@@ -41,8 +37,7 @@ impl SavedSnap {
     }
 }
 
-/// The snap groups to save from `groups`: members of apps not in `saved` are left out, and so
-/// is a group left with none.
+/// Leaves out members of apps not in `saved`, and groups left with none.
 pub fn pick_snaps(groups: &[SavedSnap], saved: &[SavedApp]) -> Vec<SavedSnap> {
     let keep = |a: &str| saved.iter().any(|s| s.app_id == a);
     (groups.iter())
@@ -57,21 +52,20 @@ pub fn pick_snaps(groups: &[SavedSnap], saved: &[SavedApp]) -> Vec<SavedSnap> {
         .collect()
 }
 
-/// How a window was matched to its slot, for the log.
+/// For the log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Matched {
     Title,
     Order,
 }
 
-/// Where a mapped window goes back to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resnap<T> {
     pub monitor: MonitorId,
     pub desktop: usize,
     pub layout: ZoneLayout,
     pub zone: usize,
-    /// A member of its group already back, whose group it joins.
+    /// A member already back, whose group it joins.
     pub with: Option<T>,
     pub matched: Matched,
 }
@@ -82,7 +76,7 @@ struct Slot<T> {
     app: String,
     mark: TitleMark,
     window: Option<T>,
-    /// Its window closed: the slot stays empty.
+    /// Its window closed: it stays empty.
     gone: bool,
 }
 
@@ -94,7 +88,6 @@ struct Group<T> {
     slots: Vec<Slot<T>>,
 }
 
-/// The saved snap groups waiting for their windows, while the login is recent.
 #[derive(Debug)]
 pub struct PendingSnaps<T> {
     groups: Vec<Group<T>>,
@@ -204,7 +197,7 @@ impl<T: Copy + Eq> PendingSnaps<T> {
         })
     }
 
-    /// `w` is gone: its slot stays empty for good.
+    /// Its slot stays empty for good.
     pub fn forget(&mut self, w: T) {
         for s in self.groups.iter_mut().flat_map(|g| &mut g.slots) {
             if s.window == Some(w) {

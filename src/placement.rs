@@ -54,7 +54,7 @@ pub(crate) struct Subject {
     pub fixed: bool,
     /// Its chrome out of full screen: what its frame adds to a kept client size.
     pub chrome: Chrome,
-    /// Its client size where known before it is placed: an X11 window's own.
+    /// The client's, not the frame's; known before placing only for an X11 window.
     pub size: Option<(i32, i32)>,
     /// An X11 window that drops its frame and gives its own position, as a splash screen does:
     /// [`crate::xwayland::own_place`].
@@ -65,16 +65,14 @@ pub(crate) struct Subject {
     pub shadow: crate::raster::Insets,
 }
 
-/// What a frame of `chrome` adds to its client's width and height when not maximized.
+/// To the client's width and height, when not maximized.
 pub(crate) fn frame_added(m: &Metrics, chrome: Chrome) -> (i32, i32) {
     FrameGeometry::layout(m, 0, 0, false, chrome).total
 }
 
 impl Window {
-    /// Whether the window rules and the app's remembered frame place this
-    /// window: a top-level window of an app that names itself. Dialogs
-    /// keep their own placement (file dialogs their app's, `filedlggeom`),
-    /// X11 menus and tooltips their own place.
+    /// Whether the window rules and the app's remembered frame place it. Dialogs keep their own
+    /// placement (file dialogs their app's, `filedlggeom`).
     pub fn placeable(&self) -> bool {
         !self.places_itself() && !self.app().is_empty()
     }
@@ -138,7 +136,7 @@ impl State {
             .map(|w| w.id)
     }
 
-    /// The newest mapped window whose frame is kept under `key` ([`Window::kept_key`]).
+    /// The newest mapped window under [`Window::kept_key`] `key`.
     fn newest_kept(&self, key: &str, except: Option<WindowId>) -> Option<WindowId> {
         self.windows
             .iter()
@@ -152,8 +150,7 @@ impl State {
         self.plan_window_as(w, None)
     }
 
-    /// [`State::plan_window`] for a window a restore counts as `restored`'s, when its caller has
-    /// that answer ([`crate::session::restored_app`]).
+    /// `restored` is the caller's answer from [`crate::session::restored_app`].
     pub(crate) fn plan_window_as(&self, w: WindowId, restored: Option<&str>) -> Option<Want> {
         let win = self.win(w)?;
         let subject = Subject {
@@ -173,9 +170,8 @@ impl State {
         self.plan_for(&subject, Some(w), restored)
     }
 
-    /// The placement the rules, the app's remembered frame and a restoring session give `s`;
-    /// `w` is its window once it has one. A restore counts it as `restored`'s when its caller
-    /// has that answer ([`crate::session::restored_app`]).
+    /// What the rules, the app's remembered frame and a restoring session give `s`; `w` is its
+    /// window once it has one. `restored` as in [`State::plan_window_as`].
     pub(crate) fn plan_for(
         &self,
         s: &Subject,
@@ -208,8 +204,7 @@ impl State {
                     ..m.want(first, self.config.accessibility.text_size)
                 },
             };
-            // Started from a screen, it opens on that one at its kept place, held inside the
-            // work area.
+            // Started from a screen, it opens on that one at its kept place, inside the work area.
             if base.output.is_some()
                 && let Some(o) = w.and_then(|w| self.launched_output(w))
             {
@@ -342,9 +337,8 @@ impl State {
         self.live_output_named(&by_process().or_else(by_app)?)
     }
 
-    /// The output what the keyboard opens shows on: that of the taskbar with the keyboard, else
-    /// of the window a window bind acts on ([`State::bind_window`]), else of the dialog with the
-    /// keyboard, else the pointer's. Only a live output answers.
+    /// The output of the taskbar with the keyboard, else of the window a window bind acts on
+    /// ([`State::bind_window`]), else of the dialog with the keyboard, else the pointer's.
     pub(crate) fn keys_output(&self) -> Option<Output> {
         let live = |o| self.live_output(o);
         let bar = || (self.bar_shared.keys).and_then(|k| self.bar(k.bar).map(|b| b.output.clone()));
@@ -401,7 +395,7 @@ impl State {
         self.placement_output_after(want, || None)
     }
 
-    /// [`State::placement_output`] with `launched` asked ahead of [`State::input_output`].
+    /// Asks `launched` ahead of [`State::input_output`].
     fn placement_output_after(
         &self,
         want: Option<&Want>,
@@ -569,7 +563,7 @@ impl State {
         }
     }
 
-    /// Oldest first, so each app keeps its newest; the write is queued at once.
+    /// Oldest first, so each app keeps its newest.
     pub fn remember_open_windows(&mut self) {
         let open: Vec<WindowId> = self
             .windows
@@ -583,10 +577,9 @@ impl State {
         self.save_remembered();
     }
 
-    /// Where `w` is: its normal frame rect as it shows ([`Window::shown_frame`]) relative to the
-    /// output under it, that output's monitor, and whether it is maximized. A snapped window's
-    /// frame is its zone. A window a layout change moved or cut is where the user had it
-    /// ([`Window::user_normal_frame`]).
+    /// `w`'s normal frame as it shows ([`Window::shown_frame`]), relative to the output under it. A
+    /// snapped window's frame is its zone. A window a layout change moved or cut is where the user
+    /// had it ([`Window::user_normal_frame`]).
     pub fn frame_of(&self, w: WindowId) -> Option<Remembered> {
         let win = self.win(w)?;
         let text_size = win.sized_text_size(self.config.accessibility.text_size);
@@ -611,7 +604,7 @@ impl State {
         self.frame_here(w)
     }
 
-    /// Where `w` is now, as [`State::frame_of`] reads it with no layout change to undo.
+    /// As [`State::frame_of`], with no layout change to undo.
     fn frame_here(&self, w: WindowId) -> Option<Remembered> {
         self.frame_at(w, self.win(w)?.normal_frame())
     }
@@ -637,8 +630,7 @@ impl State {
         })
     }
 
-    /// Always Open Here's row in `w`'s window menu; greyed in lock mode, where `w` is on a Remote
-    /// output.
+    /// Greyed in lock mode, where `w` is on a Remote output.
     pub(crate) fn open_here_state(&self, w: WindowId) -> OpenHereState {
         let Some(win) = self.win(w) else {
             return OpenHereState::Absent;
@@ -688,10 +680,9 @@ impl State {
         crate::configwrite::save_open_here(&self.config_path, app, rule);
     }
 
-    /// The frame to keep for `w`'s program: where `w` is (`frame_of`), for a snapped window its
-    /// frame from before the snap while that lies on an output. One that Cascade or Tile sized
-    /// keeps its size from before that, and its place too while it stands where they put it. None
-    /// for a window without a normal frame.
+    /// `w`'s `frame_of`; for a snapped window its frame from before the snap while that lies on an
+    /// output. One that Cascade or Tile sized keeps its size from before that, and its place too
+    /// while it stands where they put it. None for a window without a normal frame.
     pub(crate) fn kept_entry(&self, w: WindowId) -> Option<Remembered> {
         let win = self.win(w)?;
         // A window that opened maximized or fullscreen at its own request has no normal frame yet.
@@ -726,8 +717,7 @@ impl State {
         Some(entry)
     }
 
-    /// Keep [`State::kept_entry`] of `w` as its app's remembered frame; nothing in lock mode,
-    /// where it is on a Remote output.
+    /// Nothing in lock mode, where `w` is on a Remote output.
     pub fn remember_window(&mut self, w: WindowId, last_only: bool) {
         if crate::console::remote_side(self) {
             return;
@@ -771,7 +761,7 @@ impl State {
         }
     }
 
-    /// Queue the remembered frames' write now if changes wait for it: before the compositor exits.
+    /// Queues a waiting write now, before the compositor exits.
     pub fn save_remembered(&mut self) {
         if let Some(t) = self.wm.save.take() {
             self.handle.remove(t);
@@ -781,8 +771,7 @@ impl State {
         }
     }
 
-    /// Drops every kept frame, for every set of screens, and writes the empty file; while the
-    /// file is unread, once it lands ([`State::take_kept`]).
+    /// For every set of screens. While the file is unread, once it lands ([`State::take_kept`]).
     pub fn forget_window_frames(&mut self) {
         if let Some(t) = self.wm.save.take() {
             self.handle.remove(t);
@@ -803,8 +792,7 @@ impl State {
         }
     }
 
-    /// Rereads the kept frames and the file dialogs' kept place from their files, dropping a
-    /// pending write of the old ones.
+    /// Also the file dialogs' kept place. Drops a pending write of the old ones.
     pub fn reload_remembered(&mut self) {
         if let Some(t) = self.wm.save.take() {
             self.handle.remove(t);

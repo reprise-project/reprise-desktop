@@ -13,9 +13,8 @@ use crate::{
 use super::{Hit, Interaction, MoveStart};
 
 impl State {
-    /// Move `w` with the pointer; `title` when a title bar press (the
-    /// frame's, a client's own caption or a torn-off tab) started it, which
-    /// lets the snap bar show.
+    /// `title`: a title bar press started it (the frame's, a client's own or a torn-off tab), so
+    /// the snap bar may show.
     pub fn begin_move(&mut self, w: WindowId, title: bool) {
         let Some(win) = self.win(w) else {
             return;
@@ -28,7 +27,7 @@ impl State {
         let free = !win.maximized && !win.fullscreen;
         if let Some(win) = self.win_mut(w) {
             win.carried = None;
-            // A stale anchor left from a drag-resize would put the window back by its old edge.
+            // Left from a drag-resize, it would put the window back by its old edge.
             if !win.size_pending() {
                 win.resize_anchor = None;
             }
@@ -60,8 +59,8 @@ impl State {
             "begin_move {w:?}: bar={bar} (title={title} free={free} buttons_down={})",
             self.buttons_down
         );
-        // A snapped, maximized or fullscreen window keeps its rect until
-        // `repoint` sees the cursor leave the press, so a click leaves it.
+        // A snapped, maximized or fullscreen window keeps its rect until the cursor leaves the
+        // press, so a click leaves it.
         self.interaction = Interaction::Move {
             window: w,
             dx: cx - x as f64,
@@ -82,8 +81,8 @@ impl State {
         self.set_cursor("move");
     }
 
-    /// A client's move request for `w`. Clients ask only past their drag threshold, so it grabs at
-    /// the held press if that landed on `w` and `w` has not moved since; else where the pointer is.
+    /// Clients ask only past their drag threshold, so it grabs at the held press if that landed on
+    /// `w` and `w` has not moved since; else where the pointer is.
     pub fn begin_client_move(&mut self, w: WindowId) {
         self.begin_move(w, true);
         let Some(win) = self.win(w) else {
@@ -102,7 +101,6 @@ impl State {
         }
     }
 
-    /// The window under `pos` and its origin, for a press there.
     pub(super) fn window_origin_at(
         &self,
         pos: Point<f64, Logical>,
@@ -118,9 +116,7 @@ impl State {
         self.win(w).map(|win| (w, (win.x, win.y)))
     }
 
-    /// The window a move drags once the pointer has left the press (and,
-    /// for a fitted window, the slop around it): a bare click on a
-    /// caption has no drop to track.
+    /// None until the pointer has left the press: a bare click on a caption has no drop to track.
     pub(crate) fn moving_window(&self) -> Option<WindowId> {
         let Interaction::Move { window, press, .. } = self.interaction else {
             return None;
@@ -132,19 +128,15 @@ impl State {
         (!still).then_some(window)
     }
 
-    /// Whether `w` fills a rect it leaves when a drag of it starts: a
-    /// snap zone, the usable area or the output.
+    /// A drag of `w` leaves its rect: a snap zone, the usable area or the output.
     pub(super) fn fitted(&self, w: WindowId) -> bool {
         self.win(w)
             .is_some_and(|w| w.snapped.is_some() || w.maximized || w.fullscreen)
     }
 
-    /// Give a snapped, maximized or fullscreen `w` its size from before back
-    /// once a move has really started, placed so the pointer at (`cx`, `cy`)
-    /// holds it where the press at `press` did (`snap::drag_out_grab`), moved
-    /// along its title bar to keep it inside the usable area under the pointer
-    /// across (`snap::drawn_out_x`). Returns the move's new grab offset, or
-    /// None when `w` was in none of those states.
+    /// Gives a fitted `w` its earlier size back once a move has really started, held where the
+    /// press at `press` did and kept inside the usable area. Returns the move's new grab offset,
+    /// None when `w` was not fitted.
     pub(super) fn unfit_for_move(
         &mut self,
         w: WindowId,
@@ -153,8 +145,8 @@ impl State {
     ) -> Option<(f64, f64)> {
         let win = self.win(w)?;
         let cur = win.frame_rect();
-        // An X11 client drawing its own shadow drops it maximized or full screen: the grab is
-        // taken on the frame it shows before and after.
+        // An X11 client drawing its own shadow drops it maximized or full screen: the grab uses the
+        // frame it shows.
         let shadow = win.client_shadow;
         let shown = match win.maximized || win.fullscreen {
             true => cur,
@@ -166,8 +158,7 @@ impl State {
             } else {
                 win.saved_fullscreen
             };
-            // Leaving either state cancels the move; it goes on from
-            // the new offset returned below.
+            // Leaving either state cancels the move; it goes on from the new offset.
             let mv = self.interaction;
             self.set_fullscreen(w, false);
             self.set_maximized(w, false);
@@ -184,8 +175,7 @@ impl State {
         let chrome = self.win(w)?.chrome();
         let (cw, ch) = FrameGeometry::client_size_for_total(m, r.width, r.height, false, chrome);
         self.move_for_ask(w, (x, (cy - gy) as i32), (r.width, r.height));
-        // A stale anchor from an earlier drag-resize would re-derive the
-        // position from the old edges on the client's commit.
+        // It would re-derive the position from the old edges on the client's commit.
         self.win_mut(w)?.resize_anchor = None;
         self.request_size(w, cw, ch);
         let win = self.win(w)?;
@@ -243,14 +233,13 @@ impl State {
             owed: None,
         };
         self.set_resizing(w, true);
-        // A drag of an edge shared within a snap group sizes the neighbours
-        // along it; a keyboard size brings them in as its arrows pick sides.
+        // An edge shared within a snap group sizes the neighbours along it; a keyboard size brings
+        // them in as its arrows pick sides.
         if !keyboard {
             self.begin_group_resize(w, edges, start);
         }
         self.clear_pointer_focus();
-        // A keyboard size has no side yet; show the move cursor until
-        // an arrow picks one.
+        // A keyboard size has no side until an arrow picks one.
         self.set_cursor(if keyboard {
             "move"
         } else {
@@ -369,12 +358,9 @@ impl State {
         self.set_cursor("default");
     }
 
-    /// Something took the pointer away mid-gesture, or Escape ended a
-    /// keyboard move or size. What the gesture already changed on screen
-    /// stays (a moved window is not snapped, a held button draws released
-    /// and does not act); a keyboard move or size goes back where it
-    /// started, snap included. Pointer focus and cursor are worked out
-    /// again at once.
+    /// Something took the pointer away mid-gesture, or Escape ended a keyboard move or size. What a
+    /// pointer gesture already changed stays; a keyboard move or size goes back where it started,
+    /// snap included.
     pub fn cancel_interaction(&mut self) {
         if self.abort_interaction() {
             // First, as the hover may redraw the caption, inactive while the keys are withheld.
@@ -384,9 +370,9 @@ impl State {
         }
     }
 
-    /// [`State::cancel_interaction`] leaving pointer focus where it is, for the lock's seal, which
-    /// takes it from every client next. Returns whether a gesture was under way. No branch may
-    /// repoint: the seal of lock mode's end runs it with the desktop unlocked.
+    /// Leaves pointer focus alone, for the lock's seal, which takes it from every client next.
+    /// Returns whether a gesture was under way. No branch may repoint: the seal of lock mode's end
+    /// runs it with the desktop unlocked.
     pub(crate) fn abort_interaction(&mut self) -> bool {
         self.settle_moves();
         let was = std::mem::take(&mut self.interaction);
@@ -458,10 +444,8 @@ impl State {
         true
     }
 
-    /// Escape during a pointer move undoes it: the window goes back to its
-    /// rect, maximized state, pre-snap size and snap group and zone from the
-    /// start of the drag; the outline and snap bar go and nothing drops. A
-    /// torn-off tab goes back to its tab.
+    /// Escape during a pointer move: the window goes back to its rect, state, pre-snap size, snap
+    /// group and zone, and a torn-off tab to its tab.
     pub fn cancel_move(&mut self) {
         let Interaction::Move {
             window,
@@ -472,8 +456,7 @@ impl State {
         else {
             return;
         };
-        // Put back as a keyboard move's Escape puts back its origin and
-        // its snap group (`restore_keyboard`).
+        // For `restore_keyboard`, as Escape on a keyboard move uses it.
         if let Interaction::Move { origin, .. } = &mut self.interaction {
             *origin = Some(start.rect);
         }
@@ -502,9 +485,8 @@ impl State {
         }
     }
 
-    /// The pointer went to `pos` during a resize: its next frame sends the size
-    /// ([`State::settle_moves`]), or this does when no frame will come. A keyboard resize sends each
-    /// step at once: its next side starts from the size the client drew.
+    /// The next frame sends the size, or this does when none will come. A keyboard resize sends
+    /// each step at once: its next side starts from the size the client drew.
     pub(super) fn owe_resize(&mut self, pos: Point<f64, Logical>) {
         let Interaction::Resize { owed, keyboard, .. } = &mut self.interaction else {
             return;
@@ -521,7 +503,7 @@ impl State {
         }
     }
 
-    /// Send the size the pointer's last move during a resize asks for, if it is still owed.
+    /// If one is still owed.
     pub(crate) fn settle_resize(&mut self) {
         let Interaction::Resize {
             window,
@@ -571,9 +553,8 @@ impl State {
         let m = &self.config.theme.metrics;
         let (cw, ch) =
             FrameGeometry::client_size_for_total(m, r.width, r.height, false, win.chrome());
-        // The client answers with a size of its own choosing, so a
-        // LEFT/TOP drag cannot move the frame yet: `handle_commit` places it
-        // from `resize_anchor` once the new size lands.
+        // The client picks a size of its own, so a LEFT/TOP drag cannot move the frame yet:
+        // `handle_commit` places it from `resize_anchor` once the new size lands.
         let anchored = edges.contains(Edges::LEFT) || edges.contains(Edges::TOP);
         if !anchored && (win.x, win.y) != (r.x, r.y) {
             self.move_to(w, r.x, r.y);
@@ -583,9 +564,7 @@ impl State {
     }
 }
 
-/// Resized frame `r` with a dragged top edge held at or below a top
-/// bar's foot, its bottom where it was; any other drag or edge leaves it
-/// alone.
+/// A dragged top edge stays at or below a top bar's foot, the bottom where it was.
 pub(super) fn top_below_top_bar(r: Rect, edges: Edges, p: &crate::barplace::BarPlacement) -> Rect {
     if !edges.contains(Edges::TOP) {
         return r;
@@ -594,10 +573,8 @@ pub(super) fn top_below_top_bar(r: Rect, edges: Edges, p: &crate::barplace::BarP
     Rect::new(r.x, y, r.width, r.bottom() - y)
 }
 
-/// Pure resize math: the new frame rect for a frame `start`, dragged on
-/// `edges` by (`dx`, `dy`), under the client's size limits and `pad`, what
-/// the frame adds to the client's size. The edges not dragged stay anchored,
-/// including after a min/max clamp.
+/// `start` dragged on `edges` by (`dx`, `dy`); `pad` is what the frame adds to the client's size.
+/// The edges not dragged stay anchored, also after a min/max clamp.
 pub(crate) fn resize_rect(
     start: Rect,
     edges: Edges,

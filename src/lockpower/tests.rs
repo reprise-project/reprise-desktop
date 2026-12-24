@@ -6,8 +6,8 @@ use crate::input::BTN_LEFT;
 use reprisekit::interface::Interface;
 use reprisekit::logon::Part;
 
-/// Locked under `interface` on TEST-1, no fingerprint conversation, `alone` answering; when
-/// `linked`, under reprise-login, with the daemon's end of the link returned.
+/// Without a fingerprint conversation, `alone` answering. When `linked`, under reprise-login, with
+/// the daemon's end of the link returned.
 fn locked_with(
     interface: &str,
     alone: fn() -> bool,
@@ -52,7 +52,7 @@ fn pick_from(h: &mut Harness, source: InputSource, p: LockPower) {
     h.from(source, |s| pick(s, p));
 }
 
-/// Turn the loop until the power menu is open, then its rows.
+/// Waits for the power menu.
 fn menu_rows(h: &mut Harness) -> Vec<LockPower> {
     h.until("the power menu opens", menu_open);
     match &h.state.menus[0].kind {
@@ -61,7 +61,6 @@ fn menu_rows(h: &mut Harness) -> Vec<LockPower> {
     }
 }
 
-/// An empty scratch folder of its own for test `name`.
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("reprise-lockpower-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

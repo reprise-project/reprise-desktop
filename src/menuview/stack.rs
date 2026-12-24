@@ -25,7 +25,7 @@ use crate::{
 use super::*;
 
 impl State {
-    /// Icon `name` at `px` for menu row `row`, as [`State::menu_icon_first`] shows a list of one.
+    /// As [`State::menu_icon_first`] shows a list of one.
     pub(super) fn menu_icon(
         &mut self,
         row: usize,
@@ -36,7 +36,7 @@ impl State {
         self.menu_icon_first(row, [name], px, icons)
     }
 
-    /// [`State::first_row_icon`] for menu row `row`, noting its list of `names` for a relook.
+    /// Notes the list of `names` for a relook.
     pub(super) fn menu_icon_first<'a>(
         &mut self,
         row: usize,
@@ -50,9 +50,8 @@ impl State {
         icon
     }
 
-    /// The first of `names` that draws at `px` for menu row `row` ([`crate::icon::unread`]): a
-    /// name still decoding shows [`crate::icon::stand_in`] and goes on `waits` for
-    /// [`State::menu_icons_landed`], one that decodes at no size gives way to the next.
+    /// The first of `names` that draws ([`crate::icon::unread`]). One still decoding shows
+    /// [`crate::icon::stand_in`] and goes on `waits` for [`State::menu_icons_landed`].
     fn first_row_icon(
         &mut self,
         row: usize,
@@ -74,8 +73,8 @@ impl State {
         None
     }
 
-    /// Notes row `row` waiting on icon file or theme name `key` at `px`, and on
-    /// [`crate::icon::STAND_IN`] while an icon file's stand-in is still decoding too.
+    /// On `key`, an icon file or theme name, and on [`crate::icon::STAND_IN`] while an icon file's
+    /// stand-in is still decoding too.
     fn wait_on(&mut self, icons: &mut RowIcons, row: usize, key: String, px: i32) {
         let stand_in = crate::icon::STAND_IN;
         let cold = key.starts_with('/') && self.icons.get_unread(stand_in, px).is_none();
@@ -85,8 +84,8 @@ impl State {
         }
     }
 
-    /// Window `w`'s icon at `px` for menu row `row`: one waiting on its icon file or theme name
-    /// shows the stand-in and goes on `waits` for [`State::menu_icons_landed`].
+    /// A window waiting on its icon shows the stand-in and goes on `waits` for
+    /// [`State::menu_icons_landed`].
     pub(super) fn menu_window_icon(
         &mut self,
         row: usize,
@@ -99,7 +98,7 @@ impl State {
         icon
     }
 
-    /// [`State::menu_window_icon`]; None when `w` is gone.
+    /// None when `w` is gone.
     fn window_row_icon(
         &mut self,
         row: usize,
@@ -116,8 +115,8 @@ impl State {
         Some(icon.map(Arc::unwrap_or_clone))
     }
 
-    /// Row `row`'s icon from `source` at `px`, looked up again. A name list starts past `failed`,
-    /// a name whose wait came back empty. None leaves the row as it is: its window is gone.
+    /// A name list starts past `failed`, a name whose wait came back empty. None leaves the row as
+    /// it is: its window is gone.
     fn row_icon(
         &mut self,
         row: usize,
@@ -142,8 +141,7 @@ impl State {
         }
     }
 
-    /// Looks every open menu row's icon up again, after the icon theme changed. The caller
-    /// redraws the menus.
+    /// After the icon theme changed. The caller redraws the menus.
     pub(crate) fn relook_menu_icons(&mut self) {
         for depth in 0..self.menus.len() {
             let from = std::mem::take(&mut self.menus[depth].icons.from);
@@ -165,9 +163,8 @@ impl State {
         }
     }
 
-    /// Icons `landed` (icon file or theme name, px, image): the menu rows waiting on one take it,
-    /// and each menu that took one draws once. A row whose own icon came back empty moves on to
-    /// the next name it lists.
+    /// `landed` is (icon file or theme name, px, image). A row whose own icon came back empty moves
+    /// on to the next name it lists.
     pub(crate) fn menu_icons_landed(&mut self, landed: &[(String, i32, Option<Canvas>)]) {
         for depth in 0..self.menus.len() {
             let m = &mut self.menus[depth];
@@ -189,8 +186,7 @@ impl State {
         }
     }
 
-    /// Menu `depth`'s row `row` waited on `failed` at `px`, which decoded at no size: it shows
-    /// what it looks up next.
+    /// `failed` decoded at no size: the row shows what it looks up next.
     fn next_row_icon(&mut self, depth: usize, row: usize, failed: &str, px: i32) {
         let m = &mut self.menus[depth];
         let Some((_, source, _)) = (m.icons.from.iter()).find(|(r, _, p)| *r == row && *p == px)
@@ -220,8 +216,7 @@ impl State {
         kind: MenuKind,
         from: MenuFrom,
     ) {
-        // A balloon's reply field sits on the overlay layer: its edit menu goes there too. The
-        // lock's power menu goes over the lock's covers.
+        // A balloon's reply field sits on the overlay layer: its edit menu goes there too.
         let layer = match kind {
             MenuKind::Edit {
                 editor: crate::caret::Editor::NotifyReply,
@@ -303,7 +298,7 @@ impl State {
         crate::autohideview::poke(self);
     }
 
-    /// The theme a menu in `skin` is laid out (at `scale` 1) and drawn in.
+    /// Menus are laid out at `scale` 1.
     pub(crate) fn menu_theme(&self, skin: Skin, scale: i32) -> reprisekit::theme::Theme {
         let theme = self.config.theme.scaled(scale);
         match skin {
@@ -374,9 +369,8 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Fits every open menu's columns to the fonts loaded now, never narrower, and places it
-    /// again. Rows keep their height: `configwatch::reload` closes menus on a text size or
-    /// interface change.
+    /// To the fonts loaded now, columns never narrower. Rows keep their height:
+    /// `configwatch::reload` closes menus on a text size or interface change.
     pub(crate) fn refit_menus(&mut self) {
         for depth in 0..self.menus.len() {
             let m = &self.menus[depth];
@@ -403,8 +397,8 @@ impl State {
         }
     }
 
-    /// Moves the menu at `depth`, resized from `old`, back inside `usable`: a grows-left
-    /// Documents menu keeps its right edge, one standing on the area's bottom its bottom.
+    /// After a resize from `old`: a grows-left Documents menu keeps its right edge, one standing on
+    /// the area's bottom its bottom.
     pub(crate) fn place_resized_menu(&mut self, depth: usize, old: Rect, usable: Rect) {
         let Some(m) = self.menus.get_mut(depth) else {
             return;
@@ -626,9 +620,8 @@ impl State {
         crate::access::touch(self);
     }
 
-    /// Close every open menu. Also cancels a tray menu that was asked for
-    /// and has not arrived yet, so callers may use it as "no menu from here
-    /// on" even when nothing is open.
+    /// Also cancels a tray menu that was asked for and has not arrived yet, so callers may use it
+    /// even when nothing is open.
     pub fn close_menu(&mut self) {
         self.commit_start_rename();
         self.start_lit = None;
@@ -670,7 +663,7 @@ impl State {
         }
     }
 
-    /// Closed menu `m`, which was at `depth`, fades out (`popupfade`).
+    /// Closed menu `m` fades out (`popupfade`).
     fn menu_leaves(&mut self, m: Menu, depth: usize) {
         let key = PopupKey::Menu {
             depth,
@@ -761,7 +754,7 @@ impl State {
         }
     }
 
-    /// Shows menu `idx` at `t` (0 to 1) of its opening; at 1 the opening ends.
+    /// `t` runs from 0 to 1; at 1 the opening ends.
     fn open_menu_frame(&mut self, idx: usize, t: f32) {
         let Some(skin) = self.menus.get(idx).map(|m| m.skin) else {
             return;
@@ -800,7 +793,7 @@ impl State {
         }
     }
 
-    /// One frame of every opening menu; whether one still opens.
+    /// Returns whether one still opens.
     pub(crate) fn menu_open_step(&mut self, now: Instant) -> bool {
         let ms = crate::popupfade::open_ms(self);
         let mut done = true;

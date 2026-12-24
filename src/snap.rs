@@ -10,15 +10,13 @@ pub fn sides(edges: Edges) -> impl Iterator<Item = Edges> {
     SIDES.into_iter().filter(move |&s| edges.contains(s))
 }
 
-/// A terminal or editor sizes itself in whole cells, so it may stop a
-/// little short of its zone and still share the side.
+/// A client that sizes itself in whole cells may stop short of its zone and still share the side.
 pub const SNUG: i32 = 32;
-/// The narrowest a zone with no window shown in it gets when a neighbour's side is sized into it.
+/// For a zone with no window shown in it, when a neighbour's side is sized into it.
 pub const OPEN_ZONE_MIN: i32 = 160;
 
-/// The side of `b` that follows side `side` of `a` when a drag moves it:
-/// `b`'s facing side when the two stand within [`SNUG`] of each other
-/// along `side` and overlap across it; None otherwise.
+/// The side of `b` that moves with side `side` of `a`: the facing one, when the two stand within
+/// [`SNUG`] of each other and overlap across it.
 pub fn follower(a: Rect, side: Edges, b: Rect) -> Option<Edges> {
     let across_x = a.x < b.right() && b.x < a.right();
     let across_y = a.y < b.bottom() && b.y < a.bottom();
@@ -52,9 +50,8 @@ fn with_side(r: Rect, side: Edges, v: i32) -> Rect {
     }
 }
 
-/// The windows a drag of side `side` of `start` (the dragged window's
-/// frame at the drag's start) sizes along with it, from `others`' frames,
-/// as (index into `others`, its side that follows).
+/// The windows a drag of `side` sizes along with it, as (index into `others`, its side that
+/// follows). `start` is the dragged frame at the drag's start.
 pub fn line_followers(start: Rect, side: Edges, others: &[Rect]) -> Vec<(usize, Edges)> {
     if !others.iter().any(|&b| follower(start, side, b).is_some()) {
         return Vec::new();
@@ -97,7 +94,7 @@ pub fn hold_for(a: Rect, side: Edges, b: Rect, edge: Edges, min: (i32, i32)) -> 
     with_side(a, side, v)
 }
 
-/// `a` with its `side` held on the near side of line `wall`.
+/// `side` stays on the near side of line `wall`.
 pub fn hold_at(a: Rect, side: Edges, wall: i32) -> Rect {
     let v = side_at(a, side);
     let v = match side {
@@ -111,7 +108,7 @@ pub fn lone_side(start: Rect, end: Rect, edges: Edges, followed: &[Edges]) -> bo
     sides(edges).any(|s| !followed.contains(&s) && side_at(start, s) != side_at(end, s))
 }
 
-/// The sides of zone `r` that are tiled: on `work`'s edge, or facing one of `neighbours`.
+/// The sides of `r` on `work`'s edge or facing one of `neighbours`.
 pub fn tiled_sides(r: Rect, work: Rect, neighbours: &[Rect]) -> Edges {
     let mut on = Edges::NONE;
     for side in SIDES {
@@ -128,9 +125,9 @@ pub struct SnapTraits {
     pub mapped: bool,
     pub fullscreen: bool,
     pub tab_hidden: bool,
-    /// The title bar offers Minimize (`Window::can_minimize`).
+    /// See `Window::can_minimize`.
     pub minimizable: bool,
-    /// The title bar offers Maximize (`Window::can_maximize`): resizable and no dialog.
+    /// See `Window::can_maximize`.
     pub maximizable: bool,
 }
 
@@ -138,7 +135,7 @@ pub fn snappable(t: SnapTraits) -> bool {
     t.mapped && !t.fullscreen && t.maximizable && !t.tab_hidden
 }
 
-/// Whether Super+Down minimizes the window when it is neither maximized nor snapped.
+/// By Super+Down, when neither maximized nor snapped.
 pub fn down_minimizes(t: SnapTraits) -> bool {
     t.mapped && !t.fullscreen && t.minimizable && !t.tab_hidden
 }
@@ -219,8 +216,8 @@ pub fn edge_zone(work: Rect, zones: &[Rect], left: bool, y: i32) -> Option<usize
     })
 }
 
-/// Which of `boxes` lies past `out`'s right side (`right`) or left side for a window spanning
-/// `span`: one touching that side and sharing a row with the span, nearest row `y` first.
+/// Of `boxes` touching `out`'s right (`right`) or left side and sharing a row with `span`, the one
+/// nearest row `y`.
 pub fn beside(out: Rect, boxes: &[Rect], right: bool, span: Rect, y: i32) -> Option<usize> {
     let off = |b: &Rect| (b.y - y).max(y - (b.bottom() - 1)).max(0);
     (boxes.iter().enumerate())
@@ -236,8 +233,8 @@ pub fn beside(out: Rect, boxes: &[Rect], right: bool, span: Rect, y: i32) -> Opt
         .map(|(i, _)| i)
 }
 
-/// `r` carried from work area `from` into `to`: each edge's offset scaled by the areas' ratio on
-/// its axis, so rects that shared an edge still do, then cut to `to` and moved inside it.
+/// Carries `r` from work area `from` into `to`. Each edge is scaled on its own, so rects that
+/// shared an edge still do; the result is cut to `to` and moved inside it.
 pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
     let x = to.x + along(r.x - from.x, from.width, to.width);
     let y = to.y + along(r.y - from.y, from.height, to.height);
@@ -253,9 +250,7 @@ pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
     )
 }
 
-/// A window frame `r` carried from work area `from` into `to`, each axis on its own: at its own
-/// length where that fits in `to`, its origin's offset scaled as [`carried`] scales it and held
-/// inside `to`; else as [`carried`] carries it.
+/// As [`carried`], but an axis that fits in `to` keeps its length.
 pub fn carried_frame(r: Rect, from: Rect, to: Rect) -> Rect {
     let scaled = carried(r, from, to);
     let axis = |at: i32, len: i32, from: (i32, i32), to: (i32, i32), scaled: (i32, i32)| {
@@ -288,19 +283,17 @@ fn along(v: i32, a: i32, b: i32) -> i32 {
     (i64::from(v) * i64::from(b) + a / 2).div_euclid(a) as i32
 }
 
-/// `r` let go in work area `to` from another output: each side longer than `to`'s cut to it, the
-/// other kept, then moved inside `to`.
+/// `r` let go in work area `to` from another output: sides longer than `to`'s are cut, then it is
+/// moved inside.
 pub fn dropped(r: Rect, to: Rect) -> Rect {
     carried(r, to, to)
 }
 
-/// The output box on side `dir` of box `from` of `boxes`: of those wholly past that side, one
-/// sharing rows (or columns) with `from` first, then the nearest. With none, the farthest one
-/// wholly past the other side that shares rows (or columns), wrapping round; else None.
+/// Of the boxes wholly past side `dir`, one sharing rows (or columns) with `from` first, then the
+/// nearest; with none it wraps round to the farthest one that shares them.
 pub fn output_toward(boxes: &[Rect], from: usize, dir: Dir) -> Option<usize> {
     let f = *boxes.get(from)?;
-    // How far `b` lies past `f`'s side `d` (negative when not wholly past) and how much of
-    // `f`'s span across that side it shares.
+    // `past`: how far `b` lies past `f`'s side `d`, negative when not wholly past.
     let past = |b: &Rect, d: Dir| match d {
         Dir::Left => f.x - b.right(),
         Dir::Right => b.x - f.right(),
@@ -329,13 +322,12 @@ pub fn output_toward(boxes: &[Rect], from: usize, dir: Dir) -> Option<usize> {
     ahead.or_else(wrapped).map(|(i, _)| i)
 }
 
-/// Every side of an output, for a lone output.
+/// Of a lone output.
 #[cfg(test)]
 pub const EVERY_SIDE: Edges = Edges(15);
 
-/// The sides of output `out` that a drag at (`x`, `y`) snaps against: those with no output of
-/// `others` past them at that row or column. A side two outputs share never snaps, so a window
-/// carried across it lands where it is let go.
+/// The sides of `out` with none of `others` past them at (`x`, `y`). A side two outputs share never
+/// snaps, so a window carried across it lands where it is let go.
 pub fn outer_sides(out: Rect, others: &[Rect], x: i32, y: i32) -> Edges {
     let beyond = |px: i32, py: i32| others.iter().any(|o| *o != out && o.contains(px, py));
     let past = [
@@ -349,7 +341,7 @@ pub fn outer_sides(out: Rect, others: &[Rect], x: i32, y: i32) -> Edges {
         .fold(Edges::NONE, |a, (side, _)| a | side)
 }
 
-/// The drop at (`x`, `y`) in `work`'s edge bands, `band` px deep; only the `outer` sides snap.
+/// `band` px deep; only the `outer` sides snap.
 pub fn edge_target(
     work: Rect,
     zones: &[Rect],
@@ -361,7 +353,7 @@ pub fn edge_target(
     corner_reach(work, zones, band, 2 * band, outer, x, y)
 }
 
-/// [`edge_target`] with a band's corners reaching `reach` px along it from the edge it meets.
+/// As [`edge_target`]; a band's corners reach `reach` px along it.
 fn corner_reach(
     work: Rect,
     zones: &[Rect],
@@ -421,15 +413,8 @@ pub fn target_at(
     })
 }
 
-/// The drop at (`x`, `y`), or nothing until the drag is `armed`. A window grabbed inside an edge
-/// band (a maximized or snapped one by its caption) would otherwise drop back where it was
-/// `grabbed`. The drag arms once the pointer:
-/// - leaves every edge band;
-/// - is well inside another drop than `grabbed` ([`well_inside`]), so a slide along the top
-///   reaches a corner;
-/// - reaches the top edge's outer row in a `free` move: of a window neither maximized nor
-///   fullscreen (snapped or not), pressed below that row, whose title bar may start in the band.
-///   A maximized window, or one pressed on the row, slid along the top does not arm there.
+/// None until `armed`: a window grabbed inside an edge band would drop back where it was `grabbed`.
+/// A `free` one, whose title bar may start there, also arms on the top edge's outer row.
 #[allow(clippy::too_many_arguments)]
 pub fn armed_target(
     (armed, free): (&mut bool, bool),
@@ -454,10 +439,8 @@ pub fn armed_target(
     target_at(work, zones, band, explicit, shift, bar, outer, x, y)
 }
 
-/// Whether (`x`, `y`) lies a band clear of the line `t` shares with a neighbouring drop: in a
-/// corner, within `band` of both its edges; in a side's drop, at least `3 * band` along it from
-/// either end, or at its middle when the side is shorter than `6 * band`. A small move across the
-/// line arms neither way.
+/// Clear of the line `t` shares with a neighbouring drop, so a small move across it arms neither
+/// way.
 fn well_inside(
     t: Target,
     work: Rect,
@@ -475,8 +458,8 @@ fn well_inside(
     corner_reach(work, zones, band, reach, outer, x, y) == Some(t)
 }
 
-/// `x` moved so a frame `width` wide lies inside `work` across on each `open` side, with the
-/// pointer at `px` still over it.
+/// Moves `x` so the frame lies inside `work` across on each `open` side, with the pointer at `px`
+/// still over it.
 pub fn drawn_out_x(x: i32, width: i32, work: Rect, open: Edges, px: i32) -> i32 {
     let mut x = x;
     if open.contains(Edges::RIGHT) {
@@ -529,8 +512,8 @@ impl ActiveLayout {
 pub struct Splits {
     work: Rect,
     zones: Vec<Rect>,
-    /// The area and zones the last cut or split move left; every other area
-    /// scales from these, so going back to it restores them.
+    /// The area and zones of the last cut or split move. Every other area scales from these, so
+    /// going back to it restores them.
     base: (Rect, Vec<Rect>),
 }
 
@@ -548,7 +531,7 @@ impl Splits {
         self.work
     }
 
-    /// The zones over [`Splits::work`].
+    /// Over [`Splits::work`].
     pub fn current(&self) -> &[Rect] {
         &self.zones
     }
@@ -573,8 +556,7 @@ impl Splits {
         &self.zones
     }
 
-    /// Move every inner cut within [`SNUG`] of `from` to `to`, held so each zone it bounds
-    /// keeps at least a pixel.
+    /// Moves every inner cut within [`SNUG`] of `from`; each zone it bounds keeps at least a pixel.
     pub fn move_split(&mut self, vertical: bool, from: i32, to: i32) {
         let w = self.work;
         let near = |v: i32| (v - from).abs() <= SNUG;
@@ -653,8 +635,7 @@ pub fn zone_of(zones: &[Rect], frame: Rect) -> Option<usize> {
     (overlap > 0 && overlap * 2 >= area(frame)).then_some(best)
 }
 
-/// Whether one of the snapped windows' `frames` lies on a quarter or more of `zone`: snap
-/// assist offers only a zone none does, so a frame a few px past its own zone takes no other.
+/// A quarter counts as taken: a frame a few px past its own zone takes no other.
 pub fn zone_taken(zone: Rect, frames: &[Rect]) -> bool {
     let area = |r: Rect| i64::from(r.width) * i64::from(r.height);
     (frames.iter()).any(|f| area(zone) > 0 && area(zone.intersect(f)) * 4 >= area(zone))
@@ -686,7 +667,7 @@ pub fn key_step(
             neighbour(zones, i, dir).map_or(KeyStep::NextOutput, KeyStep::Zone)
         }
         (Dir::Left | Dir::Right, _) => zone(edge_zone(work, zones, dir == Dir::Left, y)),
-        // Maximize again: a maximized window not filling its screen is fitted to it.
+        // Fits a maximized window that does not fill its screen.
         (Dir::Up, _) if maximized => KeyStep::Maximize,
         (Dir::Up, Some(i)) => neighbour(zones, i, Dir::Up).map_or(KeyStep::Maximize, KeyStep::Zone),
         (Dir::Up, None) => KeyStep::Maximize,
@@ -1227,7 +1208,7 @@ mod tests {
     #[test]
     fn the_output_beside_is_found_by_the_window_span_not_its_centre() {
         let out = Rect::new(0, 0, 1920, 1080);
-        // Lower by 600 px: the window's centre row (400) is above it.
+        // The window's centre row (400) is above it.
         let low = Rect::new(1920, 600, 1920, 1080);
         let left = Rect::new(-1280, 0, 1280, 1024);
         let boxes = [out, low, left];
@@ -1471,8 +1452,7 @@ mod tests {
         );
     }
 
-    /// [`armed_target`] in the halves for a drag grabbed on `grabbed`, of a `free` window or a
-    /// maximized one.
+    /// [`armed_target`] in the halves.
     fn halves_armed(
         (armed, free): (&mut bool, bool),
         grabbed: Option<Target>,

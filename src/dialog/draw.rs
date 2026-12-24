@@ -6,9 +6,8 @@ use reprisekit::look::Paint;
 use reprisekit::look::widgets::draw_button;
 use reprisekit::pointer::{Interaction, Lit, lit_of};
 
-/// Render `d` at `theme.scale`; `layout` is the logical layout, `icon` the
-/// dialog's 32 px (times scale) icon unless `d.art` takes its place,
-/// `caption_icon` the same icon at the theme's icon size for a styled caption.
+/// `layout` is in logical px; `icon` is the dialog's 32 px (times scale) icon unless `d.art` takes
+/// its place, `caption_icon` the same at the theme's icon size for a styled caption.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_at(
     theme: &Theme,
@@ -19,12 +18,10 @@ pub fn draw_at(
     d: &Dialog,
     lit: Lit<usize>,
     cues: Cues,
-    // Whether the dialog has the keyboard. An inactive one draws a grey
-    // caption, no default ring and no focus rectangle.
+    // An inactive dialog draws a grey caption, no default ring and no focus rectangle.
     active: bool,
     preedit: Option<&reprisekit::textedit::Preedit>,
-    // The clock its moving parts draw at while it has the keyboard, and its default button's
-    // pulse.
+    // The clock its moving parts draw at while it has the keyboard, and its default button's pulse.
     clock: Option<(std::time::Duration, reprisekit::anim::Pulse)>,
 ) -> Canvas {
     // A framed Welcome panel has no `power` layout and draws as a dialog.
@@ -99,7 +96,6 @@ pub fn draw_at(
         draw_delete_badge(&mut c, r.x, r.y, s);
     }
     for (i, (r, b)) in layout.buttons.iter().zip(&d.buttons).enumerate() {
-        // The default button has the focus and wears the dotted focus rectangle.
         let (ring, focus) = (b.default, b.default && dots);
         if b.action == DialogAction::ToggleUpdates {
             let checked = welcome_installs(d);
@@ -136,14 +132,12 @@ pub fn draw_at(
     c
 }
 
-/// Whether `d`, a Turn Off Computer panel, installs the prepared update.
 fn welcome_installs(d: &Dialog) -> bool {
     matches!(&d.style, Style::Welcome(w) if w.panel.installs_updates())
 }
 
-/// `d`'s `access` part under the dialog node `ROOT`, in dialog coordinates: a form's controls,
-/// or a Welcome panel's buttons. Returns the node with the focus: the form's focused control,
-/// else the default button.
+/// `d`'s `access` part under the dialog node `ROOT`, in dialog coordinates. Returns the node with
+/// the focus: the form's focused control, else the default button.
 pub fn access(
     d: &Dialog,
     layout: &DialogLayout,
@@ -177,7 +171,6 @@ pub fn access(
     focus.or(default).unwrap_or(ROOT)
 }
 
-/// A form dialog's form. `p` is the dialog's paint.
 fn draw_form(
     c: &mut Canvas,
     p: &Paint,
@@ -190,16 +183,13 @@ fn draw_form(
     reprisekit::controls::form::draw(c, text, p, &f.form, cues, px);
 }
 
-/// The red exclamation badge on the Confirm Delete icon: a 12 px disc
-/// with a white exclamation mark over the bottom-left corner of the 32 px
-/// icon at (`x`, `y`).
+/// The disc goes over the bottom-left corner of the 32 px icon at (`x`, `y`).
 pub fn draw_delete_badge(c: &mut Canvas, x: i32, y: i32, s: i32) {
     reprisekit::art::icons::DELETE_BADGE.paint(c, x + 3 * s, y + 18 * s, s);
 }
 
-/// A form's open drop list at `theme.scale` on a canvas of its own, which shows on a node over
-/// the dialog so the list can reach past its edges: the list with its shadow, and the canvas's
-/// rect in dialog px.
+/// A form's open drop list on a canvas of its own, so it can reach past the dialog's edges, and the
+/// canvas's rect in dialog px.
 pub fn draw_drop(theme: &Theme, text: &TextRenderer, d: &Dialog) -> Option<(Canvas, Rect)> {
     use reprisekit::controls::hosted::Hosted;
     let form = &d.form()?.form;

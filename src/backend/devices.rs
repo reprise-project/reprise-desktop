@@ -3,14 +3,14 @@
 
 use smithay::{backend::drm::DrmNode, reexports::drm::control::crtc};
 
-/// A CRTC on one device: CRTC handles repeat across cards.
+/// CRTC handles repeat across cards.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Head<N = DrmNode> {
     pub node: N,
     pub crtc: crtc::Handle,
 }
 
-/// A device key with the `dev_t` its udev events carry.
+/// The `dev_t` a device's udev events carry.
 pub trait DevNum: Copy + Eq {
     fn dev_num(&self) -> u64;
 }
@@ -21,8 +21,7 @@ impl DevNum for DrmNode {
     }
 }
 
-/// The GPU that renders and scans out: `wanted` when the seat has it, else the seat's primary,
-/// else its first.
+/// `wanted` when the seat has it, else the seat's primary, else its first.
 pub fn pick_gpu<T: Copy + PartialEq>(
     wanted: Option<T>,
     primary: Option<T>,
@@ -34,20 +33,17 @@ pub fn pick_gpu<T: Copy + PartialEq>(
         .or_else(|| seat.first().copied())
 }
 
-/// The GPUs to open beside `primary`: every other GPU of the seat under `[display] all_gpus`,
-/// else none.
 pub fn secondaries<T: Copy + PartialEq>(all_gpus: bool, seat: &[T], primary: T) -> Vec<T> {
     let others = seat.iter().copied().filter(|n| *n != primary);
     others.filter(|_| all_gpus).collect()
 }
 
-/// The open devices; the primary is always among them.
+/// The primary is always among them.
 pub struct DeviceSet<D, N = DrmNode> {
     primary: N,
     devices: Vec<(N, D)>,
 }
 
-/// What removing a device leaves to do.
 #[derive(Debug, PartialEq)]
 pub enum Removed<D, N> {
     /// The primary went: the session ends. It stays in the set.
@@ -83,8 +79,7 @@ impl<D, N: DevNum> DeviceSet<D, N> {
         self.devices.iter().any(|(n, _)| *n == node)
     }
 
-    /// Add `device` as `node`; a known node keeps the device it has. False when nothing was
-    /// added.
+    /// False when `node` is known: it keeps the device it has.
     pub fn add(&mut self, node: N, device: D) -> bool {
         if self.contains(node) {
             return false;
@@ -93,7 +88,7 @@ impl<D, N: DevNum> DeviceSet<D, N> {
         true
     }
 
-    /// Take `node` out of the set; `heads` are every head the backend holds.
+    /// `heads` are every head the backend holds.
     pub fn remove(&mut self, node: N, heads: impl IntoIterator<Item = Head<N>>) -> Removed<D, N> {
         if node == self.primary {
             return Removed::Primary;
@@ -119,12 +114,10 @@ impl<D, N: DevNum> DeviceSet<D, N> {
             .map(|(_, d)| d)
     }
 
-    /// The device `head` is on.
     pub fn of(&self, head: Head<N>) -> Option<&D> {
         self.get(head.node)
     }
 
-    /// The device whose udev events carry `devnum`.
     pub fn by_devnum(&self, devnum: u64) -> Option<N> {
         (self.devices.iter())
             .map(|(n, _)| *n)

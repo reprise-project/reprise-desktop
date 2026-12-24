@@ -1,8 +1,13 @@
-//! Screen reader side of the compositor's own surfaces: one AccessKit adapter per taskbar, menu stack, switcher, dialog, launcher, clipboard history, emoji picker, calendar, displays panel, tray flyout, task preview panel, notification history, the balloons, the on-screen panel while it names a keyboard layout, the shortcut sheet, the colour picker's loupe, the desktop's icons, each framed window's caption, the lock screen and reprise-login's login screen, speaking AT-SPI on the session's accessibility bus (the greeter user's at the login screen).
-//! `accesskit_unix` runs its D-Bus side on its own thread and calls the handlers (`reprisekit::access::Handler`) there; they post a `Msg` to a calloop channel, so the loop never waits on the bus. Trees are built on the loop, in an idle pass [`touch`] queues, only for adapters a reader holds.
-//! Bounds are layout coordinates: a tree's root carries its surface's place as a transform and its controls lay out surface-local. A tree claims the focus only while its surface has the keyboard (see [`focus_of`]). Under the console's lock, lock mode included, only that lock's screen and its power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
-//! A reader's action on a node runs as the click a user would give it ([`click`], `reprisekit::access::gesture`) through the pointer's press and release paths, a client's flyout over the node closed first; focusing a taskbar item gives the bar the keyboard (`barkeys`), a switcher, overview or launcher row takes the selection, a dialog's button or a Start panel spot takes it unpressed, and a click on a desktop icon opens it as a double click would; ScrollIntoView on a row out of view scrolls its list ([`reveal`]); any other action there scrolls it in, then acts on it.
-//! The same idle pass withholds the window's keyboard before publishing and gives it back after (`State::follow_client_keyboard`), so a reader hears the popup's tree lose the focus before the window regains it.
+//! The compositor's own surfaces for a screen reader: one AccessKit adapter per [`Surface`],
+//! speaking AT-SPI on the session's accessibility bus (the greeter user's at the login screen).
+//!
+//! `accesskit_unix` calls the handlers on its own D-Bus thread; they post a `Msg` to a calloop
+//! channel, so the loop never waits on the bus. Trees are built on the loop, in an idle pass
+//! [`touch`] queues, only for adapters a reader holds.
+//!
+//! Bounds are layout coordinates. A tree claims the focus only while its surface has the keyboard
+//! ([`focus_of`]). Under the console's lock, lock mode included, only that lock's screen and its
+//! power menu publish a tree; there and at the login screen no key is echoed ([`key_note`]).
 
 use reprisebus::a11y::{KeyEcho, KeyNote};
 use reprisekit::access::accesskit::{Affine, Role, TreeUpdate};
@@ -44,23 +49,20 @@ pub enum Surface {
     MiniView(u64),
     /// While a balloon is up; its first tree is staged ([`staged`]) so the alert is announced.
     Balloons,
-    /// The on-screen panel while it names a keyboard layout, staged as the balloons are.
+    /// While it names a keyboard layout; staged as the balloons are.
     Osd,
     /// The balloon at a prompt that ignored an app's session, staged as the balloons are.
     PromptNotice,
     NotifyCenter,
-    /// The Super-hold shortcut sheet; it takes no keys, so never the focus.
+    /// It takes no keys, so never the focus.
     KeySheet,
-    /// The colour picker's loupe.
     ColorPick,
     /// The region overlay's tips.
     Region,
-    /// The desktop widgets, while any stands.
+    /// While any stands.
     Widgets,
-    /// The desktop's icons (`State::desktop_access`).
     Desktop,
-    /// A framed window's caption: its buttons, window menu and tabs. It never claims the
-    /// focus; the client's own tree has it.
+    /// A framed window's buttons, window menu and tabs. The client's own tree has the focus.
     Frame(WindowId),
     /// The console's lock screen (`lockview::access`).
     Lock,
@@ -113,21 +115,17 @@ impl Slot {
 #[derive(Default)]
 pub struct Access {
     slots: Vec<Slot>,
-    /// None when the channel could not join the loop: nothing is ever
-    /// published.
+    /// `None` when the channel could not join the loop: nothing is ever published.
     tx: Option<Sender<Msg>>,
-    /// The accessibility bus answered ([`reprisebus::a11y::when_bus_ready`]): no adapter is
-    /// made before.
+    /// The bus answered ([`reprisebus::a11y::when_bus_ready`]); no adapter is made before.
     bus: bool,
-    /// The wait for the bus, until the host starts it ([`BusWait::start`]).
+    /// Until the host starts it ([`BusWait::start`]).
     pub bus_wait: Option<BusWait>,
     queued: bool,
     keys: Option<KeyEcho>,
-    /// The session's keyboard monitor for a screen reader (`keymonitor`).
     pub monitor: Option<reprisebus::keymonitor::KeyMonitor>,
-    /// Where a click the compositor makes itself ([`click`]) lands, while
-    /// it runs: `State::pointer_location` reads this instead of the
-    /// pointer.
+    /// Where a click the compositor makes itself ([`click`]) lands while it runs:
+    /// `State::pointer_location` reads this instead.
     pub click_at: Option<Point<f64, Logical>>,
     #[cfg(test)]
     syncs: usize,
@@ -227,10 +225,10 @@ pub struct Keyboard {
     pub switcher: bool,
     pub overview: bool,
     pub snap_picker: bool,
-    /// The bind opened the snap picker, so it takes the keys (`SnapPickerView::has_keys`).
+    /// Opened by the bind, so it takes the keys (`SnapPickerView::has_keys`).
     pub snap_picker_keys: bool,
     pub tray_flyout: bool,
-    /// The bar's keys opened the hidden icons flyout, so it takes the keys (`trayflyout::has_keys`).
+    /// Opened by the bar's keys, so it takes the keys (`trayflyout::has_keys`).
     pub tray_flyout_keys: bool,
     pub projector: bool,
     pub security: bool,
@@ -254,7 +252,7 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
-    /// Mark popup `p` up, in the flag `focus_of` reads for it.
+    /// Sets the flag `focus_of` reads for `p`.
     pub fn popup_up(&mut self, p: Popup) {
         let flag = match p {
             Popup::TrayFlyout => &mut self.tray_flyout,
@@ -342,8 +340,8 @@ pub fn focus_of(k: &Keyboard) -> Option<Surface> {
     }
 }
 
-/// Whether the bus shows the console's lock alone: while it is locked, and in lock mode, where the
-/// computer's own keys go to it (`console::keys`) and the desktop is the remote client's.
+/// While it is locked, and in lock mode, where the computer's own keys go to the lock
+/// (`console::keys`) and the desktop is the remote client's.
 fn console_lock_only(state: &State) -> bool {
     state.console_locked() || crate::console::remote_side(state)
 }
@@ -458,8 +456,8 @@ fn surface_of(p: Popup) -> Surface {
     }
 }
 
-/// The surfaces with a tree. Under the console's lock, and in lock mode, only that lock's own: its
-/// screen while it shows (a locker client publishes its own) and the power menu it opens.
+/// Under the console's lock, and in lock mode, only that lock's own: its screen while it shows (a
+/// locker client publishes its own) and the power menu it opens.
 fn surfaces(state: &State) -> Vec<Surface> {
     if console_lock_only(state) {
         let shown = [
@@ -504,8 +502,7 @@ fn surfaces(state: &State) -> Vec<Surface> {
     v
 }
 
-/// Window `w`'s frame as a reader sees it: its title bar with the window menu, the caption
-/// buttons and the tab strip, placed where the frame stands.
+/// The title bar with the window menu, the caption buttons and the tab strip.
 fn frame_tree(state: &State, w: WindowId) -> Option<Tree> {
     let win = state.win(w)?;
     let title = win.shown_title();
@@ -527,8 +524,7 @@ fn frame_tree(state: &State, w: WindowId) -> Option<Tree> {
     Some(t)
 }
 
-/// Republish after a frame changed size or place, or the desktop's widgets or icons redrew, while
-/// a reader holds any tree.
+/// After a frame changed size or place, or the desktop's widgets or icons redrew.
 pub fn frame_changed(state: &mut State) {
     if state.access.slots.iter().any(|x| x.active) {
         touch(state);
@@ -569,14 +565,16 @@ fn tree(state: &State, surface: Surface) -> Option<Tree> {
     }
 }
 
-/// Whether a sync is queued ([`touch`]).
 pub fn sync_queued(state: &State) -> bool {
     state.access.queued
 }
 
-/// Match the adapters to the open surfaces, send each held tree what changed, then move the keyboard focus: away from the surface losing it before onto the one gaining it, so a reader hears them in order. The client's keyboard is withheld before and given back after that (`State::follow_client_keyboard`), so the window's adapter hears it lose and regain the focus around a popup.
+/// Matches the adapters to the open surfaces and sends each held tree what changed, then moves the
+/// focus off the surface losing it before onto the one gaining it, as a reader must hear them in
+/// that order. The client's keyboard is withheld before and given back after
+/// (`State::follow_client_keyboard`), so its window loses and regains the focus around a popup.
 ///
-/// A keyboard move or size that ends calls it at once, as the caption drawn next is active only
+/// The end of a keyboard move or size calls it at once, as the caption drawn next is active only
 /// once its window has the keyboard.
 pub(crate) fn sync(state: &mut State) {
     #[cfg(test)]
@@ -631,9 +629,9 @@ fn publish(state: &mut State, tx: &Sender<Msg>, focus: Option<Surface>) {
     state.access.slots = slots;
 }
 
-/// The update bringing `surface`'s adapter to `t`, and one to send right after it: a reader
-/// announces no alert in an adapter's first tree, so the first tree of the balloons, the on-screen
-/// panel and the prompt notice is their bare root.
+/// The update bringing the adapter to `t`, and one to send right after. A reader announces no alert
+/// in an adapter's first tree, so that is a bare root for the balloons, the on-screen panel and the
+/// prompt notice.
 fn staged(
     surface: Surface,
     published: &mut Published,
@@ -654,8 +652,7 @@ fn staged(
     (bare, Some(published.update(t)))
 }
 
-/// What the adapters of `slots`, by index, are told as the focus moves to `focus`: the surface
-/// losing it first, so a reader hears the two in order.
+/// The surface losing the focus is told first, so a reader hears the two in order.
 fn focus_moves<'a>(
     slots: impl Iterator<Item = (Surface, &'a mut Published)>,
     focus: Option<Surface>,
@@ -670,8 +667,7 @@ fn focus_moves<'a>(
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 
-/// Whether `hit` lands on `surface`: a reader's click goes nowhere else,
-/// not to a surface standing over the node it asked about.
+/// A reader's click goes nowhere else, not to a surface over the node it asked about.
 fn lands_on(state: &State, surface: Surface, hit: &Hit) -> bool {
     match (surface, hit) {
         (Surface::Taskbar(t), Hit::Taskbar { bar, .. }) => *bar == t,
@@ -701,15 +697,11 @@ fn lands_on(state: &State, surface: Surface, hit: &Hit) -> bool {
     }
 }
 
-/// Carry out a reader's `req` on a node of `surface`'s tree as last
-/// published: the click `reprisekit::access::gesture` picks, at the
-/// node's middle, if that point still lands on the surface. Focus on a
-/// taskbar item gives the bar the keyboard there; on a menu row it
-/// lights the row; on a switcher, overview or launcher row it moves the
-/// selection there; on a dialog's button or a Start panel spot it moves
-/// the keyboard there unpressed. A row out of view is scrolled in first
-/// ([`reveal`]); after anything but ScrollIntoView the trees are published
-/// again and `req` acts on the row in view.
+/// Carries out a reader's `req` as the click `reprisekit::access::gesture` picks, at the node's
+/// middle, if that point still lands on the surface. Focus presses nothing: a taskbar item or a
+/// dialog's button takes the keyboard, a row is lit or selected. A row out of view is scrolled in
+/// first ([`reveal`]); after anything but ScrollIntoView the trees are published again and `req`
+/// acts on the row in view.
 fn act(state: &mut State, surface: Surface, req: Request) {
     // Any program in the session could send these: the lock takes none. The login screen takes
     // only keys, like the lock it draws.
@@ -784,11 +776,10 @@ fn act(state: &mut State, surface: Surface, req: Request) {
     }
 }
 
-/// What a reader's `act` at layout point `at` on `surface` lands on, once what covers it there
-/// is out of the way: a frame another window covers comes up, a kept touchpad swipe springs
-/// back on a click with the overview it was fading in, and a client's flyout closes on a
-/// click, where a user's click would only close it. None when the click is spent closing a
-/// flyout over its own tray icon, all a user's click there does.
+/// What a reader's `act` at layout point `at` lands on once what covers it is out of the way: a
+/// covered frame comes up, and on a click a kept touchpad swipe springs back and a client's flyout
+/// closes. `None` when the click is spent closing a flyout over its own tray icon, as a user's
+/// would be.
 fn uncover(state: &mut State, surface: Surface, act: Act, at: (f64, f64)) -> Option<Hit> {
     if matches!(act, Act::Click | Act::ContextMenu) {
         state.drop_kept_swipe();
@@ -820,9 +811,8 @@ fn uncover(state: &mut State, surface: Surface, act: Act, at: (f64, f64)) -> Opt
     Some(hit)
 }
 
-/// A reader's focus on a switcher, overview or launcher row or an overview desktop, whose click
-/// switches or launches, or on a desktop icon, whose click may open it: the row, desktop or icon
-/// takes the selection (the desktop the keyboard) and nothing else happens. False for any other
+/// A reader's focus on a row or icon whose click switches, launches or opens: it takes the
+/// selection (an overview desktop the keyboard) and nothing else happens. False for any other
 /// `hit`.
 fn select(state: &mut State, hit: &Hit) -> bool {
     match *hit {
@@ -845,8 +835,8 @@ fn select(state: &mut State, hit: &Hit) -> bool {
     true
 }
 
-/// A reader's click on a desktop icon: it is selected and opens, as a double click would. False
-/// for any other `act` or `hit`.
+/// A reader's click opens a desktop icon, as a double click would. False for any other `act` or
+/// `hit`.
 fn open_icon(state: &mut State, act: Act, hit: &Hit) -> bool {
     let (Act::Click, &Hit::Desktop { index: Some(i) }) = (act, hit) else {
         return false;
@@ -856,8 +846,7 @@ fn open_icon(state: &mut State, act: Act, hit: &Hit) -> bool {
     true
 }
 
-/// Give the keyboard to what lies at layout point `at` on dialog `index`, pressing nothing, with
-/// its focus rectangle shown.
+/// Gives the keyboard to what lies at `at` (layout), pressing nothing, its focus rectangle shown.
 fn focus_dialog(state: &mut State, index: usize, at: (f64, f64)) {
     let px = state.config.theme.fonts.size_px;
     let Some(v) = state.dialogs.views.get_mut(index) else {
@@ -869,8 +858,8 @@ fn focus_dialog(state: &mut State, index: usize, at: (f64, f64)) {
     }
 }
 
-/// Scroll the list at `r.at` so its row `r.row` shows, for a reader's action on a row out of
-/// view: a dialog's list, the clipboard history's or the emoji picker's.
+/// Scrolls the list at `r.at` so that its row `r.row` shows: a dialog's, the clipboard history's or
+/// the emoji picker's.
 fn reveal(state: &mut State, surface: Surface, r: Reveal) {
     let hit = state.scene_hit(Point::from(r.at));
     if !lands_on(state, surface, &hit) {
@@ -903,7 +892,10 @@ fn reveal(state: &mut State, surface: Surface, r: Reveal) {
     }
 }
 
-/// Click pointer `button` at layout point `at` as a press and release would, without moving the pointer: the press goes through the consent gate (`State::consent_refuses_down`) and `State::press`, the release through the interaction it started, with `State::pointer_location` reading `at` meanwhile. No client hears the click. Nothing happens while locked. What the pointer holds ends first ([`let_go`]); afterwards the pointer shows what it hovers, its client's cursor where that client kept it.
+/// Clicks `button` at layout point `at` without moving the pointer. The press goes through the
+/// consent gate (`State::consent_refuses_down`) and `State::press`, the release through the
+/// interaction it started. No client hears it, and nothing happens while locked. What the pointer
+/// holds ends first ([`let_go`]).
 pub fn click(state: &mut State, at: (f64, f64), button: u32) {
     if state.desktop_locked() {
         return;
@@ -944,9 +936,8 @@ pub fn click(state: &mut State, at: (f64, f64), button: u32) {
     state.redraw_all();
 }
 
-/// End what the pointer holds before [`click`]: a keyboard move or size commits, as a
-/// press would commit it; a drag drops nothing, and a held button lets go as when an overlay
-/// takes the pointer (`State::release_all_buttons`).
+/// Ends what the pointer holds: a keyboard move or size commits, a drag drops nothing, and a held
+/// button lets go as when an overlay takes the pointer (`State::release_all_buttons`).
 fn let_go(state: &mut State) {
     if state.interaction.is_keyboard() {
         state.end_interaction();
@@ -955,10 +946,8 @@ fn let_go(state: &mut State) {
     state.release_all_buttons(InputTime::now());
 }
 
-/// Tell a listening screen reader about key `k` (xkb keycode `code`),
-/// pressed or released, while one of the compositor's trees has the
-/// keyboard. Call before the key updates the keyboard's state, so the
-/// text is what the key types.
+/// Tells a screen reader about a key while one of the compositor's trees has the keyboard. Call it
+/// before the key updates the keyboard's state, so the text is what the key types.
 pub fn echo_key(state: &mut State, code: Keycode, k: &KeyPress, time: u32) {
     if !state.access.slots.iter().any(|x| x.active) {
         return;
@@ -973,14 +962,13 @@ pub fn echo_key(state: &mut State, code: Keycode, k: &KeyPress, time: u32) {
         .send(note);
 }
 
-/// Whether the bus hears no key: under the console's lock and at the login screen, whose fields take
-/// every key, and in lock mode, where the seat's keys are the remote side's and the computer's own
-/// never get here (`console::keys`).
+/// Under the console's lock and at the login screen, whose fields take every key, and in lock mode,
+/// where the seat's keys are the remote side's.
 pub fn keys_private(state: &State) -> bool {
     console_lock_only(state) || state.host == crate::compositor::Host::Greeter
 }
 
-/// What `echo_key` reports, or None: never while the keys are private ([`keys_private`]).
+/// `None` while the keys are private ([`keys_private`]).
 fn key_note(state: &mut State, code: Keycode, k: &KeyPress, time: u32) -> Option<KeyNote> {
     if keys_private(state) || focus_of(&keyboard(state)).is_none() {
         return None;
@@ -1010,8 +998,7 @@ fn key_note(state: &mut State, code: Keycode, k: &KeyPress, time: u32) -> Option
     })
 }
 
-/// Run `f` once, on a thread of its own: when the returned trigger runs or drops, or after
-/// `at_most`.
+/// Runs `f` once, on its own thread: when the trigger runs or drops, or after `at_most`.
 fn first_of(
     at_most: std::time::Duration,
     f: impl FnOnce() + Send + 'static,

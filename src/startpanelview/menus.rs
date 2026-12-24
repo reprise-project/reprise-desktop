@@ -1,5 +1,3 @@
-//! The popups the panel opens: a row's menu, shutdown options, Recent Items.
-
 use std::ffi::OsStr;
 
 use reprisekit::startpanel::{PowerButton, Shape, Spot};
@@ -14,9 +12,8 @@ use crate::raster::Rect;
 use crate::startmenu::{JumpFileRow, MenuItem, RecentFileRow, StartRow, place_popup};
 use reprisekit::controls::endsession::Goal;
 
-/// Where a flyout `size` from the panel's row `row` stands, its top at `y`: right of the row
-/// when it fits there, else left of `panel`, else left of the row over the panel's other
-/// column, held in `usable` by `place_popup`.
+/// Right of the row when it fits there, else left of `panel`, else left of the row over the
+/// panel's other column.
 fn beside_panel(row: Rect, panel: Rect, y: i32, size: (i32, i32), usable: Rect) -> (i32, i32) {
     let x = if row.right() + size.0 <= usable.right() {
         row.right()
@@ -28,8 +25,7 @@ fn beside_panel(row: Rect, panel: Rect, y: i32, size: (i32, i32), usable: Rect) 
     place_popup((x, y), size, usable)
 }
 
-/// The room a flyout from `row` has beside it: right of the row or left of `panel`, whichever
-/// is wider, or with less than `least` there, the wider of that and the room left of the row.
+/// The width for a flyout beside the panel, or over it when less than `least` is left beside it.
 fn room_beside(row: Rect, panel: Rect, usable: Rect, least: i32) -> i32 {
     let clear = (usable.right() - row.right()).max(panel.x - usable.x);
     if clear >= least {
@@ -56,7 +52,6 @@ pub(super) fn shutdown_options_at(
 }
 
 impl State {
-    /// Moves the popup open off the panel to stand by its row `row` again ([`beside_panel`]).
     pub(super) fn move_start_popup(&mut self, row: Rect) {
         let (Some(m), Some(panel)) = (self.menus.first(), self.start_panel_rect()) else {
             return;
@@ -92,7 +87,6 @@ impl State {
         self.push_context_menu_looked(at, items, kind, from, place, skin);
     }
 
-    /// The context menu of program row, place or found file `s`.
     pub(super) fn open_start_context(&mut self, s: Spot) {
         let menu = match s {
             Spot::Place(i) => self.start_place_menu(i),
@@ -123,7 +117,6 @@ impl State {
         self.push_start_popup(at, items, kind, place_popup, skin);
     }
 
-    /// The menu of search result `s` when it is a found file ([`State::found_file_menu`]).
     fn start_found_file_menu(&self, s: Spot) -> Option<(Vec<MenuItem>, MenuKind)> {
         let Spot::Result(g, r) = s else {
             return None;
@@ -135,7 +128,6 @@ impl State {
         self.found_file_menu(&v.search, section, r)
     }
 
-    /// The menu of jump list row `k`, a file ([`crate::startmenu::jump_file_menu`]).
     fn start_jump_file_menu(&self, k: usize) -> Option<(Vec<MenuItem>, Vec<Option<StartRow>>)> {
         let v = self.start_panel.as_ref()?;
         let reprisekit::startpanel::Mode::Jump(i) = v.model.mode() else {
@@ -184,10 +176,8 @@ impl State {
         self.light_flyout_from_keys(Spot::ShutdownArrow);
     }
 
-    /// Recent Items beside its row, else left of the panel (a panel by the screen's right edge).
-    /// Too wide for the wider of those rooms, it narrows to it and cuts long names with an
-    /// ellipsis; with less than [`RECENT_LEAST`] in both it stands left of its row over the
-    /// panel's other column.
+    /// Too wide for the room beside the panel, it narrows and cuts long names with an ellipsis;
+    /// with less than [`RECENT_LEAST`] it stands over the panel's other column.
     pub(super) fn open_recent_items(&mut self, i: usize) {
         if !self.config.recent_files {
             return;
@@ -226,8 +216,6 @@ impl State {
         self.light_flyout_from_keys(Spot::Place(i));
     }
 
-    /// The Blue menu's All Programs: the program folders in a menu beside the row, its bottom
-    /// level with the row's.
     pub(super) fn open_all_programs(&mut self) {
         let Some(row) = self.start_spot_rect(Spot::AllPrograms) else {
             return;
@@ -250,7 +238,6 @@ impl State {
         self.light_flyout_from_keys(Spot::AllPrograms);
     }
 
-    /// The Blue menu's flyouts wear its own look; the Glass panel's Recent Items the Start popup look.
     fn start_flyout_skin(&self) -> Skin {
         match self.start_panel.as_ref().map(|v| v.model.shape) {
             Some(Shape::Blue) => Skin::BlueStart,
@@ -258,8 +245,7 @@ impl State {
         }
     }
 
-    /// A flyout the keyboard opened (its row is lit but not under the pointer) starts on its first
-    /// row.
+    /// The row is lit but not under the pointer when the keyboard opened its flyout.
     fn light_flyout_from_keys(&mut self, row: Spot) {
         let keys = self
             .start_panel
@@ -270,8 +256,7 @@ impl State {
         }
     }
 
-    /// The panel's row whose menu stands open beside it: All Programs, Recent Items or the Shut
-    /// down arrow. Left in the menu's first column closes it.
+    /// The panel's row whose menu stands open beside it. Left in the menu's first column closes it.
     pub(crate) fn start_flyout(&self) -> Option<Spot> {
         let v = self.start_panel.as_ref()?;
         let m = self.menus.first()?;
@@ -293,8 +278,7 @@ impl State {
         }
     }
 
-    /// The pointer on a program row on its way to a flyout standing left of the panel, which
-    /// stays open for it.
+    /// A flyout left of the panel stays open while the pointer crosses the program rows to it.
     pub(super) fn crossing_to_flyout(&self, spot: Option<Spot>) -> bool {
         let kind = self.menus.first().map(|m| &m.kind);
         let left = matches!(
@@ -307,8 +291,7 @@ impl State {
         left && matches!(spot, Some(Spot::Program(_)))
     }
 
-    /// Closes the menu [`State::start_flyout`] names, as the pointer moved to another row, when
-    /// its row opens it on hover: a menu opened by a click stays.
+    /// Only one its row opens on hover: a menu opened by a click stays.
     pub(super) fn close_start_flyout(&mut self) {
         let Some(v) = self.start_panel.as_ref() else {
             return;
@@ -330,8 +313,7 @@ impl State {
             .map(|q| q.file.clone())
     }
 
-    /// Row `r` of the menu of file `path` on the jump list of program `app` (`entry`); a change
-    /// opens task button jump list `list` again.
+    /// A change opens task button jump list `list` again.
     fn jump_file_row(
         &mut self,
         r: JumpFileRow,

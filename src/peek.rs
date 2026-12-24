@@ -1,30 +1,20 @@
-//! Peek: resting the pointer on a live preview in a task button's panel (or
-//! on the Show desktop strip), or selecting an Alt+Tab entry, for `PEEK_MS` turns
-//! off the `content` tree of every other window (every window, for the strip or
-//! the Desktop entry). Under Glass each becomes a sheet with title and caption
-//! buttons gone (`State::is_sheet`): for the desktop an outline with no glass or
-//! shadow, so the desktop reads through it; behind a window the frame's glass,
-//! opaque with transparency off. Under other looks its bare frame stays. Popups
-//! and subsurfaces go with `content`. Leaving puts back the enabled states the peek
-//! found. A peek starting takes down any tip; with peek on, the strip has none.
+//! Peek: resting the pointer on a live preview in a task button's panel (or on the Show desktop
+//! strip), or selecting an Alt+Tab entry, for `PEEK_MS` hides the `content` tree of every other
+//! window (every window, for the strip or the Desktop entry). Under Glass each becomes a sheet
+//! (`State::is_sheet`): for the desktop an outline with no glass, so the desktop reads through it;
+//! behind a window the frame's glass. Under other looks its bare frame stays. Leaving puts back the
+//! enabled states the peek found.
 //!
-//! The target draws above every other window while the peek runs (`hoist`,
-//! render only); focus and stacking keep the real order. A sheet swallows the
-//! pointer, and the target takes it first wherever it draws (`scene_hit`). A minimized target is
-//! shown in place for the peek and goes again when it moves or ends. The Alt+Tab
-//! switcher arms a peek with [`arm`] (which checks `[switcher] peek`) and ends
-//! it with [`leave`]. The `peek-desktop` bind starts a desktop peek at once
-//! ([`key_down`]) that the next key release ends ([`key_up`]). A peek at a
-//! window keeps its X11 menus and tooltips (override-redirect windows of the
-//! same client) on screen (`goes_with`).
+//! The target draws above every other window while the peek runs (`hoist`, render only); focus and
+//! stacking keep the real order. A sheet swallows the pointer, and the target takes it first
+//! wherever it draws (`scene_hit`). A minimized target is shown in place for the peek. The Alt+Tab
+//! switcher arms a peek with [`arm`] and ends it with [`leave`]; the `peek-desktop` bind starts one
+//! with [`key_down`] that the next key release ends ([`key_up`]). A window's X11 menus and tooltips
+//! stay with it (`goes_with`).
 //!
-//! Each window the peek hides or gives back fades between its own form and the peek's over
-//! `FADE_IN_MS` / `FADE_OUT_MS` (at once with `[effects] peek_fade` off), stepped on the frame
-//! clock: its content and frame fade out as its sheet fades in (`State::pose_peek`). The fade is
-//! drawing only: input follows the peek at once. A fade turned back midway runs back from where
-//! it is, and a window both targets hide cross-fades between the glass sheet and the outline.
-//! A window that stops showing a sheet while hidden (full screen, a look with none) drops it at
-//! once.
+//! The fade (`State::pose_peek`) is drawing only: input follows the peek at once. One turned back
+//! midway runs back from where it is, and a window both targets hide cross-fades between the glass
+//! sheet and the outline.
 
 use std::time::{Duration, Instant};
 
@@ -50,9 +40,7 @@ pub enum PeekTarget {
 }
 
 impl PeekTarget {
-    /// A peek at this target turns `w`'s content off. `goes_with(t)`: `w`
-    /// belongs with window `t` (one of `t`'s menus or tooltips), so a peek
-    /// at `t` keeps it.
+    /// `goes_with(t)`: `w` is one of window `t`'s menus or tooltips, which a peek at `t` keeps.
     fn hides(self, w: WindowId, goes_with: impl Fn(WindowId) -> bool) -> bool {
         match self {
             PeekTarget::Desktop => true,
@@ -80,7 +68,7 @@ impl Pose {
         self.hidden && self.k >= 1.0
     }
 
-    /// How much of the sheet drawn is `kind`: 0 where it is not drawn.
+    /// 0 where `kind` is not drawn.
     pub fn share(self, kind: Sheet) -> f32 {
         match (self.sheet, kind) {
             (None, _) => 0.0,
@@ -93,8 +81,7 @@ impl Pose {
 struct Fade {
     window: WindowId,
     level: HoverFade,
-    /// Lit toward the outline: a target change between the desktop and a window cross-fades
-    /// the two sheets.
+    /// Lit toward the outline.
     outline: HoverFade,
     sheet: Option<Sheet>,
     /// `level` and `outline` at the last `set` or `step`, so every part of a frame reads one pose.
@@ -104,8 +91,7 @@ struct Fade {
 }
 
 impl Fade {
-    /// Turn toward `sheet`, cross-fading over `ms` from the other sheet and at once to or from
-    /// none.
+    /// Cross-fades over `ms` from the other sheet, at once to or from none.
     fn take_sheet(&mut self, sheet: Option<Sheet>, now: Instant, ms: u32) {
         let ms = if self.sheet.is_some() && sheet.is_some() {
             ms
@@ -123,14 +109,12 @@ impl Fade {
     }
 }
 
-/// The windows fading into or out of the peek's form. One that has faded back to its own form
-/// is dropped.
+/// One that has faded back to its own form is dropped.
 #[derive(Default)]
 struct Fades(Vec<Fade>);
 
 impl Fades {
-    /// Turn `w` toward the peek's form (`hidden`, as `sheet`) or back to its own, from where it
-    /// is at `now`.
+    /// Toward the peek's form (`hidden`, as `sheet`) or back to its own, from where it is at `now`.
     fn set(
         &mut self,
         w: WindowId,
@@ -204,7 +188,7 @@ impl Fades {
         (moving, rested)
     }
 
-    /// Drop `w`'s fade; whether it had one.
+    /// Whether `w` had one.
     fn forget(&mut self, w: WindowId) -> bool {
         let n = self.0.len();
         self.0.retain(|f| f.window != w);
@@ -232,8 +216,7 @@ pub struct Peek {
 enum Hovered {
     Same,
     Arm,
-    /// A running peek moves to the new target at once: undo this, then
-    /// hide for the new target.
+    /// Undo this, then hide for the new target.
     Switch(Undo),
 }
 
@@ -250,12 +233,11 @@ impl Peek {
         self.running.is_some()
     }
 
-    /// The trees drawn above every window, bottom first: the target and what goes with it.
+    /// Bottom first: the target and what goes with it.
     pub fn hoisted(&self) -> &[NodeId] {
         &self.hoisted
     }
 
-    /// How the windows this peek hides are drawn: outlines for the desktop, glass behind a window.
     pub fn sheet(&self) -> Sheet {
         match self.running {
             Some(PeekTarget::Desktop) => Sheet::Outline,
@@ -263,17 +245,15 @@ impl Peek {
         }
     }
 
-    /// The running peek turned `w`'s content off.
     pub fn hides(&self, w: WindowId) -> bool {
         self.running.is_some() && self.hidden.iter().any(|&(h, _)| h == w)
     }
 
-    /// Whether `w`'s content was on when the running peek hid it.
     pub fn content_was_on(&self, w: WindowId) -> bool {
         self.hidden.iter().any(|&(h, on)| h == w && on)
     }
 
-    /// `w`'s fade into or out of the peek's form; None while it draws as itself.
+    /// None while `w` draws as itself.
     pub fn pose(&self, w: WindowId) -> Option<Pose> {
         self.fades.pose(w)
     }
@@ -297,8 +277,7 @@ impl Peek {
         }
     }
 
-    /// Run a peek at `t` now, with no timer: the undo of whatever ran or
-    /// waited before, or None when `t` already runs.
+    /// With no timer. The undo of whatever ran or waited before, or None when `t` already runs.
     fn started(&mut self, t: PeekTarget) -> Option<Undo> {
         if self.running == Some(t) {
             return None;
@@ -317,10 +296,8 @@ impl Peek {
         Some(t)
     }
 
-    /// Whether `w`, whose content is `enabled` now, is hidden by the
-    /// running peek (`goes_with` as in `PeekTarget::hides`). The first
-    /// answer for a window records `enabled` so the end of the peek can put
-    /// it back; later ones keep that record.
+    /// The first answer for a window records `enabled` so the end of the peek can put it back;
+    /// later ones keep that record. `goes_with` as in [`PeekTarget::hides`].
     fn hide(&mut self, w: WindowId, enabled: bool, goes_with: impl Fn(WindowId) -> bool) -> bool {
         if !self.running.is_some_and(|t| t.hides(w, goes_with)) {
             return false;
@@ -397,8 +374,7 @@ pub fn arm(state: &mut State, target: PeekTarget) {
     }
 }
 
-/// The `peek-desktop` bind went down: peek at the desktop at once while
-/// `[taskbar] peek` is on.
+/// For the `peek-desktop` bind: no timer.
 pub fn key_down(state: &mut State) {
     if !peek_enabled(&state.config) {
         return;
@@ -410,7 +386,7 @@ pub fn key_down(state: &mut State) {
     state.peek.held = true;
 }
 
-/// A key came up: a peek the bind started ends.
+/// Ends a peek the bind started.
 pub fn key_up(state: &mut State) {
     if state.peek.held {
         leave(state);
@@ -428,8 +404,7 @@ pub fn window_mapped(state: &mut State, w: WindowId) {
     hoist(state);
 }
 
-/// `w` is going away: drop it from the record with its content back, and end or
-/// cancel a peek at it.
+/// `w` is going away: its content goes back, and a peek at it ends.
 pub fn forget_window(state: &mut State, w: WindowId) {
     let faded = state.peek.fades.forget(w);
     let undo = state.peek.forgot(w);
@@ -439,8 +414,7 @@ pub fn forget_window(state: &mut State, w: WindowId) {
     }
 }
 
-/// (in, out) milliseconds of a window's fade into and out of the peek's form: both 0 while
-/// `[effects] peek_fade` is off.
+/// (in, out) in ms.
 fn fade_ms(state: &State) -> (u32, u32) {
     match state.config.effects.peek_fade {
         true => (FADE_IN_MS, FADE_OUT_MS),
@@ -473,8 +447,8 @@ pub(crate) fn fade_step(state: &mut State, now: Instant) -> bool {
     !moving.is_empty()
 }
 
-/// Give `w`, while the peek hides it, the sheet it shows as now (a window going full screen
-/// has none, a look change may draw another): `redraw_frame` takes it before drawing.
+/// A hidden window going full screen has no sheet, and a look change may draw another:
+/// `redraw_frame` takes it before drawing.
 pub(crate) fn take_sheet(state: &mut State, w: WindowId) {
     if !state.peek.hides(w) {
         return;
@@ -506,10 +480,9 @@ fn hide_all(state: &mut State) {
     hoist(state);
 }
 
-/// Draw a running peek's target, and the menus and tooltips that go with it,
-/// above every other window (`Scene::set_hoist` into the top of `layers.on_top`).
-/// A fullscreen target stays in its own layer. A change asks the outputs of the trees
-/// hoisted before and after.
+/// Puts the target, and the menus and tooltips that go with it, above every other window
+/// (`Scene::set_hoist` into the top of `layers.on_top`). A fullscreen target stays in its own
+/// layer.
 fn hoist(state: &mut State) {
     let mut nodes = Vec::new();
     if let Some(PeekTarget::Window(t)) = state.peek.running {
@@ -555,8 +528,7 @@ fn stays_hidden(state: &State, w: WindowId) -> bool {
         && (state.peek.running).is_some_and(|t| t.hides(w, |t| goes_with(state, w, t)))
 }
 
-/// Turn `w`'s content off for the running peek if it hides `w`, fading to the peek's form, or
-/// with `at_once` showing it there.
+/// Only if the running peek hides `w`. Fades to the peek's form, or with `at_once` shows it there.
 fn hide_one(state: &mut State, w: WindowId, at_once: bool) {
     let Some((tree, content)) = state
         .win(w)
@@ -610,8 +582,7 @@ fn goes_with(state: &State, w: WindowId, t: WindowId) -> bool {
             .is_some_and(|p| state.client_pid(t) == Some(p))
 }
 
-/// Stop the timer if asked, put the recorded content states back, and turn off
-/// the shown target again if still minimized (restored during the peek, it stays).
+/// The shown target goes off again only if still minimized: restored during the peek, it stays.
 fn apply(state: &mut State, undo: Undo) {
     if undo.disarm {
         disarm(state);
@@ -628,9 +599,8 @@ fn apply(state: &mut State, undo: Undo) {
     hoist(state);
 }
 
-/// Set each window's content back to its recorded enabled state, and fade a
-/// window back to its own form unless the running peek (switched to a new
-/// target) keeps it hidden: `hide_all` turns its content off again next.
+/// A window fades back to its own form unless the running peek (switched to a new target) keeps it
+/// hidden: `hide_all` turns its content off again next.
 fn put_back(state: &mut State, restore: &[(WindowId, bool)]) {
     let (now, ms) = (crate::animclock::now(), fade_ms(state));
     for &(w, enabled) in restore {
@@ -667,8 +637,7 @@ pub enum StripPeek {
 
 pub fn strip_peek(config: &Config, on: bool) -> StripPeek {
     match (peek_enabled(config), on) {
-        // Leaving always ends a peek, even with peek turned off in the
-        // meantime: `Peek::left` is a no-op with nothing running.
+        // Leaving ends a peek even with peek turned off meanwhile.
         (_, false) => StripPeek::Leave,
         (false, true) => StripPeek::Nothing,
         (true, true) => StripPeek::Hover(PeekTarget::Desktop),
@@ -696,7 +665,6 @@ mod tests {
         IDS.with(|ids| ids[n])
     }
 
-    /// A window that belongs with no other.
     fn alone(_: WindowId) -> bool {
         false
     }
@@ -739,8 +707,7 @@ mod tests {
 
     #[test]
     fn switcher_peek_is_independent_of_the_taskbar_key() {
-        // [taskbar] peek off must not stop Alt+Tab's peek: the gate is
-        // the caller's. peek_enabled reads only the taskbar key.
+        // [taskbar] peek off must not stop Alt+Tab's peek.
         let c = Config::parse("[taskbar]\npeek = false\n[switcher]\npeek = true\n").unwrap();
         assert!(!peek_enabled(&c));
         assert!(c.switcher.peek);
@@ -886,8 +853,7 @@ mod tests {
         );
         assert!(p.hide(w(2), true, alone));
         assert!(p.hide(w(3), false, alone));
-        // A repeated hide of the same window keeps its first record (a remap
-        // passes through `forgot` first, so it records afresh).
+        // A repeated hide of the same window keeps its first record.
         assert!(p.hide(w(2), false, alone));
         assert_eq!(
             p.left(),
@@ -997,8 +963,7 @@ mod tests {
         assert!(!p.active());
     }
 
-    /// Under Glass: a 300x200 window `below` at (100, 100) and `above` at (250, 150), overlapping
-    /// it.
+    /// Under Glass: 300x200 windows, `below` at (100, 100) and `above` over it at (250, 150).
     fn stacked_sheets() -> (
         crate::harness::Harness,
         crate::harness::TestClient,
@@ -1008,7 +973,7 @@ mod tests {
         stacked_sheets_in("")
     }
 
-    /// [`stacked_sheets`] with `more` config after the interface.
+    /// `more` is config after the interface.
     fn stacked_sheets_in(
         more: &str,
     ) -> (
@@ -1196,8 +1161,6 @@ mod tests {
         );
     }
 
-    /// A menu of the peeked window (an override-redirect child) draws above every sheet with it,
-    /// so it takes the point where a sheet lies above it in stacking order.
     #[test]
     fn the_peeked_windows_menu_takes_the_point_over_a_sheet_above_it() {
         let config = crate::config::Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap();
@@ -1228,8 +1191,7 @@ mod tests {
         assert_eq!(window_at(&h, on_menu), Some(menu));
     }
 
-    /// What a frame of `w` draws of the fade's nodes: each one's enabled flag and opacity, and
-    /// the sheet drawn.
+    /// Each fade node's enabled flag and opacity, and the sheets drawn.
     fn nodes(h: &crate::harness::Harness, w: WindowId) -> (Vec<(bool, Option<f32>)>, Vec<Sheet>) {
         let x = h.state.win(w).unwrap();
         let mut ids: Vec<NodeId> = vec![

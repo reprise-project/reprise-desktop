@@ -70,7 +70,7 @@ fn verifying(h: &Harness, side: Side) -> bool {
     h.state.lock.on(side).is_some_and(|l| l.verifying())
 }
 
-/// Turn the loop until neither side is verifying (or 5 s pass).
+/// Turns the loop until neither side is verifying.
 pub(super) fn settle(h: &mut Harness) {
     let end = Instant::now() + Duration::from_secs(5);
     while verifying(h, Side::Console) || verifying(h, Side::Remote) {
@@ -308,7 +308,7 @@ fn console_note(h: &Harness) -> Option<UserNote> {
     l.view.model.users[0].note
 }
 
-/// The console's lock screen as shown, and as its model draws whole with `note` and with no note.
+/// As shown, and as its model draws whole with `note` and with no note.
 fn console_screens(h: &Harness, note: UserNote) -> [Canvas; 3] {
     let o = h.state.console_primary().expect("a monitor");
     let b = h.state.layout_box(Some(&o));
@@ -599,7 +599,7 @@ fn the_console_password_ends_lock_mode_and_the_remote_lock_with_it() {
     assert!(!h.state.desktop_locked());
 }
 
-/// A key down when lock mode began and let go there leaves the Ctrl tap alone once it ends.
+/// The key was down when lock mode began.
 #[test]
 fn a_key_let_go_in_lock_mode_leaves_the_ctrl_tap_ringing_after() {
     let mut config = Config::default();
@@ -677,7 +677,6 @@ fn a_physical_lock_key_in_lock_mode_keeps_the_console_screen_and_leaves_the_remo
     assert!(covers(&h, Side::Remote).is_empty());
 }
 
-/// Each of `codes` pressed and released through the keys object `keys`.
 fn keys_tap(h: &mut Harness, keys: crate::remotekeys::KeysId, codes: &[u32]) {
     for &c in codes {
         h.state.keys_key(keys, c, true);
@@ -728,7 +727,7 @@ fn the_remote_sides_lock_neither_enters_nor_fades() {
     assert!(h.state.lock.leaving.is_empty(), "its covers go at once");
 }
 
-/// Lock mode on the computer's keyboard with `a`'s aids, an output and the remote side up.
+/// On the computer's keyboard with `a`'s aids, an output and the remote side up.
 fn lock_mode_with(a: impl FnOnce(&mut crate::config::AccessibilityConfig)) -> Harness {
     let mut config = Config::default();
     a(&mut config.accessibility);

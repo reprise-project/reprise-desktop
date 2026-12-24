@@ -1,5 +1,5 @@
-//! The lock's power menu: Stand By, plus Restart and Turn Off under reprise-login while the
-//! session is the computer's only one and no one logs in by themselves after a restart.
+//! The lock's power menu: Stand By, plus Restart and Turn Off under reprise-login when neither
+//! someone else's work nor an autologin stands in the way ([`alone`]).
 
 use std::path::Path;
 
@@ -13,8 +13,7 @@ use crate::lockview::{self, Origin};
 use crate::menuview::MenuKind;
 use crate::startmenu::MenuItem;
 
-/// A row of the lock's power menu. Each runs its `[power]` command through `sessionend`, so
-/// logind's block inhibitors hold.
+/// Each runs its `[power]` command through `sessionend`, so logind's block inhibitors hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LockPower {
     StandBy,
@@ -22,8 +21,7 @@ pub enum LockPower {
     TurnOff,
 }
 
-/// Only the console's lock offers power, outside lock mode and while no remote viewer drives the
-/// seat, and only with a row to offer: Stand By, or Restart and Turn Off under reprise-login.
+/// Never while a remote viewer drives the seat, nor without a row to offer.
 pub fn offered(state: &State, side: Side) -> bool {
     side == Side::Console
         && !crate::console::remote_side(state)
@@ -35,12 +33,11 @@ fn standby(state: &State) -> bool {
     !state.config.power.standby.trim().is_empty()
 }
 
-/// Whether the input being handled may reach the menu: only the computer's own devices.
 fn at_the_computer(state: &State) -> bool {
     state.inputproto.source == InputSource::Physical
 }
 
-/// `Helpers::alone`, or never alone outside reprise-login, whose autologin can't be read.
+/// Never outside reprise-login, whose autologin can't be read.
 fn alone_check(state: &State) -> fn() -> bool {
     match state.login_link {
         Some(_) => state.lock.helpers.alone,
@@ -48,7 +45,7 @@ fn alone_check(state: &State) -> fn() -> bool {
     }
 }
 
-/// Open the menu over the screen once `Helpers::alone` has answered off the loop.
+/// Shows once `Helpers::alone` has answered off the loop.
 pub fn open(state: &mut State, side: Side) {
     if !offered(state, side) || !at_the_computer(state) || menu_open(state) {
         return;
@@ -79,7 +76,6 @@ fn show(state: &mut State, alone: bool) {
     crate::logonview::open_power_menu(state, host, items, MenuKind::LockPower(rows));
 }
 
-/// Stand By when `[power] standby` is set; Restart and Turn Off only when `alone`.
 fn rows(standby: bool, alone: bool) -> Vec<LockPower> {
     let ends = [LockPower::Restart, LockPower::TurnOff];
     (standby.then_some(LockPower::StandBy).into_iter())
@@ -95,7 +91,7 @@ pub(crate) fn label(p: LockPower) -> String {
     }
 }
 
-/// A picked row; Restart and Turn Off ask `Helpers::alone` again first.
+/// Restart and Turn Off ask `Helpers::alone` again first.
 pub fn pick(state: &mut State, p: LockPower) {
     if !offered(state, Side::Console) || !at_the_computer(state) {
         return;
@@ -126,7 +122,7 @@ fn end(state: &mut State, p: LockPower, alone: bool) {
     crate::sessionend::begin(state, goal, Some(cmd), Origin::Console);
 }
 
-/// The lock's power menu is open; no other menu opens while locked.
+/// No other menu opens while locked.
 pub fn menu_open(state: &State) -> bool {
     (state.menus.iter()).any(|m| matches!(m.kind, MenuKind::LockPower(_)))
 }
@@ -137,8 +133,8 @@ pub fn close(state: &mut State) {
     }
 }
 
-/// Whether logind lists no session but this one that holds someone's work, and login.toml logs
-/// no one in by themselves. Blocks on the system bus; any doubt reads as not alone.
+/// No other session in logind holds someone's work, and login.toml logs no one in by themselves.
+/// Blocks on the system bus; any doubt reads as not alone.
 pub fn alone() -> bool {
     if autologin(Path::new(repriselogin::machine::MACHINE_CONFIG)) {
         return false;
@@ -149,7 +145,7 @@ pub fn alone() -> bool {
     })
 }
 
-/// login.toml at `path` names an autologin user, or can't be read.
+/// True also when the file can't be read.
 fn autologin(path: &Path) -> bool {
     match std::fs::read_to_string(path) {
         Ok(text) => (repriselogin::machine::MachineConfig::parse(&text).0)

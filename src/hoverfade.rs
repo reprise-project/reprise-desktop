@@ -1,5 +1,4 @@
-//! Hover fades: caption buttons and Start light and go dark over `[effects] hover_in_ms` /
-//! `hover_out_ms`, stepped on the frame clock (`animclock`) while anything is fading.
+//! Caption buttons and Start light and go dark over `[effects] hover_in_ms` / `hover_out_ms`.
 
 use std::time::Instant;
 
@@ -48,7 +47,7 @@ impl State {
         self.fading_bars.push(tree);
     }
 
-    /// One frame of every fade; whether any still fades.
+    /// Whether any still fades.
     pub(crate) fn hover_step(&mut self, now: Instant) -> bool {
         let frames = std::mem::take(&mut self.fading_frames);
         for &w in &frames {

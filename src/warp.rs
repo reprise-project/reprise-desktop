@@ -30,7 +30,6 @@ pub enum Refused {
     Outside,
 }
 
-/// What a warp request is judged on.
 struct Ask {
     busy: bool,
     /// Layout point of the target surface's (0, 0), when it shares the focused surface's tree.
@@ -61,7 +60,6 @@ fn judge(ask: Ask) -> Result<Point<f64, Logical>, Refused> {
 }
 
 impl State {
-    /// Move the pointer to `at` on `surface` for its client, if the rules allow it.
     pub fn warp(
         &mut self,
         surface: &WlSurface,

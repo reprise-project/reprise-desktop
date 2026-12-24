@@ -1,9 +1,7 @@
-//! The clipboard history popup on the scene: one
-//! `reprisekit::controls::cliphistory` panel on the menu layer, at the
-//! text caret when the focused client reports one, else at the pointer or
-//! centred on the keys' screen ([`State::open_at_caret`]). While open it takes the keyboard from `keyroute`. A pick puts the entry
-//! back on the clipboard and sends the focused window its paste key:
-//! Ctrl+V, or Ctrl+Shift+V for an app id in `[clipboard] terminal_apps`.
+//! The clipboard history popup: one `reprisekit::controls::cliphistory` panel on the menu layer, at
+//! the text caret when the focused client reports one ([`State::open_at_caret`]). A pick puts the
+//! entry back on the clipboard and sends the focused window its paste key: Ctrl+V, or Ctrl+Shift+V
+//! for an app id in `[clipboard] terminal_apps`.
 
 use reprisekit::controls::cliphistory::{self, ClipHistory, Event, Hit, Key, Row};
 use reprisekit::tr;
@@ -25,7 +23,6 @@ pub struct ClipView {
     pub origin: (i32, i32),
     /// What it last drew for, at the scale it opened at; rows' thumbnails are sized for it.
     pub target: Target,
-    /// The output it opened on; None with no output.
     output: Option<Output>,
     pub(crate) tree: TreeId,
     glass_tree: TreeId,
@@ -45,7 +42,7 @@ fn panel_size(model: &ClipHistory, theme: &reprisekit::theme::Theme) -> (i32, i3
     )
 }
 
-/// A thumbnail shrunk to fit an image row's picture at `scale`; the row centres it.
+/// Shrunk to fit an image row's picture; the row centres it.
 fn row_picture(thumb: &Canvas, theme: &reprisekit::theme::Theme, scale: i32) -> Canvas {
     let (w, h) = cliphistory::picture_px(&theme.controls());
     let size = ((w * scale) as u32, (h * scale) as u32);
@@ -53,9 +50,7 @@ fn row_picture(thumb: &Canvas, theme: &reprisekit::theme::Theme, scale: i32) -> 
     thumb.resample_box(w, h)
 }
 
-/// The popup's key for a press the filter caught: Enter, Escape, the
-/// arrows and pages, or an edit key for the filter; None for a key it
-/// does not use.
+/// A press the filter caught; None for a key the popup does not use.
 fn key_of(k: &DialogKey) -> Option<Key> {
     let special = k.syms.iter().find_map(|&sym| match sym {
         keys::KEY_Return | keys::KEY_KP_Enter => Some(Key::Enter),
@@ -69,8 +64,7 @@ fn key_of(k: &DialogKey) -> Option<Key> {
     special.or_else(|| k.edit.clone().map(Key::Char))
 }
 
-/// evdev's code for the V key, the paste key's place without a v on the
-/// layout.
+/// evdev's code for the V key, for a layout without a v.
 const EVDEV_V: u32 = 47;
 
 fn mod_bit(i: u32) -> u32 {
@@ -78,8 +72,7 @@ fn mod_bit(i: u32) -> u32 {
 }
 
 impl State {
-    /// The bind: open, or close if open. Does nothing with the history off
-    /// or under the lock.
+    /// Does nothing with the history off or under the lock.
     pub fn toggle_clipview(&mut self) {
         if self.panels.clipview.is_some() || self.panels.waits_for(Picker::Clip) {
             self.close_clipview();
@@ -155,8 +148,7 @@ impl State {
         let Some(key) = key_of(k) else {
             return;
         };
-        // Copy and Cut offer the filter's selection, Paste asks for the
-        // clipboard's text; it lands back here through `clipview_paste`.
+        // Paste asks for the clipboard's text, which lands back here through `clipview_paste`.
         if let Key::Char(e) = &key {
             self.clip_edit_key(e);
         }
@@ -211,7 +203,6 @@ impl State {
         self.apply_clipview(event);
     }
 
-    /// The pointer at layout (`lx`, `ly`) with the panel's scrollbar held.
     pub fn clipview_drag(&mut self, lx: f64, ly: f64) {
         let cm = self.config.theme.controls();
         let Some(v) = self.panels.clipview.as_mut() else {
@@ -232,8 +223,8 @@ impl State {
         }
     }
 
-    /// The wheel over the panel: `discrete` in 120ths of a notch, down
-    /// positive, or a `continuous` amount from a source without notches.
+    /// `discrete` is in 120ths of a notch, down positive; `continuous` from a source without
+    /// notches.
     pub fn clipview_wheel(&mut self, discrete: i32, continuous: f64) {
         let rows = self.panels.wheel.lines(discrete, continuous);
         let Some(v) = self.panels.clipview.as_mut() else {
@@ -267,9 +258,7 @@ impl State {
         }
     }
 
-    /// Put entry `id` back on the clipboard and paste it into the focused
-    /// window. The selection change records it again, which moves it to
-    /// the top.
+    /// The selection change records the entry again, which moves it to the top.
     fn pick_clip(&mut self, id: u64) {
         if self.clip_offer_entry(id) {
             self.send_paste();
@@ -285,10 +274,8 @@ impl State {
             .is_some_and(|w| self.config.clipboard.terminal_apps.contains(&w.app_id()))
     }
 
-    /// Send the focused client Ctrl+V (Ctrl+Shift+V for a terminal), past any
-    /// input method, then give it back the keyboard's real modifiers. Nothing
-    /// is sent when no client has the keyboard, or the keyring prompt's arm
-    /// holds off text.
+    /// Sends the focused client its paste key past any input method, then gives it back the
+    /// keyboard's real modifiers.
     pub(crate) fn send_paste(&mut self) {
         // Before the keyring check and the mask: the enter may rearm the keyring prompt.
         self.follow_client_keyboard();
@@ -327,7 +314,7 @@ impl State {
         self.set_xkb_mask(real);
     }
 
-    /// Redraws the open panel when its output's text target moved under it, as after a turn.
+    /// The output's text target moved under the open panel, as after a turn.
     pub fn retarget_clipview(&mut self) {
         if (self.panels.clipview.as_ref())
             .is_some_and(|v| self.target_keeping(v.output.as_ref(), v.target) != v.target)

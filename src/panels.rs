@@ -9,7 +9,7 @@ use crate::raster::Rect;
 
 #[derive(Default)]
 pub struct Panels {
-    /// The emoji font, catalog and recent picks, kept across opens.
+    /// Kept across opens.
     pub emoji: crate::emojiview::Emoji,
     pub emojiview: Option<crate::emojiview::EmojiView>,
     pub history: crate::cliphistory::Recorder,
@@ -22,7 +22,7 @@ pub struct Panels {
     pub wheel: reprisekit::pointer::WheelCarry,
 }
 
-/// How long a picker's bind waits for the focused client's caret before opening without it.
+/// Then the picker opens without the caret.
 const CARET_WAIT: Duration = Duration::from_millis(100);
 
 /// A panel that inserts text, so opens at the text caret.
@@ -37,16 +37,15 @@ impl Panels {
         self.caret_wait.is_some_and(|(p, _)| p == picker)
     }
 
-    /// The region overlay or the colour picker is up, taking the pointer and the keys.
+    /// Takes the keys as well.
     pub fn takes_pointer(&self) -> bool {
         self.region.is_some() || self.colorpick.is_some()
     }
 }
 
 impl State {
-    /// Where a picker opens: at the caret, else at the pointer, unless a key opened it with the
-    /// pointer on another screen than the keys' ([`State::input_output`]). None then: the picker
-    /// centres on the keys' screen ([`State::picker_origin`]).
+    /// At the caret, else at the pointer. None when a key opened the picker with the pointer on
+    /// another screen than the keys' ([`State::input_output`]): it centres on the keys' screen.
     pub fn panel_anchor(&self) -> Option<Rect> {
         if let Some(caret) = self.text_caret() {
             return Some(caret);
@@ -59,7 +58,7 @@ impl State {
         (keys.is_none() || shared).then(|| Rect::new(p.x as i32, p.y as i32, 1, 1))
     }
 
-    /// The output a picker at `anchor` ([`Self::panel_anchor`]) opens on.
+    /// `anchor` as [`Self::panel_anchor`] gives.
     pub(crate) fn picker_output(&self, anchor: Option<Rect>) -> Option<Output> {
         match anchor {
             Some(a) => self.output_at(f64::from(a.x + a.width / 2), f64::from(a.y + a.height / 2)),
@@ -130,7 +129,7 @@ impl State {
         true
     }
 
-    /// A text input committed: the caret a picker waits for, if it now has one.
+    /// The caret a picker waits for may have come.
     pub fn picker_caret_heard(&mut self) {
         let Some((picker, _)) = self.panels.caret_wait else {
             return;
@@ -142,7 +141,7 @@ impl State {
         self.open_picker(picker, Some(caret));
     }
 
-    /// Stops `picker`'s wait for the caret; true when it was waiting.
+    /// True when it was waiting.
     pub fn end_caret_wait(&mut self, picker: Picker) -> bool {
         if !self.panels.waits_for(picker) {
             return false;
@@ -153,8 +152,7 @@ impl State {
         true
     }
 
-    /// A panel's field went away: a field under it (a dialog's) gets the
-    /// blink back, else the blink stops.
+    /// A field under the closed panel (a dialog's) gets the blink back.
     pub fn end_panel_caret(&mut self) {
         if self.editor().is_some() {
             self.restart_caret();
@@ -196,7 +194,7 @@ mod tests {
     use crate::harness::{Harness, TestClient};
     use reprisekit::controls::{cliphistory, emojipicker};
 
-    /// A focused window whose client made a text input, and the pointer parked away from it.
+    /// The pointer is parked away from the window.
     fn window_with_text_input() -> (Harness, TestClient, usize) {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
@@ -214,7 +212,7 @@ mod tests {
         }
     }
 
-    /// Where `picker`'s panel sits, while open.
+    /// While open.
     fn origin_of(s: &State, picker: Picker) -> Option<(i32, i32)> {
         match picker {
             Picker::Emoji => s.panels.emojiview.as_ref().map(|v| v.origin),
@@ -226,7 +224,6 @@ mod tests {
         origin_of(&h.state, picker)
     }
 
-    /// The top-left `picker`'s panel takes against `anchor`.
     fn placed(h: &Harness, picker: Picker, anchor: Rect) -> (i32, i32) {
         let cm = h.state.config.theme.controls();
         let size = match picker {
@@ -345,8 +342,6 @@ mod tests {
         }
     }
 
-    /// An input method that binds while the picker waits loses the client's text input with the
-    /// keyboard while the picker is up, and is active on it again once the picker closes.
     #[test]
     fn an_input_method_bound_during_the_wait_types_into_the_text_input_once_the_picker_closes() {
         const KEY_ESC: u32 = 1;

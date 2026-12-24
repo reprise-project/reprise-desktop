@@ -1,14 +1,13 @@
-//! `reprise --headless`, for a package's smoke run in a container: no seat, GPU, monitor or
-//! input. One virtual screen stands in for a monitor; its frame clock answers frame callbacks and
-//! clients map on it from shm buffers, with no renderer.
+//! `reprise --headless`, for a package's smoke run in a container: no seat, GPU, monitor or input.
+//! Clients map on one virtual screen from shm buffers, with no renderer.
 
 use smithay::output::Output;
 
 use crate::{compositor::State, virtualout::Kind};
 
-/// Why `reprise --headless` may not start here, or None. With no seat to take, nothing else keeps
-/// it off a running session's bus names, theme files and user units. `set` says whether an
-/// environment variable is set, `on_bus` and `elsewhere` whether another Reprise session runs.
+/// Why `reprise --headless` may not start here: with no seat to take, nothing else keeps it off a
+/// running session's bus names, theme files and user units. `on_bus`, `elsewhere`: another Reprise
+/// session runs.
 pub fn refused(
     set: impl Fn(&str) -> bool,
     on_bus: impl FnOnce() -> Option<bool>,
@@ -25,7 +24,6 @@ pub fn refused(
     }
 }
 
-/// [`refused`] for this process.
 pub fn refused_here() -> Option<&'static str> {
     refused(
         |v| std::env::var_os(v).is_some_and(|x| !x.is_empty()),
@@ -34,8 +32,8 @@ pub fn refused_here() -> Option<&'static str> {
     )
 }
 
-/// Put the headless screen in the layout, where `backend::init` would scan the connectors. The
-/// standby logic stays off (`main` skips `standby::setup`), so no second virtual screen joins it.
+/// In place of `backend::init`'s connector scan. The standby logic stays off (`main` skips
+/// `standby::setup`), so no second virtual screen joins it.
 pub fn init(state: &mut State) -> Output {
     let spec = crate::standby::spec(None, &state.config.outputs);
     let name = crate::virtualout::next_name(state, Kind::Standby);

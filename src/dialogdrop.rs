@@ -1,9 +1,7 @@
-//! Another program's drag over one of Reprise's text fields. A dialog's field (Run's command
-//! line, a form's edit field) shows a drop caret, scrolls while the drag rests at its edge, and
-//! takes the drop as text, or files as their paths on one line. The launcher's and the Start
-//! menu's search fields take it whole as the query; a desktop icon's rename box puts it in at
-//! the drop caret. Files go into these three by name. The data comes over a pipe as
-//! `dnddrop`'s does; the drop is always a copy.
+//! Another program's drag over one of Reprise's text fields. A dialog's field takes it as text, or
+//! files as their paths on one line; the launcher's and the Start menu's search fields and a rename
+//! box take files by name. The data comes over a pipe as `dnddrop`'s does; the drop is always a
+//! copy.
 
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
@@ -30,14 +28,12 @@ pub struct FieldOver {
     mime: &'static str,
 }
 
-/// The field a drag rests on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Field {
     /// A dialog's field, by `DialogView::id`.
     Dialog(u64),
     Launcher,
     StartPanel,
-    /// The rename box of desktop icon `index`.
     Rename(usize),
 }
 
@@ -103,8 +99,8 @@ pub fn name_line(mime: &str, bytes: &[u8]) -> DropLine {
 }
 
 impl State {
-    /// The top dialog's field under `pos` takes another program's drag: it shows the drop caret
-    /// and the source hears a copy. Returns the copy cursor, or None where no field takes it.
+    /// The field under `pos` takes another program's drag: it shows the drop caret where it has
+    /// one, and the source hears a copy. Returns the copy cursor, or None where no field takes it.
     pub fn field_over(
         &mut self,
         source: &SeatSource,
@@ -220,9 +216,8 @@ impl State {
         }
     }
 
-    /// The drag ended over a field (`true`): when `dropped`, its data is asked for from an idle,
-    /// and the field keeps its drop caret and view until the data is in. Runs under the
-    /// pointer's lock.
+    /// When `dropped`, the data is asked for from an idle, as this runs under the pointer's lock;
+    /// the field keeps its drop caret and view until it is in.
     pub fn field_drag_ended(&mut self, source: &SeatSource, dropped: bool) -> bool {
         let Some(over) = self.dnd.drops.field.take() else {
             return false;
@@ -237,7 +232,6 @@ impl State {
         true
     }
 
-    /// The field `over` names stops showing a drop caret.
     fn field_let_go(&mut self, over: FieldOver) {
         match over.field {
             Field::Dialog(id) => {
@@ -260,7 +254,6 @@ impl State {
         }
     }
 
-    /// The field is still there to take a drop.
     fn field_alive(&self, field: Field) -> bool {
         match field {
             Field::Dialog(id) => self.dialog_index(id).is_some(),
@@ -288,9 +281,9 @@ impl State {
         self.field_read(source, over);
     }
 
-    /// Read `source`'s data as `over.mime` on a drop read's thread, then hand it to
-    /// `field_received`. A read still waiting for a thread after [`crate::fsjobs::FsJobs::drop_wait`]
-    /// is refused, as a failed one is, and never runs.
+    /// Reads on a drop read's thread, then hands the data to `field_received`. A read still waiting
+    /// for a thread after [`crate::fsjobs::FsJobs::drop_wait`] is refused, as a failed one is, and
+    /// never runs.
     fn field_read(&mut self, source: SeatSource, over: FieldOver) {
         let (read, write) = match std::io::pipe() {
             Ok((r, w)) => (OwnedFd::from(r), OwnedFd::from(w)),

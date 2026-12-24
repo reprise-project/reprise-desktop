@@ -17,8 +17,8 @@ use super::layout::{Drawn, droplet_ends};
 use super::paint::{relative, sheet_icons};
 use super::{Balloon, NotifyView, droplets};
 
-/// Once the loop is idle, sends each Droplet at rest to have its layers for its next move warmed
-/// off the loop's thread: under the lit rim while collapsed, the plain one while open.
+/// For each Droplet at rest, its next move's layers: under the lit rim while collapsed, the plain
+/// one while open.
 pub(super) fn warm_openings(state: &mut State) {
     if !droplets(state) || state.notify.warm_queued {
         return;
@@ -99,7 +99,7 @@ fn warm_one(
     }
 }
 
-/// The painter thread ended: the jobs it held are asked again of the next one.
+/// The jobs it held are asked again of the next one.
 fn lose_warmer(v: &mut NotifyView) {
     v.warmer = None;
     for b in &mut v.stack {
@@ -107,8 +107,7 @@ fn lose_warmer(v: &mut NotifyView) {
     }
 }
 
-/// The sender to the thread that paints opening layers, started on first use; its results land
-/// through [`land_warm`].
+/// Started on first use; its results land through [`land_warm`].
 fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<WarmSend>> {
     if let Some(tx) = &state.notify.warmer {
         return Some(tx.clone());
@@ -157,7 +156,6 @@ fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<WarmSend>> {
 
 const WARM_SPAWNS: u32 = 3;
 
-/// A job for the painter thread.
 pub(super) struct WarmSend {
     pub(super) serial: u64,
     pub(super) generation: u64,
@@ -168,8 +166,7 @@ pub(super) struct WarmSend {
     pub(super) job: WarmJob,
 }
 
-/// The painter thread's loop: paints each job with `build` and hands `done` its layers, `None`
-/// for a job that panicked, until `done` returns false.
+/// Hands `done` each job's layers, `None` for a job that panicked, until it returns false.
 pub(super) fn paint_warm_jobs(
     jobs: std::sync::mpsc::Receiver<WarmSend>,
     build: impl Fn(WarmJob, &TextRenderer) -> WarmLayers,
@@ -205,8 +202,7 @@ pub(super) fn paint_warm_jobs(
     }
 }
 
-/// Gives balloon `serial` the layers its warm job `generation` painted, unless it left or sent a
-/// later job since; true when taken. `None`, a job that panicked, is not sent again.
+/// False when it left or sent a later job since. `None`, a job that panicked, is not sent again.
 pub(super) fn land_warm(
     stack: &mut [Balloon],
     serial: u64,

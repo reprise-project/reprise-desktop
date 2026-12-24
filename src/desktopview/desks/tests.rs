@@ -16,8 +16,7 @@ const TWO: &str = "Reprise|Test|2";
 const SAVED_ONE: &str = "Reprise|Test|1|TEST-1";
 const SAVED_TWO: &str = "Reprise|Test|2|TEST-2";
 
-/// TEST-1, the primary, and TEST-2 to its right, both 1024x768, and a desktop of `files` (no
-/// system icons) with the saved `cells` and `screens` an earlier session left.
+/// TEST-1, the primary, left of TEST-2, both 1024x768; `cells` and `screens` are as saved earlier.
 fn two_screens(
     name: &str,
     files: &[&str],
@@ -73,7 +72,6 @@ fn rect(h: &Harness, name: &str) -> Rect {
     h.state.desktop.as_ref().unwrap().cells[index(h, name)]
 }
 
-/// The column and row `name` stands in on `out`, None when it stands elsewhere.
 fn cell_on(h: &Harness, out: &Output, name: &str) -> Option<(i32, i32)> {
     let area = h.state.usable_area(Some(out));
     let r = rect(h, name);
@@ -475,7 +473,6 @@ fn without_auto_arrange_every_icon_stays_on_its_output_when_another_primary_is_p
     assert_eq!(cell_on(&h, &one, "c.txt"), Some((0, 0)));
 }
 
-/// Reloads the config with `name` the primary one in `[[outputs]]`.
 fn reload_primary(h: &mut Harness, name: &str) {
     let mut cfg = h.state.config.clone();
     cfg.outputs = vec![crate::config::OutputConfig {
@@ -767,10 +764,8 @@ fn a_drop_on_the_cell_of_an_icon_saved_without_a_connector_takes_it() {
     assert_ne!(cell_on(&h, &two, "b.txt"), Some((2, 1)));
 }
 
-/// A name with no break, wider than any cell.
 const WIDE: &str = "a_name_with_no_break_wider_than_any_cell";
 
-/// Pins each of `names` to its desk's cell and lays the desktop out.
 fn pin(h: &mut Harness, names: &[(&str, &str, (i32, i32))]) {
     let view = h.state.desktop.as_mut().unwrap();
     for &(name, screen, cell) in names {
@@ -780,9 +775,8 @@ fn pin(h: &mut Harness, names: &[(&str, &str, (i32, i32))]) {
     settle(h);
 }
 
-/// Renames `name`, on `out`, whose box centred on its cell would leave `out`'s usable area, and
-/// checks the box moved back inside: the icon's drawing, the box presses land in and the reader's
-/// field all lie there, on `out` alone.
+/// Renames `name`, whose box centred on its cell would leave `out`, and checks that the drawing,
+/// the box presses land in and the reader's field lie inside it, on `out` alone.
 fn rename_stays_inside(h: &mut Harness, name: &str, out: &Output) {
     let i = index(h, name);
     let area = h.state.usable_area(Some(out));
@@ -885,9 +879,9 @@ fn a_rename_box_past_its_desks_edge_moves_back_inside_and_stays_on_its_output() 
     rename_stays_inside(&mut h, &low, &one);
 }
 
-/// Renames `name` on `out` while the input method composes `word`, which takes the box centred
-/// on its cell past `out`'s desk, and checks the box with the composition is kept inside the
-/// desk, is the box drawn, and maps presses at its ends to the committed text's ends.
+/// Renames `name` while the input method composes `word`, which takes the box past `out`'s desk,
+/// and checks it stays inside, is the box drawn, and maps presses at its ends to the committed
+/// text's ends.
 fn composing_rename_stays_inside(
     h: &mut Harness,
     m: &mut crate::harness::TestClient,

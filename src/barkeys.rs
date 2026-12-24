@@ -1,6 +1,6 @@
-//! The taskbar with the keyboard: Super+T (`focus-taskbar`) puts it on Start and each further press
-//! on the next task button (Shift: the one before), Super+B (`focus-tray`) on the notification
-//! area. Escape hands the keyboard back; anything else taking it ends this.
+//! The taskbar with the keyboard: Super+T (`focus-taskbar`) puts it on Start and then steps through
+//! the task buttons (Shift: backwards), Super+B (`focus-tray`) on the notification area. Escape
+//! hands the keyboard back; anything else taking it ends this.
 
 use reprisekit::taskbar::TaskbarHit;
 use reprisekit::taskbarfocus::{self, BarKey};
@@ -44,8 +44,7 @@ impl State {
         self.focus_bar_item(tree, at);
     }
 
-    /// Super+T, Shift held or not: `taskbarfocus::hop` on the bar with the keyboard, else on
-    /// [`State::keys_output`]'s.
+    /// On the bar with the keyboard, else on [`State::keys_output`]'s.
     pub fn hop_taskbar(&mut self, back: bool) {
         if let Some(k) = self.bar_shared.keys
             && let Some(items) = self.bar(k.bar).map(|b| taskbarfocus::items(&b.layout))
@@ -96,8 +95,8 @@ impl State {
         crate::taskpreview::focus(self, tree, at);
     }
 
-    /// Whether a fullscreen window that has not the keyboard covers `bar`: work elsewhere would
-    /// lose the keyboard to a bar nobody sees.
+    /// Under a fullscreen window without the keyboard, work elsewhere would lose it to a bar nobody
+    /// sees.
     fn covered_for_keys(&self, bar: &crate::taskbarview::Bar) -> bool {
         let r = self.bar_placement(&bar.output).shown;
         let typed_in = (self.bind_window().and_then(|w| self.win(w)))
@@ -105,8 +104,8 @@ impl State {
         self.under_fullscreen(bar) && !typed_in
     }
 
-    /// The window a window bind (maximize, snap) acts on: the focused one, or while the taskbar has
-    /// the keyboard the one it took it from. Fullscreen, it always keeps its screen.
+    /// The window a window bind (maximize, snap) acts on: the focused one, or the one the taskbar
+    /// took the keyboard from.
     pub fn bind_window(&self) -> Option<WindowId> {
         bind_window(self.focused, self.bar_shared.keys.map(|k| k.back))
             .filter(|&w| self.win(w).is_some_and(|x| x.mapped && !x.minimized))
@@ -117,9 +116,8 @@ impl State {
         taskbarfocus::fit(&taskbarfocus::items(&bar.layout), k.at)
     }
 
-    /// A press for the bar with the keyboard: its first keysym and the modifiers held. A key the
-    /// bar has no use for is swallowed. Alt with an arrow moves a focused tray icon along its row;
-    /// on another cell it walks the focus as a bare arrow does.
+    /// A key the bar has no use for is swallowed. Alt with an arrow moves a focused tray icon along
+    /// its row; on another cell it walks the focus as a bare arrow does.
     pub fn bar_key(&mut self, sym: u32, mods: u32) {
         let (shift, alt) = (mods & MOD_SHIFT != 0, mods & MOD_ALT != 0);
         let Some(keys) = self.bar_shared.keys else {
@@ -181,8 +179,8 @@ impl State {
         self.hand_back(k);
     }
 
-    /// Gives the keyboard back to what the bar's keys `k` took it from (the top window when that
-    /// went). Also runs when the last layer flyout opened from the bar's keys leaves.
+    /// Gives the keyboard to what the bar took it from, or the top window when that went. Also runs
+    /// when the last layer flyout opened from the bar's keys leaves.
     pub(crate) fn hand_back(&mut self, k: BarKeys) {
         match k.back {
             Back::Window(w) if self.win(w).is_some_and(|x| x.mapped && !x.minimized) => {
@@ -196,8 +194,8 @@ impl State {
         }
     }
 
-    /// Put `w`, mapping, on top while the bar keeps the keyboard: its task button asks for
-    /// attention (a sticky note's does not), and it comes next after the window the bar took the keyboard from.
+    /// `w` maps on top without focus: its task button asks for attention (a sticky note's does
+    /// not), and it comes next after the window the bar took the keyboard from.
     pub fn map_under_bar_keys(&mut self, w: WindowId) {
         let Some(tree) = self.win(w).map(|x| x.tree) else {
             return;
@@ -217,15 +215,14 @@ impl State {
         self.redraw_taskbars();
     }
 
-    /// Whether `w` is the window the taskbar with the keyboard hands it back to.
     pub(crate) fn bar_returns_to(&self, w: WindowId) -> bool {
         self.bar_shared
             .keys
             .is_some_and(|k| k.back == Back::Window(w))
     }
 
-    /// The window the bar hands the keyboard back to left, `over` the Reprise dialog it stood
-    /// over (`Window::over_dialog`): that dialog takes its place, else Escape focuses the top window.
+    /// The window the bar hands the keyboard back to left. The dialog `over` that it stood over
+    /// (`Window::over_dialog`) takes its place, else Escape focuses the top window.
     pub(crate) fn bar_back_left(&mut self, over: Option<u64>) {
         if let Some(id) = over.filter(|&id| self.dialog_index(id).is_some())
             && let Some(k) = self.bar_shared.keys.as_mut()
@@ -234,9 +231,8 @@ impl State {
         }
     }
 
-    /// Close picked from a task button's menu while the bar has the keyboard: the bar hands it to
-    /// a shown window of `closing` (the one it took it from when that is one), so a question asked
-    /// before closing gets the keys; with none shown, to what it took it from.
+    /// Close picked from a task button's menu: the keyboard goes to a shown window of `closing`, so
+    /// a question asked before closing gets the keys, else to what the bar took it from.
     pub fn leave_bar_keys_for(&mut self, closing: &[WindowId]) {
         let Some(k) = self.bar_shared.keys else {
             return;
@@ -260,14 +256,10 @@ impl State {
         }
     }
 
-    /// Enter (`BTN_LEFT`) or the Menu key (`BTN_RIGHT`) on item `at` of bar
-    /// `tree`: the click on the item's middle. Enter on Start opens the
-    /// Start menu as the Start key does; on the button of the window the bar
-    /// took the keyboard from it hands the keyboard to that window's newest box
-    /// ([`State::newest_box`]), else back to the window. A
-    /// menu it opens takes the arrows with its access keys shown, and Escape
-    /// there comes back to the bar. A kept touchpad swipe springs back first, as on a
-    /// reader's click.
+    /// Enter (`BTN_LEFT`) or the Menu key (`BTN_RIGHT`) clicks the middle of item `at`. On the
+    /// button of the window the bar took the keyboard from, Enter hands it to that window's newest
+    /// box ([`State::newest_box`]), else back to the window. A menu it opens takes the arrows with
+    /// its access keys shown, and Escape there comes back to the bar.
     fn bar_item_act(&mut self, tree: TreeId, at: TaskbarHit, button: u32) {
         self.drop_kept_swipe();
         crate::autohideview::land(self, tree);
@@ -336,8 +328,7 @@ impl State {
 }
 
 impl State {
-    /// The live windows of task button `i` on bar `tree` when it is a group a click cycles
-    /// through (`[taskbar] pinned`), so Enter lists them instead.
+    /// The windows of a pinned group a click cycles through; Enter lists them instead.
     fn pinned_group(&self, tree: TreeId, i: usize) -> Option<Vec<WindowId>> {
         let slot = self.bar(tree)?.slots.get(i)?;
         if !self.config.taskbar.pinned || slot.dialog.is_some() {
@@ -352,8 +343,7 @@ impl State {
     }
 }
 
-/// The window Enter on a button holding `windows` hands the keyboard back
-/// to: the one the bar took it from, which is drawn inactive meanwhile.
+/// The window among `windows` the bar took the keyboard from, drawn inactive meanwhile.
 fn returns_to(back: Back, windows: &[WindowId]) -> Option<WindowId> {
     match (back, windows) {
         (Back::Window(b), &[w]) if b == w => Some(w),
@@ -368,10 +358,8 @@ fn bind_window(focused: Option<WindowId>, back: Option<Back>) -> Option<WindowId
     }
 }
 
-/// Whether Enter (`BTN_LEFT`) on item `at` opens or shuts the tray run in
-/// place (`trayreveal::toggle`) rather than clicking the item's middle:
-/// on an arrow whose icons slide out (`slides`). A click would land
-/// on nothing while an auto-hidden bar still slides in.
+/// Whether Enter opens or shuts the tray run in place (`trayreveal::toggle`): a click on the
+/// arrow's middle would land on nothing while an auto-hidden bar still slides in.
 fn enter_toggles_run(slides: bool, at: TaskbarHit, button: u32) -> bool {
     slides && at == TaskbarHit::Chevron && button == BTN_LEFT
 }
@@ -508,7 +496,6 @@ mod tests {
     const KEY_LEFTSHIFT: u32 = 42;
     const KEY_T: u32 = 20;
 
-    /// A harness with three windows of one client and `binds` added.
     fn three_windows(binds: &[&str]) -> (crate::harness::Harness, crate::harness::TestClient) {
         let mut config = crate::config::Config::default();
         for keys in binds {
@@ -558,7 +545,7 @@ mod tests {
         );
     }
 
-    /// Super+T, with Shift when asked: where the bar's keyboard is then.
+    /// Super+T; where the bar's keyboard is then.
     fn press(h: &mut crate::harness::Harness, shift: bool) -> Option<TaskbarHit> {
         h.key(KEY_LEFTMETA, true);
         if shift {
@@ -786,7 +773,6 @@ mod tests {
         );
     }
 
-    /// Shift+F10 on the item the bar's keyboard is on.
     fn shift_f10(h: &mut crate::harness::Harness) {
         const KEY_F10: u32 = 68;
         h.key(KEY_LEFTSHIFT, true);

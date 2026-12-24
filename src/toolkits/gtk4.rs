@@ -1,10 +1,6 @@
-//! `[toolkits] gtk4_colors = true`: writes the stylesheet
-//! `reprisekit::toolkit::gtk4` generates to `$XDG_CONFIG_HOME/gtk-4.0/gtk.css`.
-//! GTK4 reads it once at program start and doesn't watch it, so running
-//! programs keep their look.
-//!
-//! The file is the user's: Reprise writes it only when it is absent or starts
-//! with `toolkit::gtk4::MARKER`, and removes it only when it carries the marker.
+//! `[toolkits] gtk4_colors`: writes `$XDG_CONFIG_HOME/gtk-4.0/gtk.css`. The file is the user's: it
+//! is written only when absent or starting with `toolkit::gtk4::MARKER`, and removed only with the
+//! marker. GTK4 reads it once as a program starts, so running programs keep their look.
 
 use crate::config::Config;
 use reprisekit::toolkit::gtk4::{MARKER, css};
@@ -16,7 +12,6 @@ pub struct Gtk4 {
     refused: bool,
 }
 
-/// Write, rewrite or remove `config_home/gtk-4.0/gtk.css` per `cfg`; writes only on change.
 /// `classic_theme`: GTK4 reads the generated Classic theme, so the file may carry its edges.
 pub fn update(state: &mut Gtk4, cfg: &Config, config_home: &Path, classic_theme: bool) {
     let path = config_home.join("gtk-4.0/gtk.css");

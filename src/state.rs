@@ -1,5 +1,4 @@
-//! What survives a restart without living in the config: one small TOML file under
-//! `$XDG_STATE_HOME/reprise`. Every field is optional, and a save rewrites only the keys it owns,
+//! What survives a restart without living in the config. A save rewrites only the keys it owns,
 //! leaving the rest of the file as it is.
 
 use crate::taskbar::Bands;
@@ -12,8 +11,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Recycle Bin settings from the state file, before `[recycle_bin]`: read once and moved into
-/// `config.toml` (`dialogview::take_saved`).
+/// From before `[recycle_bin]`: moved once into `config.toml` (`dialogview::take_saved`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct OldBinSettings {
@@ -37,64 +35,52 @@ impl OldBinSettings {
 pub struct Persisted {
     /// Absent means locked, the default.
     pub taskbar_locked: Option<bool>,
-    /// The Quick Launch order an older session kept here, read once into the folder's own order
-    /// file (`reprisefs::quicklaunch::ORDER`) and no longer written.
+    /// An older session's order, read once into `reprisefs::quicklaunch::ORDER` and no longer
+    /// written.
     pub quicklaunch: Vec<String>,
-    /// Which taskbar band comes first and how wide it is, once dragged.
     pub bands: Bands,
     /// Toolbars > Quick Launch; absent means shown.
     pub quicklaunch_shown: Option<bool>,
-    /// The desktop menu's Auto Arrange; off by default.
     pub auto_arrange: bool,
-    /// The desktop's last Arrange Icons By: the order the icons flow in.
     pub desktop_sort: crate::desktop::ArrangeBy,
-    /// Desktop icon file name (a system icon's default label) to its grid cell (column, row) at any
-    /// text size, for icons that were dragged somewhere; the rest fill in column-major. Absent
-    /// until the first desktop layout converts `desktop_positions`.
+    /// Desktop icon file name (a system icon's default label) to its grid cell (column, row), for
+    /// icons dragged somewhere. Absent until the first desktop layout converts `desktop_positions`.
     pub desktop_cells: Option<BTreeMap<String, (i32, i32)>>,
-    /// The [`positions_stamp`] of the `desktop_positions` that `desktop_cells` was converted from.
-    /// Another stamp means an older build moved icons since: they convert again.
+    /// The [`positions_stamp`] `desktop_cells` was converted from. Another stamp means an older
+    /// build moved icons since: they convert again.
     pub desktop_cells_from: Option<String>,
-    /// The icons' cells as older builds saved them: cells of the 100% grid, mapped to the grown
-    /// cell holding their centre. Converted into `desktop_cells` and never written, so an older
-    /// build still finds them, as they stood at the update.
+    /// Older builds' cells, of the 100% grid. Never written, so an older build still finds them as
+    /// they stood at the update.
     pub desktop_positions: BTreeMap<String, (i32, i32)>,
-    /// The output each desktop icon stands on, by the name `desktop_cells` keys it under; an icon
-    /// absent stands on the primary output.
+    /// Keyed as `desktop_cells`; an icon absent stands on the primary output.
     pub desktop_screens: BTreeMap<String, crate::outputset::MonitorId>,
     /// Commands typed into Run, newest first.
     pub run_history: Vec<String>,
-    /// A place icon's label after an F2 rename, by its `system_icons` name; absent means the
-    /// default label.
+    /// Labels after an F2 rename, by `system_icons` name; absent means the default label.
     pub system_icon_names: BTreeMap<String, String>,
-    /// Recycle Bin Properties as an older session kept it here: moved once into `[recycle_bin]` in
-    /// `config.toml`, then dropped (`dialogview::take_saved`).
     pub bin: Option<OldBinSettings>,
     /// The apps open when the last session ended, started again at login.
     pub session: Vec<crate::session::SavedApp>,
-    /// The tab groups open when the last session ended, regrouped at login.
     pub session_tabs: Vec<crate::session::SavedTabs>,
-    /// The snap groups open when the last session ended, snapped again at login.
     pub session_snaps: Vec<crate::sessionsnap::SavedSnap>,
     /// What the session's title marks were made with ([`crate::session::TitleMark`]).
     pub session_salt: Option<crate::session::TitleSalt>,
-    /// The programs pinned to the Start panel, by desktop file id.
+    /// Desktop file ids.
     pub start_pins: Vec<String>,
-    /// The user unpinned the default web browser from the Start panel.
+    /// The default web browser, which is pinned unasked.
     pub start_browser_unpinned: bool,
-    /// Launched programs' desktop file ids, newest first.
+    /// Desktop file ids, newest first.
     pub launches: Vec<String>,
-    /// The files pinned to each program's jump list, by desktop file id (`jumppins`).
+    /// Files, by desktop file id (`jumppins`).
     pub jump_pins: BTreeMap<String, Vec<String>>,
     /// The tray Customize dialog's choices, by tray item key.
     pub tray_icons: BTreeMap<String, crate::tray::Remembered>,
     /// Tray item keys in the order the tray first saw them; the oldest absent key goes first at
     /// the cap. A file without `tray_row` sorts the row by it (`tray::Order::saved`).
     pub tray_order: Vec<String>,
-    /// The tray's row of item keys, left to right as the user arranged it.
+    /// Left to right, as the user arranged it.
     pub tray_row: Option<Vec<String>>,
-    /// The colour filter `color-filter` last turned off, by its config name: the one it turns back
-    /// on.
+    /// The filter `color-filter` turns back on, by its config name.
     pub color_filter_last: Option<String>,
     /// Set at lock, cleared at unlock: a restart after a crash while it is set starts locked.
     pub screen_locked: bool,
@@ -103,8 +89,7 @@ pub struct Persisted {
     pub session_restoring: bool,
 }
 
-/// `$XDG_STATE_HOME/reprise/state.toml`; in tests a file of the test process's own, so no test
-/// rewrites the user's, or the test thread's `OWN_PATH`.
+/// In tests a file of the test process's own, or the test thread's `OWN_PATH`.
 pub fn path() -> PathBuf {
     #[cfg(test)]
     return OWN_PATH
@@ -114,8 +99,7 @@ pub fn path() -> PathBuf {
     repriseconf::state_path()
 }
 
-/// Read the file. A key that does not parse, or a file that is not UTF-8, falls back to its default
-/// and the file is copied to `state.toml.bad`.
+/// A key that does not parse falls back to its default, and the file is copied to `state.toml.bad`.
 pub fn load() -> Persisted {
     load_from(&path())
 }
@@ -235,9 +219,7 @@ fn parse_lenient(text: &str) -> Result<(Persisted, Vec<(String, String)>), Strin
     Ok((parse(table)?, dropped))
 }
 
-/// Queue a write of the desktop's keys (`auto_arrange`, `desktop_sort`, `desktop_cells`,
-/// `desktop_screens` and the stamp `from` of the `desktop_positions` they came from) into the
-/// file, leaving every other key as it is.
+/// `from` is the stamp of the `desktop_positions` the cells came from.
 pub fn save_desktop(
     arrange: (bool, crate::desktop::ArrangeBy),
     positions: &BTreeMap<String, (i32, i32)>,
@@ -264,7 +246,6 @@ pub fn save_session(
     run_in_order(move || patch(&path, keys));
 }
 
-/// Queue a write of `screen_locked`, leaving every other key as it is.
 pub fn save_screen_locked(locked: bool) {
     #[cfg(test)]
     SCREEN_LOCKED.set(Some(locked));
@@ -273,15 +254,13 @@ pub fn save_screen_locked(locked: bool) {
     run_in_order(move || patch(&path, keys));
 }
 
-/// Queue a write of `session_restoring`, leaving every other key as it is.
 pub fn save_session_restoring(on: bool) {
     let path = path();
     let keys = toml::Table::from_iter([("session_restoring".to_string(), on.into())]);
     run_in_order(move || patch(&path, keys));
 }
 
-/// Queue a write of [`repriseconf::SLIDESHOW_PICTURE`], or for None (or a name that is not UTF-8)
-/// taking it out, leaving every other key as it is.
+/// None, or a name that is not UTF-8, takes the key out.
 pub fn save_slideshow_picture(picture: Option<&Path>) {
     let path = path();
     let key = repriseconf::SLIDESHOW_PICTURE;
@@ -294,7 +273,6 @@ pub fn save_slideshow_picture(picture: Option<&Path>) {
     }
 }
 
-/// Queue a write of `color_filter_last`, leaving every other key as it is.
 pub fn save_color_filter_last(name: &str) {
     let path = path();
     let keys = toml::Table::from_iter([("color_filter_last".to_string(), name.into())]);
@@ -325,8 +303,6 @@ fn session_keys(
     }
 }
 
-/// Queue a write of the dialogs' key (`run_history`) into the file, leaving every other key as it
-/// is.
 pub fn save_dialogs(_: Read, run_history: &[String]) {
     let path = path();
     let history = toml::Value::Array(run_history.iter().map(|c| c.as_str().into()).collect());
@@ -334,15 +310,12 @@ pub fn save_dialogs(_: Read, run_history: &[String]) {
     run_in_order(move || patch(&path, keys));
 }
 
-/// Queue taking the top-level key `name` out of the file, leaving every other key as it is: one
-/// this build no longer keeps here.
+/// Takes out a top-level key this build no longer keeps here.
 pub fn drop_key(name: &'static str) {
     let path = path();
     run_in_order(move || unpatch(&path, name));
 }
 
-/// Take `name` out of the file at `path`; a file without it, or one that does not parse, is left
-/// alone.
 fn unpatch(path: &Path, name: &str) {
     if held(path) {
         return;
@@ -360,7 +333,6 @@ fn unpatch(path: &Path, name: &str) {
     }
 }
 
-/// Queue a write of the Start panel's pins and launch history, leaving every other key as it is.
 pub fn save_start(_: Read, l: &crate::launches::Launches) {
     let path = path();
     let keys = start_keys(l);
@@ -381,7 +353,6 @@ fn start_keys(l: &crate::launches::Launches) -> toml::Table {
     ])
 }
 
-/// Queue a write of the jump lists' pinned files (`jump_pins`), leaving every other key as it is.
 pub fn save_jump_pins(_: Read, pins: &crate::jumppins::JumpPins) {
     let path = path();
     let keys = jump_pins_keys(pins);
@@ -396,7 +367,6 @@ fn jump_pins_keys(pins: &crate::jumppins::JumpPins) -> toml::Table {
     toml::Table::from_iter([("jump_pins".to_string(), table.into())])
 }
 
-/// Queue a write of the tray's choices (`tray_icons`), leaving every other key as it is.
 pub fn save_tray_icons(_: Read, choices: &BTreeMap<String, crate::tray::Remembered>) {
     let path = path();
     let keys = tray_icons_keys(choices);
@@ -413,7 +383,6 @@ fn tray_icons_keys(choices: &BTreeMap<String, crate::tray::Remembered>) -> toml:
     }
 }
 
-/// Queue a write of the tray's `tray_row` and `tray_order`, leaving every other key as it is.
 pub fn save_tray_order(_: Read, order: &crate::tray::Order) {
     let path = path();
     let keys = tray_order_keys(order);
@@ -429,8 +398,6 @@ fn tray_order_keys(order: &crate::tray::Order) -> toml::Table {
     ])
 }
 
-/// Queue a write of the place icons' renamed labels (`system_icon_names`), leaving every other key
-/// as it is.
 pub fn save_system_names(names: &BTreeMap<String, String>) {
     let path = path();
     let keys = system_names_keys(names);
@@ -445,8 +412,7 @@ fn system_names_keys(names: &BTreeMap<String, String>) -> toml::Table {
     toml::Table::from_iter([("system_icon_names".to_string(), names.into())])
 }
 
-/// A stamp of an older build's `desktop_positions`, the same in every build: FNV-1a over its
-/// entries in key order, in hex.
+/// The same in every build: FNV-1a over the entries in key order, in hex.
 pub fn positions_stamp(positions: &BTreeMap<String, (i32, i32)>) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for (name, (c, r)) in positions {
@@ -463,9 +429,8 @@ pub fn positions_stamp(positions: &BTreeMap<String, (i32, i32)>) -> String {
 }
 
 impl Persisted {
-    /// The desktop icons' cells to start from, and whether they are still `desktop_positions`'
-    /// 100% cells to convert: so when `desktop_cells` is absent or came from other
-    /// `desktop_positions` than the file holds now.
+    /// The desktop icons' cells to start from, and whether they are `desktop_positions`' and still
+    /// to convert.
     pub fn desktop_cells_or_old(&mut self) -> (BTreeMap<String, (i32, i32)>, bool) {
         let stamp = positions_stamp(&self.desktop_positions);
         match self.desktop_cells.take() {
@@ -507,8 +472,6 @@ fn sort_key(sort: crate::desktop::ArrangeBy) -> toml::Value {
     })
 }
 
-/// Queue a write of the taskbar's keys (`taskbar_locked`, `bands`, `quicklaunch_shown`) into the
-/// file, leaving every other key as it is.
 pub fn save_taskbar(_: Read, locked: bool, bands: Bands, quick_shown: bool) {
     let path = path();
     let keys = taskbar_keys(locked, bands, quick_shown);
@@ -530,7 +493,7 @@ fn taskbar_keys(locked: bool, bands: Bands, quick_shown: bool) -> toml::Table {
 /// The saved files the start could neither read nor move aside (`startread::or_lasting`).
 static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// Keeps every later save off `path` until [`unhold`].
+/// Saves skip `path` until [`unhold`].
 pub fn hold(path: &Path) {
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     if !held.iter().any(|p| p == path) {
@@ -538,20 +501,18 @@ pub fn hold(path: &Path) {
     }
 }
 
-/// Lets saves onto `path` again, once it read.
 pub fn unhold(path: &Path) {
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     held.retain(|p| p != path);
 }
 
-/// Whether [`hold`] keeps saves off `path`: its writers check on the writer thread and skip it.
+/// For the writers, on the writer thread.
 pub fn held(path: &Path) -> bool {
     let held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     held.iter().any(|p| p == path)
 }
 
-/// Set `keys` in `path` under [`repriseconf::edit`]'s lock, which Welcome's flag takes too. A file
-/// that is not TOML is replaced, as the next load would read it as the defaults.
+/// A file that is not TOML is replaced, as the next load would read it as the defaults.
 fn patch(path: &Path, keys: toml::Table) {
     if held(path) {
         return;
@@ -567,8 +528,7 @@ fn patch(path: &Path, keys: toml::Table) {
     }
 }
 
-/// Takes out an older build's window places, which nothing reads: `windows.toml` (`keptframes`)
-/// holds them. Every other key stays, also one this build does not know.
+/// An older build's window places, which `windows.toml` (`keptframes`) holds.
 fn drop_unread(table: &mut toml::Table) {
     table.remove("window_geometry");
 }
@@ -582,7 +542,7 @@ enum Job {
 static WRITER: LazyLock<Queue<Job>> = LazyLock::new(|| Queue::new("statewrite", run));
 /// The writes queued and not finished.
 static PENDING: AtomicUsize = AtomicUsize::new(0);
-/// The jobs the writer finished, flushes included: a flush waits on while this moves.
+/// Jobs finished, flushes included: a flush waits on while this moves.
 static DONE: AtomicU64 = AtomicU64::new(0);
 /// The flushes queued, and the last one the writer reached.
 static FLUSHES: AtomicU64 = AtomicU64::new(0);
@@ -597,8 +557,7 @@ pub const FLUSH_WAIT: Duration = Duration::from_secs(3);
 /// How long a flush waits on a writer that keeps finishing writes.
 pub const FLUSH_MOST: Duration = Duration::from_secs(20);
 
-/// Run `work` (a small file write that fsyncs) on the writer thread, after the work queued before
-/// it, so it does not stall the event loop.
+/// On the writer thread, in order: for a small write whose fsync would stall the event loop.
 pub fn run_in_order(work: impl FnOnce() + Send + 'static) {
     #[cfg(test)]
     QUEUED.with(|n| n.set(n.get() + 1));
@@ -608,29 +567,24 @@ pub fn run_in_order(work: impl FnOnce() + Send + 'static) {
 
 #[cfg(test)]
 thread_local! {
-    /// Writes this test thread queued.
     pub(crate) static QUEUED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// A state file of this test thread's own, for a test that reads back a key other tests write.
+    /// For a test that reads back a key other tests write.
     pub(crate) static OWN_PATH: std::cell::RefCell<Option<PathBuf>> =
         const { std::cell::RefCell::new(None) };
-    /// The last `screen_locked` this test thread queued.
     pub(crate) static SCREEN_LOCKED: std::cell::Cell<Option<bool>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// Waits until every write queued so far is on disk, while the writer finishes one at least every
-/// [`FLUSH_WAIT`] and for [`FLUSH_MOST`] in all.
 pub fn flush() {
     wait_flushed(FLUSH_WAIT, FLUSH_MOST);
 }
 
-/// `flush` waiting at most `limit` in all: from the panic hook.
+/// For the panic hook.
 pub fn flush_within(limit: Duration) {
     wait_flushed(limit, limit);
 }
 
-/// Gives up after `idle` with no job finished or `most` in all, and waits on nothing while a
-/// flush given up on is still unreached and the writer has finished nothing since.
+/// Gives up after `idle` with no job finished or `most` in all; returns at once while [`stuck`].
 fn wait_flushed(idle: Duration, most: Duration) {
     let pending = || PENDING.load(Ordering::Acquire);
     if stuck() {
@@ -670,7 +624,7 @@ fn wait_flushed(idle: Duration, most: Duration) {
     }
 }
 
-/// A flush gave up on the writer, which has neither reached that flush nor finished a job since.
+/// The writer has neither reached the flush given up on nor finished a job since.
 fn stuck() -> bool {
     FLUSHED.load(Ordering::Acquire) < GIVEN_UP.load(Ordering::Acquire)
         && DONE.load(Ordering::Acquire) == DONE_AT_GIVE_UP.load(Ordering::Acquire)
@@ -683,7 +637,7 @@ fn queue(job: Job) {
     }
 }
 
-/// Counts a write finished as it ends, a panicking one included.
+/// On drop, so a panicking write counts too.
 struct Finished;
 
 impl Drop for Finished {
@@ -1083,8 +1037,7 @@ desktop = 2
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The desktop's saves rewrite their keys and keep every other key of the file, those this
-    /// build does not read included.
+    /// Also keys this build does not read.
     #[test]
     fn a_desktop_save_keeps_the_other_keys() {
         let dir = scratch("patch");
@@ -1155,8 +1108,7 @@ desktop = 2
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// After an update and a downgrade that moved an icon, the cells saved before the downgrade
-    /// are stale: the older build's cells convert again.
+    /// A downgrade that moved an icon makes the cells saved before it stale.
     #[test]
     fn desktop_cells_hold_only_while_the_old_key_is_as_they_were_converted_from() {
         let old = BTreeMap::from([("a.txt".to_string(), (6, 0))]);

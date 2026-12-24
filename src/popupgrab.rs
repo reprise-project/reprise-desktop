@@ -1,9 +1,8 @@
-//! A client popup's pointer grab ([`PopupPointer`]): Smithay's `PopupPointerGrab`, which
-//! keeps the pointer on the popup's client and dismisses the popups on a press elsewhere,
-//! re-keyed under each press inside that client. Smithay grants a drag out of a menu
-//! (`wl_data_device.start_drag`) or a submenu only while the pointer's grab carries that
-//! press's serial, and only the popup grab carries the serial the popup was opened with.
-//! A drag out of a menu takes the grab along (`dnd`, [`Held`]); it comes back if the menu is still open.
+//! A client popup's pointer grab ([`PopupPointer`]): Smithay's `PopupPointerGrab`, re-keyed under
+//! each press inside the popup's client. Smithay grants a drag out of a menu
+//! (`wl_data_device.start_drag`) or a submenu only while the pointer's grab carries that press's
+//! serial, and only the popup grab carries the serial the popup was opened with. A drag out of a
+//! menu takes the grab along (`dnd`, [`Held`]); it comes back if the menu is still open.
 
 use smithay::{
     backend::input::{ButtonState, InputTime},
@@ -28,12 +27,10 @@ type Focused = Option<(<State as SeatHandler>::PointerFocus, Point<f64, Logical>
 pub struct PopupPointer {
     popup: PopupGrab<State>,
     inner: PopupPointerGrab<State>,
-    /// The last press inside the popup's client, where and on what it
-    /// landed: the start a drag out of the menu takes. The grab's own
-    /// start data stays the popup grab's, whose focus is the popups' root.
+    /// The last press inside the popup's client: the start a drag out of the menu takes. The grab's
+    /// own start data stays the popup grab's, whose focus is the popups' root.
     press: Option<GrabStartData<State>>,
-    /// Set while the grab hands over to its copy under a press's serial:
-    /// the popup's keyboard grab stays.
+    /// The grab hands over to its copy under a press's serial: the popup's keyboard grab stays.
     rekeying: bool,
 }
 
@@ -70,8 +67,7 @@ impl Popups for PopupGrab<State> {
     }
 }
 
-/// A client popups' grab a running drag holds, with the serial it was
-/// asked for under: given back at the drag's end if the popups are still open.
+/// The popup grab a running drag holds, with the serial it was asked for under.
 pub struct Held<G>(Option<(G, Serial)>);
 
 impl<G> Default for Held<G> {
@@ -89,7 +85,7 @@ impl<G: Popups> Held<G> {
         self.0.as_ref().is_some_and(|(g, _)| !g.has_ended())
     }
 
-    /// Close the held popups; false when none are open.
+    /// False when none are open.
     pub fn dismiss(&mut self) -> bool {
         match self.0.take() {
             Some((mut g, _)) if !g.has_ended() => {
@@ -106,8 +102,7 @@ impl<G: Popups> Held<G> {
     }
 }
 
-/// Whether client popups hold the seat, through the pointer's grab or a
-/// running drag's.
+/// Through the pointer's grab or a running drag's.
 pub fn open(state: &State) -> bool {
     state
         .seat
@@ -116,9 +111,8 @@ pub fn open(state: &State) -> bool {
         || state.dnd.holds_popup()
 }
 
-/// Close the client popups whose grab holds the seat, as a press outside
-/// them would: the keyboard goes back to the surface they opened on.
-/// A drag that holds their grab drops it. False when no client popup holds it.
+/// As a press outside the client popups would: the keyboard goes back to the surface they opened
+/// on, and a drag that holds their grab drops it. False when no client popup holds the seat.
 pub fn dismiss(state: &mut State) -> bool {
     let Some(pointer) = state.seat.get_pointer() else {
         return false;
@@ -159,8 +153,7 @@ pub fn popup_gone(state: &mut State, gone: &WlSurface, root: &WlSurface) {
     }
 }
 
-/// The start of the press `pointer` holds: under a client popup's grab,
-/// the last press inside its client while its button is down.
+/// Under a client popup's grab, the last press inside its client while its button is down.
 pub fn press_start(pointer: &PointerHandle<State>) -> Option<GrabStartData<State>> {
     pointer
         .with_grab(|_, g| match g.downcast_ref::<PopupPointer>() {
@@ -170,18 +163,16 @@ pub fn press_start(pointer: &PointerHandle<State>) -> Option<GrabStartData<State
         .flatten()
 }
 
-/// Whether the pointer may pass from its grab to a popup grab asked for
-/// with `serial` on a chain of popups whose topmost grab was asked for
-/// with `parent` (the new popup's own serial when it is the first). The
-/// pointer's grab is keyed `held` and, when it is a client popup's, that
-/// popup's grab was asked for with `popup`. It may when the grab is the
-/// press the new popup names, or the chain's own, under its popup serial
-/// or a press re-keyed it to.
+/// Whether the pointer's grab may pass to a popup grab asked for with `serial`, on a chain whose
+/// topmost grab was asked for with `parent` (the new popup's own serial when it is the first).
+/// `held` keys the pointer's grab and, when it is a client popup's, `popup` is the serial that one
+/// was asked for with. It may when the grab is the press the new popup names, or the chain's own,
+/// under its popup serial or a press re-keyed it to.
 pub fn joins(held: Serial, popup: Option<Serial>, serial: Serial, parent: Serial) -> bool {
     held == serial || held == parent || popup == Some(parent)
 }
 
-/// [`joins`] for `pointer` as it stands; true when it has no grab.
+/// True when `pointer` has no grab.
 pub fn pointer_joins(pointer: &PointerHandle<State>, serial: Serial, parent: Serial) -> bool {
     pointer
         .with_grab(|held, g| {
@@ -212,9 +203,8 @@ impl PointerGrab<State> for PopupPointer {
         self.inner.relative_motion(data, handle, focus, event);
     }
 
-    /// A press inside the popup's client goes to it and the grab carries
-    /// its serial from then on; one elsewhere dismisses the popups. A drag
-    /// starts only from a press still held.
+    /// A press inside the popup's client re-keys the grab to its serial; one elsewhere dismisses
+    /// the popups. A drag starts only from a press still held.
     fn button(
         &mut self,
         data: &mut State,
@@ -325,8 +315,7 @@ impl PointerGrab<State> for PopupPointer {
         self.inner.start_data()
     }
 
-    /// The grab ends, or another takes the pointer: the popup's keyboard
-    /// grab goes with it, unless the grab only passed to its own copy.
+    /// The popup's keyboard grab goes too, unless the grab only passed to its own copy.
     fn unset(&mut self, data: &mut State) {
         if !self.rekeying {
             self.inner.unset(data);
@@ -401,11 +390,9 @@ mod tests {
 
     #[test]
     fn a_submenu_joins_its_menu_after_a_press_on_the_menu() {
-        // The menu was opened with 7; a press on it (12) re-keyed the
-        // pointer's grab.
+        // The menu was opened with 7; a press on it (12) re-keyed the grab.
         assert!(joins(s(12), Some(s(7)), s(12), s(7)));
-        // A submenu opened on hover names another serial (15): the grab
-        // is still the menu's.
+        // A submenu opened on hover names another serial (15).
         assert!(joins(s(12), Some(s(7)), s(15), s(7)));
         assert!(joins(s(7), Some(s(7)), s(15), s(7)));
     }
@@ -546,7 +533,7 @@ mod tests {
         assert_eq!(b.side.keyboard_focus, None);
     }
 
-    /// Passes every key and focus change through, as an input method's grab does.
+    /// As an input method's grab does.
     struct Passthrough(smithay::input::keyboard::GrabStartData<State>);
 
     impl smithay::input::keyboard::KeyboardGrab<State> for Passthrough {

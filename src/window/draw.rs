@@ -18,8 +18,7 @@ use crate::raster::{Canvas, Rect};
 
 use super::{ClientGlass, ClientGlassKey, SheetNodes, Window, WindowId};
 
-/// Glass shadow pieces per (scale, active, square corners), drawn once and shared; each window's
-/// nodes take their own pixel copy.
+/// Drawn once per key and shared; each window's nodes take their own pixel copy.
 #[derive(Default)]
 pub struct ShadowCache(pub(super) Vec<(ShadowKey, Rc<[Canvas; 8]>)>);
 
@@ -43,8 +42,7 @@ impl ShadowCache {
     }
 }
 
-/// The frames `redraw_frame` put off inside `State::batch_frames`, each once, in the order first
-/// asked for.
+/// The frames put off inside `State::batch_frames`, each once, in the order first asked for.
 #[derive(Default)]
 pub struct FrameBatch(Option<Vec<WindowId>>);
 
@@ -74,8 +72,7 @@ impl FrameBatch {
     }
 }
 
-/// Whether (`x`, `y`) takes the pointer: clear pixels of a styled caption's cut corner pass
-/// through.
+/// The clear pixels of a styled caption's cut corner pass the pointer through.
 fn frame_takes(
     look: &reprisekit::paint::Look,
     geom: &FrameGeometry,
@@ -180,9 +177,8 @@ impl State {
         }
     }
 
-    /// Run `f` with `redraw_frame` put off: each frame it asked for draws once afterwards, in its
-    /// final state. The frames drawn afterwards ask for frames as `redraw_changed` does: a
-    /// `redraw_changed` inside `f` ends before they draw.
+    /// Each frame `f` asked to redraw draws once afterwards, in its final state. A `redraw_changed`
+    /// inside `f` ends before they draw, so the outer one here asks for their output frames.
     pub fn batch_frames(&mut self, f: impl FnOnce(&mut Self)) {
         self.redraw_changed(|s| {
             let outer = s.frame_batch.begin();
@@ -195,13 +191,10 @@ impl State {
         });
     }
 
-    /// Whether `w` shows as a sheet: peek hides it, it is not fullscreen, and the look draws a
-    /// sheet (opaque with transparency off).
     pub(crate) fn is_sheet(&self, w: WindowId) -> bool {
         self.sheet_of(w).is_some()
     }
 
-    /// The sheet `w` shows as while [`Self::is_sheet`].
     pub(crate) fn sheet_of(&self, w: WindowId) -> Option<Sheet> {
         let sheet = self.peek.sheet();
         (self.peek.hides(w)
@@ -210,8 +203,8 @@ impl State {
         .then_some(sheet)
     }
 
-    /// Draw `w`'s `sheet` over its whole rect: edges in four strips, the plain middle stretched
-    /// in between. The sheet takes the pointer (`scene_hit` swallows it) except at its clear corners.
+    /// Edges in four strips, the plain middle stretched in between. The sheet takes the pointer
+    /// (`scene_hit` swallows it) except at its clear corners.
     fn draw_sheet(&mut self, w: WindowId, sheet: Sheet) {
         self.thumbs_frame(w);
         let Some(scale) = self.win(w).map(|x| x.frame_target.scale()) else {
@@ -272,7 +265,6 @@ impl State {
         self.scene.set_enabled(middle, true);
     }
 
-    /// Turn off the `sheet` `draw_sheet` drew.
     fn unsheet(&mut self, w: WindowId, sheet: Sheet) {
         let Some(nodes) = self
             .win_mut(w)
@@ -286,8 +278,7 @@ impl State {
         self.scene.set_enabled(tree, false);
     }
 
-    /// The 3D switcher's cards came up or went: while up, every frame draws inactive and
-    /// their shadows hide (`carded`).
+    /// While the 3D switcher's cards are up, frames draw inactive without shadows (`carded`).
     pub(crate) fn cards_changed(&mut self) {
         let ids: Vec<(WindowId, bool)> = (self.windows.iter())
             .map(|x| (x.id, x.minimized || Some(x.id) == self.focused))
@@ -301,7 +292,6 @@ impl State {
         }
     }
 
-    /// Whether `w`'s frame draws active: focused, and no shell surface holds its keys.
     pub(crate) fn draws_active(&self, w: WindowId) -> bool {
         self.focused == Some(w) && !self.shell_holds_keys()
     }
@@ -321,7 +311,6 @@ impl State {
         }
     }
 
-    /// Ask for frames on the outputs showing `w`'s tree, for an edit of its frame.
     pub fn redraw_window(&mut self, w: WindowId) {
         let Some(tree) = self.win(w).map(|x| x.tree) else {
             return;
@@ -485,10 +474,9 @@ impl State {
         }
     }
 
-    /// Lay the frame's glass under the client's blur region when the look has it and the window
-    /// shows its frame; the client is then left out of what glass blurs, so its own glass reads
-    /// what lies behind the window. A sheet hides it on screen and keeps it for pictures of the
-    /// client.
+    /// Lays the frame's glass under the client's blur region when the look has it and the frame
+    /// shows. The client is then left out of what glass blurs, so its own glass reads what lies
+    /// behind the window. A sheet hides it on screen but keeps it for pictures of the client.
     fn place_client_glass(&mut self, w: WindowId, sheet: bool) {
         let active = self.draws_active(w) && !self.carded(w);
         let scale = self.target_for_window(w).scale();
@@ -587,8 +575,8 @@ impl State {
         scene.set_in_backdrop(win.content, !leave_out);
     }
 
-    /// Show the shadow under Glass; none for maximized, frameless or non-Glass windows or an
-    /// outline, and a glass sheet shows the unfocused one.
+    /// None for maximized, frameless or non-Glass windows or an outline; a glass sheet's is
+    /// unfocused.
     fn place_shadow(&mut self, w: WindowId) {
         let spec = self.config.theme.glass();
         let glass = spec.is_some();
@@ -660,8 +648,7 @@ impl State {
         }
     }
 
-    /// Light the caption button `hit` is on and put out any other window's; fades only when the hot
-    /// button changes. Classic lights nothing.
+    /// Fades only when the hot button changes. Classic lights nothing.
     pub fn frame_hover(&mut self, window: Option<WindowId>, hit: FrameHit) {
         let styled = self.config.theme.look.style().is_some();
         let want = match hit {
@@ -696,10 +683,9 @@ impl State {
 /// The most device px the glass under one window's client covers, all its rects together.
 const CLIENT_GLASS_AREA: i64 = FRAME_CANVAS_MAX as i64 * 2048;
 
-/// The `blur` rects (client coordinates) the frame's glass draws at `scale` under a client of
-/// `size`: each clipped to the client, its sides cut at [`FRAME_CANVAS_MAX`] device px, and from
-/// the top down cut at the bottom to what [`CLIENT_GLASS_AREA`] has left, so a client's own
-/// geometry cannot size a canvas. Never cut at the outputs' size.
+/// Clipped to the client, each side cut at [`FRAME_CANVAS_MAX`] device px and, from the top down,
+/// all together at [`CLIENT_GLASS_AREA`], so a client's own geometry cannot size a canvas. Never
+/// cut at the outputs' size.
 pub(super) fn client_glass_rects(size: (i32, i32), blur: &[Rect], scale: i32) -> Vec<Rect> {
     let scale = scale.max(1);
     let side = FRAME_CANVAS_MAX / scale;
@@ -735,9 +721,8 @@ pub(super) fn client_holes(client: Rect, blur: &[Rect]) -> Vec<Rect> {
         .collect()
 }
 
-/// Stack the shadow pieces just under the glass `backdrop` or (`over`) just above it, frame strips
-/// on top. Molten's lens reads past the frame edge, so a shadow under the glass bends into the
-/// caption as a dark line.
+/// Stacks the shadow just under the glass `backdrop`, or just `over` it: Molten's lens reads past
+/// the frame edge, so a shadow under the glass bends into the caption as a dark line.
 pub(super) fn stack_shadow(
     scene: &mut DeskScene,
     shadow: &[BufferId; 8],

@@ -15,9 +15,8 @@ use crate::{
 
 use super::{Marquee, Press};
 
-/// The indices of `set` a command aimed at `index` takes: `index` first, then
-/// the rest of the set; with `files_only`, only its files (a place or the Recycle
-/// Bin is no file to copy or send). Indices past `entries` are dropped.
+/// `index` first, then the rest of the set; `files_only` leaves out places and the Recycle Bin,
+/// which are no files to copy or send. Indices past `entries` are dropped.
 pub fn aimed_in(
     entries: &[DesktopEntry],
     set: &[usize],
@@ -93,12 +92,9 @@ impl State {
         parts.iter().any(|r| r.contains(x, y)).then_some(i)
     }
 
-    /// A left press on the desktop at `at`: on a cell it clicks it (Ctrl toggles,
-    /// Shift ranges, see `Selection::click`), and a second plain press on the same
-    /// cell within `double_click_ms` opens it; under `[folders] single_click` a plain press
-    /// opens it once the button comes up without a drag (`settle_click`). A plain press on an icon of a
-    /// multi-selection keeps the set for a drag (`Press::Icon`). On empty desktop it clears the
-    /// selection (Ctrl keeps it), arms the marquee at `at` and is true on a double click.
+    /// Under `[folders] single_click` a plain press opens its icon once the button comes up without
+    /// a drag (`settle_click`); on a multi-selection a plain press keeps the set for a drag
+    /// (`Press::Icon`). On empty desktop it arms the marquee, and is true on a double click.
     pub fn desktop_press(
         &mut self,
         index: Option<usize>,
@@ -212,9 +208,8 @@ impl State {
         }
     }
 
-    /// The button came up after a press that kept a multi-selection (`Press::Icon`):
-    /// without a drag that icon is selected alone; after one the set stays. Without a drag a
-    /// single-click press's icon (`click_open`) opens.
+    /// Without a drag, the icon of a press that kept a multi-selection (`Press::Icon`) is selected
+    /// alone, and a single-click press's icon (`click_open`) opens.
     pub fn settle_click(&mut self, dragged: bool) {
         let Some(view) = self.desktop.as_mut() else {
             return;
@@ -235,10 +230,8 @@ impl State {
         }
     }
 
-    /// The pointer moved to (`lx`, `ly`) with a marquee armed: past
-    /// `desktop::DRAG_PX` the band spans the press point and the pointer and every
-    /// icon whose picture or label it touches (`desktop::hit_rects`) is selected (toggled against
-    /// the press-time set with Ctrl).
+    /// Past `desktop::DRAG_PX` the band selects every icon whose picture or label it touches,
+    /// toggled against the press-time set with Ctrl.
     pub fn drag_marquee(&mut self, lx: f64, ly: f64) {
         let (grid, u, px) = (
             self.desktop_grid(),
@@ -294,7 +287,6 @@ impl State {
         }
     }
 
-    /// Place `band` (`place_band`) and ask for frames on the outputs it covered or covers.
     fn draw_band(&mut self, band: Option<Rect>) {
         let was = self.outputs_of_nodes(&self.band_node_ids());
         self.place_band(band);
@@ -312,10 +304,8 @@ impl State {
             .collect()
     }
 
-    /// Show `band`'s four dotted edges, or hide them on `None`. The dots are the
-    /// desktop colour's inverse; each edge crops one of two cached strips, so a
-    /// pointer step draws nothing. A look with a selection box (Glass) shows that
-    /// box instead.
+    /// The dots are the desktop colour's inverse; each edge crops one of two cached strips, so a
+    /// pointer step draws nothing. A look with a selection box (Glass) shows that instead.
     fn place_band(&mut self, band: Option<Rect>) {
         // One strip serves every output: drawn at the finest scale, as wide as the widest.
         let desks = self.desks();
@@ -425,8 +415,7 @@ impl State {
         }
     }
 
-    /// A right press on icon `index`: one outside the selection becomes the only
-    /// selected one, one inside keeps the set (its menu is for all of them).
+    /// An icon outside the selection becomes the only selected one; one inside keeps the set.
     pub fn desktop_right_press(&mut self, index: usize) {
         let keep = self.desktop.as_ref().is_some_and(|v| v.selection.is(index));
         if !keep {

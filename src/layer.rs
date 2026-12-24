@@ -27,11 +27,10 @@ pub struct LayerShell {
     pub state: WlrLayerShellState,
     pub surfaces: Vec<LayerSurface>,
     pub focused: Option<WlSurface>,
-    /// No window had the keyboard when `focused` took it from the desktop, so the desktop
-    /// gets it back when the last one leaves.
+    /// No window had the keyboard when `focused` took it, so the desktop gets it back when the last
+    /// one leaves.
     over_desktop: bool,
-    /// The taskbar's keys `focused` took the keyboard from; the last one leaving hands it back
-    /// to what they took it from.
+    /// The taskbar's keys `focused` took the keyboard from; the last one leaving hands it back.
     from_bar: Option<crate::barkeys::BarKeys>,
     usable: Vec<(Output, Rect, Rect)>,
 }
@@ -131,8 +130,8 @@ pub struct Placement {
 }
 
 impl Placement {
-    /// The client's values held to `full`, the output they are placed on: a zone up to its longer
-    /// side, margins and size up to its extent on their axis.
+    /// Held to `full`, the output: a zone up to its longer side, margins and size up to its extent
+    /// on their axis.
     pub fn clamped(self, full: Rect) -> Placement {
         let (fw, fh) = (full.width.max(0), full.height.max(0));
         let [top, right, bottom, left] = self.margin;
@@ -194,8 +193,7 @@ pub fn place(p: &Placement, full: Rect, usable: Rect) -> Rect {
     Rect::new(x, y, w.max(0), h.max(0))
 }
 
-/// The edge a positive zone is on: the one the client named, else the one
-/// anchor, or the anchor with both of its neighbours. None otherwise.
+/// The edge the client named, else the one anchor, or the anchor with both of its neighbours.
 pub fn exclusive_edge(p: &Placement) -> Option<Anchor> {
     if p.zone <= 0 {
         return None;
@@ -358,7 +356,7 @@ impl WlrLayerShellHandler for State {
 }
 
 impl State {
-    /// A panel's popups stay inside its output; their offsets are from the panel's origin.
+    /// A panel's popups stay inside its output; the offsets are from the panel's origin.
     pub(crate) fn layer_popup_bounds(&self, root: &WlSurface) -> Option<(Rect, (i32, i32))> {
         let l = self.layer_of(root)?;
         let at = self.scene.position(l.tree).unwrap_or_default();
@@ -397,8 +395,8 @@ impl State {
     }
 }
 
-/// A commit to `surface`: a layer surface or one of its popups takes it, asking for frames where
-/// its scene edits show (`State::redraw_changed`) and, as it maps or unmaps, on its output.
+/// Asks for frames where its scene edits show (`State::redraw_changed`) and, as a surface maps or
+/// unmaps, on its output.
 pub fn commit(state: &mut State, surface: &WlSurface) {
     if let Some(root) = popup_root(state, surface) {
         state.redraw_changed(|s| sync_popups(s, &root));
@@ -472,15 +470,14 @@ fn commit_layer(state: &mut State, surface: &WlSurface) {
         crate::backend::schedule_on(state, &[output], crate::backend::Ask::Scene);
     }
     if mapped && !was_mapped {
-        // A surface mapping under a resting pointer takes it at once, or
-        // a full-screen overlay would get no enter and its first click
-        // would land on the window beneath.
+        // A surface mapping under a resting pointer takes it at once, or its first click would land
+        // on the window beneath.
         let p = state.pointer_location();
         state.repoint(p, smithay::backend::input::InputTime::now());
     }
 }
 
-/// What a layer surface's glass was last laid from: the same again leaves it as it is.
+/// The same again leaves the glass as it is.
 #[derive(PartialEq)]
 struct GlassKey {
     rects: Vec<Rect>,
@@ -491,8 +488,8 @@ struct GlassKey {
     shown: bool,
 }
 
-/// Lay layer surface `i`'s glass under its committed blur region while it is mapped and the look
-/// wants glass, and leave the surface out of what glass blurs while it has some.
+/// Under its committed blur region, while it is mapped and the look wants glass. A surface with
+/// glass is left out of what glass blurs.
 fn place_glass(state: &mut State, i: usize) {
     let full = state.layout_box(Some(&state.layers_shell.surfaces[i].output));
     let corner = state.config.theme.glass().map_or(&[][..], |g| g.corner);
@@ -538,7 +535,6 @@ fn place_glass(state: &mut State, i: usize) {
     l.laid = Some(key);
 }
 
-/// Lay every layer surface's glass again, for a look or `[glass]` change.
 pub fn place_all_glass(state: &mut State) {
     state.redraw_changed(|s| {
         for i in 0..s.layers_shell.surfaces.len() {
@@ -557,7 +553,6 @@ fn update_keyboard_interactivity(state: &mut State, wl: &WlSurface, mode: Keyboa
     }
 }
 
-/// Whether `surface` is a layer surface or a popup of one.
 pub(crate) fn is_layer_or_popup(state: &State, surface: &WlSurface) -> bool {
     state.layer_of(surface).is_some() || popup_root(state, surface).is_some()
 }
@@ -614,8 +609,8 @@ pub fn arrange(state: &mut State, output: &Output) {
     });
 }
 
-/// `output`'s surfaces in the order `configure` places them and stacks their zones. One with no
-/// initial commit yet cannot be configured and is left out.
+/// In the order `configure` places them and stacks their zones. One with no initial commit yet
+/// cannot be configured and is left out.
 fn in_order<'a>(
     shell: &'a LayerShell,
     output: &'a Output,
@@ -632,16 +627,14 @@ fn in_order<'a>(
         })
 }
 
-/// `usable` less the zones `output`'s mapped layer surfaces reserve in box `full`, as `configure`
-/// would record it, without configuring any.
+/// What `configure` would record for the box `full`, without configuring any.
 pub fn reserved(state: &State, output: &Output, full: Rect, usable: Rect) -> Rect {
     in_order(&state.layers_shell, output)
         .filter(|(l, _)| l.mapped)
         .fold(usable, |u, (_, w)| reserve(&w.placement.clamped(full), u))
 }
 
-/// Configure every layer surface on `output` and record what is left of the
-/// output for ordinary windows. Returns whether that area changed.
+/// Returns whether the area left for ordinary windows changed.
 fn configure(state: &mut State, output: &Output) -> bool {
     let full = state.layout_box(Some(output));
     if full.width <= 0 {
@@ -717,8 +710,7 @@ pub fn outputs_changed(state: &mut State) {
     state.redraw_all();
 }
 
-/// Whether a mapped layer surface currently owns the keyboard outright, in
-/// which case focusing a window must not steal it.
+/// Focusing a window must not steal the keyboard then.
 pub fn holds_keyboard(state: &State) -> bool {
     state
         .layers_shell
@@ -728,14 +720,14 @@ pub fn holds_keyboard(state: &State) -> bool {
         .is_some_and(|l| l.mapped && l.exclusive() && on_desk(state, l))
 }
 
-/// Whether `l` is on one of the desktop's outputs (`console::on_desk`). In lock mode a Console
-/// output's surfaces stay there under its lock, apart from the remote side's keyboard.
+/// In lock mode a Console output's surfaces stay there under its lock, apart from the remote side's
+/// keyboard.
 fn on_desk(state: &State, l: &LayerSurface) -> bool {
     crate::console::on_desk(state, &l.output)
 }
 
-/// Whether `surface`, or the layer surface its popups hang from, stays under the console's lock
-/// in lock mode ([`on_desk`]), where it takes no keyboard from the remote side.
+/// Counting a popup as the layer surface it hangs from. Such a surface takes no keyboard from the
+/// remote side ([`on_desk`]).
 pub fn under_console_lock(state: &State, surface: &WlSurface) -> bool {
     let root = popup_root(state, surface).unwrap_or_else(|| surface.clone());
     state.layer_of(&root).is_some_and(|l| !on_desk(state, l))
@@ -778,9 +770,8 @@ pub fn press(state: &mut State, surface: &WlSurface) {
     }
 }
 
-/// Close the flyout `surface` is part of at once, for a reader's click on what it covers: a
-/// mapped Top or Overlay layer surface that holds the keyboard outright. Its client hears
-/// `closed`; the scene drops it now. False, closing nothing, for any other surface.
+/// For a reader's click on what it covers. Closes only a mapped Top or Overlay layer surface that
+/// holds the keyboard outright: its client hears `closed`, and the scene drops it now.
 pub fn close_flyout(state: &mut State, surface: &WlSurface) -> bool {
     let root = popup_root(state, surface).unwrap_or_else(|| surface.clone());
     let Some(l) = state.layer_of(&root) else {
@@ -795,7 +786,6 @@ pub fn close_flyout(state: &mut State, surface: &WlSurface) -> bool {
     true
 }
 
-/// Whether `surface` is a mapped layer surface asking for the keyboard outright.
 pub fn wants_keyboard_outright(state: &State, surface: &WlSurface) -> bool {
     state
         .layer_of(surface)
@@ -971,8 +961,7 @@ mod tests {
             .unwrap()
     }
 
-    /// A ring 8 px wide round the panel at (724, 200) 300x400, flush with a 1024 px output's
-    /// right edge as a popup by the clock is.
+    /// 8 px wide round the panel at (724, 200) 300x400, flush with a 1024 px output's right edge.
     const RING: [(i32, i32, i32, i32); 4] = [
         (724, 200, 300, 8),
         (724, 592, 300, 8),

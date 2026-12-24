@@ -62,11 +62,10 @@ impl GlobalDispatch2<RepriseReopenV1, State> for ReopenGlobal {
     }
 }
 
-/// The longest argument a window may name, in bytes.
+/// Bytes.
 const ARGUMENT_MAX: usize = 1024;
 
-/// The argument a `set` names: none for null, empty, over [`ARGUMENT_MAX`] or one holding a
-/// control character.
+/// None for null, empty, over [`ARGUMENT_MAX`] or holding a control character.
 fn argument(a: Option<String>) -> Option<String> {
     a.filter(|a| !a.is_empty() && a.len() <= ARGUMENT_MAX && !a.contains(char::is_control))
 }

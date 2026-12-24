@@ -18,8 +18,7 @@ pub use menu::*;
 pub use repriseconf::config::*;
 use smithay::input::keyboard::XkbConfig;
 
-/// The shared [`repriseconf::config::Config`], reached through `Deref`, and the keys whose
-/// types are the compositor's: binds, menus, window rules and tablet pads.
+/// The shared config is reached through `Deref`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub base: repriseconf::config::Config,

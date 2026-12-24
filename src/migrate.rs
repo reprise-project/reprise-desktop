@@ -55,9 +55,8 @@ pub fn run(config_path: &Path, state_path: &Path) {
             return;
         }
     }
-    // Config first: a crash between the two writes leaves [display] in the
-    // state. The next start copies the same values over the same keys,
-    // which changes nothing, and then drops the table.
+    // Config first: a crash between the two writes leaves [display] in the state, and the next
+    // start copies the same values again, then drops the table.
     let moved = repriseconf::edit(config_path, |text| {
         Ok::<_, String>(match display_to_config(text, &state)? {
             Some((config, _)) => config,

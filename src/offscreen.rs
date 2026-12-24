@@ -1,13 +1,11 @@
 //! Rendering into a texture instead of onto an output: a still of a window or of a piece of the
 //! desktop, a preview kept up to date, a picture read back for a PNG.
 //!
-//! A [`Target`] is a texture cleared to transparent on its first render, so what the elements leave
-//! uncovered stays see-through and a translucent shadow or frame keeps its alpha. It keeps its own
-//! damage tracker: render it again with the same kind of elements and only what changed is drawn.
-//! [`Target::read`] gives the pixels back.
-//!
-//! The elements are placed in physical pixels from the texture's top-left at the target's scale: what
-//! `Scene::render_elements` (or `render_elements_of`, for one subtree) gives for a `View` of the area the texture covers.
+//! A [`Target`] starts transparent, so what the elements leave uncovered stays see-through and a
+//! translucent shadow keeps its alpha. It keeps its own damage tracker: render it again with the
+//! same kind of elements and only what changed is drawn. Elements are placed in physical pixels
+//! from the texture's top-left at the target's scale, as `Scene::render_elements` gives them for a
+//! `View` of the area the texture covers.
 
 use std::time::Duration;
 
@@ -150,7 +148,7 @@ impl Target {
 /// The draws of [`State::free_textures`]: one takes the last textures drawn off the driver's
 /// hands, the next frees what it kept of them.
 const FREE_DRAWS: u32 = 2;
-/// The wait before each: over a second, which the driver counts in whole ones.
+/// The wait before each draw: over a second, which the driver counts in whole ones.
 const FREE_AFTER: Duration = Duration::from_millis(2500);
 
 impl State {
@@ -160,7 +158,6 @@ impl State {
         self.free_textures_in(FREE_DRAWS);
     }
 
-    /// Call off [`State::free_textures`].
     pub fn keep_textures(&mut self) {
         if let Some(t) = self.freeing.take() {
             self.handle.remove(t);
@@ -184,7 +181,7 @@ impl State {
         }
     }
 
-    /// The first of `draws` left; arms the next.
+    /// Arms the next of `draws`.
     fn free_draw(&mut self, draws: u32) {
         if let Some(b) = self.backend.as_mut()
             && let Err(e) = free_dropped(&mut b.renderer)
@@ -195,12 +192,11 @@ impl State {
     }
 }
 
-/// The scratch pictures of [`free_dropped`]: 2 MiB each, past what Mesa cuts out of a shared buffer.
+/// 2 MiB each, past what Mesa cuts out of a shared buffer.
 const SCRATCH: (i32, i32) = (1024, 512);
 
-/// Has the driver give back the memory of textures dropped a while ago. It holds the last ones
-/// drawn until something else is, and keeps dropped buffers for reuse until another is dropped
-/// over a second after them, so a still screen would keep them. No output draws.
+/// The driver holds the last textures drawn until something else is, and keeps dropped buffers for
+/// reuse until another is dropped over a second after them, so a still screen would keep them.
 pub fn free_dropped(renderer: &mut GlesRenderer) -> Result<(), String> {
     crate::gpufence::ready(renderer)?;
     let mut from = Target::new(renderer, SCRATCH.into(), 1.0)?;
@@ -222,9 +218,8 @@ pub fn free_dropped(renderer: &mut GlesRenderer) -> Result<(), String> {
     renderer.cleanup_texture_cache().map_err(|e| e.to_string())
 }
 
-/// Sample `texture` past its edges as its edge pixels. A texture made to render into repeats by
-/// default, so a scaled draw of it (the magnifier, a shrinking still) would blend each edge with the
-/// opposite one; imported textures already clamp.
+/// A texture made to render into repeats by default, so a scaled draw of it (the magnifier, a
+/// shrinking still) would blend each edge with the opposite one; imported textures already clamp.
 pub(crate) fn clamp_to_edge(
     renderer: &mut GlesRenderer,
     texture: &GlesTexture,
@@ -263,7 +258,7 @@ pub fn max_texture_side(renderer: &mut GlesRenderer) -> Option<i32> {
     max.ok().filter(|&m| m > 0)
 }
 
-/// `size` logical pixels at `scale` in whole physical pixels, at least one each way.
+/// At least one physical pixel each way.
 pub fn physical_size(size: Size<i32, Logical>, scale: f64) -> Size<i32, Physical> {
     let side = |l: i32| ((f64::from(l) * scale).round() as i32).max(1);
     (side(size.w), side(size.h)).into()

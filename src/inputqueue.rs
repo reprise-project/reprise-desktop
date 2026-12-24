@@ -1,4 +1,7 @@
-//! libinput's event queue, handed to the backend's input handler. The backend's fd source calls [`take_queued`]; tablet pad events (keys and dials too, which Smithay's libinput source drops) go to `tabletpad`, the rest convert as Smithay's libinput source would. libinput queues devices on assign/resume and releases on suspend without making its fd readable, so [`take_queued`] also runs right after each.
+//! libinput's event queue, handed to the backend's input handler. Tablet pad events go to
+//! `tabletpad`, as Smithay's libinput source drops their keys and dials. libinput queues devices on
+//! assign, resume and suspend without making its fd readable, so [`take_queued`] also runs right
+//! after each.
 
 use smithay::{
     backend::{
@@ -20,8 +23,8 @@ use smithay::{
 use crate::compositor::State;
 use crate::inputproto::InputSource;
 
-/// Feed every queued libinput event to the backend's input handler, without reading the devices.
-/// Each is the computer's own input, the pads' and the devices' comings and goings too.
+/// Does not read the devices. Every event, a device's coming and going too, is the computer's own
+/// input.
 pub fn take_queued(state: &mut State, libinput: libinput::Libinput) {
     state.with_source(InputSource::Physical, |state| drain(state, libinput));
 }
@@ -46,18 +49,15 @@ fn drain(state: &mut State, mut libinput: libinput::Libinput) {
     }
 }
 
-/// The next queued event, if it is a pad dial's. The input crate's event
-/// iterator skips dial events (it converts no `TABLET_PAD_DIAL`), so they
-/// are taken off the queue here first.
+/// The input crate's event iterator skips dial events, so they are taken off the queue here first.
 fn take_dial(libinput: &libinput::Libinput) -> Option<TabletPadDialEvent> {
     // SAFETY: the context is live for as long as `libinput` is.
     let next = unsafe { ffi::libinput_next_event_type(libinput.as_raw_mut()) };
     if next != ffi::libinput_event_type_LIBINPUT_EVENT_TABLET_PAD_DIAL {
         return None;
     }
-    // SAFETY: the queue's head is a dial event, so `libinput_get_event`
-    // returns it and it is a tablet pad event; the wrapper owns it and
-    // destroys it on drop.
+    // SAFETY: the queue's head is a dial event, which is a tablet pad event; the wrapper owns it
+    // and destroys it on drop.
     unsafe {
         let event = ffi::libinput_get_event(libinput.as_raw_mut());
         let pad = ffi::libinput_event_get_tablet_pad_event(event);

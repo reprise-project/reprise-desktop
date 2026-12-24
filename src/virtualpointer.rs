@@ -1,12 +1,9 @@
-//! wlr-virtual-pointer-unstable-v1: pointers a client drives (wlrctl, remote
-//! desktop servers). Events go through `State::process_input_from` like a real mouse's, as
-//! the desktop side's input (`InputSource::Other`).
+//! wlr-virtual-pointer-unstable-v1: pointers a client drives (wlrctl, remote desktop servers), fed
+//! to `State::process_input_from` like a real mouse's.
 //!
-//! Follows niri's `src/protocols/virtual_pointer.rs` (GPL-3.0-or-later), with
-//! the handler folded into `State`, a scroll source sent before the first axis
-//! event kept for the frame (wheel if none, as wlroots does), absolute
-//! motion resolved onto the bound output, and the buttons a pointer holds
-//! released when it goes.
+//! Follows niri's `src/protocols/virtual_pointer.rs` (GPL-3.0-or-later), with the handler folded
+//! into `State`, an early scroll source kept for the frame (wheel if none, as wlroots does),
+//! absolute motion resolved onto the bound output, and held buttons released when the pointer goes.
 
 use std::sync::Mutex;
 
@@ -47,8 +44,7 @@ impl VirtualPointerManagerState {
 pub struct ManagerGlobal;
 pub struct ManagerData;
 
-/// One virtual pointer: its output, if the client named one, and the scroll
-/// frame being built.
+/// Its output, if the client named one, and the scroll frame being built.
 pub struct PointerData {
     output: Option<Output>,
     pending: Mutex<PendingAxis>,
@@ -79,9 +75,8 @@ impl PendingAxis {
     }
 }
 
-/// Where absolute position (`x` of `x_extent`, `y` of `y_extent`) on `target`
-/// lies as a fraction of the layout box `layout`, since `process_input_from` maps
-/// absolute events over the whole layout. None for an empty extent or layout.
+/// A position on `target` as a fraction of `layout`, the box `process_input_from` maps absolute
+/// events over. None for an empty extent or layout.
 pub fn layout_fraction(
     (x, y): (u32, u32),
     (x_extent, y_extent): (u32, u32),
@@ -215,8 +210,7 @@ impl Dispatch2<ZwlrVirtualPointerV1, State> for PointerData {
                 button,
                 state: pressed,
             } => {
-                // wlroots reads the state as a C boolean: anything but
-                // released presses.
+                // wlroots reads the state as a C boolean: anything but released presses.
                 let pressed = match pressed {
                     WEnum::Value(wl_pointer::ButtonState::Released) => ButtonState::Released,
                     _ => ButtonState::Pressed,

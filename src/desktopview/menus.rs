@@ -50,13 +50,8 @@ pub enum Pastable {
     Files,
 }
 
-/// The empty-desktop menu, the Widgets submenu under Arrange Icons By, ending on Reprise Settings,
-/// About Reprise and Properties. Paste and Paste Shortcut are greyed unless `paste` offers them
-/// ([`Pastable`]). With `show_files` false, New and the Paste pair are greyed (what they make would
-/// land in ~/Desktop, which is not shown). Under the Paste pair, Undo names `undo` (the entry the
-/// history's head names, what it undoes, and whether it can run now), greyed while it cannot, the
-/// files are off or there is nothing to undo. While a `slideshow` runs, "Next Desktop Background"
-/// follows Refresh, ahead of Open in Terminal.
+/// With `show_files` false, New, Paste and Undo are greyed: what they make would land in ~/Desktop,
+/// which is not shown. `undo` is the entry the history's head names and whether it can run now.
 pub fn desktop_menu(
     paste: Pastable,
     show_files: bool,
@@ -121,8 +116,6 @@ pub fn desktop_menu(
     split(rows)
 }
 
-/// The desktop menu's Undo row: the entry `undo` names, live when it can run and the files show;
-/// plain Undo, greyed, with nothing to undo.
 fn undo_row(
     undo: Option<(reprisefs::undo::EntryId, reprisefs::undo::Label, bool)>,
     show_files: bool,
@@ -138,8 +131,6 @@ fn undo_row(
     (row.enabled(command.is_some()), command)
 }
 
-/// New's rows: Folder and Shortcut..., then Text Document with the `templates` under it, then
-/// Compressed (zipped) Folder, wearing [`reprisefs::templates::new_menu_icons`].
 pub fn new_menu(
     templates: &[reprisefs::templates::Template],
 ) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
@@ -164,8 +155,7 @@ pub fn new_menu(
     split(rows)
 }
 
-/// Arrange Icons By: the four sorts as one radio group, `sort` marked, then Auto Arrange and
-/// Align to Grid, which is always on (the icons sit in grid cells) and greyed.
+/// Align to Grid is always on (the icons sit in grid cells) and greyed.
 pub fn arrange_menu(
     auto_arrange: bool,
     sort: desktop::ArrangeBy,
@@ -201,11 +191,9 @@ pub fn arrange_menu(
     split(rows)
 }
 
-/// The menu a right-button drop opens, `default`'s row in bold (what a
-/// left drop would have done, or Create Shortcuts Here for a shortcut
-/// drag from another program). A drag carrying a `system` icon has no
-/// Copy Here: its place is not a file to copy. Rows another program's
-/// drag does not allow (`allowed`) are greyed.
+/// `default`'s row is bold: what a left drop would have done. A drag with a `system` icon has no
+/// Copy Here: its place is not a file. Rows another program's drag does not allow (`allowed`) are
+/// greyed.
 pub fn drop_menu(
     system: bool,
     default: crate::dragview::DropOp,
@@ -297,11 +285,9 @@ pub(crate) fn is_background(target: &Target) -> bool {
     matches!(target, Target::Open(p) if reprisefs::pictures::is_picture(p))
 }
 
-/// A file's or folder's context menu: the rows Explorer's items have ([`itemmenu`]), each verb
-/// turned into a [`DesktopCommand`]. Open in New Tab, Sharing and Run as
-/// are Explorer's alone and Eject is a drive's, so none of them shows. On an icon `in_set` of
-/// a multi-selection its rows act on the whole set but for Explore, Open in Terminal, Disk Usage,
-/// Paste, Rename and Properties; Allow Launching greys.
+/// The rows of Explorer's items ([`itemmenu`]) as [`DesktopCommand`]s. On an icon `in_set` they act
+/// on the whole set but for Explore, Open in Terminal, Disk Usage, Paste, Rename and Properties;
+/// Allow Launching greys.
 pub fn icon_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     use DesktopCommand::*;
     use reprisefs::itemmenu::{self, Kind, Verb};
@@ -403,8 +389,7 @@ pub fn send_to_menu(
         .unzip()
 }
 
-/// The "Open With" submenu: one row per program in `apps` (desktop-file id and
-/// name), then "Choose Program..." after a separator (alone when there are none).
+/// "Choose Program..." follows the programs after a separator; alone when there are none.
 pub fn open_with_menu(
     apps: &[(apps::DesktopId, String)],
 ) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
@@ -427,11 +412,9 @@ pub fn open_with_menu(
     split(rows)
 }
 
-/// A place icon's menu. Documents and Home (real folders) open, explore, open in the
-/// terminal, pin to the places bar as `pinned` says (as [`icon_menu`] does) and have Copy, and
-/// Properties with `sheet` (a folder that exists); Computer opens
-/// and ends on Reprise Settings and About Reprise, after a separator. All three
-/// Create Shortcut, Delete (hide) and Rename.
+/// Documents and Home are real folders: `pinned` is as for [`icon_menu`], `sheet` says the folder
+/// exists, so Properties shows. Computer has neither and ends on Reprise Settings and About
+/// Reprise.
 pub fn place_menu(
     place: desktop::Place,
     sheet: bool,

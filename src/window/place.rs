@@ -30,7 +30,6 @@ pub fn anchored_position(a: &ResizeAnchor, total: (i32, i32), current: (i32, i32
     (x, y)
 }
 
-/// Whether the last configure sent (`sent`) is not yet acked by the client (`acked`).
 pub fn size_unacked(sent: Option<Serial>, acked: Option<Serial>) -> bool {
     sent.is_some_and(|s| acked.is_none_or(|a| a < s))
 }
@@ -112,12 +111,11 @@ pub fn area_client(m: &Metrics, area: Rect, chrome: Chrome) -> (i32, i32) {
     FrameGeometry::client_size_for_total(m, area.width, area.height, false, chrome)
 }
 
-/// Where a carry to another output (`move_to_output`) took a window from: frame `was`, relative
-/// to output `from`'s usable area `area` at the time, its origin put at `to`. Carried back to
-/// `from` while still at `to` and with `from`'s area unchanged, it returns to `was` exactly, where
-/// a second carry in proportion could land a pixel off, or wider when its client held a minimum
-/// size on the way. A move, resize, roll-up, snap, maximize or fullscreen clears it; a client
-/// resizing itself does not, and the carry back then gives the frame it had on `from`.
+/// Where a carry to another output took a window from: frame `was` on output `from`, whose usable
+/// area was `area`; `to` is where its origin went. Carried back while still at `to`, with `area`
+/// unchanged, it returns to `was` exactly, where a carry in proportion could land a pixel off, or
+/// wider. A move, resize, roll-up, snap, maximize or fullscreen clears it; a client resizing itself
+/// does not.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Carried {
     pub from: String,
@@ -163,14 +161,12 @@ pub fn first_configure_size(
     }
 }
 
-/// Room for the header bar an owner drawing its own frame keeps atop its client area, a GTK
-/// header bar up to 1.5x text scaling: a tool window's fallback corner sits below it, clear of
-/// the owner's buttons.
+/// Room for a GTK header bar up to 1.5x text scaling, which an owner drawing its own frame keeps
+/// atop its client area: a tool window's fallback corner sits below it.
 pub const CSD_HEADER: i32 = 64;
 
-/// A tool window's frame origin: beside its owner `parent`, else in the corner of `inner`, the
-/// owner's client below its menu bar or header bar ([`reprisekit::toolplace`]). Pushed inside
-/// `area`.
+/// Beside its owner `parent`, else in the corner of `inner`, the owner's client below its menu bar
+/// or header bar ([`reprisekit::toolplace`]). Pushed inside `area`.
 pub fn beside(parent: Rect, inner: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
     reprisekit::toolplace::beside(parent, size, area).unwrap_or_else(|| {
         let c = reprisekit::toolplace::corner(inner, size);
@@ -209,8 +205,7 @@ impl State {
             .or_else(|| self.first_output())
     }
 
-    /// Whether a client's fullscreen output is one to fill: laid out, and in lock mode a Remote
-    /// one.
+    /// Whether a client's fullscreen may fill `output`: laid out, and in lock mode a Remote one.
     pub(crate) fn fullscreen_target(&self, output: &smithay::output::Output) -> bool {
         self.scene.outputs().contains(output)
             && self.layout_box(Some(output)).width > 0
@@ -271,18 +266,17 @@ impl State {
         self.move_to(w, x, y);
     }
 
-    /// Send xdg toplevel `w` the bounds of the work area it is placed on, when they differ from
-    /// the ones it last heard; during a placing pass its end sends them.
+    /// Sent when they differ from the ones `w` last heard; during a placing pass its end sends
+    /// them.
     pub fn refresh_bounds(&mut self, w: WindowId) {
         if self.set_bounds(w) && !self.placing {
             self.send_configure(w);
         }
     }
 
-    /// Move `w` to `(x, y)` ahead of a size ask for frame size `size` there. The move sends no
-    /// bounds of its own, which would come from its old size at the new place: the ask carries
-    /// those of the output under the asked frame's centre, or keeps the ones it had when that
-    /// output has no usable area.
+    /// Moves `w` ahead of a size ask. The move sends no bounds of its own, which would come from
+    /// its old size at the new place: the ask carries those of the output under the asked frame's
+    /// centre, or keeps the ones it had when that output has no usable area.
     pub fn move_for_ask(&mut self, w: WindowId, (x, y): (i32, i32), size: (i32, i32)) {
         let pending = |s: &Self| s.win(w).and_then(Window::xdg).cloned();
         let kept = pending(self).map(|t| t.with_pending_state(|s| s.bounds));
@@ -302,8 +296,7 @@ impl State {
         self.set_bounds_at(w, None)
     }
 
-    /// [`State::set_bounds`], or with `to`, the frame `w` is about to have, the bounds of the
-    /// output that frame is on.
+    /// With `to`, the frame `w` is about to have, the bounds of the output that frame is on.
     fn set_bounds_at(&mut self, w: WindowId, to: Option<Rect>) -> bool {
         let Some(win) = self.win(w).filter(|w| w.mapped) else {
             return false;

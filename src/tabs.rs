@@ -48,8 +48,7 @@ impl<T: Copy + Eq> Groups<T> {
             .map_or_else(|| vec![w], |g| g.members.clone())
     }
 
-    /// The members hidden behind `w`, or none when `w` is not its group's
-    /// shown window.
+    /// Empty when `w` is not its group's shown window.
     pub fn hidden_behind(&self, w: T) -> Vec<T> {
         match self.group_of(w) {
             Some(g) if g.shown() == w => g.members.iter().copied().filter(|&m| m != w).collect(),
@@ -111,8 +110,7 @@ impl<T: Copy + Eq> Groups<T> {
         self.join_at(w, target, usize::MAX);
     }
 
-    /// Put `w`, with its own group, into `target`'s at `slot` (past the
-    /// end appends) and show it.
+    /// Brings `w`'s own group along; a `slot` past the end appends.
     pub fn join_at(&mut self, w: T, target: T, slot: usize) {
         self.insert(w, target, slot, true);
     }

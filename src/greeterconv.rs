@@ -1,5 +1,4 @@
-//! The login screen's side of reprise-login's conversation: which request each reply calls for.
-//! Pure, so the order of prompts, notes and results is tested without a socket.
+//! The login screen's side of reprise-login's conversation. Pure, so it is tested without a socket.
 
 use reprisekit::logon::{self, Logon, Prompt, Purpose};
 use repriselogin::greeter::{AuthKind, ErrorKind, GreeterReply, GreeterRequest, PowerAction};
@@ -8,37 +7,32 @@ use zeroize::Zeroizing;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Step {
     Send(GreeterRequest),
-    /// A question after the password, for the field to take.
     Ask(Prompt),
     Note(String),
     Fail(Failure),
     /// The login ended at a question before anything was answered: the form is as it was.
     Reset,
-    /// The password was right and the session is starting.
     Starting,
-    /// The session started: the greeter has done its job.
     Started,
-    /// Turning off or restarting needs an administrator, since others are logged on.
+    /// Turning off needs an administrator, since others are logged on.
     Admin(logon::PowerAction),
-    /// An administrator's power request succeeded; the computer is going down.
+    /// An administrator's power request succeeded.
     GoingDown,
-    /// A cancelled login ended; nothing is in progress.
     Idle,
 }
 
-/// What the screen says when a request fails.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// The name or password is wrong.
+    /// Name or password.
     Incorrect,
-    /// PAM's own words: its notes from this login, or else its refusal of the account.
+    /// Its notes from this login, or else its refusal of the account.
     Pam(String),
     /// The login could not run; the daemon's reason is for the journal.
     Failed,
-    /// Turning off or restarting is refused: others are logged on, or the account may not.
+    /// Others are logged on, or the account may not.
     PowerRefused,
     PowerFailed,
-    /// The account backs off after failed passwords.
+    /// After failed passwords.
     Backoff,
     /// A cancelled password check still holds the next try.
     Checking,
@@ -50,14 +44,13 @@ enum Phase {
     Idle,
     Authenticating,
     Starting,
-    /// An administrator's power request succeeded; nothing more is sent, and only the power
-    /// action's failure is heard.
+    /// Only the power action's failure is still heard.
     GoingDown,
-    /// The login was cancelled; what it still sends is dropped until the cancel's reply.
+    /// What the login still sends is dropped until the cancel's reply.
     Cancelling,
 }
 
-/// The most of PAM's lines shown at once: why a password has to change, and whose.
+/// Two lines of PAM's: why a password has to change, and whose.
 const NOTES_SHOWN: usize = 2;
 
 #[derive(Default)]
@@ -66,21 +59,21 @@ pub struct Conversation {
     /// Answers the first secret prompt, then is gone. None for an empty field: an account without a
     /// password is asked nothing, and any other's question goes to the screen unanswered.
     password: Option<Zeroizing<String>>,
-    /// A `CreateSession` or `PostAuthResponse` went out and its reply has not come.
+    /// The reply to a `CreateSession` or `PostAuthResponse` is still due.
     asked: bool,
     /// This login sent PAM a password or another answer.
     responded: bool,
-    /// Requests held while `asked`: a cancel sent then could not be told from the reply it
-    /// crosses, since both may be `Success`.
+    /// Requests held while `asked`: a cancel sent then could not be told from the reply it crosses,
+    /// as both may be `Success`.
     held: Vec<GreeterRequest>,
-    /// A `Power` request waits for its result. It goes out only while no login runs, so a
-    /// result in `Idle` is its.
+    /// Waits for its result. It goes out only while no login runs, so a result in `Idle` is its
+    /// own.
     power: bool,
-    /// This login's info and error notes, cleaned like the lock screen's.
+    /// This login's, cleaned like the lock screen's.
     notes: Vec<String>,
-    /// The last [`NOTES_SHOWN`] notes since the last answer, the ones on the screen.
+    /// The last [`NOTES_SHOWN`] since the last answer, shown on the screen.
     recent: Vec<String>,
-    /// The conversation in progress is a `PowerAs`'s, so its success turns the computer off.
+    /// A `PowerAs` runs, so its success turns the computer off.
     admin: bool,
 }
 
@@ -90,8 +83,8 @@ impl Conversation {
         self.phase == Phase::Idle && !self.power
     }
 
-    /// `user` logs on, or under [`Purpose::Admin`] asks for its power action as an administrator;
-    /// either way the conversation runs as a login's does.
+    /// Under [`Purpose::Admin`] `user` asks for the power action as an administrator, in the same
+    /// conversation.
     pub fn submit(
         &mut self,
         purpose: Purpose,
@@ -140,7 +133,7 @@ impl Conversation {
         Some(req)
     }
 
-    /// The answer to the prompt `Step::Ask` showed; None once that login is cancelled or over.
+    /// To the prompt `Step::Ask` showed; None once that login is cancelled or over.
     pub fn answer(&mut self, text: Zeroizing<String>) -> Option<GreeterRequest> {
         if self.phase != Phase::Authenticating || self.asked {
             return None;
@@ -153,8 +146,8 @@ impl Conversation {
         })
     }
 
-    /// Drops the login in progress; None while there is none, it is already starting, or a
-    /// reply is in flight (the cancel then goes out after it).
+    /// None while no login can be cancelled, or a reply is in flight (the cancel then goes out
+    /// after it).
     pub fn cancel(&mut self) -> Option<GreeterRequest> {
         if self.phase != Phase::Authenticating {
             return None;
@@ -164,8 +157,7 @@ impl Conversation {
         self.send(GreeterRequest::CancelSession)
     }
 
-    /// The requests that ask for `action`: a login still authenticating is cancelled first, and
-    /// one that is starting keeps the machine up.
+    /// A login still authenticating is cancelled first; one that is starting keeps the machine up.
     pub fn power(&mut self, action: PowerAction) -> Vec<GreeterRequest> {
         if matches!(self.phase, Phase::Starting | Phase::GoingDown) || self.power {
             return Vec::new();
@@ -176,7 +168,6 @@ impl Conversation {
         out
     }
 
-    /// `req` now, or held until the reply in flight comes.
     fn send(&mut self, req: GreeterRequest) -> Option<GreeterRequest> {
         if self.asked {
             self.held.push(req);
@@ -272,7 +263,7 @@ impl Conversation {
                 self.password = None;
                 vec![Step::Fail(self.failure(kind, &text))]
             }
-            // The power action the administrator's success started failed.
+            // The administrator's power action failed.
             (Phase::GoingDown, GreeterReply::Error { .. }) => {
                 self.phase = Phase::Idle;
                 vec![Step::Fail(Failure::PowerFailed)]
@@ -300,8 +291,8 @@ impl Conversation {
         }
     }
 
-    /// A failed login's words: PAM's notes when it sent any, as the lock screen shows them. Those
-    /// since the last answer say why it failed; earlier ones only led up to it.
+    /// PAM's notes when it sent any, as the lock screen shows them. Those since the last answer say
+    /// why it failed; earlier ones only led up to it.
     fn failure(&self, kind: ErrorKind, text: &str) -> Failure {
         let said = [&self.recent, &self.notes]
             .into_iter()
@@ -321,7 +312,7 @@ impl Conversation {
     }
 }
 
-/// Puts `step` on the screen; `Send` and `Started` are the host's.
+/// `Send` and `Started` are the host's.
 pub fn show(m: &mut Logon, step: Step) {
     match step {
         Step::Send(_) | Step::Started => {}
@@ -516,7 +507,7 @@ mod tests {
         );
     }
 
-    /// A login past its password, asking `Token:`: no reply is in flight.
+    /// Past the password, at `Token:`; no reply is in flight.
     fn asking() -> Conversation {
         let mut c = submitted();
         c.on_reply(prompt(AuthKind::Secret, "Password:"));
@@ -712,7 +703,7 @@ mod tests {
         );
     }
 
-    /// The screen's model and the conversation, joined as the host joins them.
+    /// Joined as the host joins them.
     struct Screen {
         m: Logon,
         c: Conversation,
@@ -738,7 +729,6 @@ mod tests {
             out
         }
 
-        /// The request `key` sends.
         fn key(&mut self, key: LogonKey) -> Option<GreeterRequest> {
             match self.m.key(key)? {
                 LogonAction::Submit { user } => self.c.on_submit(&mut self.m, user),
@@ -752,7 +742,7 @@ mod tests {
         }
     }
 
-    /// A power-off refused for others' sessions: the administrator's form is up.
+    /// After a power-off refused for others' sessions.
     fn admin_form() -> Screen {
         let mut s = Screen::new();
         assert_eq!(
@@ -812,7 +802,7 @@ mod tests {
         assert_eq!(s.reply(GreeterReply::Success), vec![]);
     }
 
-    /// The administrator's form after a power-off's password went out, its reply in flight.
+    /// The administrator's password went out, its reply in flight.
     fn admin_answered() -> Screen {
         let mut s = admin_form();
         s.typed("anna");

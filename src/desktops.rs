@@ -1,4 +1,6 @@
-//! Virtual desktops. Every output shows the same one. A window is on one desktop unless sticky, and a dialog goes with its owner. Windows of other desktops keep their place and state; only their scene trees are disabled.
+//! Virtual desktops, the same one on every output. A window is on one unless sticky, and a dialog
+//! goes with its owner. Windows of other desktops keep their state; only their scene trees are
+//! disabled.
 
 use smithay::backend::input::InputTime;
 
@@ -27,7 +29,7 @@ impl Desktops {
         }
     }
 
-    /// More than one desktop: the pager, the window menu's desktop rows and the ext-workspace global exist.
+    /// With more than one: the pager, the window menu's rows and the ext-workspace global exist.
     pub fn enabled(&self) -> bool {
         self.count > 1
     }
@@ -41,8 +43,8 @@ impl Desktops {
         }
     }
 
-    /// The desktop `s` leads to; None past either end, which do not wrap, for a desktop past the
-    /// count and for the current one.
+    /// None past either end, which do not wrap, for a desktop past the count and for the current
+    /// one.
     pub fn step(&self, s: Step) -> Option<usize> {
         match s {
             Step::Prev => self.current.checked_sub(1),
@@ -60,7 +62,6 @@ pub fn wheel_target(d: Desktops, steps: i32) -> Option<usize> {
     (n != d.current).then_some(n)
 }
 
-/// Which of `count` desktops hold a window asking for attention, other than `current`, whose own taskbar shows it. `windows` gives each window's desktop (None: all) and attention flag.
 /// The window titles a pager tip lists at most.
 pub const PAGER_TIP_WINDOWS: usize = 10;
 
@@ -83,7 +84,7 @@ pub fn attention(
 }
 
 impl State {
-    /// The top of `w`'s owner chain (`w` itself without an owner): the window whose desktop a dialog follows.
+    /// The top of `w`'s owner chain, whose desktop a dialog follows; `w` itself without an owner.
     pub fn home(&self, w: WindowId) -> WindowId {
         let mut at = w;
         // A parent cycle ends after one lap of the window list.
@@ -125,7 +126,7 @@ impl State {
             .is_none_or(|d| d == self.desktops.current)
     }
 
-    /// Whether `w` or one up its owner chain is minimized, or a tab its group hides: an owned window hides with its owner.
+    /// Counts a tab its group hides as minimized: an owned window hides with its owner.
     pub fn minimized_along_chain(&self, w: WindowId) -> bool {
         let mut at = w;
         for _ in 0..=self.windows.len() {
@@ -158,7 +159,9 @@ impl State {
         }
     }
 
-    /// Bring every window in line with the current desktop: a snapped window moved off its group's desktop leaves the group and a group on every desktop moves to the one shown, a mapped window's tree is enabled when it is on it and nothing up its owner chain is minimized. A window leaving the screen loses any move, held task button or window menu, and the focused one loses focus (the caller hands it on); one arriving joins an open 3D switcher.
+    /// Brings every window in line with the current desktop. A snapped window moved off its group's
+    /// desktop leaves the group. A window leaving the screen loses any move, held task button, menu
+    /// and focus (the caller hands focus on); one arriving joins an open 3D switcher.
     pub fn desktops_changed(&mut self) {
         self.hold_taskbars(Self::bring_in_line);
     }
@@ -225,14 +228,13 @@ impl State {
         true
     }
 
-    /// Switch to desktop `n`: the top window of its focus order takes focus. Refused under the lock.
+    /// The top window of its focus order takes focus. Refused under the lock.
     pub fn switch_desktop(&mut self, n: usize) {
         self.switch_desktop_as(n, true);
     }
 
-    /// `switch_desktop`, which only the user's acts reach (a key, the pager, a swipe, a workspace
-    /// client, an X11 pager): a turn ([`crate::activation::Turns`]) when the keyboard moves to
-    /// another window.
+    /// Only the user's acts reach it (a key, the pager, a swipe, a workspace client, an X11 pager):
+    /// a turn ([`crate::activation::Turns`]) when the keyboard moves to another window.
     pub fn switch_desktop_as(&mut self, n: usize, animate: bool) {
         let shown = self.hold_taskbars(|s| {
             let before = s.focused;
@@ -252,7 +254,7 @@ impl State {
         self.repoint(self.pointer_location(), InputTime::now());
     }
 
-    /// Switch to the desktop `step` leads to, taking the focused window's family with it when `carry` is set (a window on all desktops stays put).
+    /// `carry` takes the focused window's family along; one on all desktops stays put.
     pub fn step_desktop(&mut self, step: Step, carry: bool) {
         let Some(n) = self.desktops.step(step) else {
             return;
@@ -293,14 +295,14 @@ impl State {
         }
     }
 
-    /// Put `windows` (with owners and dialogs) on desktop `n`, staying on the current one; one on every desktop stays put. The next window here takes focus if it was theirs.
+    /// With owners and dialogs, staying on the current desktop; a window on every desktop stays
+    /// put. The next window here takes focus if it was theirs.
     pub fn move_to_desktop(&mut self, windows: &[WindowId], n: usize) {
         self.move_windows_to_desktop(windows, n, false);
     }
 
-    /// [`Self::move_to_desktop`] for the user's own move (window menu, jump list, window list,
-    /// pager drop, overview): each window moved stops asking for attention, since the user has
-    /// seen it, so `n`'s pager number does not light up.
+    /// [`Self::move_to_desktop`] for the user's own move: the user has seen each window, so it
+    /// stops asking for attention and `n`'s pager number does not light up.
     pub fn move_seen_to_desktop(&mut self, windows: &[WindowId], n: usize) {
         self.move_windows_to_desktop(windows, n, true);
     }
@@ -347,7 +349,8 @@ impl State {
         self.desktops_changed();
     }
 
-    /// Change to `count` desktops (`[workspaces] count` on reload). Windows on a removed desktop move to the last one left, and so does the current desktop.
+    /// `[workspaces] count` on reload. Windows on a removed desktop, and the current one, move to
+    /// the last one left.
     pub fn set_desktop_count(&mut self, count: usize) {
         let d = self.desktops.resized(count);
         if d == self.desktops {

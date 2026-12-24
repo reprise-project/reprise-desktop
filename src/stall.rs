@@ -1,5 +1,5 @@
-//! Logs a main-loop turn that runs past 2 s with the main thread's backtrace and kernel state.
-//! It only writes to the journal: it never stops or restarts anything.
+//! Logs a main-loop turn that runs past 2 s, with the main thread's backtrace and kernel state. It
+//! only writes to the journal.
 
 use smithay::reexports::calloop::{
     self, EventIterator, EventSource, LoopHandle, Poll, PostAction, Readiness, Token, TokenFactory,
@@ -10,36 +10,35 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::thread::Thread;
 use std::time::Duration;
 
-/// A turn this long gets its first report.
+/// Before a turn's first report.
 pub const FIRST: Duration = Duration::from_secs(2);
 /// A turn still running this long gets a second.
 pub const SECOND: Duration = Duration::from_secs(10);
-/// Then one report every this long.
+/// Between the later ones.
 pub const REPEAT: Duration = Duration::from_secs(30);
-/// How often the watcher reads the beacon while the loop turns. Tests wait out multiples of it.
+/// Tests wait out multiples of it.
 const POLL: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 500 });
 
-/// Nanoseconds of CLOCK_MONOTONIC, which stands still in suspend, so a turn that spans a
-/// suspend counts only its waking time.
+/// CLOCK_MONOTONIC in ns: it stands still in suspend, so a turn that spans one counts only its
+/// waking time.
 fn now() -> u64 {
     let mut t = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // SAFETY: `t` is a valid timespec to write to.
+    // SAFETY: `t` is writable.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
     t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
 }
 
-/// What the loop and the watcher share.
+/// By the loop and the watcher.
 #[derive(Default)]
 struct Shared {
-    /// `(start << 1) | 1` from a turn's start, `end << 1` from its end, so an idle loop blocked
-    /// in epoll reads as idle however long it waits.
+    /// `(start << 1) | 1` in a turn, `end << 1` between turns, so a loop blocked in epoll reads as
+    /// idle however long it waits.
     turn: AtomicU64,
-    /// The watcher read the loop idle and parks until the next turn begins.
+    /// The watcher waits for the next turn to begin.
     parked: AtomicBool,
-    /// The loop is gone.
     gone: AtomicBool,
     watcher: OnceLock<Thread>,
 }
@@ -54,8 +53,7 @@ impl Shared {
         self.turn.store(now() << 1, Ordering::Relaxed);
     }
 
-    /// Unpark a parked watcher: one atomic swap per turn, and a syscall only on the first turn
-    /// after an idle spell.
+    /// One atomic swap per turn; a syscall only on the first turn after an idle spell.
     fn wake(&self) {
         if self.parked.swap(false, Ordering::SeqCst)
             && let Some(t) = self.watcher.get()
@@ -64,9 +62,8 @@ impl Shared {
         }
     }
 
-    /// Park the watcher unless a turn began or the loop went since it read `turn`. Either side
-    /// stores its flag before reading the other's, so a turn that begins meanwhile finds
-    /// `parked` set and unparks.
+    /// Either side stores its flag before reading the other's, so a turn that begins meanwhile
+    /// finds `parked` set and unparks.
     fn park_after(&self, turn: u64) {
         self.parked.store(true, Ordering::SeqCst);
         if self.turn.load(Ordering::SeqCst) == turn && !self.gone.load(Ordering::SeqCst) {
@@ -75,8 +72,7 @@ impl Shared {
     }
 }
 
-/// The loop's side: a source with no fd that marks a turn's start (the poll returned) and end
-/// (the next poll is about to sleep) in [`Shared::turn`].
+/// The loop's side: a source with no fd that marks each turn's start and end in [`Shared::turn`].
 pub struct Beacon(Arc<Shared>);
 
 impl Drop for Beacon {
@@ -123,8 +119,7 @@ impl EventSource for Beacon {
     }
 }
 
-/// Watch the loop behind `handle`, which must run on this thread. The watcher thread ends with
-/// the loop.
+/// Watches the calling thread, which must run the loop; the watcher ends with the loop.
 pub fn start<D>(handle: &LoopHandle<'static, D>) {
     let beacon = Arc::new(Shared::default());
     if let Err(e) = handle.insert_source(Beacon(beacon.clone()), |_, _, _| {}) {
@@ -143,7 +138,6 @@ pub fn start<D>(handle: &LoopHandle<'static, D>) {
     }
 }
 
-/// The watched thread.
 #[derive(Clone, Copy)]
 struct Target {
     pthread: libc::pthread_t,
@@ -162,8 +156,7 @@ impl Target {
     }
 }
 
-/// Reads the beacon every [`POLL`] while the loop turns, parked while it sleeps, and hands each
-/// line to `log` until the beacon is gone.
+/// Runs until the beacon is gone; parked while the loop sleeps.
 fn watch(beacon: Weak<Shared>, target: Target, mut log: impl FnMut(log::Level, String)) {
     let Some(b) = beacon.upgrade() else { return };
     let _ = b.watcher.set(std::thread::current());
@@ -193,20 +186,20 @@ fn watch(beacon: Weak<Shared>, target: Target, mut log: impl FnMut(log::Level, S
 
 #[derive(Debug, PartialEq)]
 enum Step {
-    /// The turn has run this long and a report is due.
+    /// Has run this long, and a report is due.
     Stuck(Duration),
-    /// A reported turn ended after this long.
+    /// A reported turn, after this long.
     Ended(Duration),
 }
 
-/// The reports for one stalled turn at a time.
+/// One stalled turn at a time.
 #[derive(Default)]
 struct Watch {
-    /// The reported turn's start and its reports so far.
+    /// The turn's start and its reports so far.
     stall: Option<(u64, u32)>,
 }
 
-/// How long a turn has run when its report `n` (from 0) is due.
+/// For report `n` (from 0) of a turn.
 fn due(n: u32) -> Duration {
     match n {
         0 => FIRST,
@@ -215,14 +208,13 @@ fn due(n: u32) -> Duration {
 }
 
 impl Watch {
-    /// What `beacon` read at `now` reports.
     fn step(&mut self, beacon: u64, now: u64) -> Option<Step> {
         let (t, busy) = (beacon >> 1, beacon & 1 == 1);
         if let Some((since, _)) = self.stall
             && !(busy && t == since)
         {
             self.stall = None;
-            // Idle: `t` is when the loop went back to sleep; busy: a later turn began at `t`.
+            // Idle: the loop went back to sleep at `t`; busy: a later turn began then.
             return Some(Step::Ended(Duration::from_nanos(t.saturating_sub(since))));
         }
         if !busy {
@@ -237,7 +229,6 @@ impl Watch {
     }
 }
 
-/// The warning for a turn stuck for `ran`: the thread's kernel state, then its stack.
 fn report(ran: Duration, target: Target) -> String {
     let task = format!("/proc/self/task/{}", target.tid);
     let read = |f: &str| std::fs::read_to_string(format!("{task}/{f}")).unwrap_or_default();
@@ -254,7 +245,7 @@ fn report(ran: Duration, target: Target) -> String {
             w => w.to_owned(),
         }
     );
-    // A thread in uninterruptible sleep takes the signal only once it wakes.
+    // It would take the signal only once it wakes.
     let frames = if state == "D" {
         Err("the thread is in uninterruptible sleep".into())
     } else {
@@ -272,8 +263,7 @@ fn report(ran: Duration, target: Target) -> String {
     out
 }
 
-/// `/proc/<tid>/syscall` as `name(arg, arg, arg)`: "running", or the number and its first
-/// three arguments.
+/// `line` is `/proc/<tid>/syscall`: "running", or the number and its arguments.
 fn syscall(line: &str) -> String {
     let mut f = line.split_whitespace();
     let Some(nr) = f.next() else {
@@ -312,8 +302,8 @@ fn syscall_name(n: i64) -> String {
     n.to_string()
 }
 
-/// One line per frame and inlined call, like a panic's backtrace; a frame without a symbol
-/// gives its object and offset for `addr2line`.
+/// One line per frame and inlined call; a frame without a symbol gives its object and offset for
+/// `addr2line`.
 fn describe(ips: &[usize], out: &mut String) {
     for (i, &ip) in ips.iter().take_while(|&&ip| ip != 0).enumerate() {
         // `resolve` looks up `ip - 1`, the call; the first frame is the interrupted instruction.
@@ -333,10 +323,10 @@ fn describe(ips: &[usize], out: &mut String) {
     }
 }
 
-/// `ip` as `object+0xoffset`, or bare when no loaded object holds it.
+/// Bare when no loaded object holds `ip`.
 fn object_offset(ip: usize) -> String {
-    // SAFETY: dladdr only reads the loader's tables and fills `info`; on success dli_fname is
-    // null or the object's NUL-terminated path, which stays loaded.
+    // SAFETY: dladdr only fills `info`; on success dli_fname is null or the path of an object that
+    // stays loaded.
     let object = unsafe {
         let mut info: libc::Dl_info = std::mem::zeroed();
         (libc::dladdr(ip as *const _, &mut info) != 0 && !info.dli_fname.is_null()).then(|| {
@@ -350,8 +340,8 @@ fn object_offset(ip: usize) -> String {
     }
 }
 
-/// The main thread's stack, taken by its own signal handler: the handler stores raw return
-/// addresses in static slots and the watcher names them.
+/// The main thread's stack: its signal handler stores raw return addresses in static slots, and the
+/// watcher names them.
 mod capture {
     use super::Target;
     use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
@@ -361,27 +351,25 @@ mod capture {
     static FRAMES: [AtomicUsize; MAX] = [const { AtomicUsize::new(0) }; MAX];
     static DEPTH: AtomicUsize = AtomicUsize::new(0);
     static PC: AtomicUsize = AtomicUsize::new(0);
-    /// IDLE -> ASKED (watcher) -> TAKING -> TAKEN (handler) -> IDLE (watcher). Only ASKED lets
-    /// the handler run, so a late signal finds nothing to do.
+    /// IDLE -> ASKED (watcher) -> TAKING -> TAKEN (handler) -> IDLE (watcher). The handler runs
+    /// only from ASKED, so a late signal does nothing.
     static PHASE: AtomicU8 = AtomicU8::new(IDLE);
     const IDLE: u8 = 0;
     const ASKED: u8 = 1;
     const TAKING: u8 = 2;
     const TAKEN: u8 = 3;
 
-    /// How long the watcher waits for the handler.
+    /// For the handler.
     const WAIT: Duration = Duration::from_secs(1);
 
     fn signal() -> libc::c_int {
         libc::SIGRTMIN() + 5
     }
 
-    /// Installs the handler, unless something else owns the signal. It is ignored after the
-    /// exec of a restart ([`before_exec`]).
+    /// Fails when something else owns the signal; one a restart's exec left ignored is free.
     pub fn install() -> Result<(), String> {
         let sig = signal();
-        // SAFETY: sigaction reads and writes only the structs passed; `on_signal` is
-        // async-signal-safe (see there).
+        // SAFETY: sigaction touches only the structs passed; `on_signal` is async-signal-safe.
         unsafe {
             let mut old: libc::sigaction = std::mem::zeroed();
             if libc::sigaction(sig, std::ptr::null(), &mut old) != 0 {
@@ -401,20 +389,20 @@ mod capture {
         Ok(())
     }
 
-    /// Ignores the signal, which drops one still pending: the default action of a real-time
-    /// signal ends the process, and an exec keeps pending signals but resets handlers.
+    /// Drops a pending signal too: an exec keeps those but resets handlers, and a real-time
+    /// signal's default action ends the process.
     pub fn before_exec() {
-        // SAFETY: signal only changes this process's disposition of a signal it owns.
+        // SAFETY: takes no pointers; this process owns the signal.
         unsafe { libc::signal(signal(), libc::SIG_IGN) };
     }
 
-    /// The target's return addresses from the interrupted instruction outwards.
+    /// Return addresses from the interrupted instruction outwards.
     pub fn take(target: Target) -> Result<Vec<usize>, String> {
         match PHASE.load(Ordering::Acquire) {
             ASKED | TAKING => return Err("an earlier backtrace never finished".into()),
             _ => PHASE.store(ASKED, Ordering::Release),
         }
-        // SAFETY: the pthread_t is the main thread's, which outlives the watcher.
+        // SAFETY: the main thread outlives the watcher.
         let e = unsafe { libc::pthread_kill(target.pthread, signal()) };
         if e != 0 {
             PHASE.store(IDLE, Ordering::Release);
@@ -442,14 +430,14 @@ mod capture {
             .collect();
         let pc = PC.load(Ordering::Relaxed);
         PHASE.store(IDLE, Ordering::Release);
-        // The frames before the interrupted one are this handler's.
+        // Drop this handler's own frames.
         let skip = ips.iter().position(|&ip| ip == pc).unwrap_or(0);
         Ok(ips[skip..].to_vec())
     }
 
     #[cfg(target_arch = "x86_64")]
     fn interrupted_pc(ctx: *mut libc::c_void) -> usize {
-        // SAFETY: with SA_SIGINFO the kernel passes the interrupted context as a ucontext_t.
+        // SAFETY: with SA_SIGINFO the kernel passes a ucontext_t.
         unsafe {
             (*(ctx as *const libc::ucontext_t)).uc_mcontext.gregs[libc::REG_RIP as usize] as usize
         }
@@ -457,7 +445,7 @@ mod capture {
 
     #[cfg(target_arch = "aarch64")]
     fn interrupted_pc(ctx: *mut libc::c_void) -> usize {
-        // SAFETY: with SA_SIGINFO the kernel passes the interrupted context as a ucontext_t.
+        // SAFETY: with SA_SIGINFO the kernel passes a ucontext_t.
         unsafe { (*(ctx as *const libc::ucontext_t)).uc_mcontext.pc as usize }
     }
 
@@ -466,8 +454,8 @@ mod capture {
         0
     }
 
-    /// Stores only atomics and walks the stack with the unwinder, which takes no lock or
-    /// allocation with libgcc 12 and glibc 2.35 or later (`_dl_find_object`).
+    /// Stores only atomics. The unwinder takes no lock or allocation with libgcc 12 and glibc 2.35
+    /// or later (`_dl_find_object`).
     extern "C" fn on_signal(_: libc::c_int, _: *mut libc::siginfo_t, ctx: *mut libc::c_void) {
         if PHASE
             .compare_exchange(ASKED, TAKING, Ordering::Acquire, Ordering::Relaxed)
@@ -479,8 +467,8 @@ mod capture {
         let errno = unsafe { *libc::__errno_location() };
         PC.store(interrupted_pc(ctx), Ordering::Relaxed);
         let mut n = 0;
-        // SAFETY: the closure touches only atomics, and this thread is not walking its stack
-        // otherwise: the handler runs once per ASKED, and the loop never uses `backtrace`.
+        // SAFETY: the closure touches only atomics. This thread is in no other walk: the handler
+        // runs once per ASKED, and the loop never uses `backtrace`.
         unsafe {
             backtrace::trace_unsynchronized(|f| {
                 FRAMES[n].store(f.ip() as usize, Ordering::Relaxed);
@@ -497,8 +485,8 @@ mod capture {
 
 pub use capture::before_exec;
 
-/// `REPRISE_STALL_ON_RELOAD=<ms>` in Reprise's environment holds the loop `ms` each time a file
-/// in the config directory is written, to try the report.
+/// To try the report: `REPRISE_STALL_ON_RELOAD=<ms>` holds the loop at each write in the config
+/// directory.
 pub fn reload_hook() {
     use std::sync::OnceLock;
     static MS: OnceLock<Option<u64>> = OnceLock::new();
@@ -621,7 +609,6 @@ mod tests {
         let _ = until.recv();
     }
 
-    /// The seconds a report line gives after `prefix`.
     fn secs(line: &str, prefix: &str) -> f64 {
         let rest = line
             .strip_prefix(prefix)
@@ -630,8 +617,7 @@ mod tests {
         n.parse().unwrap_or_else(|_| panic!("{line}"))
     }
 
-    /// The loop is held until its report arrives: on a busy host the watcher's polls and the
-    /// report's symbolising run late, which delays the report rather than missing the turn.
+    /// Holds the loop until the report arrives, as a busy host only delays it.
     #[test]
     fn a_turn_blocked_past_2_s_is_reported_with_its_stack_and_its_end() {
         capture::before_exec();
@@ -686,7 +672,7 @@ mod tests {
         assert!(stalled >= ran, "the turn outlasts its report: {ended}");
     }
 
-    /// Waits up to 10 s for the watcher to be parked (`true`) or woken.
+    /// Waits for the watcher to be parked (`true`) or woken.
     fn parked(b: &Shared, want: bool) {
         let until = std::time::Instant::now() + Duration::from_secs(10);
         while b.parked.load(Ordering::SeqCst) != want {
@@ -698,7 +684,6 @@ mod tests {
         }
     }
 
-    /// Waits up to 10 s for thread `tid` to be asleep.
     fn asleep(tid: libc::pid_t) {
         let until = std::time::Instant::now() + Duration::from_secs(10);
         loop {

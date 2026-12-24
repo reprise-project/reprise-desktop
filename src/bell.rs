@@ -1,6 +1,5 @@
-//! `xdg_system_bell_v1` and X11 programs' bells (`xwayland`): a ring plays the `[sounds] theme`'s
-//! bell unless `[sounds] bell` is off, flags its window when unfocused, and flashes as
-//! `[accessibility] visual_bell` says (`bellflash`).
+//! `xdg_system_bell_v1` and X11 bells (`xwayland`): a ring plays the `[sounds] theme`'s bell unless
+//! `[sounds] bell` is off, flags its window when unfocused, and flashes (`bellflash`).
 
 use std::time::{Duration, Instant};
 
@@ -15,11 +14,11 @@ use smithay::{
 use crate::compositor::State;
 use crate::window::WindowId;
 
-/// Rings closer together than this after a sounded one stay silent, so a client ringing in a loop
-/// costs one sound lookup and thread per gap.
+/// Closer rings stay silent, so a client ringing in a loop costs one sound lookup and thread per
+/// gap.
 const MIN_GAP: Duration = Duration::from_millis(100);
 
-/// XDG sound theme name; `sounds::resolve` falls back to the theme's `bell`.
+/// `sounds::resolve` falls back to the theme's `bell`.
 const SOUND: &str = repriseaudio::sounds::Event::Bell.names()[0];
 
 pub struct Bell {
@@ -35,7 +34,6 @@ impl Bell {
         }
     }
 
-    /// Whether a ring at `now` sounds, recording it if so.
     fn sounds(&mut self, now: Instant) -> bool {
         if self
             .last
@@ -49,7 +47,7 @@ impl Bell {
 }
 
 impl State {
-    /// The window a ring for `surface` comes from: its toplevel when mapped.
+    /// The toplevel of `surface`, when mapped.
     fn ringing_window(&self, surface: &WlSurface) -> Option<WindowId> {
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
@@ -61,14 +59,13 @@ impl State {
         self.win(w).is_some_and(|win| win.mapped).then_some(w)
     }
 
-    /// The window a ring for `surface` asks attention for: [`State::ringing_window`] unless focused.
     fn bell_window(&self, surface: &WlSurface) -> Option<WindowId> {
         self.ringing_window(surface)
             .filter(|&w| self.focused != Some(w))
     }
 
-    /// A ring for `surface` at `now`: flags its window unless its button still flashes from an
-    /// earlier ask, flashes, and says whether the bell sounds.
+    /// Whether the bell sounds. A window whose button still flashes from an earlier ask is not
+    /// flagged again.
     fn ring_at(&mut self, surface: Option<WlSurface>, now: Instant) -> bool {
         let ringing = surface.as_ref().and_then(|s| self.ringing_window(s));
         if let Some(w) = surface.and_then(|s| self.bell_window(&s))
@@ -81,7 +78,7 @@ impl State {
         self.config.sounds.bell && self.globals.system_bell.sounds(now)
     }
 
-    /// A ring for `surface`, from a Wayland client or an X11 program (`xwayland`).
+    /// From a Wayland client or an X11 program (`xwayland`).
     pub fn ring_bell(&mut self, surface: Option<WlSurface>) {
         if self.ring_at(surface, Instant::now()) {
             let theme = self.config.sounds.theme.clone();

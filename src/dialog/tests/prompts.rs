@@ -170,8 +170,6 @@ fn confirm_deletes() -> Vec<(&'static str, Dialog)> {
     ]
 }
 
-/// Confirm Delete's client wraps its text at the message box cap under every interface and text
-/// size, every line fitting its column, the buttons inside it.
 #[test]
 fn confirm_delete_wraps_at_the_message_box_cap() {
     use reprisekit::interface::Interface;
@@ -309,7 +307,6 @@ fn disabled_button_is_inert() {
     assert_eq!(d.press(3), Outcome::Close);
 }
 
-/// The id of the button `d`'s form has focused.
 fn focused(d: &Dialog) -> Option<&'static str> {
     let form = d.form()?.open_page();
     form.focus().map(|i| form.items[i].id)
@@ -430,9 +427,7 @@ fn only_end_program_has_a_taskbar_button() {
     assert!(!Dialog::error("Title", "Text".into()).on_taskbar());
 }
 
-/// The advances a second dialog font gives at 11 px where they differ
-/// from the UI font's, for tests that stand a stub in for it: a wider
-/// E and N than the default UI face's.
+/// A second dialog font's advances at 11 px where they differ from the UI font's.
 fn shell_dlg_advance(c: char) -> i32 {
     match c {
         'E' => 7,
@@ -591,8 +586,6 @@ fn the_login_screens_key_aid_prompts_leave_out_the_shortcut_setting() {
     }
 }
 
-/// Every key aid prompt keeps the same room between its last line and its button band at 100%
-/// and 150% text, however many lines its text wraps to.
 #[test]
 fn a_key_aid_prompts_last_line_keeps_its_margin_over_the_band() {
     use crate::keyfilter::Aid;
@@ -701,8 +694,6 @@ fn the_program_question_offers_run_or_cancel_with_cancel_on_enter() {
     );
 }
 
-/// A press on a box's button moves the focus and the default ring to it. Dragged off and let go,
-/// it acts on nothing and keeps them: Enter presses it and a reader hears it as the default.
 #[test]
 fn a_press_moves_the_focus_and_default_to_the_pressed_button() {
     use reprisekit::access::accesskit::Role;
@@ -753,8 +744,6 @@ fn the_undo_erase_questions_yes_undoes_again_deleting_the_item() {
     assert_eq!(d.key(Key::Enter), Outcome::UndoErase(entry));
 }
 
-/// In Run a press on a button takes the focus from the field, as Tab would; let go off it, Enter
-/// presses that button.
 #[test]
 fn a_press_on_runs_button_takes_the_focus_from_the_field() {
     let (theme, text) = (Theme::default(), tahoma());
@@ -772,7 +761,6 @@ fn a_press_on_runs_button_takes_the_focus_from_the_field() {
     assert_eq!(d.key(Key::Enter), Outcome::Close);
 }
 
-/// A press on a greyed button holds nothing and leaves the focus where it was.
 #[test]
 fn a_press_on_a_greyed_button_keeps_the_focus() {
     let (theme, text) = (Theme::default(), tahoma());

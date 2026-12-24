@@ -16,8 +16,6 @@ use crate::startmenu::MenuItem;
 use reprisefs::dropdata::Mark;
 use reprisefs::program::ScriptOpen;
 
-/// A home trash made after the watch started is seen through the data
-/// folder, as is one moved away and back, and a file landing in it.
 #[test]
 fn the_home_trash_watch_follows_its_folder() {
     let data = std::env::temp_dir().join(format!("reprise-bin-watch-{}", std::process::id()));
@@ -48,8 +46,6 @@ fn the_home_trash_watch_follows_its_folder() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
-/// Draws the desktop menu, the place menus and the folder and file icon menus
-/// under Classic into `target/`, for `scripts/pixels-unchanged.sh`.
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_desktop_menu() {
@@ -171,9 +167,7 @@ fn file(name: &str) -> DesktopEntry {
     }
 }
 
-/// A desktop read, which runs off the loop, says which icons are folders (a link to one
-/// included) and decodes the icon files they wear, so drops, menus and the first draw ask
-/// neither the folders nor the files again.
+/// So drops, menus and the first draw ask neither the folders nor the files again.
 #[test]
 fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
     let dir = std::env::temp_dir().join(format!("reprise-desk-read-{}", std::process::id()));
@@ -211,8 +205,6 @@ fn a_desktop_read_marks_folders_and_decodes_their_icon_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `desktop_icons` off hides only the folder's files: the system icons
-/// still list, and the folder is neither read nor watched.
 #[test]
 fn the_system_icons_list_with_the_desktop_files_off() {
     let system_icons: Vec<String> = ["documents", "recycle-bin"].map(String::from).into();
@@ -516,8 +508,6 @@ fn remap_follows_the_file_and_drops_a_gone_entry() {
     );
 }
 
-/// New Folder lands in a cell while a paste aimed at it waits on a mount that does not
-/// answer: the paste, landing after, takes the next free cell and the folder keeps its own.
 #[test]
 fn a_late_answer_never_takes_a_cell_an_icon_landed_in_meanwhile() {
     let plain = |name: &str| DesktopEntry {
@@ -631,9 +621,8 @@ fn an_answer_lands_in_the_column_and_row_it_was_asked_for_after_the_grid_grew() 
     );
 }
 
-/// A state file an older build wrote at 150% text, its six icons saved as 100% cells down column
-/// 0: they convert to the 116x95 cells they showed in, the column packed, and the new key is
-/// written next to the old one.
+/// Six icons saved as 100% cells down column 0 convert to 116x95 cells, the column packed; the new
+/// key is written next to the old one.
 #[test]
 fn old_saved_cells_at_150_percent_text_convert_to_the_cells_they_showed_in() {
     let dir = crate::harness::scratch().join("desktop-old-cells");
@@ -759,9 +748,7 @@ fn icons_past_the_edge_are_told_once_until_all_fit() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A file job answering before the first read lands its icon among the older build's cells; the
-/// conversion then puts it in the cell it asked for, ahead of an older icon saved in another
-/// 100% cell that converts into the same one.
+/// It goes ahead of an older icon saved in another 100% cell that converts into the same one.
 #[test]
 fn an_answer_before_the_first_read_keeps_its_cell_through_the_conversion() {
     let desk = crate::harness::scratch().join("desktop-early-answer");
@@ -880,10 +867,6 @@ fn recycle_bin_menu_greys_empty_and_entry_cannot_be_trashed() {
     assert!(matches!(items[0], MenuItem::Entry { bold: true, .. }));
     let (_, commands) = bin_menu(false);
     assert_eq!(commands[2], Some(EmptyBin));
-    // The place menus: Documents and Home have Explore and Copy, and
-    // Properties wherever there is a folder behind them; Computer has
-    // Reprise Settings and About Reprise last, after a separator. All
-    // three Delete and Rename.
     let (items, commands) = place_menu(desktop::Place::Documents, true, None);
     let folder_rows = vec![
         Some(Open),
@@ -1164,7 +1147,6 @@ fn desktop_menu_lists_its_commands_with_separators() {
     keys.sort_unstable();
     keys.dedup();
     assert_eq!(keys.len(), 6, "each row its own access key");
-    // With something on the clipboard the Paste pair comes alive.
     let (items, commands) = desktop_menu(Pastable::Files, true, None, false);
     assert!(matches!(items[5], MenuItem::Entry { enabled: true, .. }));
     assert_eq!(commands[5], Some(DesktopCommand::Paste));
@@ -1208,8 +1190,6 @@ fn icon_menu_has_its_rows_with_open_bold() {
     assert!(matches!(items[2], MenuItem::Separator));
     assert!(matches!(items[3], MenuItem::Entry { submenu: true, .. }));
     assert!(matches!(items[8], MenuItem::Separator));
-    // A folder gets Explore, Open in Terminal, Disk Usage and the greyed Sharing and
-    // Security... under Open.
     let (items, commands) = icon_menu(IconMenu {
         is_dir: true,
         print: true,
@@ -1229,8 +1209,6 @@ fn icon_menu_has_its_rows_with_open_bold() {
     assert_eq!(commands[5], None);
     assert_eq!(commands[7], Some(SendTo));
     assert_eq!(commands[9], Some(Cut));
-    // A file gets Open With, a submenu, there instead, with its verbs
-    // before it: Print, then Edit.
     let (items, commands) = icon_menu(IconMenu::default());
     assert_eq!(commands[1], Some(OpenWith));
     assert!(matches!(&items[1], MenuItem::Entry { submenu: true, .. }));
@@ -1248,7 +1226,6 @@ fn icon_menu_has_its_rows_with_open_bold() {
         ..Default::default()
     });
     assert_eq!(&commands[..3], &[Some(Open), Some(Edit), Some(OpenWith)]);
-    // An archive gets the Extract rows under Open With.
     let (items, commands) = icon_menu(IconMenu {
         extract: Some("R&D/".into()),
         ..Default::default()
@@ -1284,8 +1261,6 @@ fn icon_menu_has_its_rows_with_open_bold() {
         let at = (commands.iter().position(|c| *c == Some(Rotate(cw)))).expect("a Rotate row");
         assert!(matches!(&items[at], MenuItem::Entry { label: l, .. } if l == label));
     }
-    // A .desktop file that is not a launcher gets Allow Launching
-    // under Open With.
     let (items, commands) = icon_menu(IconMenu {
         edit: true,
         allow_launching: true,
@@ -1381,7 +1356,6 @@ fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
         MenuItem::Entry { label, enabled, .. } => (label.clone(), *enabled),
         _ => (String::new(), false),
     };
-    // A folder's Paste sits under Copy, alone or in a set.
     for in_set in [false, true] {
         let (items, commands) = icon_menu(IconMenu {
             is_dir: true,
@@ -1402,10 +1376,8 @@ fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
         assert_eq!(commands[copy + 2], Some(CopyAsPath));
         assert!(matches!(items[copy + 3], MenuItem::Separator));
     }
-    // A file's menu has no Paste.
     let (_, commands) = icon_menu(IconMenu::default());
     assert!(!commands.contains(&Some(PasteInto)));
-    // A script has Run and Run in Terminal in place of Open, its default bold.
     for open in [ScriptOpen::Run, ScriptOpen::Terminal] {
         let (items, commands) = icon_menu(IconMenu {
             script: Some(open),
@@ -1427,7 +1399,6 @@ fn a_folder_offers_paste_and_a_launcher_a_greyed_run_as() {
             (open == ScriptOpen::Run, open == ScriptOpen::Terminal)
         );
     }
-    // A launcher's Run as... is greyed under Open; a document has none.
     let (items, commands) = icon_menu(IconMenu {
         launcher: true,
         ..Default::default()
@@ -1490,8 +1461,6 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
 #[test]
 fn an_icon_in_a_set_keeps_its_own_menu_less_sharing() {
     use DesktopCommand::*;
-    // A folder's drops the greyed Sharing and Security... and the
-    // separator over it.
     let (items, commands) = icon_menu(IconMenu {
         is_dir: true,
         in_set: true,
@@ -1524,7 +1493,6 @@ fn an_icon_in_a_set_keeps_its_own_menu_less_sharing() {
             .iter()
             .all(|i| !matches!(i, MenuItem::Entry { label, .. } if label.starts_with("Sharing")))
     );
-    // A file's keeps its verbs and Open With.
     let set = icon_menu(IconMenu {
         print: true,
         allow_launching: true,
@@ -1598,8 +1566,6 @@ fn the_drop_menu_bolds_the_natural_row_and_greys_what_the_drag_disallows() {
     assert_eq!(drop_cmds[1], Some(DesktopCommand::DropMove));
     assert_eq!(bold(&drop), [false, true, false, false, false]);
     assert_eq!(drop_cmds[4], Some(DesktopCommand::DropCancel));
-    // A drag that only allows a copy greys Move Here; one that only
-    // allows a move greys Copy Here and Create Shortcuts Here.
     let enabled = |allowed| -> Vec<bool> {
         drop_menu(false, DropOp::Copy, allowed)
             .0
@@ -1613,7 +1579,6 @@ fn the_drop_menu_bolds_the_natural_row_and_greys_what_the_drag_disallows() {
         enabled(only(false, true)),
         [false, true, false, false, true]
     );
-    // The row a drop would have taken is the bold one.
     assert_eq!(
         bold(&drop_menu(false, DropOp::Copy, Allowed::ALL).0),
         [true, false, false, false, false]
@@ -1622,7 +1587,6 @@ fn the_drop_menu_bolds_the_natural_row_and_greys_what_the_drag_disallows() {
         bold(&drop_menu(false, DropOp::Shortcut, Allowed::ALL).0),
         [false, false, true, false, false]
     );
-    // A system icon only moves or becomes a shortcut.
     let (drop, drop_cmds) = drop_menu(true, DropOp::Copy, Allowed::ALL);
     assert_eq!(
         drop_cmds,
@@ -2038,7 +2002,6 @@ fn asked(h: &crate::harness::Harness) -> Vec<crate::dialog::Outcome> {
     d.answers().to_vec()
 }
 
-/// An index of one program, opening `types`.
 fn wine_index(types: &str) -> Vec<reprisefs::apps::AppEntry> {
     let text = format!(
         "[Desktop Entry]\nType=Application\nName=W\nExec=wine start /unix %f\nMimeType={types};\n"
@@ -2046,8 +2009,7 @@ fn wine_index(types: &str) -> Vec<reprisefs::apps::AppEntry> {
     vec![reprisefs::apps::parse_desktop(&text, &"w.desktop".parse().unwrap()).unwrap()]
 }
 
-/// A program file with no execute bit that no program opens asks before it gets the bit; Allow and
-/// Run sets the owner's, only on the file the box showed.
+/// Allow and Run sets the owner's bit alone, only on the file the box showed.
 #[test]
 fn opening_a_program_without_its_execute_bit_asks_to_allow_it() {
     use crate::dialog::Outcome;
@@ -2140,8 +2102,6 @@ fn opening_a_program_or_a_runnable_type_asks_and_records_only_on_run() {
     assert!(last_box(&h).contains("changed"), "{}", last_box(&h));
 }
 
-/// Opening a patch, a registry file, an internet shortcut or an HTA asks Run / Cancel first,
-/// and Enter cancels.
 #[test]
 fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels() {
     use crate::dialog::Outcome;
@@ -2177,10 +2137,8 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
     }
 }
 
-/// Opening a launcher that is not allowed to launch yet raises a consent box naming its program
-/// and command line instead of opening its text: Enter cancels, Open as Text opens Notepad, and
-/// Allow Launching marks and launches only the bytes the box showed. A file rewritten while the
-/// box is up is asked about again, unmarked and with its mode kept.
+/// Allow Launching marks and launches only the bytes the box showed: a file rewritten while the box
+/// is up is asked about again, unmarked and with its mode kept.
 #[test]
 fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_showed() {
     use crate::dialog::{Kind as FormKind, Outcome, Style};
@@ -2289,8 +2247,6 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
     );
 }
 
-/// Allow Launching from a launcher's menu raises the box opening it raises, and nothing is marked
-/// or launched before that box's Allow Launching.
 #[test]
 fn allow_launching_from_the_menu_asks_with_the_launcher_box() {
     use crate::dialog::{Kind as FormKind, Style};
@@ -2446,8 +2402,6 @@ fn a_broken_links_icon_is_drawn_with_the_mark_and_a_live_links_is_not() {
     );
 }
 
-/// Songs alone or videos alone have Play, and Add to Playlist while their player takes files
-/// onto its playlist; both hand Explorer the files down the columns.
 #[test]
 fn songs_alone_or_videos_alone_play_and_go_on_the_playlist_through_explorer() {
     use DesktopCommand::{Enqueue, Play};
@@ -2517,8 +2471,6 @@ fn edit_as_text_and_add_to_start_menu_are_for_launchers_only() {
     assert_eq!(start(&mut h, photo), None, "it starts nothing");
 }
 
-/// A trusted launcher whose plan breaks a rule, opened as a file or run from Quick Launch, raises
-/// an error box with the reason, and nothing runs.
 #[test]
 fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
     use std::os::unix::fs::PermissionsExt;
@@ -2565,7 +2517,6 @@ fn a_trusted_launcher_that_breaks_a_rule_says_why_and_runs_nothing() {
     said(&mut h);
 }
 
-/// A menu entry whose `Path=` folder is gone starts nothing and says why in a box.
 #[test]
 fn a_menu_entry_whose_folder_is_gone_says_so() {
     let mut h = crate::harness::Harness::new();
@@ -2633,7 +2584,6 @@ fn appimage_for_text(name: &str) -> (PathBuf, apps::AppEntry) {
     (image, app)
 }
 
-/// The AppImage and documents the question on top is about.
 fn asked_to_open_in(h: &crate::harness::Harness) -> (PathBuf, Vec<PathBuf>) {
     match &asked(h)[..] {
         [
@@ -2751,7 +2701,6 @@ fn a_shortcut_to_a_file_that_is_gone_says_so() {
     assert_eq!(crate::spawn::recorded(), Vec::<String>::new());
 }
 
-/// Uninstalling a program under Wine leaves its entry, whose folder goes.
 #[test]
 fn a_wine_programs_entry_offers_to_go_once_its_folder_is_gone() {
     use crate::dialog::{Outcome, Pin};
@@ -2901,7 +2850,6 @@ fn the_entries_a_wine_program_left_go_in_one_step_and_no_other_does() {
     }
 }
 
-/// Quick Launch buttons and desktop icons outlive the program they start.
 #[test]
 fn a_button_whose_program_is_gone_offers_to_go_and_stays_once_it_is_back() {
     use crate::dialog::{Outcome, Pin};
@@ -2960,8 +2908,6 @@ fn a_box_about_a_program_shows_its_name_as_one_short_line() {
     assert!(d.text.contains(&d.title) && !d.text.contains(&"x".repeat(76)));
 }
 
-/// A `.desktop` symlink to a program entry is refused with a box that says why, and Allow
-/// Launching on it changes neither the link nor its target.
 #[test]
 fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
     use reprisefs::program::Confirm;
@@ -3004,8 +2950,6 @@ fn a_launcher_that_is_a_symlink_is_refused_and_its_target_left_alone() {
     );
 }
 
-/// A launcher whose command line is too long to show whole gets the box saying Reprise can't
-/// allow it, with Open as Text and Cancel only.
 #[test]
 fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching() {
     use crate::dialog::{Outcome, Style};
@@ -3049,8 +2993,6 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     assert!(reprisefs::apps::read_trusted(&path).is_none(), "not marked");
 }
 
-/// A file whose first icon name turns out to be a broken SVG once its decode lands wears the next
-/// name the theme has, and its cell draws with it.
 #[test]
 fn a_file_whose_icon_name_never_decodes_wears_the_next_name() {
     use reprisekit::icontheme::{IconCache, IconTheme};
@@ -3212,7 +3154,6 @@ const DOWN: u32 = 108;
 const T: u32 = 20;
 const O: u32 = 24;
 
-/// Evdev key `code` pressed and let go while `mods` are held.
 fn chord(h: &mut crate::harness::Harness, mods: &[u32], code: u32) {
     for &m in mods {
         h.key(m, true);
@@ -3305,12 +3246,10 @@ fn typing_on_the_desktop_selects_the_next_icon_whose_label_starts_with_it() {
     assert_eq!(selected_names(&h), ["todo.txt"], "Ctrl+T is no letter");
 }
 
-/// A desktop in a fresh scratch folder `name` holding `files`.
 fn desktop_in(name: &str, files: &[&str]) -> (crate::harness::Harness, std::path::PathBuf) {
     desktop_saved(name, files, BTreeMap::new())
 }
 
-/// [`desktop_in`] with the saved cells `positions` an earlier session left.
 fn desktop_saved(
     name: &str,
     files: &[&str],
@@ -3329,7 +3268,6 @@ fn desktop_saved_with(
     desktop_on(crate::harness::Harness::new(), name, files, positions, prep)
 }
 
-/// [`desktop_saved_with`] on the harness `h`.
 fn desktop_on(
     mut h: crate::harness::Harness,
     name: &str,
@@ -3917,9 +3855,8 @@ fn ctrl_z_leaves_a_different_file_that_took_the_renamed_ones_name() {
     assert_eq!(h.state.desktop.as_ref().unwrap().undos.label(), None);
 }
 
-/// A desktop with fsjobs threads where New Folder, given the cell (300, 200), is renamed to Plans
-/// and the rename's thread has pushed its entry, while the loop has not landed it yet: no loop
-/// turn ran since the commit.
+/// New Folder at (300, 200) renamed to Plans: the rename's thread has pushed its entry, and no loop
+/// turn has landed it.
 fn plans_renamed_unlanded(name: &str) -> (crate::harness::Harness, std::path::PathBuf) {
     let (mut h, desk) = desktop_in(name, &[]);
     crate::fsjobs::setup(&mut h.state);
@@ -4550,8 +4487,6 @@ fn a_launcher_unlights_under_a_drag_of_web_addresses_once_its_list_is_read() {
     }
 }
 
-/// Files dropped on a launcher icon whose command takes files open in its program; a launcher
-/// that takes none, or is not allowed to launch yet, refuses the drop.
 #[test]
 fn files_dropped_on_a_launcher_icon_open_in_its_program() {
     use crate::dragview::{DragSource, DropOp, DropTarget};
@@ -5209,8 +5144,6 @@ fn single_click_selects_the_icon_the_pointer_rests_on() {
     assert_eq!(picked(&h), Some(0), "passing over an icon selects nothing");
 }
 
-/// Under a look with its own desktop box the icon under the pointer is drawn hot and the desktop
-/// draws whether it has the keyboard; Classic marks neither.
 #[test]
 fn a_boxing_look_marks_the_icon_under_the_pointer_and_the_keyboard_on_the_desktop() {
     for (config, boxed) in [("[appearance]\ninterface = \"glass\"\n", true), ("", false)] {
@@ -5538,8 +5471,7 @@ fn last_box(h: &crate::harness::Harness) -> String {
     v.dialog.text.clone()
 }
 
-/// A program asks as its own icon does, whatever its name, and nothing but a folder reaches
-/// `xdg-open`, which would start a program's handler unasked.
+/// Nothing but a folder reaches `xdg-open`, which would start a program's handler unasked.
 #[test]
 fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_xdg_open() {
     use std::os::unix::fs::PermissionsExt;
@@ -5637,8 +5569,6 @@ fn a_document_shortcut_opens_its_file_as_the_files_icon_does_and_a_folder_with_x
     );
 }
 
-/// A menu entry and its action, and a launcher copy's action, each a document shortcut to a
-/// program.
 #[test]
 fn a_menu_entry_or_action_that_opens_a_program_asks_as_the_files_icon_does() {
     use std::os::unix::fs::PermissionsExt;
@@ -5679,7 +5609,6 @@ fn a_menu_entry_or_action_that_opens_a_program_asks_as_the_files_icon_does() {
     asks(&mut h, "a launcher copy's action");
 }
 
-/// By a menu entry and by a launcher, each and its action.
 #[test]
 fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused() {
     crate::harness::stand_in_xdg_open();
@@ -5727,7 +5656,6 @@ fn a_shortcut_to_a_folder_opens_explorer_and_one_to_another_computer_is_refused(
     }
 }
 
-/// A trusted launcher whose plan breaks a rule raises the error box naming it and the reason.
 #[test]
 fn a_trusted_launcher_breaking_a_rule_says_why_in_the_error_box() {
     let mut h = crate::harness::Harness::new();
@@ -5745,8 +5673,7 @@ fn a_trusted_launcher_breaking_a_rule_says_why_in_the_error_box() {
     );
 }
 
-/// A Quick Launch launcher copy that lost its marker, changed in place or restored without its
-/// xattr, is refused with a box saying why, and its actions are gone with it.
+/// Changed in place, or restored without its xattr.
 #[test]
 fn a_quick_launch_copy_that_lost_its_marker_is_refused_and_says_why() {
     use std::io::Write;
@@ -5878,8 +5805,6 @@ fn a_lone_picture_sets_the_background_and_edits_in_paint() {
     );
 }
 
-/// The desktop sets up, and the type tree loads, with the user's config folder and type database
-/// on mounts that stopped answering.
 #[test]
 fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
     if !crate::harness::in_child_with_mounts(
@@ -5907,8 +5832,7 @@ fn the_desktop_and_the_type_tree_never_wait_on_a_stopped_home() {
     drop(stopped);
 }
 
-/// The rename box's text draws per subpixel on its opaque ground with `[fonts] subpixel` on and
-/// grey with it off; an unselected label, on a clear canvas, stays grey either way.
+/// An unselected label, on a clear canvas, stays grey either way.
 #[test]
 fn the_rename_box_draws_per_subpixel_once_its_outputs_target_has_an_order() {
     use reprisekit::raster::{Order, Subpixel};

@@ -1,5 +1,4 @@
-//! wlr-output-power-management-v1: `wlopm` and idle daemons switch an
-//! output's scanout off and on via the backend's DPMS.
+//! wlr-output-power-management-v1: `wlopm` and idle daemons switch an output's scanout off and on.
 
 use smithay::{
     output::{Output, WeakOutput},
@@ -18,14 +17,13 @@ use smithay::{
 
 const VERSION: u32 = 1;
 
-/// Whether an output's scanout is on, and switching it.
 pub trait OutputPowerHandler {
     fn output_power_state(&mut self) -> &mut OutputPowerState;
     fn output_power(&mut self, output: &Output) -> Option<bool>;
     fn set_output_power(&mut self, output: &Output, on: bool);
 }
 
-/// The live `zwlr_output_power_v1` objects, each with the mode it was last sent.
+/// Each live object with the mode it was last sent.
 pub struct OutputPowerState {
     controls: Vec<(ZwlrOutputPowerV1, bool)>,
 }

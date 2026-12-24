@@ -9,7 +9,6 @@ use reprisekit::controls::pathcomplete::Scope;
 use reprisekit::{kit_tr, tr};
 
 impl TemplateBox {
-    /// A box on `template` with the icon's room, `text` and `buttons`, the `default`-th focused.
     fn new(template: Template, text: String, buttons: Vec<String>, default: usize) -> TemplateBox {
         TemplateBox {
             template,
@@ -25,7 +24,6 @@ impl TemplateBox {
         }
     }
 
-    /// A Confirm Delete box: the badge over the icon, Yes and No, Yes the default.
     fn confirm_delete(text: String) -> TemplateBox {
         TemplateBox {
             badge: true,
@@ -42,7 +40,6 @@ impl TemplateBox {
 /// The most characters of a program's name a box shows.
 const PROGRAM_NAME_MAX: usize = 80;
 
-/// A program's `name`, its entry's `Name=`, as a box shows it.
 pub fn shown_program(name: &str) -> String {
     reprisefs::names::shown_line(name, PROGRAM_NAME_MAX)
 }
@@ -146,7 +143,6 @@ impl Dialog {
         }
     }
 
-    /// The location prompt: may program `desktop_id` have the location.
     pub fn location_prompt(
         fields: &reprisekit::controls::locationprompt::Fields,
         desktop_id: String,
@@ -190,8 +186,7 @@ impl Dialog {
         }
     }
 
-    /// The Run dialog: a command line, OK / Cancel / Browse. It opens on
-    /// the last command in `history` (newest first), selected.
+    /// It opens on the last command in `history` (newest first), selected.
     pub fn run(history: &[String]) -> Dialog {
         let items: Vec<&str> = history.iter().map(String::as_str).collect();
         let mut combo = Combo::new(&items, 0, LIST_ROWS);
@@ -279,10 +274,7 @@ impl Dialog {
         }
     }
 
-    /// "Confirm Delete" on a system icon: Yes only takes the icon off
-    /// the desktop (the folder behind Documents or Home is left alone), No
-    /// and Escape keep it. Listing it in `system_icons` again brings it
-    /// back.
+    /// Yes only takes the icon off the desktop: the folder behind Documents or Home is left alone.
     pub fn confirm_hide(place: crate::desktop::Place, label: &str) -> Dialog {
         let restore = match place {
             crate::desktop::Place::Documents | crate::desktop::Place::Home => {
@@ -309,8 +301,7 @@ impl Dialog {
         }
     }
 
-    /// "Confirm Delete" on the Start menu's row `label`: Yes makes `edit`, its Delete or Hide, No
-    /// and Escape keep the row.
+    /// Yes makes `edit`, its Delete or Hide; No and Escape keep the row.
     pub fn confirm_delete_start_row(label: &str, edit: repriseconf::startmenu::RowEdit) -> Dialog {
         message(
             tr!("dlg-confirm-delete-title"),
@@ -320,11 +311,8 @@ impl Dialog {
         )
     }
 
-    /// "Confirm Delete" on a multi-selection holding system icons, `hide`
-    /// by their `system_icons` names, and the files `files`: Yes takes
-    /// the icons off the desktop, and either answer goes on to ask about
-    /// the files as Delete on them would; Escape does neither. With no
-    /// files, the second line only says where the icons come back.
+    /// `hide` names system icons as `system_icons` does. Yes takes them off the desktop, and either
+    /// answer goes on to ask about `files` as Delete on them would; Escape does neither.
     pub fn confirm_delete_icons(hide: Vec<String>, files: Vec<std::path::PathBuf>) -> Dialog {
         let restore = if files.is_empty() {
             tr!("dlg-icons-restore")
@@ -343,10 +331,8 @@ impl Dialog {
         )
     }
 
-    /// What a key aid's shortcut asks: turn the aid on (Yes), leave it
-    /// off (No), or open its settings, where the shortcut itself can be
-    /// turned off. Without `settings` (the login screen) Settings... is greyed and the text
-    /// leaves it out.
+    /// Settings... opens where the shortcut itself can be turned off; without `settings` (the login
+    /// screen) it is greyed and the text leaves it out.
     pub fn key_aid_prompt(aid: crate::keyfilter::Aid, settings: bool) -> Dialog {
         use crate::keyfilter::Aid;
         let title = match aid {
@@ -366,9 +352,7 @@ impl Dialog {
         shortcut_prompt(title, text, Outcome::TurnOn(aid), argv, settings)
     }
 
-    /// What the High Contrast shortcut asks, on the key aids' box: switch High Contrast on (`on`)
-    /// or off (Yes), leave it (No), or open the shortcut's check box in Settings. Without
-    /// `settings` (the login screen) Settings... is greyed and the text leaves it out.
+    /// As [`Dialog::key_aid_prompt`]: Yes switches High Contrast on (`on`) or off.
     pub fn high_contrast_prompt(on: bool, settings: bool) -> Dialog {
         let text = match (on, settings) {
             (true, true) => tr!("dlg-high-contrast-on-text"),
@@ -386,9 +370,8 @@ impl Dialog {
         )
     }
 
-    /// End Program, over a window whose client did not answer a ping
-    /// after it was asked to close. `program` names the program in the
-    /// caption; End Now ends `proc`, Cancel (the default) leaves it running.
+    /// For a window whose client did not answer a ping after it was asked to close. End Now ends
+    /// `proc`, Cancel (the default) leaves it running.
     pub fn end_program(program: &str, proc: crate::hang::Proc) -> Dialog {
         let text = tr!("dlg-end-program-text");
         let m = Measured::EndProgram {
@@ -513,9 +496,8 @@ impl Dialog {
         }
     }
 
-    /// The box `ask` before the `.desktop` file at `path`, which is not allowed to launch yet,
-    /// opens: the program and command line it runs, Allow Launching (only when the whole line
-    /// shows), Open as Text and Cancel, the default, on a consent form.
+    /// Before a `.desktop` file not allowed to launch yet opens: Allow Launching only when the
+    /// whole command line shows, Cancel the default, on a consent form.
     pub fn ask_launcher(
         path: std::path::PathBuf,
         ask: &reprisefs::program::LauncherAsk,
@@ -549,9 +531,9 @@ impl Dialog {
         }
     }
 
-    /// The question when desktop Undo would bin an item and its Recycle Bin refuses (`text`,
-    /// [`reprisefs::undo::NoBin::question`]): Yes undoes `entry` again and deletes the item for
-    /// good, No leaves the entry for a later Undo.
+    /// Desktop Undo would bin an item and its Recycle Bin refuses
+    /// ([`reprisefs::undo::NoBin::question`]): Yes undoes `entry` again and deletes the item for
+    /// good, No leaves it for a later Undo.
     pub fn ask_undo_erase(text: String, entry: reprisefs::undo::EntryId) -> Dialog {
         message(
             tr!("dlg-confirm-file-delete-title"),
@@ -561,8 +543,7 @@ impl Dialog {
         )
     }
 
-    /// The question before the desktop file at `path`, whose name ended in `ending`, takes `name`:
-    /// No, the default, goes back to what was `typed`.
+    /// For a file whose name ended in `ending`; No, the default, goes back to what was `typed`.
     pub fn ask_new_ending(
         path: std::path::PathBuf,
         name: String,
@@ -583,8 +564,6 @@ impl Dialog {
         message(tr!("dlg-edit-rename"), Some("dialog-warning"), t, answers)
     }
 
-    /// The question before the disk image at `path` is mounted: Mount mounts it read-only,
-    /// Cancel, the default, leaves it.
     pub fn ask_mount(path: std::path::PathBuf) -> Dialog {
         use reprisefs::udisks::{mount_buttons, mount_text, mount_title};
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -598,8 +577,7 @@ impl Dialog {
         message(mount_title(), Some("dialog-warning"), t, answers)
     }
 
-    /// The question on opening the Start menu entry of the AppImage at `path`, which is gone:
-    /// Remove takes the entry out of the menu, Cancel, the default, leaves it.
+    /// For a Start menu entry whose AppImage is gone: Remove takes the entry out of the menu.
     pub fn ask_remove_from_start(path: std::path::PathBuf) -> Dialog {
         let (text, buttons) = reprisefs::appimage::gone_question(&path);
         let t = TemplateBox::new(Template::MessageBox, text, buttons.into(), 1);
@@ -612,7 +590,6 @@ impl Dialog {
         )
     }
 
-    /// The error for the file at `path`, which was to be opened and is gone.
     pub fn file_gone(path: &std::path::Path) -> Dialog {
         let file = path.file_name().unwrap_or(path.as_os_str());
         let file = reprisefs::names::shown_line(&file.to_string_lossy(), usize::MAX);
@@ -620,8 +597,7 @@ impl Dialog {
         Dialog::error(&reprisefs::program::ask_title(), text)
     }
 
-    /// The question on a click on `pin`, shown as `name`, which has nothing left to start: Remove
-    /// takes it away, Cancel, the default, leaves it.
+    /// `pin`, shown as `name`, has nothing left to start: Remove takes it away.
     pub fn ask_remove_pin(name: &str, gone: &reprisefs::apps::Gone, pin: Pin) -> Dialog {
         let name = shown_program(name);
         let pinned = pinned(&pin);
@@ -682,7 +658,6 @@ impl Dialog {
         Dialog::remove_pin_box(name, text, pin)
     }
 
-    /// The box titled `name` that asks `text`: Remove for `pin`, and Cancel, the default.
     fn remove_pin_box(name: String, text: String, pin: Pin) -> Dialog {
         let buttons = vec![tr!("dlg-pin-remove"), kit_tr!("cancel")];
         let t = TemplateBox::new(Template::MessageBox, text, buttons, 1);
@@ -720,8 +695,7 @@ impl Dialog {
         )
     }
 
-    /// The question when a restart target held a power action back (`text`): `go` goes ahead with
-    /// `again` anyway, Cancel, the default, stays.
+    /// A restart target held a power action back (`text`): `go` goes ahead with `again` anyway.
     pub fn power_anyway(
         title: &str,
         text: String,
@@ -734,33 +708,29 @@ impl Dialog {
         message(title, Some("dialog-warning"), t, answers)
     }
 
-    /// Message box with the error icon and OK.
     pub fn error(title: &str, text: String) -> Dialog {
         let t = TemplateBox::new(Template::MessageBox, text, vec![kit_tr!("ok")], 0);
         message(title, Some("dialog-error"), t, vec![Outcome::Close])
     }
 
-    /// Message box with the information icon and OK.
     pub fn notice(title: &str, text: String) -> Dialog {
         let t = TemplateBox::new(Template::MessageBox, text, vec![kit_tr!("ok")], 0);
         message(title, Some("dialog-information"), t, vec![Outcome::Close])
     }
 
-    /// Run's answer to a line whose program `word` is not there; the Run box stays open under it.
+    /// The Run box stays open under it.
     pub fn run_not_found(word: &str) -> Dialog {
         Dialog::error(word, tr!("dlg-run-not-found", word = word))
     }
 
-    /// Run's answer to file `address` on another computer, `share` being the SMB address to type
-    /// instead; the Run box stays open under it.
+    /// `share` is the SMB address to type instead; the Run box stays open under it.
     pub fn run_other_computer(address: &str, share: &str) -> Dialog {
         let text = tr!("dlg-run-other-computer", address = address, share = share);
         Dialog::error(address, text)
     }
 
-    /// The error for a picked program at `path` whose name is not
-    /// UTF-8: a command line and a desktop entry's `Exec` hold text only,
-    /// so it cannot be run from one.
+    /// A command line and a desktop entry's `Exec` hold text only, so a program whose name is not
+    /// UTF-8 cannot be run from one.
     pub fn not_utf8_program(title: &str, path: &std::path::Path) -> Dialog {
         Dialog::error(
             title,
@@ -768,8 +738,7 @@ impl Dialog {
         )
     }
 
-    /// The Log Off panel: `leave` (Switch User or Disconnect), Lock, and Log Off, which runs the
-    /// `exit` action and holds the focus.
+    /// Log Off runs the `exit` action and holds the focus.
     pub fn log_off(leave: Leave) -> Dialog {
         Dialog::welcome(
             Welcome {
@@ -788,8 +757,8 @@ impl Dialog {
         )
     }
 
-    /// The Turn Off Computer panel running the `[power]` commands, Disconnect in Stand By's place
-    /// with `disconnect`; Stand By and Hibernate are greyed or left out while their command is unset.
+    /// Disconnect stands in Stand By's place with `disconnect`; Stand By and Hibernate are greyed
+    /// or left out while their command is unset.
     pub fn turn_off(power: &PowerConfig, disconnect: bool) -> Dialog {
         let set = |cmd: &str| !cmd.trim().is_empty();
         let first = if disconnect {
@@ -830,8 +799,7 @@ impl Dialog {
         )
     }
 
-    /// The login screen's Turn Off Computer panel: Stand By and Hibernate greyed, Turn Off and
-    /// Restart asked of reprise-login.
+    /// Stand By and Hibernate are greyed; reprise-login is asked for Turn Off and Restart.
     pub fn greeter_turn_off() -> Dialog {
         use repriselogin::greeter::PowerAction;
         Dialog::welcome(
@@ -858,7 +826,6 @@ impl Dialog {
         )
     }
 
-    /// A Welcome panel, its caption and task button wearing the theme icon `icon`.
     fn welcome(w: Welcome, icon: &str) -> Dialog {
         let title = w.panel.title.clone();
         let mut d = Dialog::new(title, Style::Welcome(Box::new(w)), Placement::UpperThird);
@@ -878,7 +845,6 @@ impl Dialog {
         self
     }
 
-    /// A Welcome panel drawn Blue under glass too.
     pub fn always_blue(mut self) -> Dialog {
         if let Style::Welcome(w) = &mut self.style {
             w.always_blue = true;
