@@ -3891,6 +3891,39 @@ mod tests {
         (dir, put, over)
     }
 
+    /// From the home bin and from a drive's: half of the files stay, as `D` holds their names.
+    #[test]
+    fn a_restore_merge_steps_at_each_entry_it_reads() {
+        let (t, root) = root();
+        let (_d, drive_bins, drive) = drives();
+        let home = Bins::new(root, Vec::new());
+        for (bins, at) in [(&home, t.path()), (&drive_bins, drive.as_path())] {
+            let dir = at.join("D");
+            let fill = |n: usize| {
+                fs::create_dir(&dir).unwrap();
+                for i in 0..n {
+                    fs::write(dir.join(format!("{i:02}")), "x").unwrap();
+                }
+            };
+            fill(20);
+            let (put, _) = bins.trash(&dir).unwrap();
+            fill(10);
+            let over = Replacing {
+                seen: crate::replace::Seen::of(&dir).unwrap(),
+                ..Default::default()
+            };
+            crate::testfs::slow::set(&put.files, std::time::Duration::ZERO);
+            let back = crate::progress::metered(&Default::default(), || {
+                restore_over(&put, &over, bins, &AtomicBool::new(false))
+            });
+            let stirs = crate::testfs::slow::clear(&put.files);
+            assert!(back.is_ok(), "{:?}", back.err());
+            assert_eq!(names(&put.files).len(), 10, "the files not asked about");
+            assert_eq!(stirs.len(), 40, "the check and the merge");
+            assert!(crate::testfs::slow::each_stirred(&stirs), "{stirs:?}");
+        }
+    }
+
     fn stop_after_binning(_: &Path, stop: &AtomicBool) {
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
     }

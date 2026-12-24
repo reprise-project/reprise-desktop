@@ -964,9 +964,10 @@ fn a_move_to_another_drive_refuses_a_fifo_up_front() {
     fs::create_dir_all(src.join("only/here")).unwrap();
     fs::create_dir_all(&dest).unwrap();
     mkfifo(&src.join("only/here/pipe"));
-    let err = preflight_merge(&src, Some(&dest), true, true, 0).unwrap_err();
+    let err =
+        preflight_merge(&src, Some(&dest), true, true, &AtomicBool::new(false), 0).unwrap_err();
     assert!(matches!(&err, PutError::Io(e) if e.kind() == io::ErrorKind::InvalidInput));
-    assert!(preflight_merge(&src, Some(&dest), true, false, 0).is_ok());
+    assert!(preflight_merge(&src, Some(&dest), true, false, &AtomicBool::new(false), 0).is_ok());
 }
 
 /// A file that took the name after the last check (another job's) is
@@ -2102,7 +2103,8 @@ fn a_stuck_original_refuses_the_move_to_another_drive() {
     fs::write(src.join("R/locked/a.txt"), "a").unwrap();
     fs::set_permissions(src.join("R/locked"), fs::Permissions::from_mode(0o555)).unwrap();
     let writable = can_write(&src.join("R/locked"));
-    let merge = preflight_merge(&src.join("R"), Some(&dest.join("R")), true, true, 0);
+    let go = AtomicBool::new(false);
+    let merge = preflight_merge(&src.join("R"), Some(&dest.join("R")), true, true, &go, 0);
     let file = refuse_stuck_original(&src.join("R/locked/a.txt"));
     fs::set_permissions(src.join("R/locked"), fs::Permissions::from_mode(0o755)).unwrap();
     if writable {
@@ -3492,6 +3494,19 @@ fn mount_under_finds_a_folder_on_another_device_and_skips_links() {
         refuse_holding_mount(&root).is_ok(),
         "a real tree holds no mount"
     );
+}
+
+/// The search for a mount steps once per folder, so a slow drive does not read as stuck.
+#[test]
+fn the_search_for_a_mount_steps_per_folder() {
+    let t = tempfile::tempdir().unwrap();
+    fs::create_dir_all(t.path().join("a/b")).unwrap();
+    fs::create_dir_all(t.path().join("c")).unwrap();
+    let m = std::sync::Arc::new(crate::progress::Meter::default());
+    let found = crate::progress::metered(&m, || {
+        mount_under(t.path(), Some(&|_: &Path| Ok(1)), &[]).unwrap()
+    });
+    assert_eq!((found, m.stirring().0), (None, 4), "the root, a, a/b and c");
 }
 
 /// A bind mount on the same drive shows only in the mount table: a table entry at or under the
@@ -6785,4 +6800,86 @@ fn an_undo_that_cannot_move_the_new_file_back_keeps_the_old_ones_step_too() {
     u.undo_in(Some(&b.bins), false).unwrap().unwrap();
     assert_eq!(b.tree(), before);
     assert_eq!(u.label(), None);
+}
+
+/// `src/D` and `dest/D` in `b`, each holding the same 20 files, half of them in a folder inside.
+fn alike_folders(b: &Binned) {
+    for i in 0..10 {
+        for at in ["src/D", "src/D/in", "dest/D", "dest/D/in"] {
+            b.write(&format!("{at}/{i}"), at);
+        }
+    }
+}
+
+/// The preflight and the merge read each of the 21 entries once.
+#[test]
+fn a_folder_merge_steps_at_each_entry_it_reads() {
+    for op in [DropOp::Copy, DropOp::Move] {
+        let b = Binned::new();
+        alike_folders(&b);
+        let over = Replacing {
+            seen: Seen::of(&b.p("dest/D")).unwrap(),
+            ..Replacing::default()
+        };
+        crate::testfs::slow::set(&b.p("src/D"), std::time::Duration::ZERO);
+        let m = std::sync::Arc::new(crate::progress::Meter::default());
+        let put =
+            crate::progress::metered(&m, || b.put_over("D", op, &over, &AtomicBool::new(false)));
+        let stirs = crate::testfs::slow::clear(&b.p("src/D"));
+        assert!(put.is_ok(), "{op:?}: {:?}", put.err().map(|e| e.error));
+        assert!(stirs.len() >= 42, "{op:?}: {}", stirs.len());
+        assert!(
+            crate::testfs::slow::each_stirred(&stirs),
+            "{op:?}: {stirs:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cancel_while_a_merge_is_checked_moves_nothing() {
+    let b = Binned::new();
+    alike_folders(&b);
+    b.write("src/D/new.txt", "new");
+    let before = b.tree();
+    let over = Replacing {
+        seen: Seen::of(&b.p("dest/D")).unwrap(),
+        ..Replacing::default()
+    };
+    crate::testfs::slow::set(&b.p("src/D"), std::time::Duration::from_millis(50));
+    let m = std::sync::Arc::new(crate::progress::Meter::default());
+    let put = std::thread::scope(|s| {
+        s.spawn(|| {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while m.stirring().0 == 0 && std::time::Instant::now() < until {
+                std::thread::yield_now();
+            }
+            m.cancel();
+        });
+        crate::progress::metered(&m, || b.put_over("D", DropOp::Move, &over, &m.cancel))
+    });
+    let read = crate::testfs::slow::clear(&b.p("src/D")).len();
+    let Err(e) = put else {
+        panic!("the put is stopped");
+    };
+    assert!(
+        matches!(&e.error, PutError::Io(e) if e.kind() == io::ErrorKind::Interrupted),
+        "{:?}",
+        e.error
+    );
+    assert!(!e.merged && read < 22, "{read} entries read");
+    assert_eq!(b.tree(), before);
+}
+
+#[test]
+fn the_look_at_what_a_merge_back_left_steps_at_each_entry() {
+    let b = Binned::new();
+    alike_folders(&b);
+    let from = b.p("src/D");
+    crate::testfs::slow::set(&from, std::time::Duration::ZERO);
+    let left = crate::progress::metered(&Default::default(), || {
+        super::put::Unmerged::of(&from, &b.p("dest/D"), &LeftOut::default())
+    });
+    let stirs = crate::testfs::slow::clear(&from);
+    assert_eq!((left.named.len(), stirs.len()), (20, 21));
+    assert!(crate::testfs::slow::each_stirred(&stirs), "{stirs:?}");
 }

@@ -1527,7 +1527,7 @@ fn replace_into(
             if crossing {
                 refuse_stuck_original(src)?;
             }
-            preflight_merge(src, Some(dest), moving, crossing, 0)?;
+            preflight_merge(src, Some(dest), moving, crossing, stop, 0)?;
             let run = &mut Merging {
                 beside: over.beside.clone(),
                 skipped: Some(over.skipped.clone()),
@@ -1583,6 +1583,7 @@ fn merges(kind: std::fs::FileType, moving: bool) -> bool {
 /// - `crossing` (a move to another drive, which copies) meets a FIFO or
 ///   a socket, which the copy cannot carry, or a read-only folder, whose
 ///   entries could not be removed after the copy.
+/// - `stop` is set, which ends the walk at the next entry.
 ///
 /// An io error inside `src` names its entry by its path under `src` ([`in_tree`]).
 pub(super) fn preflight_merge(
@@ -1590,6 +1591,7 @@ pub(super) fn preflight_merge(
     dest: Option<&Path>,
     moving: bool,
     crossing: bool,
+    stop: &AtomicBool,
     depth: usize,
 ) -> Result<(), PutError> {
     if depth >= MAX_DEPTH {
@@ -1599,8 +1601,12 @@ pub(super) fn preflight_merge(
         return Err(read_only());
     }
     for entry in std::fs::read_dir(src)? {
+        go_on(stop)?;
+        crate::progress::step();
         let entry = entry?;
         let from = entry.path();
+        #[cfg(test)]
+        crate::testfs::slow::crawl(&from);
         let named = |e: PutError| e.in_tree(Path::new(&entry.file_name()));
         let meta = std::fs::symlink_metadata(&from).map_err(|e| named(e.into()))?;
         let kind = meta.file_type();
@@ -1618,7 +1624,7 @@ pub(super) fn preflight_merge(
             .and_then(|t| std::fs::symlink_metadata(t).ok());
         match (&there_meta, kind.is_dir()) {
             (Some(t), true) if t.is_dir() => {
-                preflight_merge(&from, there.as_deref(), moving, crossing, depth + 1)
+                preflight_merge(&from, there.as_deref(), moving, crossing, stop, depth + 1)
                     .map_err(named)?
             }
             (Some(t), false) if !t.is_dir() => {
@@ -1628,7 +1634,7 @@ pub(super) fn preflight_merge(
             }
             (Some(t), _) => return Err(PutError::Occupied { folder: t.is_dir() }),
             (None, true) => {
-                preflight_merge(&from, None, moving, crossing, depth + 1).map_err(named)?
+                preflight_merge(&from, None, moving, crossing, stop, depth + 1).map_err(named)?
             }
             (None, false) => {}
         }
@@ -1813,10 +1819,13 @@ fn merge_held(
         if let Err(e) = run.go_on(stop) {
             return stopped_part(run, stop, left, rest(i), e.into());
         }
+        crate::progress::step();
         let name = PathBuf::from(os(entry));
         let (from, to) = (src.at(name.as_os_str()), dest.at(name.as_os_str()));
         let (shown_from, shown_to) = (src.shown.join(&name), dest.shown.join(&name));
         let under = rel.join(&name);
+        #[cfg(test)]
+        crate::testfs::slow::crawl(&shown_from);
         #[cfg(test)]
         if let Some(mut hook) = super::copy::BEFORE_ENTRY.take() {
             hook(&shown_to);
@@ -2129,7 +2138,7 @@ pub(crate) fn merge_restoring(
         }
         refuse_stuck_original(src)?;
     }
-    preflight_merge(src, Some(dest), true, crossing, 0)?;
+    preflight_merge(src, Some(dest), true, crossing, stop, 0)?;
     let mut run = Merging {
         bin: Some(bins.clone()),
         skipped: Some(over.skipped.clone()),
@@ -2301,7 +2310,7 @@ pub(crate) fn merge_back(from: &Path, into: &Path, stop: &AtomicBool) -> io::Res
     if crossing {
         refuse_stuck_original(from).map_err(as_io)?;
     }
-    preflight_merge(from, Some(into), true, crossing, 0).map_err(as_io)?;
+    preflight_merge(from, Some(into), true, crossing, stop, 0).map_err(as_io)?;
     let before = Unmerged::of(from, into, &LeftOut::default()).entries;
     let run = &mut Merging::default();
     let top = (&BTreeMap::new(), Path::new(""));
@@ -2374,6 +2383,9 @@ impl Unmerged {
             };
             let mut empty = true;
             for entry in entries.flatten() {
+                crate::progress::step();
+                #[cfg(test)]
+                crate::testfs::slow::crawl(&entry.path());
                 empty = false;
                 count += 1;
                 let under = rel.join(entry.file_name());
