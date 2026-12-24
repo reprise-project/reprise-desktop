@@ -3,10 +3,11 @@
 //! holds the window. An open still out after [`OPEN_WAIT`] shows a box whose Cancel drops it;
 //! the windows take no input until it lands or is dropped.
 
-use crate::document::{Encoding, Format, MAX_OPEN_BYTES, Stamp, read_text_as};
+use crate::document::{Encoding, Format, MAX_OPEN_BYTES, read_text_as};
 use crate::paged::{PAGE_BYTES, Page, Paged};
 use crate::pending::Discard;
 use crate::{Ask, Notepad, WinId, ok_box};
+use repriseapp::stamp::Stamp;
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
 use std::io;

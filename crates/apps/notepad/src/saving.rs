@@ -6,8 +6,9 @@
 //! as written. A write already under way when Cancel came runs to its end, and a quit waits for
 //! it with no window.
 
-use crate::document::{Format, Seen, Stamp, same_file};
+use crate::document::{Format, same_file};
 use crate::{Ask, Notepad, WinId, ok_box};
+use repriseapp::stamp::{Seen, Stamp};
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::tr;
 use reprisexdg::worker::{Answer, Worker};
@@ -136,15 +137,13 @@ fn look_in(l: Look, wrote: &Wrote, step: &Step) -> Found {
     if (step.compare_exchange(WAITING, WRITING, Ordering::AcqRel, Ordering::Acquire)).is_err() {
         return Found::Cancelled;
     }
-    let written = reprisefs::ops::write_document(p, &bytes);
-    let stamp = written
-        .as_ref()
-        .ok()
-        .and_then(|()| Stamp::holding(p, &bytes));
+    let written = reprisefs::ops::write_document_stat(p, &bytes);
+    let stamp = (written.as_ref().ok().and_then(Option::as_ref))
+        .map(|m| Stamp::from(Seen::of(m)).holding(&bytes));
     if let Some(s) = stamp {
         *wrote.lock().unwrap_or_else(PoisonError::into_inner) = Some((p.clone(), s));
     }
-    Found::Written(written, stamp)
+    Found::Written(written.map(drop), stamp)
 }
 
 impl Notepad {

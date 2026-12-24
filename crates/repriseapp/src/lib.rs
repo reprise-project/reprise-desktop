@@ -75,6 +75,7 @@ pub mod scan;
 mod shmpool;
 mod sizing;
 pub mod sound;
+pub mod stamp;
 mod tabgroup;
 mod textinput;
 pub mod thumbs;

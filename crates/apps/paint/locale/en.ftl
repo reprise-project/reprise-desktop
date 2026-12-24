@@ -281,6 +281,10 @@ recycled-name = { $name } (recovered)
 recycle-failed = The unsaved picture { $name } could not go to the Recycle Bin: { $error }. Paint keeps it and offers it again at the next start.
 overwrite = { $path } already exists.
     Do you want to replace it?
+# Another program wrote the picture's file; $name is the file's name.
+changed-on-disk =
+    { $name } has changed on disk since you opened it.
+    Save anyway?
 # Before the first save over the file the picture was opened from, when the save loses some of what
 # the file says about the picture. $text is a title, keywords and the like that programs keep in the
 # file.

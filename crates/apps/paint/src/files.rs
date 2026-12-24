@@ -18,6 +18,7 @@ pub(crate) const RECOVERY: Still = Still::Png(PngLevel::Fast);
 /// A JPEG XL encode on its worker, and where its bytes go once it ends.
 pub(crate) struct Encoding {
     job: Worker<Coded>,
+    how: Still,
     to: Dest,
     /// The main window's close box was pressed meanwhile: it is acted on once the encode ends.
     pub(crate) close: bool,
@@ -200,6 +201,7 @@ impl Paint {
             Then::New => {
                 self.doc = Doc::new(Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE));
                 self.path = None;
+                self.stamp = None;
                 self.zip_entry = None;
                 self.hscroll.top = 0;
                 self.vscroll.top = 0;
@@ -249,7 +251,18 @@ impl Paint {
             (Prompt::Overwrite(path, how), Some(0)) => self.saveas_write(path, how),
             (Prompt::Loses(how, to), Some(0)) => {
                 self.doc.untold = None;
+                // A paste may have landed under the box.
+                self.doc.finish();
                 self.encode_to(how, to)
+            }
+            (Prompt::Changed(how, to, seen), Some(0)) => {
+                self.stamp = Some(seen.into());
+                self.doc.finish();
+                self.encode_to(how, to)
+            }
+            (Prompt::Changed(..), _) => {
+                self.after_save = None;
+                Reply::redraw_all()
             }
             (Prompt::ReadOnly(then), Some(0)) | (Prompt::Update(then), Some(1)) => {
                 self.after_save = then;
@@ -416,6 +429,7 @@ impl Paint {
             Ended::Done => {
                 self.doc.dirty = false;
                 self.doc.untold = None;
+                self.stamp = self.path.as_deref().and_then(Stamp::of);
                 self.forget_rescued();
                 self.saved(then)
             }
@@ -441,13 +455,14 @@ impl Paint {
     /// Encodes the picture `how` for `to`; refused while a save runs. A JPEG XL takes seconds,
     /// so it encodes on a worker and Paint's windows take no input until it ends
     /// ([`Paint::encode_woke`]). The first save over the picture's own file asks when it loses
-    /// something the file says about the picture.
+    /// something the file says about the picture, and every one when another program changed that
+    /// file since Paint read or wrote it: before the encode, and again before the write.
     fn encode_to(&mut self, how: Still, to: Dest) -> Reply {
         if self.encoding.is_some() || self.zip_save.running() {
             return Reply::redraw_all();
         }
         let own = match &to {
-            Dest::File(path, _) => (self.path.as_deref()).is_some_and(|own| same_file(own, path)),
+            Dest::File(path, _) => self.own_file(path),
             Dest::Zip(_) => true,
             Dest::Copy(..) => false,
         };
@@ -465,6 +480,11 @@ impl Paint {
             );
             return Reply::redraw_all();
         }
+        match self.asks_changed(how, &to) {
+            Ok(false) => {}
+            Ok(true) => return Reply::redraw_all(),
+            Err(e) => return self.encoded(how, Err(e.to_string()), to),
+        }
         let unread = self.doc.untold.is_some_and(|u| u.exif == Fate::Lost);
         self.exif_unread = unread && !own && how != Still::Bmp && matches!(to, Dest::File(..));
         let (img, said) = match &to {
@@ -473,7 +493,7 @@ impl Paint {
         };
         if !matches!(how, Still::Jxl(_)) {
             let bytes = file::encode_with(img, &how, &said, file::encode);
-            return self.encoded(bytes, to);
+            return self.encoded(how, bytes, to);
         }
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
         let (img, encode) = (img.clone(), self.encoder);
@@ -482,36 +502,79 @@ impl Paint {
             Ok(job) => {
                 self.encoding = Some(Encoding {
                     job,
+                    how,
                     to,
                     close: false,
                 });
                 Reply::redraw_all()
             }
-            Err(e) => self.encoded(Err(e.to_string()), to),
+            Err(e) => self.encoded(how, Err(e.to_string()), to),
         }
+    }
+
+    fn own_file(&self, path: &Path) -> bool {
+        (self.path.as_deref()).is_some_and(|own| same_file(own, path))
+    }
+
+    /// Asks before a save `how` to `to`, the picture's own file, writes over another program's
+    /// change to it; whether it asked. One that is gone is no change: the save replaces nothing.
+    fn asks_changed(&mut self, how: Still, to: &Dest) -> std::io::Result<bool> {
+        let Dest::File(path, _) = to else {
+            return Ok(false);
+        };
+        if !self.own_file(path) {
+            return Ok(false);
+        }
+        let held = |now: &Seen| self.stamp.is_some_and(|s| s.holds(path, *now));
+        let Some(seen) = Seen::now(path)?.filter(|now| !held(now)) else {
+            return Ok(false);
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        self.ask(
+            tr!("changed-on-disk", name = name.into_owned()),
+            vec![reprisekit::kit_tr!("yes"), reprisekit::kit_tr!("no")],
+            1,
+            Prompt::Changed(how, to.clone(), seen),
+        );
+        Ok(true)
     }
 
     /// On `Event::Wake`: a worker's encode that ended goes where it was headed, and a close box
     /// pressed meanwhile is acted on, after the zip job when the bytes started one, unless the save
-    /// raises [`Paint::saved`]'s box.
+    /// raises [`Paint::saved`]'s box. When the save asks first, its Yes quits.
     pub(crate) fn encode_woke(&mut self) -> Option<Reply> {
         let bytes = self.encoding.as_ref()?.job.ended()?;
-        let Encoding { to, close, .. } = self.encoding.take()?;
+        let Encoding { how, to, close, .. } = self.encoding.take()?;
         let to = match to {
             Dest::Zip(_) if close => Dest::Zip(Some(Then::Quit)),
+            Dest::File(path, After::Then(None)) if close => {
+                Dest::File(path, After::Then(Some(Then::Quit)))
+            }
             to => to,
         };
         let boxed = (bytes.as_ref()).is_ok_and(|coded| coded.profile_refused || self.exif_unread);
-        let landed = self.encoded(bytes, to);
-        Some(match close && !boxed && !self.zip_save.running() {
-            true => landed.and(self.confirm(Then::Quit)),
-            false => landed,
-        })
+        let landed = self.encoded(how, bytes, to);
+        let asked = (self.prompt.iter()).any(|(_, p)| matches!(p, Prompt::Changed(..)));
+        Some(
+            match close && !boxed && !asked && !self.zip_save.running() {
+                true => landed.and(self.confirm(Then::Quit)),
+                false => landed,
+            },
+        )
     }
 
-    fn encoded(&mut self, coded: Result<Coded, String>, to: Dest) -> Reply {
+    /// Writes the picture encoded `how` where it was headed. One for the picture's own file, changed
+    /// while it encoded, is dropped for the question, whose Yes encodes again.
+    fn encoded(&mut self, how: Still, coded: Result<Coded, String>, to: Dest) -> Reply {
         self.profile_refused = coded.as_ref().is_ok_and(|coded| coded.profile_refused);
-        let bytes = coded.map(|coded| coded.bytes);
+        let mut bytes = coded.map(|coded| coded.bytes);
+        if bytes.is_ok() {
+            match self.asks_changed(how, &to) {
+                Ok(false) => {}
+                Ok(true) => return Reply::redraw_all(),
+                Err(e) => bytes = Err(e.to_string()),
+            }
+        }
         let (path, after) = match to {
             Dest::File(path, after) => (path, Some(after)),
             Dest::Copy(path, _) => (path, None),
@@ -521,22 +584,22 @@ impl Paint {
             }
         };
         let written = bytes.and_then(|b| file::write(&path, &b));
-        if let Err(e) = written {
-            log::warn!("save {}: {e}", path.display());
-            self.error(tr!(
-                "save-failed",
-                path = path.display().to_string(),
-                error = e
-            ));
-            return Reply::redraw_all();
-        }
+        let stamp = match written {
+            Ok(stamp) => stamp,
+            Err(e) => {
+                log::warn!("save {}: {e}", path.display());
+                self.error(tr!(
+                    "save-failed",
+                    path = path.display().to_string(),
+                    error = e
+                ));
+                return Reply::redraw_all();
+            }
+        };
         let Some(after) = after else {
-            if self
-                .path
-                .as_deref()
-                .is_some_and(|own| same_file(own, &path))
-            {
+            if self.own_file(&path) {
                 self.doc.dirty = true;
+                self.stamp = stamp;
             }
             self.close_saveas();
             return Reply::redraw_all();
@@ -544,6 +607,7 @@ impl Paint {
         self.recent.record(&path);
         self.doc.dirty = false;
         self.doc.untold = None;
+        self.stamp = stamp;
         self.forget_rescued();
         let then = match after {
             After::Then(then) => then,
@@ -725,7 +789,7 @@ impl Paint {
                 self.prompt.withdraw(|p| matches!(p, Prompt::Recovered(_)));
                 self.claims.retain(|c| c.path() == file);
                 match file::open(&file) {
-                    Ok(doc) => self.show_rescued(doc, file),
+                    Ok((doc, _)) => self.show_rescued(doc, file),
                     Err(e) => {
                         self.claims.clear();
                         self.error(tr!(
@@ -758,6 +822,7 @@ impl Paint {
         self.doc = doc;
         self.doc.dirty = true;
         self.path = None;
+        self.stamp = None;
         self.zip_entry = None;
         self.rescued = Some(file);
         self.hscroll.top = 0;
@@ -828,7 +893,7 @@ impl Paint {
     /// file itself opens as the unsaved Untitled picture it holds, still backed by that file.
     fn open_picked(&mut self, path: PathBuf) -> Reply {
         match file::open(&path) {
-            Ok(doc) => {
+            Ok((doc, stamp)) => {
                 let rescued = self.rescued.as_deref() == Some(path.as_path());
                 if self.discarding.take().is_some() && !rescued {
                     self.forget_rescued();
@@ -843,6 +908,7 @@ impl Paint {
                 self.doc = doc;
                 self.zip_entry = crate::zip_entry(&path);
                 self.path = Some(path);
+                self.stamp = stamp;
                 self.hscroll.top = 0;
                 self.vscroll.top = 0;
             }

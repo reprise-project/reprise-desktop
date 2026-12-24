@@ -322,6 +322,6 @@ fn an_open_on_a_stopped_mount_never_holds_the_window() {
     assert_eq!(np.edit.text(), "xold");
 }
 
-fn seen(stamp: Option<Stamp>) -> Option<crate::document::Seen> {
+fn seen(stamp: Option<Stamp>) -> Option<crate::Seen> {
     stamp.map(|s| s.file)
 }

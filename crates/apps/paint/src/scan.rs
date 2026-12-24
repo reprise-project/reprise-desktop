@@ -546,6 +546,7 @@ impl Paint {
         self.doc = Doc::new(pic);
         self.doc.dirty = true;
         self.path = None;
+        self.stamp = None;
         self.zip_entry = None;
         self.zoom = view::ACTUAL;
         self.hscroll.top = 0;
