@@ -493,7 +493,7 @@ fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     let made = dir.path().join("New folder");
     std::fs::create_dir(&made).expect("mkdir");
 
-    ex.item_made("New folder", Ok((None, made)), true, &mut ctx);
+    ex.item_made("New folder", Ok(made), true, &mut ctx);
     assert!(ex.sv.edit.is_none(), "no box on the list");
     let boxed = ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
     assert_eq!(

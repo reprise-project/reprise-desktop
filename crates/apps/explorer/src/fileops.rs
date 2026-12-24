@@ -1,7 +1,7 @@
 //! The file operations behind Explorer's menus. The work is `reprisefs`'s; every operation ends in
 //! a re-listing so view, status bar and Details box agree with disk.
 
-use crate::acting::{Action, Deadline};
+use crate::acting::{Action, Deadline, Entries};
 use crate::dialogs::{ChooseProgram, ConfirmKind, Dialog, ReplaceAsk, SheetId, TRASH_ICON};
 use crate::icons::IconSlot;
 use crate::pane::Plays;
@@ -499,6 +499,16 @@ fn bin_paste_refused(items: &[BinItem], dir: &Path) -> Option<String> {
         "fileops-bin-paste-off-drive",
         name = shown(&off_drive.path)
     ))
+}
+
+/// The path `make` made an item at, with its undo entry, for [`Explorer::act_undoably`].
+pub(crate) fn new_undoably(
+    make: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> (std::io::Result<PathBuf>, Entries) {
+    let made = make();
+    let entry = (made.as_ref().ok())
+        .map(|path| vec![Undoable::New(path.clone(), reprisefs::undo::file_id(path))]);
+    (made, entry.into_iter().collect())
 }
 
 /// The title of a delete's error boxes.
@@ -1155,14 +1165,15 @@ impl Explorer {
         let secs = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
             .map_or(0, |d| d.as_secs() as i64);
         let work = move |gate: &Gate| {
-            let (file, ext) = file?;
-            if !gate.change(&dir) {
-                return Err(std::io::ErrorKind::Interrupted.into());
-            }
-            let path = stillfile::write_pasted(&dir, &file, ext, secs)?;
-            Ok((reprisefs::undo::file_id(&path), path))
+            new_undoably(|| {
+                let (file, ext) = file?;
+                if !gate.change(&dir) {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                stillfile::write_pasted(&dir, &file, ext, secs)
+            })
         };
-        self.act(
+        self.act_undoably(
             ctx,
             Action::changes(tr!("fileops-write-pasted-paste")),
             work,
@@ -3003,7 +3014,7 @@ impl Explorer {
         let path = dir.join(&name);
         // The listing can be stale, so no kind may land on an existing name: each fails with
         // `AlreadyExists`.
-        let work = move |gate: &Gate| {
+        let make = move |gate: &Gate| {
             if !gate.change(&dir) {
                 return Err(std::io::ErrorKind::Interrupted.into());
             }
@@ -3020,12 +3031,15 @@ impl Explorer {
                     std::io::Write::write_all(&mut f, &reprisefs::zipwrite::EMPTY_ZIP)
                 }),
             };
-            made.map(|()| (reprisefs::undo::file_id(&path), path))
+            made.map(|()| path)
                 .map_err(|e| reprisefs::netshare::met(&dir, e))
         };
-        self.act(ctx, Action::changes(title), work, move |ex, made, ctx| {
-            ex.item_made(&name, made, true, ctx)
-        })
+        self.act_undoably(
+            ctx,
+            Action::changes(title),
+            move |gate| new_undoably(|| make(gate)),
+            move |ex, made, ctx| ex.item_made(&name, made, true, ctx),
+        )
     }
 
     /// New > a template: a copy of `template` in the folder shown ([`reprisefs::templates::make`]),
@@ -3038,34 +3052,33 @@ impl Explorer {
             return Reply::none();
         }
         let name = file_label(&template);
-        let work = move |gate: &Gate| {
+        let make = move |gate: &Gate| {
             if !gate.change(&dir) {
                 return Err(std::io::ErrorKind::Interrupted.into());
             }
             reprisefs::templates::make(&template, &dir)
-                .map(|p| (reprisefs::undo::file_id(&p), p))
                 .map_err(|e| reprisefs::netshare::met(&dir, e))
         };
-        self.act(
+        self.act_undoably(
             ctx,
             Action::changes(tr!("fileops-new-from-template-new")),
-            work,
+            move |gate| new_undoably(|| make(gate)),
             move |ex, made, ctx| ex.item_made(&name, made, true, ctx),
         )
     }
 
-    /// A New's item landed at the path `made` holds, with its identity: one undo entry, then,
-    /// unless a rename box is open by then, it is selected and scrolled into view, with its rename
-    /// begun when `rename`. A failure names `name` in an error box.
+    /// A New's item landed at the path `made` holds: unless a rename box is open by then, it is
+    /// selected and scrolled into view, with its rename begun when `rename`. A failure names `name`
+    /// in an error box.
     pub(crate) fn item_made(
         &mut self,
         name: &str,
-        made: std::io::Result<(Option<reprisefs::undo::FileId>, PathBuf)>,
+        made: std::io::Result<PathBuf>,
         rename: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        let (id, path) = match made {
-            Ok(made) => made,
+        let path = match made {
+            Ok(path) => path,
             Err(e) => {
                 return self.message_box(
                     &tr!("fileops-item-made-error-creating-file-or-folder"),
@@ -3078,8 +3091,6 @@ impl Explorer {
                 );
             }
         };
-        let made = Undoable::New(path.clone(), id);
-        self.record_undos(ctx, move |undos| undos.push(made));
         self.narrow.hold(path.clone());
         let reply = self.refresh(ctx);
         if self.index_of(&path).is_some() && !self.renaming() {

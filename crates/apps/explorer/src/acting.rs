@@ -1,6 +1,7 @@
 //! Actions asked for by hand (rename, New Folder, Properties, Delete) run on a listing thread under
 //! a [`Gate`]. One that has not answered within [`ACTION_DEADLINE`] gives up with an error box, and
-//! its answer is dropped whenever it comes; one whose change had begun re-lists the folder then.
+//! its answer is dropped whenever it comes; one whose change had begun re-lists the folder then,
+//! and what it changed is still in the undo history ([`Explorer::act_undoably`]).
 //! One that goes through a tree ([`Action::looks`]) has the deadline for each of its steps.
 
 use crate::Explorer;
@@ -8,6 +9,7 @@ use repriseapp::listjob::Job;
 use repriseapp::{Ctx, Reply};
 use reprisefs::deadline::{Gate, Landing};
 use reprisefs::progress::Look;
+use reprisefs::undo::{SharedUndo, Undoable};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -97,6 +99,9 @@ impl Deadline {
     }
 }
 
+/// What an action's work changed: one undo entry for each batch, oldest first.
+pub(crate) type Entries = Vec<Vec<Undoable>>;
+
 type Take = Box<dyn FnMut(&mut Explorer, &mut Ctx) -> Option<Reply>>;
 
 /// An action still out after the listing wait.
@@ -119,6 +124,48 @@ impl Explorer {
         work: impl FnOnce(&Gate) -> T + Send + 'static,
         then: impl FnOnce(&mut Explorer, T, &mut Ctx) -> Reply + 'static,
     ) -> Reply {
+        self.act_or(ctx, action, work, |_| {}, then)
+    }
+
+    /// [`Explorer::act`] for `work` that also answers what Undo takes back. A change that lands past
+    /// the deadline is recorded on its own thread, as nothing else of its answer is used.
+    pub(crate) fn act_undoably<T: Send + 'static>(
+        &mut self,
+        ctx: &mut Ctx,
+        action: Action,
+        work: impl FnOnce(&Gate) -> (T, Entries) + Send + 'static,
+        then: impl FnOnce(&mut Explorer, T, &mut Ctx) -> Reply + 'static,
+    ) -> Reply {
+        fn push(undos: &SharedUndo, entries: Entries) {
+            for batch in entries {
+                undos.push_all(batch);
+            }
+        }
+        let undos = self.undos.clone();
+        self.act_or(
+            ctx,
+            action,
+            work,
+            move |(_, entries)| push(&undos, entries),
+            move |ex, (answer, entries), ctx| {
+                if !entries.is_empty() {
+                    ex.record_undos(ctx, move |undos| push(undos, entries));
+                }
+                then(ex, answer, ctx)
+            },
+        )
+    }
+
+    /// [`Explorer::act`], with `late` run on the work's thread with the answer of a change that
+    /// lands past the deadline.
+    fn act_or<T: Send + 'static>(
+        &mut self,
+        ctx: &mut Ctx,
+        action: Action,
+        work: impl FnOnce(&Gate) -> T + Send + 'static,
+        late: impl FnOnce(T) + Send + 'static,
+        then: impl FnOnce(&mut Explorer, T, &mut Ctx) -> Reply + 'static,
+    ) -> Reply {
         let gate = Gate::default();
         let g = gate.clone();
         let look = Look::default();
@@ -131,7 +178,7 @@ impl Explorer {
             false => Box::new(move || Some(work())),
         };
         let title = action.title.clone();
-        let (late, wake) = (self.landed_late.clone(), ctx.wake.clone());
+        let (landed_late, wake) = (self.landed_late.clone(), ctx.wake.clone());
         let read = move || {
             if g.given_up() {
                 return None;
@@ -141,7 +188,8 @@ impl Explorer {
                 Landing::Landed => Some(answer),
                 Landing::Refresh => {
                     log::info!("explorer: {} landed past its deadline", title);
-                    late.store(true, Ordering::Release);
+                    late(answer);
+                    landed_late.store(true, Ordering::Release);
                     wake.wake();
                     None
                 }
@@ -172,6 +220,7 @@ impl Explorer {
     pub(crate) fn take_acting(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut reply: Option<Reply> = None;
         if self.landed_late.swap(false, Ordering::AcqRel) {
+            self.sync_undo();
             reply = Some(self.refresh(ctx));
         }
         let mut keep = Vec::new();
@@ -228,6 +277,7 @@ mod tests {
     use crate::tests::{test_ctx, test_explorer, wake_until};
     use repriseapp::{Ctx, Reply};
     use reprisefs::deadline::Gate;
+    use reprisefs::undo::{Label, Undoable};
     use reprisekit::textedit::TextEdit;
     use std::sync::{Arc, RwLock};
     use std::time::Duration;
@@ -331,6 +381,46 @@ mod tests {
 
         go.send(()).expect("the work waits");
         wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&made).is_some());
+    }
+
+    #[test]
+    fn a_rename_that_lands_past_its_deadline_is_what_undo_takes_back() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (from, to) = (dir.path().join("one.txt"), dir.path().join("two.txt"));
+        std::fs::write(&from, "1").expect("write");
+        let mut ctx = test_ctx();
+        let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
+        let older = dir.path().join("older.txt");
+        ex.undos.push(Undoable::New(older, None));
+        ex.sync_undo();
+        assert_eq!(ex.undo, Some(Label::New));
+        ex.action_deadline = Duration::from_millis(20);
+        ex.held = Some(Arc::new(RwLock::new(())));
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (changing, changed) = std::sync::mpsc::channel::<bool>();
+        let (at, was, new) = (dir.path().to_path_buf(), from.clone(), to.clone());
+        let work = move |gate: &Gate| {
+            changing.send(gate.change(&at)).expect("the test waits");
+            wait.recv().expect("the test lets it go");
+            std::fs::rename(&was, &new).expect("rename");
+            let id = reprisefs::undo::file_id(&new);
+            let (from, to) = (was, new);
+            ((), vec![vec![Undoable::Rename { from, to, id }]])
+        };
+        ex.act_undoably(&mut ctx, Action::changes("Rename"), work, |_, (), _| {
+            panic!("the answer is dropped")
+        });
+        assert_eq!(changed.recv_timeout(crate::LIST_WAIT), Ok(true));
+        wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
+        assert_eq!(ex.undos.label(), Some(Label::New), "nothing landed yet");
+
+        go.send(()).expect("the work waits");
+        wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&to).is_some());
+        assert_eq!(ex.undo, Some(Label::Rename));
+        ex.event(crate::DIALOG, repriseapp::Event::CloseRequest, &mut ctx);
+        ex.run(crate::commands::Command::Undo, &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.index_of(&from).is_some());
+        assert!(!to.exists(), "the late rename is taken back");
     }
 
     #[test]

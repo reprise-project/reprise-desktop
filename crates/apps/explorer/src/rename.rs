@@ -543,12 +543,14 @@ impl Explorer {
         let (from, dest) = (t.from.clone(), to.clone());
         let work = move |gate: &Gate| {
             if !gate.change(&from) {
-                return Ok(None);
+                return (Ok(()), Vec::new());
             }
-            (reprisefs::hidden::rename(&from, &dest).map(|()| file_id(&dest)))
-                .map_err(|e| reprisefs::netshare::met(&from, e))
+            match reprisefs::hidden::rename(&from, &dest) {
+                Ok(()) => (Ok(()), vec![undoables(vec![(from, dest)])]),
+                Err(e) => (Err(reprisefs::netshare::met(&from, e)), Vec::new()),
+            }
         };
-        self.act(
+        self.act_undoably(
             ctx,
             Action::changes(tr!("rename-to-rename")),
             work,
@@ -563,37 +565,34 @@ impl Explorer {
         &mut self,
         t: &Typed,
         to: PathBuf,
-        done: std::io::Result<Option<FileId>>,
+        done: std::io::Result<()>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let id = match done {
-            Ok(id) => id,
-            Err(e) => {
-                log::warn!("explorer: rename {} failed: {e}", t.from.display());
-                let name_refused = matches!(
-                    e.kind(),
-                    std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidFilename
-                );
-                // A rename box the user opened meanwhile keeps what they type there.
-                if name_refused && !self.renaming() {
-                    match t.tree {
-                        false => {
-                            if let Some(i) = self.index_of(&t.from) {
-                                self.open_rename_box(i, &t.text, true, ctx);
-                            }
+        if let Err(e) = done {
+            log::warn!("explorer: rename {} failed: {e}", t.from.display());
+            let name_refused = matches!(
+                e.kind(),
+                std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::InvalidFilename
+            );
+            // A rename box the user opened meanwhile keeps what they type there.
+            if name_refused && !self.renaming() {
+                match t.tree {
+                    false => {
+                        if let Some(i) = self.index_of(&t.from) {
+                            self.open_rename_box(i, &t.text, true, ctx);
                         }
-                        true => {
-                            if let Some(p) = self.tree_path_of(&Place::Folder(t.from.clone())) {
-                                self.open_node_box(p, &t.text, ctx);
-                            }
+                    }
+                    true => {
+                        if let Some(p) = self.tree_path_of(&Place::Folder(t.from.clone())) {
+                            self.open_node_box(p, &t.text, ctx);
                         }
                     }
                 }
-                let name = t.from.file_name().unwrap_or_default().to_string_lossy();
-                return self.message_box(&tr!("rename-done-rename"), failed_text(&name, &e), ctx);
             }
-        };
-        if let Some(moved) = self.after_rename(&t.from, &to, id, ctx) {
+            let name = t.from.file_name().unwrap_or_default().to_string_lossy();
+            return self.message_box(&tr!("rename-done-rename"), failed_text(&name, &e), ctx);
+        }
+        if let Some(moved) = self.follow_rename(&t.from, &to, ctx) {
             return moved;
         }
         if t.tree {
@@ -1202,21 +1201,22 @@ impl Explorer {
                     if let Some(at) = &at
                         && !gate.change(at)
                     {
-                        return (Vec::new(), None);
+                        return (None, Vec::new());
                     }
                     match batchrename::apply(&steps) {
-                        Ok(()) => (undoables(steps), None),
+                        Ok(()) => (None, vec![undoables(steps)]),
                         Err(mut f) => {
                             f.error = reprisefs::netshare::met(&f.from, f.error);
-                            (undoables(std::mem::take(&mut f.left)), Some(f))
+                            let left = undoables(std::mem::take(&mut f.left));
+                            (Some(f), vec![left])
                         }
                     }
                 };
-                let reply = self.act(
+                let reply = self.act_undoably(
                     ctx,
                     Action::changes(tr!("rename-batch-rename-answered-rename")),
                     work,
-                    move |ex, done, ctx| ex.batch_renamed(done, landed, dirs, ctx),
+                    move |ex, failed, ctx| ex.batch_renamed(failed, landed, dirs, ctx),
                 );
                 Reply {
                     redraw_all: true,
@@ -1230,12 +1230,11 @@ impl Explorer {
 
     fn batch_renamed(
         &mut self,
-        (undone, failed): (Vec<Undoable>, Option<batchrename::Failed>),
+        failed: Option<batchrename::Failed>,
         landed: Vec<PathBuf>,
         dirs: bool,
         ctx: &mut Ctx,
     ) -> Reply {
-        self.record_undos(ctx, move |undos| undos.push_all(undone));
         if dirs && let Some(at) = self.place.path() {
             let place = crate::place::Place::from_path(&at);
             self.refill_tree_node(&place, ctx);

@@ -772,7 +772,7 @@ fn the_shown_folder_renamed_through_its_sheet_keeps_its_place_in_the_history() {
 }
 
 /// A folder renamed through the sheet's OK relabels its row in the Folders
-/// tree, as the in-place rename does (both use `Explorer::after_rename`).
+/// tree, as the in-place rename does (both use `Explorer::follow_rename`).
 #[test]
 fn the_sheets_rename_relabels_a_folders_row_in_the_tree() {
     use crate::place::Place;
