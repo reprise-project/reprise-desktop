@@ -735,6 +735,45 @@ fn a_window_on_a_share_that_went_shows_computer_and_one_on_a_deleted_folder_its_
 }
 
 #[test]
+fn a_window_on_a_drive_no_longer_mounted_shows_computer_while_the_mount_folder_is_left() {
+    type Look = fn(&mut Explorer, &Path, &mut Ctx) -> Reply;
+    let looks: [Look; 4] = [
+        |ex, _, ctx| ex.refresh(ctx),
+        |ex, shown, ctx| ex.follow_gone(shown, ctx),
+        |ex, _, ctx| {
+            let mut snap = ex.volumes.clone();
+            snap.volumes.push(Default::default());
+            ex.volumes_changed(snap, ctx)
+        },
+        |ex, _, ctx| {
+            _ = ex.new_tab(ctx);
+            ex.switch_tab(0, ctx)
+        },
+    ];
+    for look in looks {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ctx = test_ctx();
+        let here = Place::Folder(dir.path().to_path_buf());
+        let mut ex = test_explorer(here.clone(), &mut ctx);
+        ex.watch = None;
+        assert_eq!(ex.on_drive, None, "a folder outside the media folders");
+        // A folder that is a mount point stands for the drive.
+        ex.on_drive = Some(PathBuf::from("/"));
+        look(&mut ex, dir.path(), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| {
+            ex.reading.is_none() && ex.going.is_none()
+        });
+        assert_eq!(ex.place, here, "the drive is still mounted");
+
+        // An unmount that still writes leaves the empty folder.
+        ex.on_drive = Some(dir.path().to_path_buf());
+        look(&mut ex, dir.path(), &mut ctx);
+        wake_until(&mut ex, &mut ctx, |ex| ex.place == Place::Computer);
+        assert!(!ex.history.can_forward());
+    }
+}
+
+#[test]
 fn a_tab_whose_drive_went_leaves_the_folders_pane_as_it_was() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let shown = dir.path().join("media/usb/photos");

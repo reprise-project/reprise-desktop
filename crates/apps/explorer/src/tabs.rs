@@ -30,6 +30,8 @@ pub(crate) struct TabState {
     selected: Vec<PathBuf>,
     /// The view's `top` and `left`.
     scroll: (usize, i32),
+    /// [`Explorer::on_drive`] of its folder.
+    on_drive: Option<PathBuf>,
 }
 
 impl TabState {
@@ -43,6 +45,7 @@ impl TabState {
             sort,
             selected: Vec::new(),
             scroll: (0, 0),
+            on_drive: None,
         }
     }
 }
@@ -213,6 +216,7 @@ impl Explorer {
             sort: self.sv.sort,
             selected: self.selection_paths(),
             scroll: (self.sv_layout.shown_top(&self.sv), self.sv.left),
+            on_drive: self.on_drive.clone(),
         }
     }
 
@@ -247,7 +251,15 @@ impl Explorer {
         self.tab_view = Some((t.place.clone(), t.selected, t.scroll));
         // A tab on the folder shown relists it, which would keep the field's typing.
         self.reset_address_here(ctx);
-        let reply = self.show(t.place, ctx);
+        let gone = (t.on_drive).is_some_and(|root| !reprisefs::listing::is_mount_root(&root));
+        let place = match gone {
+            true => Place::Computer,
+            false => t.place,
+        };
+        if gone {
+            self.history.replace(place.clone());
+        }
+        let reply = self.show(place, ctx);
         self.follow_tab_view(ctx);
         Reply {
             redraw_all: true,

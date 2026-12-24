@@ -839,6 +839,9 @@ pub struct Explorer {
     /// The place shown when its folder went and the check of what is left
     /// ([`Explorer::follow_gone`]), still unanswered.
     going: Option<(Place, Job<live::Gone>)>,
+    /// The mount point the shown folder was listed from, None off a drive. An unmount still writing
+    /// leaves an empty folder there, which no listing tells from the drive's own.
+    on_drive: Option<PathBuf>,
     /// The place shown when a symlinked folder was opened, and its target's resolve
     /// ([`Explorer::open_folder`]), still unanswered.
     following: Option<(Place, Follow, Job<PathBuf>)>,
@@ -1740,6 +1743,7 @@ impl Explorer {
             icons_made: HashSet::new(),
             checking: None,
             going: None,
+            on_drive: None,
             following: None,
             opening: Vec::new(),
             picks: Vec::new(),
@@ -2574,6 +2578,9 @@ impl Explorer {
         if asked {
             self.playable_below.rewalk();
         }
+        if let Some(reply) = self.leave_drive(ctx) {
+            return reply;
+        }
         self.keeping_view(ctx, |ex, ctx| ex.show(here, ctx))
     }
 
@@ -3050,6 +3057,11 @@ impl Explorer {
         }
         let relisted = place == self.place;
         self.place = place.clone();
+        let on_drive = (place.path()).and_then(|p| reprisefs::places::drive_root(&p));
+        // A relist that ran into the unmount keeps the drive for the next look to miss.
+        if !relisted || on_drive.is_some() {
+            self.on_drive = on_drive;
+        }
         if !relisted {
             self.refill_address_rows(ctx);
         }
