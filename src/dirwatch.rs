@@ -180,6 +180,8 @@ pub struct JobWatch {
     again: bool,
     /// An event counted since the last sync started.
     hit: bool,
+    /// The first sync landed.
+    begun: bool,
 }
 
 /// A sync's job: its adder, and whether an event counted before it started.
@@ -228,9 +230,11 @@ impl JobWatch {
         let mut hit = false;
         if let Some(w) = self.watch.as_mut() {
             w.plan(want);
-            w.adopt(added);
-            hit = w.replay();
+            let grew = w.adopt(added);
+            // No event tells of the files a folder held before its watch.
+            hit = w.replay() || grew && self.begun;
         }
+        self.begun = true;
         self.hit |= hit;
         std::mem::take(&mut self.again) || hit
     }
@@ -819,6 +823,39 @@ mod tests {
             [home.join("conf")],
             "the folder deleted before the sync landed is not watched"
         );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_folder_first_watched_after_the_start_counts_as_an_event() {
+        let home =
+            std::env::temp_dir().join(format!("reprise-dirwatch-grew-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("a")).unwrap();
+        let want = |dir: &str| Want {
+            dir: home.join(dir),
+            mask: WatchMask::CLOSE_WRITE,
+            only: Vec::new(),
+        };
+        let mut j = JobWatch {
+            watch: Some(DirWatch::new().unwrap()),
+            ..JobWatch::default()
+        };
+        let mut sync = |want: &[Want]| {
+            let job = j.start().expect("a sync starts");
+            let added = job.adder.run(want);
+            (job.hit, j.landed(want, added))
+        };
+        assert_eq!(
+            sync(&[want("a")]),
+            (false, false),
+            "the start reads it anyway"
+        );
+        std::fs::create_dir(home.join("b")).unwrap();
+        std::fs::write(home.join("b/file"), "").unwrap();
+        let both = [want("a"), want("b")];
+        assert_eq!(sync(&both), (false, true), "b may hold files");
+        assert_eq!(sync(&both), (true, false), "the next sync has them read");
         let _ = std::fs::remove_dir_all(&home);
     }
 
