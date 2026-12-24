@@ -1,5 +1,9 @@
 //! Whether reprise-login runs this machine's logins.
 
+/// Who reprise-login's logind inhibitors name; the compositor looks for it to tell that a remote
+/// client works in another session.
+pub const LOGIN_MANAGER_WHO: &str = "Reprise login manager";
+
 const UNIT: &str = "reprise-login.service";
 const SYSTEMD: &str = "org.freedesktop.systemd1";
 

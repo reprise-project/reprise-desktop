@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
+use reprisebus::login::LOGIN_MANAGER_WHO;
 use repriselogin::greeter::{Keyboard, PowerAction};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -56,7 +57,6 @@ const FRONT_PORT_DROP_IN: &str = "/etc/systemd/system.control/reprise-login-rdp.
 const REREAD_PAUSE: Duration = Duration::from_millis(100);
 /// How long a job on the front's units may take before it is reported unfinished.
 const JOB_WAIT: Duration = Duration::from_secs(30);
-const INHIBIT_WHO: &str = "Reprise login manager";
 
 #[zbus::proxy(
     interface = "org.freedesktop.login1.Manager",
@@ -603,7 +603,7 @@ impl Logind {
     pub async fn inhibit(&self, what: &str, why: &str) -> zbus::Result<OwnedFd> {
         let fd = self
             .manager
-            .inhibit(what, INHIBIT_WHO, why, "block")
+            .inhibit(what, LOGIN_MANAGER_WHO, why, "block")
             .await?;
         Ok(cloexec(fd.into())?)
     }
