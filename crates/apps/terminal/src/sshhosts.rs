@@ -10,18 +10,54 @@ pub fn parse(text: &str) -> Vec<String> {
 /// Follows `Include` lines one level (relative to `dir`, `~/` from its parent, globs within one
 /// directory).
 pub fn read(dir: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(dir.join("config")) else {
-        return Vec::new();
-    };
-    let (mut hosts, includes) = scan(&text);
+    let (mut hosts, includes) = scan(&text(&dir.join("config")));
     for path in includes.iter().flat_map(|i| expand(dir, i)) {
-        if let Ok(text) = std::fs::read_to_string(path) {
-            hosts.extend(parse(&text));
-        }
+        hosts.extend(parse(&text(&path)));
     }
     let mut seen = std::collections::HashSet::new();
     hosts.retain(|h| seen.insert(h.clone()));
     hosts
+}
+
+/// The most of one file read, in bytes.
+const FILE_MAX: u64 = 1 << 20;
+
+/// Empty for a file that is not there or cannot be read.
+fn text(path: &Path) -> String {
+    match reprisefs::ops::read_regular(path, FILE_MAX) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("{}: {e}; its hosts are not listed", path.display());
+            }
+            String::new()
+        }
+    }
+}
+
+/// Double quotes hold a word with spaces, and a bare word that starts with `#` ends the line.
+fn words(mut line: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        line = line.trim_start();
+        if let Some(quoted) = line.strip_prefix('"') {
+            let (word, rest) = quoted.split_once('"')?;
+            line = rest;
+            return Some(word);
+        }
+        if line.is_empty() || line.starts_with('#') {
+            return None;
+        }
+        let end = line.find(char::is_whitespace).unwrap_or(line.len());
+        let (word, rest) = line.split_at(end);
+        line = rest;
+        Some(word)
+    })
+}
+
+/// A pattern is no host, and neither is a name that ssh would not get as the file spells it.
+fn is_host(word: &str) -> bool {
+    let unlisted = |c: char| c.is_whitespace() || matches!(c, '*' | '?' | '"' | '\'' | '\u{fffd}');
+    !word.is_empty() && !word.starts_with(['!', '-']) && !word.contains(unlisted)
 }
 
 fn scan(text: &str) -> (Vec<String>, Vec<String>) {
@@ -34,15 +70,9 @@ fn scan(text: &str) -> (Vec<String>, Vec<String>) {
             .find(|c: char| c.is_whitespace() || c == '=')
             .unwrap_or(line.len());
         let (key, rest) = line.split_at(end);
-        let words = rest
-            .trim_start_matches(|c: char| c.is_whitespace() || c == '=')
-            .split_whitespace();
+        let words = words(rest.trim_start_matches(|c: char| c.is_whitespace() || c == '='));
         if key.eq_ignore_ascii_case("host") {
-            hosts.extend(
-                words
-                    .filter(|w| !w.contains(['*', '?']) && !w.starts_with(['!', '-']))
-                    .map(str::to_owned),
-            );
+            hosts.extend(words.filter(|w| is_host(w)).map(str::to_owned));
         } else if key.eq_ignore_ascii_case("include") {
             includes.extend(words.map(str::to_owned));
         }
@@ -68,49 +98,36 @@ fn expand(dir: &Path, pattern: &str) -> Vec<PathBuf> {
     };
     let mut out: Vec<PathBuf> = entries
         .flatten()
-        .filter(|e| e.file_name().to_str().is_some_and(|n| glob(name, n)))
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| repriseconf::glob::glob(name, n))
+        })
         .map(|e| e.path())
         .collect();
     out.sort();
     out
 }
 
-/// `*` stands for any run of characters, `?` for one.
-fn glob(pat: &str, name: &str) -> bool {
-    let (p, n): (Vec<char>, Vec<char>) = (pat.chars().collect(), name.chars().collect());
-    let (mut pi, mut ni) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
-    while ni < n.len() {
-        match p.get(pi) {
-            Some('*') => {
-                star = Some((pi, ni));
-                pi += 1;
-            }
-            Some(&c) if c == '?' || c == n[ni] => {
-                pi += 1;
-                ni += 1;
-            }
-            _ => match star {
-                Some((sp, sn)) => {
-                    pi = sp + 1;
-                    ni = sn + 1;
-                    star = Some((sp, sn + 1));
-                }
-                None => return false,
-            },
-        }
-    }
-    p[pi..].iter().all(|&c| c == '*')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::ffi::OsStringExt;
 
     #[test]
     fn ssh_hosts_skip_wildcards() {
-        let text = "Host a b *.lan !x\n  User me\nHost ?ab\nMatch host c exec true\n  Port 2\n# Host d\nhost=e\n";
-        assert_eq!(parse(text), ["a", "b", "e"]);
+        for (text, hosts) in [
+            ("Host a b *.lan !x\n  User me\nHost ?ab\n", &["a", "b"][..]),
+            (
+                "Match host c exec true\n  Port 2\n# Host d\nhost=e\n",
+                &["e"],
+            ),
+            ("Host box # my server\nHost a#b\n", &["box", "a#b"]),
+            (r#"Host "one" "build box" b"x" it's "open"#, &["one"]),
+            ("Host caf\u{fffd} ok\n", &["ok"]),
+        ] {
+            assert_eq!(parse(text), hosts, "{text}");
+        }
     }
 
     #[test]
@@ -123,10 +140,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path().join(".ssh");
         std::fs::create_dir_all(d.join("config.d")).unwrap();
-        std::fs::write(d.join("config"), "Include config.d/*\nHost top\n").unwrap();
+        let config = b"# caf\xe9\nInclude \"config.d/*\" # work\nHost top\n";
+        std::fs::write(d.join("config"), config).unwrap();
         std::fs::write(d.join("config.d/1-work"), "Host work\nInclude deeper\n").unwrap();
         std::fs::write(d.join("config.d/2-home"), "Host home top\n").unwrap();
         std::fs::write(d.join("deeper"), "Host never\n").unwrap();
+        let fifo = std::ffi::CString::new(d.join("config.d/0-fifo").into_os_string().into_vec());
+        // SAFETY: the path is a NUL-terminated string that outlives the call.
+        assert_eq!(unsafe { libc::mkfifo(fifo.unwrap().as_ptr(), 0o600) }, 0);
         assert_eq!(read(&d), ["top", "work", "home"]);
     }
 

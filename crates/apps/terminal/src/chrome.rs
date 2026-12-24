@@ -1,6 +1,8 @@
 //! The toolbar and tab strip over the grid, and the menus they open. A window with its tabs in the
 //! caption has no strip; its toolbar leads with the new-tab split button.
 
+use std::path::PathBuf;
+
 use repriseapp::ctxmenu::{self, Popup, Step};
 use repriseapp::{BTN_LEFT, BTN_RIGHT, Ctx, KeyInput, PointerInput, Reply};
 use reprisekit::controls::menu::MenuItem;
@@ -14,9 +16,9 @@ use reprisekit::theme::Theme;
 use reprisekit::{kit_tr, tr};
 
 use crate::Terminal;
+use crate::links;
 use crate::newtab::{self, Choice};
 use crate::pointer::TipOn;
-use crate::{links, sshhosts};
 
 pub const NEW: &str = "new";
 pub const COPY: &str = "copy";
@@ -497,9 +499,8 @@ impl Terminal {
 
     /// Reads the hosts from `~/.ssh/config` afresh; `by_key` lights the first row.
     fn open_menu(&mut self, at: (i32, i32), ctx: &Ctx, by_key: bool) {
-        let hosts = std::env::var_os("HOME")
-            .map(|h| sshhosts::read(&std::path::Path::new(&h).join(".ssh")))
-            .unwrap_or_default();
+        let dir = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".ssh"));
+        let hosts = dir.map(|d| self.home.ssh_hosts(d)).unwrap_or_default();
         let (items, choices) = newtab::menu(&self.settings, &hosts);
         let rows = items
             .into_iter()
