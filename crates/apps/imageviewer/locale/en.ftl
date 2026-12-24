@@ -152,6 +152,8 @@ titled = { $name } - { $title }
 saving = Saving the picture...
 # Delete or Copy was pressed before the next picture opened, so nothing was done.
 still-opening = The picture is still opening. Try again when it shows.
+# In the status bar when the next picture was opened so soon after Delete that Delete did nothing.
+delete-left = { $name } was not deleted, as another picture was opened right after.
 # In the status bar after a crop or a resized copy was saved under another name.
 saved-as = Saved as { $name }.
 # In the status bar after a rotate that turned the view and left the file as it is.
@@ -202,9 +204,20 @@ saved-without-exif = { $name } was saved without its Exif, such as the date take
 file-changed = { $name } changed after it was opened, so it was not turned. It now shows as it is.
 # Save As's error when the picture's file changed after it opened and no longer decodes.
 changed-unreadable = { $name } changed after it was opened and can no longer be read.
+# Save As's error when the picture would go over its own file, which another program changed after it
+# opened. Also over Save As when a turned picture could not be saved to its file for that.
+over-changed = { $name } changed after it was opened, so it was not replaced. Save under another name.
+# Save As's error when the picture would go over its own file, which cannot be read any more.
+over-unreadable = { $name } can no longer be read, so it was not replaced. Save under another name.
 no-recycle-bin = Cannot find the Recycle Bin.
-# Why a file was not deleted for good, after "Cannot delete { $name }:": another one has its name now.
-changed-since-asked = The file changed since you were asked.
+# Delete or Shift+Delete found another file under the picture's name, so nothing was deleted. "turned"
+# is a picture turned on screen only; at "left" another picture is open by now.
+delete-changed =
+    { $shown ->
+        [turned] { $name } changed on the disk after it was opened, so it was not deleted. The turned picture stays on screen. To keep it, save it under another name with Save As. To see the new picture, open the file again.
+        [left] { $name } changed on the disk after it was opened, so it was not deleted.
+       *[again] { $name } changed on the disk after it was opened, so it was not deleted. It now shows as it is.
+    }
 # Set as Desktop Background on two or more screens; "this screen" is the one the viewer's window is on.
 background-which-screens = Do you want this picture as the background of every screen, or only of this screen?
 background-all-screens = &All Screens

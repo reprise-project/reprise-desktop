@@ -41,7 +41,6 @@ pub struct Picture {
     pub profile_lost: bool,
     /// The file's bytes when they were read ([`crate::save::fingerprint`]).
     pub fingerprint: u64,
-    /// The file as it was when it was opened to be read.
     pub stamp: Option<Stamp>,
     /// The Title typed in the file's Properties ([`reprisefs::meta::TITLE`]).
     pub title: Option<String>,
@@ -52,12 +51,45 @@ pub struct Picture {
 /// A file's device, inode, size and time of change, which tell a later write.
 pub type Stamp = (u64, u64, u64, i64, i64);
 
+/// The seconds and nanoseconds of change that a drive tells for every file.
+#[cfg(test)]
+pub(crate) type Told = fn() -> (i64, i64);
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static CTIME: std::cell::Cell<Option<Told>> = const { std::cell::Cell::new(None) };
+}
+
 fn stamp(m: &std::fs::Metadata) -> Stamp {
     use std::os::unix::fs::MetadataExt as _;
-    (m.dev(), m.ino(), m.size(), m.ctime(), m.ctime_nsec())
+    let (secs, nanos) = (m.ctime(), m.ctime_nsec());
+    #[cfg(test)]
+    let (secs, nanos) = CTIME.get().map_or((secs, nanos), |told| told());
+    (m.dev(), m.ino(), m.size(), secs, nanos)
+}
+
+/// The file behind what the box shows, as it was when it was read. A file that opened to no picture
+/// has no fingerprint, and one that was not there no stamp either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub stamp: Option<Stamp>,
+    pub fingerprint: Option<u64>,
+}
+
+/// Why a file shows no picture, and the file.
+pub struct Unopened {
+    pub why: String,
+    pub stamp: Option<Stamp>,
 }
 
 impl Picture {
+    pub fn source(&self) -> Source {
+        Source {
+            stamp: self.stamp,
+            fingerprint: Some(self.fingerprint),
+        }
+    }
+
     pub fn size(&self) -> (u32, u32) {
         self.frames
             .first()
@@ -105,19 +137,21 @@ pub enum Job {
     Fate {
         path: PathBuf,
         erase: bool,
+        /// What the box showed when Delete was pressed.
+        seen: Source,
     },
     Delete {
         path: PathBuf,
         erase: bool,
         /// [`Msg::Fate`]'s.
-        asked: Option<Stamp>,
+        seen: Source,
     },
 }
 
 pub enum Msg {
     Opened {
         generation: u64,
-        picture: Result<Picture, String>,
+        picture: Result<Picture, Unopened>,
         copied: Option<crate::walk::Copied>,
     },
     /// The file is a picture again or another one.
@@ -127,10 +161,10 @@ pub enum Msg {
     },
     /// The file is as it was, or gone, or the folder could not be listed.
     Unchanged,
-    /// The file is another one, `stamp`, that does not read as a picture.
+    /// The file is another one that does not read as a picture.
     Unread {
         generation: u64,
-        stamp: Option<Stamp>,
+        file: Unopened,
     },
     Listed {
         dir: PathBuf,
@@ -154,9 +188,11 @@ pub enum Msg {
         path: PathBuf,
         mode: reprisefs::bincap::DeleteMode,
         others: Others,
-        /// What stood at `path`, a link itself and not the file it leads to.
-        stamp: Option<Stamp>,
+        /// The job's, stamped as the file is now.
+        seen: Source,
     },
+    /// Nothing was deleted, as the file is no longer the one the box showed.
+    Another(PathBuf),
     Deleted {
         path: PathBuf,
         result: Result<(), String>,
@@ -187,11 +223,25 @@ fn read_error(path: &std::path::Path, e: std::io::Error) -> String {
     }
 }
 
-fn open(path: &std::path::Path) -> Result<Picture, String> {
+fn open_stamped(path: &std::path::Path) -> (std::io::Result<std::fs::File>, Option<Stamp>) {
+    let (file, stat) = reprisefs::ops::open_regular_stat(path);
+    (file, stat.as_ref().map(stamp))
+}
+
+fn open(path: &std::path::Path) -> Result<Picture, Unopened> {
+    let (file, stamp) = open_stamped(path);
+    read(path, file, stamp).map_err(|why| Unopened { why, stamp })
+}
+
+fn read(
+    path: &std::path::Path,
+    file: std::io::Result<std::fs::File>,
+    stamp: Option<Stamp>,
+) -> Result<Picture, String> {
     let budget = Budget::viewer();
-    let file = reprisefs::ops::open_regular(path).map_err(|e| read_error(path, e))?;
-    let stamp = file.metadata().ok().as_ref().map(stamp);
-    let bytes = read_capped_from(file, budget.file).map_err(|e| read_error(path, e))?;
+    let bytes = file
+        .and_then(|f| read_capped_from(f, budget.file))
+        .map_err(|e| read_error(path, e))?;
     let mut p = picture(&bytes, budget)?;
     p.path = path.to_path_buf();
     p.stamp = stamp;
@@ -266,12 +316,50 @@ fn fate(path: &std::path::Path, erase: bool, others: &Others) -> reprisefs::binc
     reprisefs::bincap::delete_mode(confirm, &[f], erase)
 }
 
-fn delete(path: &std::path::Path, erase: bool, asked: Option<Stamp>) -> Result<(), String> {
-    if erase {
-        let now = std::fs::symlink_metadata(path).map_err(|e| why(&e))?;
-        if Some(stamp(&now)) != asked {
-            return Err(tr!("changed-since-asked"));
+/// `seen` stamped as the file at `path` is now, or `None` when that is another one. The same bytes
+/// under another stamp are the same file: a turn, a Title or other rights moved it.
+fn still(path: &std::path::Path, mut seen: Source) -> std::io::Result<Option<Source>> {
+    std::fs::symlink_metadata(path)?;
+    // The bytes can take long to read, so the stamp has to hold still after them.
+    for _ in 0..3 {
+        let (file, now) = open_stamped(path);
+        let held = now.is_some() && now == seen.stamp;
+        let Some(was) = seen.fingerprint else {
+            return Ok(held.then_some(seen));
+        };
+        // Whole seconds, as sshfs and FAT tell, hide a second write within one.
+        let fine = now.is_some_and(|(.., nanos)| nanos != 0);
+        if held && fine && file.is_ok() {
+            return Ok(Some(seen));
         }
+        match file.and_then(|f| read_capped_from(f, Budget::viewer().file)) {
+            Ok(bytes) if fingerprint(&bytes) == was && held => return Ok(Some(seen)),
+            Ok(bytes) if fingerprint(&bytes) == was => seen.stamp = now,
+            Ok(_) => return Ok(None),
+            Err(e) => {
+                log::warn!("read {} again: {e}", path.display());
+                return Ok(None);
+            }
+        }
+    }
+    // A drive that tells another stamp at each look, always with the same bytes.
+    Ok(Some(seen))
+}
+
+/// `then` with [`still`]'s answer, or why the file at `path` stays.
+fn while_still(path: PathBuf, seen: Source, then: impl FnOnce(PathBuf, Source) -> Msg) -> Msg {
+    match still(&path, seen) {
+        Ok(Some(seen)) => then(path, seen),
+        Ok(None) => Msg::Another(path),
+        Err(e) => Msg::Deleted {
+            path,
+            result: Err(why(&e)),
+        },
+    }
+}
+
+fn delete(path: &std::path::Path, erase: bool) -> Result<(), String> {
+    if erase {
         return std::fs::remove_file(path).map_err(|e| why(&e));
     }
     let bins = reprisefs::trash::Bins::system().ok_or_else(|| tr!("no-recycle-bin"))?;
@@ -362,7 +450,7 @@ pub fn run(job: Job) -> Msg {
             },
             Err(why) => Msg::Opened {
                 generation,
-                picture: Err(why),
+                picture: Err(Unopened { why, stamp: None }),
                 copied: None,
             },
         },
@@ -380,10 +468,7 @@ pub fn run(job: Job) -> Msg {
                     generation,
                     picture,
                 },
-                Err(_) => Msg::Unread {
-                    generation,
-                    stamp: now,
-                },
+                Err(file) => Msg::Unread { generation, file },
             }
         }
         Job::List(dir, order) => match crate::folder::list(&dir, order) {
@@ -410,20 +495,19 @@ pub fn run(job: Job) -> Msg {
                 canvas: reprisekit::controls::imageview::render(&picture, key.turns, (w, h)),
             }
         }
-        Job::Fate { path, erase } => {
-            let stamp = std::fs::symlink_metadata(&path).ok().as_ref().map(stamp);
+        Job::Fate { path, erase, seen } => while_still(path, seen, |path, seen| {
             let others = reprisefs::owners::others(std::slice::from_ref(&path));
             Msg::Fate {
                 mode: fate(&path, erase, &others),
                 path,
                 others,
-                stamp,
+                seen,
             }
-        }
-        Job::Delete { path, erase, asked } => Msg::Deleted {
-            result: delete(&path, erase, asked),
+        }),
+        Job::Delete { path, erase, seen } => while_still(path, seen, |path, _| Msg::Deleted {
+            result: delete(&path, erase),
             path,
-        },
+        }),
     }
 }
 
@@ -536,7 +620,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("broken.png");
         std::fs::write(&p, b"not a picture").unwrap();
-        assert_eq!(open(&p).err().as_deref(), Some(cannot_open().as_str()));
+        assert_eq!(open(&p).err().map(|e| e.why), Some(cannot_open()));
         assert!(open(&dir.path().join("gone.png")).is_err());
     }
 
@@ -547,7 +631,7 @@ mod tests {
         let made = std::process::Command::new("mkfifo").arg(&p).status();
         assert!(made.is_ok_and(|s| s.success()), "mkfifo");
         let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || tx.send(open(&p).err()));
+        std::thread::spawn(move || tx.send(open(&p).err().map(|e| e.why)));
         let opened = rx.recv_timeout(std::time::Duration::from_secs(60));
         assert_eq!(
             opened

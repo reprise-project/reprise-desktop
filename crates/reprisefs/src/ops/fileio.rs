@@ -37,6 +37,45 @@ pub fn open_regular(path: &Path) -> io::Result<std::fs::File> {
     reopen_held(super::copy::open_source(path, libc::O_PATH)?)
 }
 
+/// [`open_regular`] and the file's `stat`, or that of what had the name before when it does not
+/// open. The server is asked for both: a network drive remembers a `stat`, sshfs for 20 s.
+pub fn open_regular_stat(path: &Path) -> (io::Result<std::fs::File>, Option<std::fs::Metadata>) {
+    // NFS looks a name up again once it knows that the folder changed.
+    for named in path.parent().into_iter().chain([path]) {
+        sync_stat(libc::AT_FDCWD, named);
+    }
+    let named = std::fs::metadata(path).or_else(|_| std::fs::symlink_metadata(path));
+    match open_regular(path) {
+        // sshfs asks its server for a file's stat when it opens it.
+        Ok(file) => {
+            sync_stat(file.as_raw_fd(), Path::new(""));
+            let stat = file.metadata().ok();
+            (Ok(file), stat)
+        }
+        Err(e) => (Err(e), named.ok()),
+    }
+}
+
+/// Has the kernel ask the server for the `stat` of `path` below `dir`, which the next `stat` tells.
+fn sync_stat(dir: std::os::fd::RawFd, path: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return;
+    };
+    let flags = libc::AT_EMPTY_PATH | libc::AT_STATX_FORCE_SYNC;
+    let mut st = std::mem::MaybeUninit::<libc::statx>::uninit();
+    // SAFETY: `path` is NUL-terminated and `st` has room for the answer, which nothing reads.
+    unsafe {
+        libc::statx(
+            dir,
+            path.as_ptr(),
+            flags,
+            libc::STATX_BASIC_STATS,
+            st.as_mut_ptr(),
+        );
+    }
+}
+
 /// [`read_regular`] for a file held `O_PATH`.
 pub(crate) fn read_held(held: OwnedFd, max: u64) -> io::Result<Vec<u8>> {
     read_opened(&reopen_held(held)?, max)

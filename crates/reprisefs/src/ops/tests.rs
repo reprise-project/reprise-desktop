@@ -103,6 +103,29 @@ fn read_and_open_regular_refuse_a_fifo_a_folder_and_a_file_over_the_cap() {
 }
 
 #[test]
+fn an_open_with_its_stat_tells_the_file_a_link_leads_to_and_the_link_where_nothing_opens() {
+    use std::os::unix::fs::MetadataExt;
+    let t = tempfile::tempdir().unwrap();
+    let at = |name: &str| t.path().join(name);
+    fs::write(at("file"), "text").unwrap();
+    mkfifo(&at("fifo"));
+    std::os::unix::fs::symlink("file", at("link")).unwrap();
+    std::os::unix::fs::symlink("gone", at("loose")).unwrap();
+    for (name, opens, tells) in [
+        ("file", true, Some("file")),
+        ("link", true, Some("file")),
+        ("fifo", false, Some("fifo")),
+        ("loose", false, Some("loose")),
+        ("gone", false, None),
+    ] {
+        let (file, stat) = open_regular_stat(&at(name));
+        assert_eq!(file.is_ok(), opens, "{name}");
+        let ino = |name| fs::symlink_metadata(at(name)).unwrap().ino();
+        assert_eq!(stat.map(|m| m.ino()), tells.map(ino), "{name}");
+    }
+}
+
+#[test]
 fn read_regular_nofollow_refuses_a_link_and_reads_a_file() {
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("f");

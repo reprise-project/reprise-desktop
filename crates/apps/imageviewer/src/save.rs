@@ -1,7 +1,7 @@
 //! Writes of the picture: Save As, a JPEG's turned orientation and a PNG's turn over its file
 //! (docs/programs.md has what each type gets). Each runs on a worker while the windows take no
-//! input. When the file changed since it opened, Save As writes it as it is now; a turn writes
-//! nothing and shows it.
+//! input. When the file changed since it opened, nothing is written over it, and Save As under
+//! another name writes it as it is now, unless the view is turned.
 
 use super::*;
 use crate::resize::Resize;
@@ -217,8 +217,9 @@ fn rgba(c: &Canvas) -> RgbaImage {
     RgbaImage::from_raw(c.width, c.height, px).expect("4 bytes a pixel")
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, String> {
-    reprisefs::ops::read_regular(path, Budget::viewer().file).map_err(|e| e.to_string())
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    let (file, _) = reprisefs::ops::open_regular_stat(path);
+    repriseapp::decode::read_capped_from(file?, Budget::viewer().file)
 }
 
 fn write(to: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -242,14 +243,13 @@ pub(crate) fn write_failed(to: &Path, e: &std::io::Error) -> String {
     reprisekit::ioerr::write_why(e, &folder.display().to_string(), read_only)
 }
 
-/// When the file changed after it opened, its picture as it is now is written. A crop then writes
-/// nothing, as its frame was put on another picture; nor does it when the file cannot be read, as
-/// its Exif would be gone. The color profile, the Exif (set to upright), the words ([`PhotoText`])
-/// and what Properties says go along where `how` can hold them; a crop's Exif loses what can hold a
-/// picture of what was cut off.
+/// A file that changed after it opened goes as it is now. Its color profile, Exif (set to upright),
+/// words ([`PhotoText`]) and what Properties says go along where `how` can hold them.
 fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Saved, String> {
+    let over = reprisefs::ops::same_file(to, &from.path);
     let file = match read(&from.path) {
         Ok(bytes) => Some(bytes),
+        // Its Exif would be gone.
         Err(why) if from.crop.is_some() => {
             log::warn!("imageviewer: {} for a crop: {why}", from.path.display());
             return Err(tr!(
@@ -257,16 +257,33 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
                 name = reprisefs::bincap::label(&from.path)
             ));
         }
+        Err(e) if over && e.kind() != std::io::ErrorKind::NotFound => {
+            log::warn!("imageviewer: {} to save over it: {e}", from.path.display());
+            return Err(tr!(
+                "over-unreadable",
+                name = reprisefs::bincap::label(&from.path)
+            ));
+        }
         Err(_) => None,
     };
+    let changed = (file.as_ref()).is_some_and(|bytes| fingerprint(bytes) != from.fingerprint);
+    if changed && over && from.crop.is_none() {
+        return Err(tr!(
+            "over-changed",
+            name = reprisefs::bincap::label(&from.path)
+        ));
+    }
+    // Only the screen still holds a picture turned there.
+    let file = file.filter(|_| !changed || from.by == Orient::UPRIGHT || from.crop.is_some());
     let fresh = match &file {
-        Some(bytes) if fingerprint(bytes) != from.fingerprint && from.crop.is_some() => {
+        // The frame was put on another picture.
+        Some(_) if changed && from.crop.is_some() => {
             return Err(tr!(
                 "crop-changed",
                 name = reprisefs::bincap::label(&from.path)
             ));
         }
-        Some(bytes) if fingerprint(bytes) != from.fingerprint => Some(
+        Some(bytes) if changed => Some(
             Decoders::viewer_set()
                 .decode_to_save(bytes, Budget::viewer())
                 .map_err(|_| {
@@ -297,6 +314,7 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     let coded = encode_rgba(&img, how, profile.rgb(), encode)?;
     let tiff = file.as_deref().and_then(exif::tiff_of);
     let tiff = tiff.as_deref();
+    // Exif can hold a picture of what was cut off.
     let cut = from.crop.and(tiff).and_then(orient::without_pictures);
     let tiff = match from.crop {
         Some(_) => cut.as_deref(),
@@ -308,7 +326,7 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
     let bytes = exif::carried(bytes, how, tiff, img.dimensions());
     write(to, &bytes)?;
     let renamed = *to != from.path;
-    if renamed {
+    if renamed && file.is_some() {
         reprisefs::meta::carry_summary(&from.path, to);
     }
     let unread = match &file {
@@ -323,7 +341,7 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
 
 /// Writes nothing when the file changed after it opened.
 fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
-    let file = read(&from.path)?;
+    let file = read(&from.path).map_err(|e| e.to_string())?;
     if fingerprint(&file) != from.fingerprint {
         return Ok(Saved::Changed);
     }
@@ -340,7 +358,7 @@ fn turn_file(from: &Shown, by: Orient) -> Result<Saved, String> {
 /// Decoded again from the file, so no pixel passes through the screen's copy
 /// ([`pngturn::turned_png`]). Writes nothing when the file changed after it opened.
 fn turn_png(from: &Shown, encode: Encoder) -> Result<Saved, String> {
-    let file = read(&from.path)?;
+    let file = read(&from.path).map_err(|e| e.to_string())?;
     if fingerprint(&file) != from.fingerprint {
         return Ok(Saved::Changed);
     }
@@ -638,6 +656,20 @@ impl Viewer {
                     None => {}
                 }
             }
+            // Only the screen still holds this picture, so it goes on to Save As.
+            Ok(Saved::Changed) if self.turn_unsaved() => {
+                if let Some(p) = &mut self.picture {
+                    p.over = Over::Never;
+                }
+                self.saveas_dialog();
+                if let Some(s) = &mut self.saveas {
+                    s.then = match std::mem::take(&mut close) {
+                        true => Some(Leave::Quit),
+                        false => then,
+                    };
+                }
+                self.fail_save(&tr!("over-changed", name = reprisefs::bincap::label(&path)));
+            }
             Ok(Saved::Changed) => {
                 close = false;
                 self.fail_save(&tr!("file-changed", name = reprisefs::bincap::label(&path)));
@@ -684,7 +716,8 @@ impl Viewer {
         }
     }
 
-    /// Whether a dialog or question is up, which holds a slideshow on its picture.
+    /// Whether a dialog or question is up or a Delete under way, which holds a slideshow on its
+    /// picture.
     pub(crate) fn asking(&self) -> bool {
         self.open.is_some()
             || self.saveas.is_some()
@@ -692,6 +725,7 @@ impl Viewer {
             || self.saving.is_some()
             || !self.questions.is_empty()
             || !self.delete.is_empty()
+            || !self.deleting.is_empty()
             || self.error.is_shown()
     }
 

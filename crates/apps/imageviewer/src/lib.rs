@@ -83,6 +83,7 @@ enum Blank {
 /// The picture before, in the box until the next one opens or [`LINGER`] passes.
 struct Lingering {
     path: PathBuf,
+    source: load::Source,
     canvas: Arc<Canvas>,
     /// `canvas` is the worker's copy at this size; `None` for the picture's own frame.
     scaled: Option<(i32, i32)>,
@@ -162,8 +163,10 @@ struct Viewer {
     alt_arm: AltArm,
     clicks: DoubleClick<()>,
     /// The delete prompt, with the file it asks about, whether Yes erases it and [`Msg::Fate`]'s
-    /// stamp.
-    delete: Asks<(PathBuf, bool, Option<load::Stamp>)>,
+    /// `seen`.
+    delete: Asks<(PathBuf, bool, load::Source)>,
+    /// The files of a Delete that waits for the worker.
+    deleting: Vec<PathBuf>,
     error: NoticeBox,
     open: Option<FileDlg>,
     saveas: Option<save::SaveAs>,
@@ -266,6 +269,7 @@ impl Viewer {
             alt_arm: AltArm::default(),
             clicks: DoubleClick::default(),
             delete: Asks::new(DELETE),
+            deleting: Vec::new(),
             error: NoticeBox::default(),
             open: None,
             saveas: None,
@@ -328,6 +332,7 @@ impl Viewer {
             (false, None) => return,
         };
         self.lingering = Some(Lingering {
+            source: p.source(),
             path: p.path,
             canvas,
             scaled,
@@ -451,15 +456,21 @@ impl Viewer {
         self.picture.is_none() && matches!(self.blank, Blank::Loading { .. })
     }
 
-    /// The current picture's file, once that picture or why it cannot be shown is in the box.
-    fn on_screen(&self) -> Option<&Path> {
+    /// The current picture's file, once that picture or why it cannot be shown is in the box, and
+    /// what was read of it for that.
+    fn on_screen(&self) -> Option<(&Path, load::Source)> {
         let path = self.folder.current()?;
-        let there = match (&self.picture, &self.lingering) {
-            (Some(p), _) => p.path == path,
-            (None, Some(before)) => before.path == path,
-            (None, None) => !self.blank_loading(),
+        let failed = load::Source {
+            stamp: self.read,
+            fingerprint: None,
         };
-        there.then_some(path)
+        let (of, source) = match (&self.picture, &self.lingering) {
+            (Some(p), _) => (p.path.as_path(), p.source()),
+            (None, Some(before)) => (before.path.as_path(), before.source),
+            (None, None) if self.blank_loading() => return None,
+            (None, None) => (path, failed),
+        };
+        (of == path).then_some((path, source))
     }
 
     /// The status bar says that the picture is not open yet, until it is.
@@ -548,7 +559,10 @@ impl Viewer {
                         self.frame_due = p.animated().then(|| self.now() + delay(p.frames[0].1));
                         self.picture = Some(p);
                     }
-                    Err(e) => self.blank = Blank::Failed(e),
+                    Err(e) => {
+                        self.read = e.stamp;
+                        self.blank = Blank::Failed(e.why);
+                    }
                 }
                 if self.slide_due.is_some() {
                     let every = self.slides.kept.pace.every();
@@ -576,17 +590,22 @@ impl Viewer {
                     // A Title is kept beside the bytes.
                     Some(p) if p.fingerprint == picture.fingerprint => {
                         let changed = p.title != picture.title;
+                        p.stamp = picture.stamp;
                         p.title = picture.title;
                         return changed;
                     }
                     _ => self.reshow(picture),
                 }
             }
-            Msg::Unread { generation, stamp } => {
-                if generation == self.generation {
-                    self.read = stamp;
+            Msg::Unread { generation, file } => {
+                if generation != self.generation {
+                    return false;
                 }
-                return false;
+                self.read = file.stamp;
+                if self.picture.is_some() {
+                    return false;
+                }
+                self.blank = Blank::Failed(file.why);
             }
             Msg::Unchanged => return false,
             Msg::Listed {
@@ -631,8 +650,9 @@ impl Viewer {
                 path,
                 mode,
                 others,
-                stamp,
-            } => return self.fated(path, mode, &others, stamp),
+                seen,
+            } => self.fated(path, mode, &others, seen),
+            Msg::Another(path) => self.another(&path),
             Msg::Deleted { path, result } => self.deleted(&path, result),
             Msg::Due => self.due(),
         }
@@ -749,7 +769,7 @@ impl Viewer {
 
     /// The file on screen; None for a compressed folder's picture until it is copied out.
     fn file(&self) -> Option<&Path> {
-        let path = self.on_screen()?;
+        let (path, _) = self.on_screen()?;
         let inside = (self.walk.as_ref()).is_some_and(|w| w.address(path) == path);
         (!inside).then_some(path)
     }
