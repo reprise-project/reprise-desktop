@@ -195,6 +195,8 @@ struct State {
     prompts: Option<cups::Prompts>,
     /// The last read found no cupsd to connect to.
     unreachable: bool,
+    /// The last read got no answer to go by: `last` stays and the next tick reads again.
+    missed: bool,
     /// The socket cupsd makes when it starts is watched ([`Cmd::Socket`]).
     socket_watched: bool,
 }
@@ -241,6 +243,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, poster: Poster) {
         ask: Some(Instant::now()),
         prompts: None,
         unreachable: false,
+        missed: false,
         socket_watched,
     };
     st.keep_subscribed();
@@ -368,6 +371,7 @@ impl State {
         let last = self.last.as_ref().unwrap_or(&down);
         let heard = match (self.listening && self.lease.is_some(), self.drowned) {
             _ if self.unreachable && self.socket_watched => Heard::Socket,
+            _ if self.missed => Heard::Nothing,
             (false, _) => Heard::Nothing,
             (true, None) => Heard::Ours,
             (true, Some(lost)) if lost < CONTESTS => Heard::Other,
@@ -500,27 +504,26 @@ impl State {
     /// The snapshot is posted before cupsd is asked about the prompts: that answer may take
     /// seconds.
     fn refresh(&mut self) {
-        let snap = cups::snapshot(&self.client);
-        self.unreachable = matches!(snap, Err(cups::Error::NotRunning));
-        let snap = match snap {
-            Ok(s) => s,
+        let client = &self.client;
+        let read = cups::snapshot(client).and_then(|s| {
+            let finished = cups::finished_after(client, self.jobs.newest.unwrap_or(0))?;
+            Ok((s, finished))
+        });
+        self.unreachable = matches!(read, Err(cups::Error::NotRunning));
+        let (snap, finished) = match read {
+            Ok(r) => r,
+            Err(cups::Error::NotRunning) => Default::default(),
             Err(e) => {
-                log::debug!("reading printers: {e:?}");
-                Snapshot::default()
+                log::info!("reading printers: {e:?}");
+                self.missed = true;
+                self.post_prompts();
+                return;
             }
         };
-        let finished = if snap.running {
-            cups::finished_after(&self.client, self.jobs.newest.unwrap_or(0)).unwrap_or_else(|e| {
-                log::debug!("reading finished jobs: {e:?}");
-                Vec::new()
-            })
-        } else {
-            Vec::new()
-        };
-        let client = &self.client;
         let mut ended = self.jobs.read(self.last.as_ref(), &snap, finished, |id| {
-            cups::job(client, id).ok()
+            cups::job(client, id)
         });
+        self.missed = snap.running && self.jobs.untold(&snap);
         ended.sort_by_key(|j| (j.completed, j.id));
         for j in ended {
             let pdf_queue = snap
@@ -605,9 +608,14 @@ impl State {
                 new,
                 device_uri,
             } => {
-                let snap = self.last.clone().unwrap_or_default();
-                let r = cups::rename(c, old, new, device_uri.as_ref(), &snap);
-                let made = r.is_ok() || cups::snapshot(c).is_ok_and(|s| s.printer(new).is_some());
+                // The old queue is copied and deleted: the last read may be out of date.
+                let now = cups::snapshot(c);
+                let r = (now.as_ref().map_err(Clone::clone))
+                    .and_then(|s| cups::rename(c, old, new, device_uri.as_ref(), s));
+                // Another printer may have had the name all along.
+                let was_free = now.is_ok_and(|s| cups::name_clash(old, new, &s).is_none());
+                let made = r.is_ok()
+                    || was_free && cups::snapshot(c).is_ok_and(|s| s.printer(new).is_some());
                 self.poster.post(Msg::Renamed {
                     old: old.clone(),
                     new: new.clone(),
@@ -842,9 +850,10 @@ fn printer<'a>(cmd: &'a Cmd, last: Option<&'a Snapshot>) -> Option<&'a str> {
 /// The jobs the worker has seen, to tell which ones ended between two reads.
 #[derive(Default)]
 struct Jobs {
-    /// The queue as the last read had it; `None` before the first.
+    /// The queue as the last read of a running cupsd had it, with the jobs gone from it whose end
+    /// is still to be read; `None` before the first.
     active: Option<BTreeMap<i32, Job>>,
-    /// The highest job id a read of a running cupsd has seen, history included.
+    /// The highest job id such a read has seen, history included.
     newest: Option<i32>,
 }
 
@@ -857,14 +866,27 @@ impl Jobs {
         last: Option<&Snapshot>,
         snap: &Snapshot,
         finished: Vec<Job>,
-        read_back: impl Fn(i32) -> Option<Job>,
+        read_back: impl Fn(i32) -> cups::Result<Option<Job>>,
     ) -> Vec<Job> {
+        if !snap.running {
+            return Vec::new();
+        }
         let now: BTreeMap<i32, Job> = snap.jobs.iter().map(|j| (j.id, j.clone())).collect();
         let mut out = Vec::new();
+        let mut untold = Vec::new();
         if let Some(active) = &self.active {
-            for (id, was) in active {
-                if !now.contains_key(id) {
-                    out.push(ended(was, read_back(*id), last, snap));
+            for (id, was) in active.iter().filter(|(id, _)| !now.contains_key(id)) {
+                // Each question to a cupsd that stopped answering takes up to its time limit.
+                if !untold.is_empty() {
+                    untold.push((*id, was.clone()));
+                    continue;
+                }
+                match read_back(*id) {
+                    Ok(read) => out.push(ended(was, read, last, snap)),
+                    Err(cups::Error::NotRunning | cups::Error::NoAnswer(_)) => {
+                        untold.push((*id, was.clone()));
+                    }
+                    Err(e) => log::info!("how job {id} ended: {e:?}"),
                 }
             }
             if let Some(newest) = self.newest {
@@ -876,12 +898,17 @@ impl Jobs {
             out.retain(|j| j.state.done());
             out.sort_by_key(|j| j.id);
         }
-        if snap.running {
-            let ids = now.keys().chain(finished.iter().map(|j| &j.id));
-            self.newest = Some(ids.fold(self.newest.unwrap_or(0), |a, &b| a.max(b)));
-        }
-        self.active = Some(now);
+        let ids = now.keys().chain(finished.iter().map(|j| &j.id));
+        self.newest = Some(ids.fold(self.newest.unwrap_or(0), |a, &b| a.max(b)));
+        self.active = Some(now.into_iter().chain(untold).collect());
         out
+    }
+
+    /// Whether the end of a job that left the queue before `snap` is still to be read.
+    fn untold(&self, snap: &Snapshot) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| a.keys().any(|id| !snap.jobs.iter().any(|j| j.id == *id)))
     }
 }
 
@@ -998,7 +1025,7 @@ mod tests {
             jobs,
             ..Snapshot::default()
         };
-        let none = |_: i32| None;
+        let none = |_: i32| Ok(None);
         let ids = |v: Vec<Job>| v.iter().map(|j| (j.id, j.state)).collect::<Vec<_>>();
         let mut jobs = Jobs::default();
 
@@ -1012,10 +1039,10 @@ mod tests {
 
         let fast = vec![job(5, JobState::Completed), job(6, JobState::Completed)];
         assert_eq!(
-            ids(jobs.read(None, &queue(vec![]), fast, |id| Some(job(
+            ids(jobs.read(None, &queue(vec![]), fast, |id| Ok(Some(job(
                 id,
                 JobState::Completed
-            )))),
+            ))))),
             [(5, JobState::Completed), (6, JobState::Completed)],
             "the job that left the queue and the one never seen in it both ended"
         );
@@ -1040,8 +1067,147 @@ mod tests {
             "a failed one ends too, beside a job still queued"
         );
 
-        jobs.read(None, &Snapshot::default(), vec![], none);
-        assert_eq!(jobs.newest, Some(8), "a cupsd that is down moves no mark");
+        let asked = |id: i32| -> cups::Result<Option<Job>> { panic!("asked about {id}") };
+        assert_eq!(
+            ids(jobs.read(None, &Snapshot::default(), vec![], asked)),
+            []
+        );
+        assert_eq!(
+            ids(jobs.read(None, &queue(vec![]), vec![], |id| Ok(Some(job(
+                id,
+                JobState::Aborted
+            ))))),
+            [(8, JobState::Aborted)],
+            "a cupsd that was down in between forgets no job"
+        );
+    }
+
+    #[test]
+    fn a_read_cupsd_does_not_answer_keeps_the_list_and_the_end_of_each_job_for_the_next() {
+        use crate::cups::tests::{FakeCupsd, ok};
+        use crate::ipp::{JOB, PRINTER, Request, Value};
+        use std::sync::atomic::{AtomicU16, Ordering};
+        const GET_PRINTERS: u16 = 0x4002;
+        const GET_JOBS: u16 = 0x000a;
+        const GET_JOB: u16 = 0x0009;
+        // The operation cupsd drops, and the state of job 7.
+        static DROPPED: AtomicU16 = AtomicU16::new(0);
+        static STATE: AtomicU16 = AtomicU16::new(3);
+        let job = |state: u16| -> Request {
+            ok().add(JOB, "job-id", vec![Value::Int(7)]).add(
+                JOB,
+                "job-state",
+                vec![Value::Enum(state.into())],
+            )
+        };
+        let cupsd = FakeCupsd::start(move |r| {
+            let state = STATE.load(Ordering::SeqCst);
+            let which = r
+                .first(crate::ipp::OPERATION)
+                .and_then(|g| g.str("which-jobs"));
+            match (r.status, which) {
+                (op, _) if op == DROPPED.load(Ordering::SeqCst) => None,
+                (GET_PRINTERS, _) => {
+                    Some(ok().add(PRINTER, "printer-name", vec![Value::name("Laser")]))
+                }
+                (GET_JOBS, Some("not-completed")) if state == 3 => Some(job(state)),
+                (GET_JOB, _) => Some(job(state)),
+                _ => Some(ok()),
+            }
+        });
+        let (mut st, rx) = state(cupsd.client());
+        let told = |st: &mut State| -> Vec<String> {
+            st.refresh();
+            (rx.try_iter())
+                .filter_map(|m| match m {
+                    Msg::Snapshot(s) => Some(format!(
+                        "{} printers, {} jobs",
+                        s.printers.len(),
+                        s.jobs.len()
+                    )),
+                    Msg::JobEnded(j, _) => Some(format!("{} {:?}", j.id, j.state)),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(told(&mut st), ["1 printers, 1 jobs"]);
+
+        STATE.store(9, Ordering::SeqCst);
+        for op in [GET_PRINTERS, GET_JOBS] {
+            DROPPED.store(op, Ordering::SeqCst);
+            assert_eq!(told(&mut st), [""; 0], "0x{op:04x} dropped");
+            assert!(st.missed && st.polling());
+        }
+        DROPPED.store(GET_JOB, Ordering::SeqCst);
+        assert_eq!(
+            told(&mut st),
+            ["1 printers, 0 jobs"],
+            "not known how 7 ended"
+        );
+        assert!(st.missed);
+        DROPPED.store(0, Ordering::SeqCst);
+        assert_eq!(told(&mut st), ["7 Completed"]);
+        assert!(!st.missed);
+    }
+
+    #[test]
+    fn a_rename_copies_the_queue_as_cupsd_has_it_now_and_makes_nothing_when_that_does_not_read() {
+        use crate::cups::tests::{FakeCupsd, ok, refused};
+        use crate::ipp::{PRINTER, Value};
+        const ADD: u16 = 0x4003;
+        const GET_PRINTERS: u16 = 0x4002;
+        const GET_DEFAULT: u16 = 0x4001;
+        for (dropped, listed, adds) in [
+            (0, "Laser", true),
+            (GET_DEFAULT, "Laser", false),
+            // The name was taken since the last read.
+            (0, "Office", false),
+        ] {
+            let cupsd = FakeCupsd::start(move |r| match r.status {
+                op if op == dropped => None,
+                ADD => Some(refused(0x0400)),
+                GET_PRINTERS => Some(
+                    ok().add(PRINTER, "printer-name", vec![Value::name(listed)])
+                        .add(PRINTER, "printer-location", vec![Value::text("Attic")]),
+                ),
+                _ => Some(ok()),
+            });
+            let (mut st, rx) = state(cupsd.client());
+            st.last = Some(Snapshot {
+                running: true,
+                printers: vec![cups::Printer {
+                    name: "Laser".into(),
+                    location: "Cellar".into(),
+                    ..Default::default()
+                }],
+                ..Snapshot::default()
+            });
+            st.handle(Cmd::Rename {
+                old: "Laser".into(),
+                new: "Office".into(),
+                device_uri: None,
+            });
+            let case = format!("{listed}, 0x{dropped:04x} dropped");
+            let posted: Vec<Msg> = rx.try_iter().collect();
+            assert!(
+                matches!(
+                    posted.as_slice(),
+                    [Msg::Renamed { made: false, .. }, Msg::Failed { printer: Some(p), .. }]
+                        if p == "Laser"
+                ),
+                "{case}: {posted:?}"
+            );
+            assert_eq!(
+                cupsd.requests().contains(&"add Office".into()),
+                adds,
+                "{case}"
+            );
+            if adds {
+                let add = cupsd.sent(ADD);
+                let made = add.first(PRINTER).and_then(|g| g.str("printer-location"));
+                assert_eq!(made, Some("Attic"));
+            }
+        }
     }
 
     /// A read of a running cupsd, with a job waiting when `busy`.
@@ -1195,28 +1361,10 @@ mod tests {
         ];
         for (case, status, helper, boxed) in cases {
             let cupsd = FakeCupsd::start(move |_| refused(status));
-            let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
-            let mut st = State {
-                client: Client {
-                    helper: std::sync::Arc::new(helper),
-                    ..cupsd.client()
-                },
-                poster,
-                last: None,
-                jobs: Jobs::default(),
-                watching: false,
-                listening: false,
-                lease: None,
-                drowned: None,
-                network: None,
-                pdfs: pdfout::Finder::default(),
-                admin: false,
-                refused: false,
-                ask: Some(Instant::now()),
-                prompts: None,
-                unreachable: false,
-                socket_watched: false,
-            };
+            let (mut st, rx) = state(Client {
+                helper: std::sync::Arc::new(helper),
+                ..cupsd.client()
+            });
             let change = Change {
                 info: Some("Second floor".into()),
                 ..Change::default()
@@ -1272,33 +1420,15 @@ mod tests {
         ];
         for (default, test_page, skipped) in cases {
             let cupsd = FakeCupsd::start(|_| refused(0x0403));
-            let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
-            let mut st = State {
-                client: Client {
-                    helper: std::sync::Arc::new(Fake {
-                        installed: true,
-                        answer: Some(cups::Error::Dismissed),
-                        answer_from: 1,
-                        ..Fake::default()
-                    }),
-                    ..cupsd.client()
-                },
-                poster,
-                last: None,
-                jobs: Jobs::default(),
-                watching: false,
-                listening: false,
-                lease: None,
-                drowned: None,
-                network: None,
-                pdfs: pdfout::Finder::default(),
-                admin: false,
-                refused: false,
-                ask: Some(Instant::now()),
-                prompts: None,
-                unreachable: false,
-                socket_watched: false,
-            };
+            let (mut st, rx) = state(Client {
+                helper: std::sync::Arc::new(Fake {
+                    installed: true,
+                    answer: Some(cups::Error::Dismissed),
+                    answer_from: 1,
+                    ..Fake::default()
+                }),
+                ..cupsd.client()
+            });
             st.handle(Cmd::Add {
                 printer: NewPrinter {
                     name: "Lab".into(),
@@ -1415,6 +1545,7 @@ mod tests {
             ask: Some(Instant::now()),
             prompts: None,
             unreachable: false,
+            missed: false,
             socket_watched: false,
         };
         (st, rx)

@@ -682,7 +682,9 @@ impl AddWizard {
         self.sync_next();
     }
 
+    /// A list that did not come is asked for again on the way back to the driver page.
     pub fn ppds_in(&mut self, r: cups::Result<Vec<Ppd>>, s: &Snapshot) {
+        self.asked_ppds = r.is_ok();
         self.ppds = Some(r.map_err(|e| e.text()));
         if self.step == Step::Driver {
             self.go(Step::Driver, s);
@@ -833,12 +835,15 @@ impl AddWizard {
             wizard::Event::Next | wizard::Event::Finish if !self.can_next() => Outcome::None,
             wizard::Event::Next => match self.step {
                 Step::Choose if self.needs_driver() => {
+                    let ask = !std::mem::replace(&mut self.asked_ppds, true);
+                    if ask {
+                        self.ppds = None;
+                    }
                     self.go(Step::Driver, s);
-                    if self.asked_ppds {
-                        Outcome::Redraw
-                    } else {
-                        self.asked_ppds = true;
+                    if ask {
                         Outcome::Drivers
+                    } else {
+                        Outcome::Redraw
                     }
                 }
                 Step::Choose | Step::Driver => {
@@ -1110,6 +1115,13 @@ mod tests {
         );
         assert_eq!(w.step, Step::Driver);
         assert_eq!(w.search, "Brother", "the search starts on the make");
+        w.ppds_in(Err(cups::Error::NoAnswer("No answer.".into())), &s);
+        w.event(form::Event::Pressed(wizard::BACK), &s);
+        assert_eq!(
+            w.event(form::Event::Pressed(wizard::NEXT), &s),
+            Outcome::Drivers,
+            "a list that did not come is asked for again"
+        );
         w.ppds_in(Ok(ppds()), &s);
         assert_eq!(w.shown, [0]);
         assert_eq!(

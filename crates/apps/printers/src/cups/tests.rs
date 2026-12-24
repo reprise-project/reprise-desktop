@@ -1252,7 +1252,7 @@ impl FakeCupsd {
         self.resources.lock().unwrap().clone()
     }
 
-    fn sent(&self, op: u16) -> Response {
+    pub(crate) fn sent(&self, op: u16) -> Response {
         let seen = self.seen.lock().unwrap();
         seen.iter().find(|r| r.status == op).cloned().expect("sent")
     }
@@ -1680,6 +1680,60 @@ fn a_queue_holding_a_failed_document_is_not_renamed() {
 }
 
 #[test]
+fn only_not_found_reads_as_an_empty_list() {
+    let read = |reply: Option<u16>, op: u16| {
+        let cupsd = FakeCupsd::start(move |r| match reply {
+            _ if r.status != op => Some(ok()),
+            Some(status) => Some(refused(status)),
+            None => None,
+        });
+        let c = cupsd.client();
+        match op {
+            CUPS_GET_PPDS => ppds(&c).map(|p| p.is_empty()),
+            _ => snapshot(&c).map(|s| s.running && s.printers.is_empty() && s.jobs.is_empty()),
+        }
+    };
+    for op in [CUPS_GET_PRINTERS, CUPS_GET_PPDS, CUPS_GET_DEFAULT, GET_JOBS] {
+        assert_eq!(read(Some(NOT_FOUND), op), Ok(true), "0x{op:04x}");
+        assert!(
+            matches!(read(None, op), Err(Error::NoAnswer(_))),
+            "0x{op:04x} without a reply"
+        );
+    }
+    for op in [CUPS_GET_PRINTERS, CUPS_GET_PPDS, CUPS_GET_DEFAULT] {
+        assert!(matches!(read(Some(0x0500), op), Err(Error::Refused(_))));
+    }
+    assert_eq!(
+        read(Some(0x0500), GET_JOBS),
+        Ok(true),
+        "a cupsd that lists no jobs still shows its printers"
+    );
+}
+
+#[test]
+fn cancelling_all_through_the_helper_fails_when_the_documents_cannot_be_listed() {
+    let cancel = |listed: fn() -> Request| {
+        let cupsd = FakeCupsd::start(move |r| match request_line(r).as_str() {
+            "not-completed jobs of Laser" => listed(),
+            "aborted jobs of Laser" => ok(),
+            _ => refused(FORBIDDEN),
+        });
+        let h = Arc::new(pkhelper::fake::Fake::installed());
+        let mut c = cupsd.client();
+        c.helper = h.clone();
+        (cancel_all(&c, "Laser"), h.calls())
+    };
+    assert_eq!(
+        cancel(|| ok().add(JOB, "job-id", vec![Value::Int(5)])),
+        (Ok(()), vec![Call::JobCancelPurge(5, false)])
+    );
+    assert_eq!(
+        cancel(|| refused(0x0500)),
+        (Err(Error::Refused("Refused.".into())), Vec::new())
+    );
+}
+
+#[test]
 fn a_rename_changes_nothing_when_the_driver_file_the_defaults_or_lpoptions_do_not_read() {
     use std::sync::atomic::{AtomicBool, Ordering};
     const NO_PPD: Option<&str> = Some("HTTP/1.1 404 Not Found\r\n\r\n");
@@ -1713,6 +1767,35 @@ fn a_rename_changes_nothing_when_the_driver_file_the_defaults_or_lpoptions_do_no
         assert_eq!(requests.contains(&"add Office".into()), adds, "{case}");
         assert!(!requests.contains(&"delete Laser".into()), "{case}");
         assert_eq!(std::fs::read(&path).unwrap(), lpoptions, "{case}");
+    }
+}
+
+#[test]
+fn a_rename_moves_the_server_s_default_and_the_account_s_own_each_only_when_it_named_the_queue() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lpoptions");
+    for (server, own, own_after) in [
+        ("Laser", "Default Inkjet\n", "Default Inkjet\n"),
+        ("Inkjet", "Default Laser\n", "Default Office\n"),
+    ] {
+        std::fs::write(&path, own).unwrap();
+        let cupsd = laser_queue(vec![], |_| ok());
+        let s = Snapshot {
+            server_default: Some(server.into()),
+            ..laser_with_jobs(PrinterState::Idle, true)
+        };
+        assert_eq!(
+            rename_in(&cupsd.client(), "Laser", "Office", None, &s, &path),
+            Ok(())
+        );
+        let requests = cupsd.requests();
+        assert_eq!(
+            requests.contains(&"default Office".into()),
+            server == "Laser",
+            "{server}: {requests:?}"
+        );
+        assert_eq!(requests.last().map(String::as_str), Some("delete Laser"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), own_after);
     }
 }
 
@@ -1842,7 +1925,7 @@ fn a_rename_through_the_helper_makes_the_new_queue_in_the_old_one_s_state_then_m
     s.printers[0].info = "Laser printer".into();
     s.printers[0].shared = true;
     s.printers[0].device_uri = "ipp://lab/ipp/print".into();
-    s.default = Some("Laser".into());
+    s.server_default = Some("Laser".into());
     let attr = |name: &str, values: Vec<Value>| ipp::Attr {
         name: name.into(),
         values,
