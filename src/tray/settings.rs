@@ -16,8 +16,6 @@ use std::sync::{Arc, Mutex};
 use zbus::OwnedVariant;
 use zbus::object_server::SignalEmitter;
 
-pub const SETTINGS_NAME: &str = "org.freedesktop.impl.portal.desktop.reprise-settings";
-pub const SETTINGS_PATH: &str = "/org/freedesktop/portal/desktop";
 const NAMESPACE: &str = "org.freedesktop.appearance";
 const GNOME: &str = "org.gnome.desktop.interface";
 const GNOME_WM: &str = "org.gnome.desktop.wm.preferences";
@@ -534,7 +532,7 @@ pub async fn update(conn: &zbus::Connection, current: &Mutex<Appearance>, next: 
     }
     let Ok(iface) = conn
         .object_server()
-        .interface::<_, Settings>(SETTINGS_PATH)
+        .interface::<_, Settings>(look::SETTINGS_PATH)
         .await
     else {
         return;

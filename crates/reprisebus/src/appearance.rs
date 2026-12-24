@@ -1,9 +1,16 @@
-//! The look a running program follows, through the Settings portal. A program starts with the look
-//! in its environment; these keys carry every change after that.
+//! The look a running program follows, from the compositor's Settings portal backend: asked there
+//! and not through the portal's frontend, which a program at log on would start for this alone. A
+//! program starts with the look in its environment; these keys carry every change after that.
 
+use crate::{Props, prop};
+use std::collections::HashMap;
 use zbus::OwnedVariant;
-use zbus::Proxy;
 use zbus::proxy::{Builder, CacheProperties};
+use zbus::{Connection, Proxy};
+
+pub const SETTINGS_NAME: &str = "org.freedesktop.impl.portal.desktop.reprise-settings";
+pub const SETTINGS_PATH: &str = "/org/freedesktop/portal/desktop";
+const IFACE: &str = "org.freedesktop.impl.portal.Settings";
 
 pub const NAMESPACE: &str = "org.reprise.appearance";
 /// `classic`, `blue` or `glass`, as `REPRISE_INTERFACE`.
@@ -88,10 +95,10 @@ pub fn families(value: &str) -> Vec<String> {
 }
 
 /// Calls `changed(key, value)` from its own thread for each key of [`NAMESPACE`], first with the
-/// current value, then on every change. Without a portal there are no calls.
+/// current value, then on every change. Without a Reprise session on the bus there are no calls.
 pub fn watch(mut changed: impl FnMut(&str, String) + Send + 'static) {
     let run = move || {
-        if let Err(e) = follow(&mut changed) {
+        if let Err(e) = crate::session().and_then(|conn| follow(&conn, &mut changed)) {
             log::info!("appearance: {e}; the look stays as the program started");
         }
     };
@@ -103,27 +110,29 @@ pub fn watch(mut changed: impl FnMut(&str, String) + Send + 'static) {
     }
 }
 
-fn follow(changed: &mut impl FnMut(&str, String)) -> zbus::Result<()> {
-    let conn = crate::session()?;
+fn follow(conn: &Connection, changed: &mut impl FnMut(&str, String)) -> zbus::Result<()> {
     let proxy: Proxy = crate::wait(
-        Builder::new(&conn)
-            .destination("org.freedesktop.portal.Desktop")
-            .path("/org/freedesktop/portal/desktop")
-            .interface("org.freedesktop.portal.Settings")
+        Builder::new(conn)
+            .destination(SETTINGS_NAME)
+            .path(SETTINGS_PATH)
+            .interface(IFACE)
             .cache_properties(CacheProperties::No)
             .build(),
     )?;
-    // Subscribed before the first read, so a change in between is not lost.
+    // Subscribed before the read, so a change in between is not lost.
     let signals = crate::wait(proxy.receive_signal("SettingChanged"))?;
-    for key in KEYS {
-        match crate::wait(proxy.call::<_, _, OwnedVariant>("ReadOne", &(NAMESPACE, key))) {
-            Ok(v) => {
-                if let Some(s) = string(v) {
+    let namespaces = (vec![NAMESPACE],);
+    let read = proxy.call::<_, _, HashMap<String, Props>>("ReadAll", &namespaces);
+    match crate::wait(read) {
+        Ok(all) => {
+            let look = all.get(NAMESPACE);
+            for key in KEYS {
+                if let Some(s) = look.and_then(|l| prop(l, key)) {
                     changed(key, s);
                 }
             }
-            Err(e) => log::debug!("appearance: ReadOne {key}: {e}"),
         }
+        Err(e) => log::debug!("appearance: ReadAll: {e}"),
     }
     for msg in crate::blocking_iter(signals) {
         let Ok((namespace, key, value)) =
@@ -133,7 +142,7 @@ fn follow(changed: &mut impl FnMut(&str, String)) -> zbus::Result<()> {
         };
         if namespace == NAMESPACE
             && KEYS.contains(&key.as_str())
-            && let Some(s) = string(value)
+            && let Ok(s) = String::try_from(value)
         {
             changed(&key, s);
         }
@@ -141,6 +150,71 @@ fn follow(changed: &mut impl FnMut(&str, String)) -> zbus::Result<()> {
     Ok(())
 }
 
-fn string(v: OwnedVariant) -> Option<String> {
-    String::try_from(v).ok()
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testbus::{CEILING, bus_with_no_services, connect, serve};
+    use std::sync::mpsc::{Sender, channel};
+    use zbus::object_server::SignalEmitter;
+
+    /// Tells what each read asks for, and turns dark while it answers.
+    struct Backend(Sender<Vec<String>>);
+
+    #[zbus::interface(name = "org.freedesktop.impl.portal.Settings")]
+    impl Backend {
+        async fn read_all(
+            &self,
+            #[zbus(signal_emitter)] at: SignalEmitter<'_>,
+            namespaces: Vec<String>,
+        ) -> HashMap<String, Props> {
+            self.0.send(namespaces).unwrap();
+            let dark = zbus::Variant::from("dark");
+            Backend::setting_changed(&at, NAMESPACE, MODE, dark)
+                .await
+                .unwrap();
+            let value = |key: &str| {
+                zbus::Variant::from(format!("{key} now"))
+                    .try_into()
+                    .unwrap()
+            };
+            let look = KEYS.map(|key| (key.to_string(), value(key)));
+            HashMap::from([(NAMESPACE.to_string(), look.into())])
+        }
+
+        #[zbus(signal)]
+        async fn setting_changed(
+            at: &SignalEmitter<'_>,
+            namespace: &str,
+            key: &str,
+            value: zbus::Variant<'_>,
+        ) -> zbus::Result<()>;
+    }
+
+    #[test]
+    fn a_program_reads_its_look_in_one_call_and_misses_no_change_meanwhile() {
+        let Some(bus) = bus_with_no_services() else {
+            return;
+        };
+        let (tx, asked) = channel();
+        let backend = zbus::block_on(async {
+            let conn = connect(&bus.1).await;
+            serve(&conn, SETTINGS_PATH, Backend(tx)).await;
+            conn.request_name(SETTINGS_NAME).await.unwrap();
+            conn
+        });
+        let program = zbus::block_on(connect(&bus.1));
+        let (tx, heard) = channel();
+        std::thread::spawn(move || {
+            follow(&program, &mut |key, value| {
+                let _ = tx.send((key.to_string(), value));
+            })
+        });
+        let next = || heard.recv_timeout(CEILING).expect("a value");
+        for key in KEYS {
+            assert_eq!(next(), (key.to_string(), format!("{key} now")));
+        }
+        assert_eq!(next(), (MODE.to_string(), "dark".to_string()));
+        assert_eq!(asked.try_iter().collect::<Vec<_>>(), [[NAMESPACE]]);
+        drop(backend);
+    }
 }

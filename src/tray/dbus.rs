@@ -1,12 +1,13 @@
 //! The tray's D-Bus side, on its own thread.
 
 use super::screensaver::{self, SCREENSAVER_NAME, SCREENSAVER_PATHS};
-use super::settings::{self, Appearance, SETTINGS_NAME, SETTINGS_PATH, Settings};
+use super::settings::{self, Appearance, Settings};
 use super::view;
 use super::{ClickKind, ScreenAct, TrayCommand, TrayEvent, TrayItem};
 use crate::icontheme::{IconCache, IconTheme};
 use crate::mutex::lock;
 use futures_util::stream::{BoxStream, SelectAll, StreamExt};
+use reprisebus::appearance::{SETTINGS_NAME, SETTINGS_PATH};
 use reprisebus::peer::{HostOnly, Identities};
 use reprisebus::tray::WindowAct;
 use std::collections::{HashMap, HashSet};
