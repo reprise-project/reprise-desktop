@@ -1905,7 +1905,7 @@ fn a_heic_opens_and_saves_under_a_new_name_and_one_without_its_library_names_the
         file::open_with(&decoders, &path)
     };
     let mut p = Paint::new(None);
-    p.doc = open(false).unwrap();
+    p.doc = open(false).unwrap().0;
     p.path = Some(path.clone());
     assert_eq!((p.doc.img.w, p.doc.img.h), (3, 2));
     p.save();
@@ -2153,6 +2153,138 @@ fn copy_to_onto_the_unchanged_picture_s_own_file_marks_it_changed() {
     assert_eq!(file::load(&own).unwrap().w, 2);
     assert!(p.doc.dirty, "the picture on screen is no longer the file");
     assert_eq!(p.path.as_deref(), Some(own.as_path()));
+}
+
+#[test]
+fn a_save_over_a_file_changed_on_disk_asks_first_and_the_next_one_asks_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.png");
+    file::save(&Bitmap::new(6, 4, WHITE), &path, &PNG).unwrap();
+    let mut p = Paint::new(Some(path.clone()));
+    let mut ctx = test_ctx();
+    let draw = |p: &mut Paint, ctx: &mut Ctx, colour| {
+        p.doc.img.set(1, 1, colour);
+        p.doc.dirty = true;
+        p.event(MAIN, key(0x73, true), ctx)
+    };
+    let ask = "photo.png has changed on disk since you opened it.\nSave anyway?";
+    std::fs::write(&path, "theirs").unwrap();
+
+    draw(&mut p, &mut ctx, BLACK);
+    assert_eq!(prompt_text(&p).as_deref(), Some(ask));
+    let (b, _) = p.prompt.up().unwrap();
+    assert_eq!((b.fields.buttons.len(), b.fields.default), (2, 1), "No");
+    assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
+    answer(&mut p, Some(1));
+    assert!(p.doc.dirty);
+
+    p.save();
+    std::fs::write(&path, "theirs again").unwrap();
+    answer(&mut p, Some(0));
+    assert_eq!(
+        prompt_text(&p).as_deref(),
+        Some(ask),
+        "it changed again under the box"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"theirs again");
+    answer(&mut p, Some(0));
+    assert_eq!(file::load(&path).unwrap(), p.doc.img);
+    assert!(!p.doc.dirty);
+
+    draw(&mut p, &mut ctx, WHITE);
+    assert!(p.prompt.is_empty(), "the file is as Paint wrote it");
+    assert_eq!(file::load(&path).unwrap(), p.doc.img);
+}
+
+#[test]
+fn no_over_a_file_changed_on_disk_drops_the_quit_and_the_open_waiting_on_the_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.png");
+    file::save(&Bitmap::new(6, 4, WHITE), &path, &PNG).unwrap();
+    let mut p = Paint::new(Some(path.clone()));
+    std::fs::write(&path, "theirs").unwrap();
+    p.doc.dirty = true;
+    assert!(!p.confirm(Then::Quit).quit);
+    assert!(!answer(&mut p, Some(0)).quit);
+    assert!(!answer(&mut p, None).quit);
+
+    p.saveas_dialog();
+    p.after_save = Some(Then::Open);
+    p.saveas_driven(Driven::Picked(path.clone()));
+    answer(&mut p, Some(1));
+    assert!(p.after_save.is_none() && p.doc.dirty);
+    assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
+}
+
+#[test]
+fn a_copy_to_onto_the_pictures_own_file_is_no_change_from_outside() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.png");
+    file::save(&Bitmap::new(6, 4, WHITE), &path, &PNG).unwrap();
+    let mut p = Paint::new(Some(path.clone()));
+    p.saveas_dialog();
+    p.copy_to = Some(Bitmap::new(2, 2, BLACK));
+    p.saveas_driven(Driven::Picked(path.clone()));
+    answer(&mut p, Some(0));
+    assert_eq!(file::load(&path).unwrap().w, 2);
+    p.save();
+    assert!(p.prompt.is_empty());
+    assert_eq!(file::load(&path).unwrap().w, 6);
+}
+
+#[test]
+fn yes_over_a_file_changed_on_disk_saves_a_paste_that_landed_under_the_box() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("photo.png");
+    file::save(&Bitmap::new(6, 4, WHITE), &path, &PNG).unwrap();
+    let mut p = Paint::new(Some(path.clone()));
+    std::fs::write(&path, "theirs").unwrap();
+    p.doc.dirty = true;
+    p.save();
+    p.event(MAIN, Event::PastedImage(black_png()), &mut test_ctx());
+    answer(&mut p, Some(0));
+    assert!(p.doc.sel.is_none() && !p.doc.dirty);
+    let saved = file::load(&path).unwrap();
+    assert_eq!(saved.px[..3], [BLACK, BLACK, WHITE]);
+}
+
+#[test]
+fn a_file_changed_while_its_jxl_encodes_asks_and_yes_acts_on_the_close_pressed_meanwhile() {
+    static OTHER: Mutex<Option<PathBuf>> = Mutex::new(None);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dunes.jxl");
+    std::fs::write(&path, "old").unwrap();
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.path = Some(path.clone());
+    p.stamp = Stamp::of(&path);
+    p.doc.dirty = true;
+    p.encoder = |_, _, _| {
+        if let Some(path) = OTHER.lock().unwrap().take() {
+            std::fs::write(path, "theirs").unwrap();
+        }
+        Ok(b"ours".to_vec().into())
+    };
+    for pick in [1, 0] {
+        *OTHER.lock().unwrap() = Some(path.clone());
+        p.save();
+        p.event(MAIN, Event::CloseRequest, &mut ctx);
+        assert!(!land_encode(&mut p, &mut ctx).quit);
+        assert_eq!(p.prompt.len(), 1, "no Save changes behind the question");
+        assert!(matches!(prompt_up(&p), Some((Prompt::Changed(..), _))));
+        assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
+        assert!(!answer(&mut p, Some(pick)).quit && p.doc.dirty);
+        p.stamp = Stamp::of(&path);
+    }
+    assert!(land_encode(&mut p, &mut ctx).quit);
+    assert_eq!(std::fs::read(&path).unwrap(), b"ours");
+}
+
+/// Closes the box that is up with button `pick` and acts on it.
+fn answer(p: &mut Paint, pick: Option<usize>) -> Reply {
+    let (what, _) = prompt_up(p).expect("a box is up");
+    p.prompt.close();
+    p.answered(what, pick)
 }
 
 #[test]
@@ -3881,6 +4013,7 @@ fn a_save_whose_encoder_refused_the_color_profile_says_so_and_a_close_waits_for_
             })
         };
         p.path = Some(pic.clone());
+        p.stamp = Stamp::of(&pic);
         if zipped {
             let zip = zip_of(dir.path(), "dunes.jxl");
             p.zip_entry = Some((zip, "dunes.jxl".into(), true));

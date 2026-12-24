@@ -228,6 +228,6 @@ fn save_as_past_the_wait_adopts_the_name_once_it_lands() {
     assert!(!np.dirty());
 }
 
-fn seen(stamp: Option<Stamp>) -> Option<crate::document::Seen> {
+fn seen(stamp: Option<Stamp>) -> Option<crate::Seen> {
     stamp.map(|s| s.file)
 }

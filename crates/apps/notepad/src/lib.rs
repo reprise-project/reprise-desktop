@@ -24,8 +24,8 @@ reprisekit::strings!("notepad");
 
 use dialogs::{Ask, FormStep, form_event, goto_form, ok_box};
 use document::{
-    ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Seen, Stamp, Undecodable, encode,
-    encoding_name, open_failed_text, read_recovered, recovery_dir, shown_encoding,
+    ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Undecodable, encode, encoding_name,
+    open_failed_text, read_recovered, recovery_dir, shown_encoding,
 };
 use drop::Hover;
 use menu::menus;
@@ -39,6 +39,7 @@ use repriseapp::keys::{dialog_key, fields_before, form_clipboard, name_fields};
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
+use repriseapp::stamp::{Seen, Stamp};
 use repriseapp::{
     App, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Child, Ctx, DropForm, Event, Extended, FileDrop,
     KeyInput, MAIN, PointerInput, Reply, Start, Waker, WinId,

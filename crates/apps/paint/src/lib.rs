@@ -35,6 +35,7 @@ use repriseapp::keys::AltArm;
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
+use repriseapp::stamp::{Seen, Stamp};
 use repriseapp::{
     App, Child, Ctx, DropForm, Event, Extended, FileDrop, MAIN, Reply, Start, Waker, WinId,
 };
@@ -74,6 +75,8 @@ enum Prompt {
     Overwrite(PathBuf, reprisefs::stillfile::Still),
     /// The save over the picture's own file loses something it says; Yes saves.
     Loses(reprisefs::stillfile::Still, files::Dest),
+    /// Another program wrote the picture's own file, now as seen here; Yes saves over it.
+    Changed(reprisefs::stillfile::Still, files::Dest, Seen),
     /// The picture's file takes no writes; OK opens Save As on its name, then `Then` runs.
     ReadOnly(Option<Then>),
     /// The file came out of a zip; Yes writes the picture into it, No opens Save As on its name,
@@ -113,6 +116,8 @@ struct Paint {
     /// The tool the color picker goes back to.
     before_pick: Tool,
     path: Option<PathBuf>,
+    /// The file at `path` as Paint last read or wrote it.
+    stamp: Option<Stamp>,
     /// The zip and the path inside it the picture was copied out of, which a save of the copy
     /// offers to write into, and whether a Yes to updating the zip was given for this picture,
     /// after which its saves update the zip without asking.
@@ -269,13 +274,13 @@ impl Paint {
     fn new(path: Option<PathBuf>) -> Paint {
         let mut failed = None;
         let blank = || Doc::new(Bitmap::new(NEW_SIZE.0, NEW_SIZE.1, WHITE));
-        let (doc, path) = match path {
-            None => (blank(), None),
+        let (doc, path, stamp) = match path {
+            None => (blank(), None, None),
             Some(p) => match file::open(&p) {
-                Ok(doc) => (doc, Some(p)),
+                Ok((doc, stamp)) => (doc, Some(p), stamp),
                 Err(e) => {
                     failed = Some((p, e));
-                    (blank(), None)
+                    (blank(), None, None)
                 }
             },
         };
@@ -294,6 +299,7 @@ impl Paint {
             fx: effects::Effects::default(),
             waker: None,
             path,
+            stamp,
             quality: repriseapp::saveas::DEFAULT_QUALITY,
             zoom: view::ACTUAL,
             scale: 1,

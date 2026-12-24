@@ -5,6 +5,7 @@ use crate::bitmap::Bitmap;
 use crate::doc::{Doc, Untold};
 use crate::files::Encoder;
 use repriseapp::decode::{self, Budget, Decoders, Unread};
+use repriseapp::stamp::{Seen, Stamp};
 use reprisefs::exif;
 use reprisefs::icc::Embedded;
 use reprisefs::orient;
@@ -42,13 +43,14 @@ fn unread(why: Unread) -> String {
 
 /// The picture in the regular file `path`, to edit: a save of it carries the file's color profile,
 /// its Exif but for what can hold the picture as it was ([`orient::without_pictures`]) and its
-/// words.
-pub fn open(path: &Path) -> Result<Doc, String> {
+/// words. With the file's stamp.
+pub fn open(path: &Path) -> Result<(Doc, Option<Stamp>), String> {
     open_with(&Decoders::viewer_set(), path)
 }
 
 /// [`open`] by `decoders`.
-pub fn open_with(decoders: &Decoders, path: &Path) -> Result<Doc, String> {
+pub fn open_with(decoders: &Decoders, path: &Path) -> Result<(Doc, Option<Stamp>), String> {
+    let stamp = Stamp::of(path);
     let bytes = read(path)?;
     let d = decoders
         .decode_to_save(&bytes, Budget::viewer())
@@ -61,7 +63,7 @@ pub fn open_with(decoders: &Decoders, path: &Path) -> Result<Doc, String> {
         exif: exif::Fate::of(&bytes),
         profile: decode::profile_lost(&bytes, &doc.profile),
     });
-    Ok(doc)
+    Ok((doc, stamp.map(|s| s.holding(&bytes))))
 }
 
 /// The picture in the regular file `path`, without its Exif and color profile.
@@ -132,15 +134,16 @@ pub fn encode_with(
 }
 
 /// Writes an encoded picture to `path` so a failed save leaves the old file whole
-/// ([`reprisefs::ops::write_document`]).
-pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    reprisefs::ops::write_document(path, bytes).map_err(|e| e.to_string())
+/// ([`reprisefs::ops::write_document`]). The written file's stamp.
+pub fn write(path: &Path, bytes: &[u8]) -> Result<Option<Stamp>, String> {
+    let written = reprisefs::ops::write_document_stat(path, bytes).map_err(|e| e.to_string())?;
+    Ok(written.map(|m| Stamp::from(Seen::of(&m)).holding(bytes)))
 }
 
 /// [`encode`], then [`write`].
 #[cfg(test)]
 pub fn save(img: &Bitmap, path: &Path, how: &Still) -> Result<(), String> {
-    write(path, &encode(img, how, None)?.bytes)
+    write(path, &encode(img, how, None)?.bytes).map(drop)
 }
 
 #[cfg(test)]

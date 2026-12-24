@@ -318,8 +318,16 @@ pub fn write_refused(path: &Path) -> Option<io::ErrorKind> {
 /// ([`write_in_place_at`]), as a rename would cut the link or hand the file over. A failure on a share
 /// whose server went away says so ([`crate::netshare::met`]).
 pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_document_stat(path, bytes).map(drop)
+}
+
+/// [`write_document`], with the `stat` of the file it wrote, taken from its open file before a new
+/// one has its name: a program that writes there right after leaves other times. None when the
+/// drive gives none.
+pub fn write_document_stat(path: &Path, bytes: &[u8]) -> io::Result<Option<std::fs::Metadata>> {
     use std::io::Write;
-    write_document_with(path, |mut f| f.write_all(bytes))
+    let saved = Spot::of(path, false).and_then(|spot| save(spot, |mut f| f.write_all(bytes)));
+    saved.map_err(|e| save_error(path, e))
 }
 
 /// [`write_document`], making the folders `path` lacks during the same walk, so no folder is made
@@ -327,7 +335,7 @@ pub fn write_document(path: &Path, bytes: &[u8]) -> io::Result<()> {
 pub fn write_document_making_folders(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     let saved = Spot::of(path, true).and_then(|spot| save(spot, |mut f| f.write_all(bytes)));
-    saved.map_err(|e| save_error(path, e))
+    saved.map(drop).map_err(|e| save_error(path, e))
 }
 
 /// [`write_document`] of what `fill` writes into the new file, which starts empty.
@@ -336,7 +344,7 @@ pub fn write_document_with(
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
     let saved = Spot::of(path, false).and_then(|spot| save(spot, fill));
-    saved.map_err(|e| save_error(path, e))
+    saved.map(drop).map_err(|e| save_error(path, e))
 }
 
 /// The drive went away between two steps of a save, which leaves the new text whole only under the
@@ -365,7 +373,11 @@ fn save_error(path: &Path, e: io::Error) -> io::Error {
     }
 }
 
-fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::Result<()> {
+/// The new file's `stat`, taken as [`write_document_stat`] says.
+fn save(
+    spot: Spot,
+    fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
+) -> io::Result<Option<std::fs::Metadata>> {
     use std::os::unix::fs::MetadataExt;
     let meta = spot.meta.as_ref();
     if spot.linked && meta.is_none() {
@@ -378,7 +390,8 @@ fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::
             0o666,
         )?;
         fill(&f)?;
-        return f.sync_all();
+        f.sync_all()?;
+        return Ok(f.metadata().ok());
     }
     let file = meta.is_some_and(|m| m.is_file());
     if file {
@@ -423,11 +436,11 @@ fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::
             Some(t) => t.clone(),
             None => tmp.insert(spot.link(&f)?).clone(),
         };
-        Ok(named)
+        Ok((named, f.metadata().ok()))
     })();
     drop(f);
-    let named = match written {
-        Ok(named) => named,
+    let (named, mut stat) = match written {
+        Ok(written) => written,
         Err(e) => {
             if let Some(t) = &tmp {
                 spot.unlink(t);
@@ -436,13 +449,16 @@ fn save(spot: Spot, fill: impl FnOnce(&std::fs::File) -> io::Result<()>) -> io::
         }
     };
     if let Err(e) = spot.rename_over(&named) {
-        spot.replace_after(&named, e)?;
+        match spot.replace_after(&named, e)? {
+            Replaced::Renamed => {}
+            Replaced::InPlace(rewritten) => stat = rewritten,
+        }
     }
     // The directory sync makes the rename durable; a file system that refuses it does not fail the save.
     if let Ok(d) = open_at(Some(&spot.dir), c".", libc::O_RDONLY | libc::O_DIRECTORY, 0) {
         let _ = d.sync_all();
     }
-    Ok(())
+    Ok(stat)
 }
 
 /// Renames the whole new file `tmp`, beside the file `path`, over it as a save does: a drive that
@@ -453,9 +469,16 @@ pub(crate) fn rename_over(tmp: &Path, path: &Path) -> io::Result<()> {
     let spot = Spot::of(path, false)?;
     let tmp = super::at::c_name(tmp.file_name().unwrap_or_default())?;
     match spot.rename_over(&tmp) {
-        Err(e) => spot.replace_after(&tmp, e).map_err(|e| save_error(path, e)),
+        Err(e) => (spot.replace_after(&tmp, e).map(drop)).map_err(|e| save_error(path, e)),
         done => done,
     }
+}
+
+/// How [`Spot::replace_after`] got the new text to its name.
+enum Replaced {
+    Renamed,
+    /// In the old file, whose `stat` is this now.
+    InPlace(Option<std::fs::Metadata>),
 }
 
 /// Where a document save lands: its folder, held open so every write goes there, and the name in
@@ -769,7 +792,7 @@ impl Spot {
     /// that leaves it half written. A drive may replace by removing the old file first
     /// (libsmbclient does) and fail between the two: `tmp` then takes the free name, or stays. An
     /// error names a `tmp` that stays, as it may be the only copy there.
-    fn replace_after(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Result<()> {
+    fn replace_after(&self, tmp: &std::ffi::CStr, e: io::Error) -> io::Result<Replaced> {
         use std::os::{fd::AsFd, unix::fs::MetadataExt};
         let Some(old) = &self.meta else {
             self.unlink(tmp);
@@ -797,7 +820,7 @@ impl Spot {
                     Err(Unwritten { why, torn: true }) => Err(self.left_under(tmp, why)),
                     done => {
                         self.unlink(tmp);
-                        done.map_err(|e| e.why)
+                        done.map(Replaced::InPlace).map_err(|e| e.why)
                     }
                 }
             }
@@ -805,7 +828,10 @@ impl Spot {
                 self.unlink(tmp);
                 Err(e)
             }
-            Err(_) => (self.rename_over(tmp)).map_err(|_| self.left_under(tmp, e)),
+            Err(_) => match self.rename_over(tmp) {
+                Ok(()) => Ok(Replaced::Renamed),
+                Err(_) => Err(self.left_under(tmp, e)),
+            },
         }
     }
 
@@ -943,14 +969,14 @@ pub(crate) fn write_in_place(
     path: &Path,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    write_in_place_at(&Spot::of(path, false)?, fill)
+    write_in_place_at(&Spot::of(path, false)?, fill).map(drop)
 }
 
 /// [`rewrite_at`] for a save with no other copy of the new text.
 fn write_in_place_at(
     spot: &Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<Option<std::fs::Metadata>> {
     rewrite_at(spot, fill).map_err(|e| e.why)
 }
 
@@ -969,10 +995,11 @@ impl From<io::Error> for Unwritten {
 
 /// Rewrites the file the walk found at `spot` in its own inode, a synced 0600 copy of the old bytes
 /// beside it (in memory up to [`HELD_BACKUP_MAX`] where none fits) restored on a failed write.
+/// The rewritten file's `stat`.
 fn rewrite_at(
     spot: &Spot,
     fill: impl FnOnce(&std::fs::File) -> io::Result<()>,
-) -> Result<(), Unwritten> {
+) -> Result<Option<std::fs::Metadata>, Unwritten> {
     use std::io::Seek;
     use std::os::unix::fs::MetadataExt;
     let Some(held) = &spot.held else {
@@ -1009,8 +1036,9 @@ fn rewrite_at(
         let torn = restored.is_err();
         return Err(Unwritten { why, torn });
     }
+    let stat = f.metadata().ok();
     backup.discard(spot);
-    Ok(())
+    Ok(stat)
 }
 
 /// The old bytes [`write_in_place_at`] puts back after a failed write: a copy beside the file,

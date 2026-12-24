@@ -33,8 +33,8 @@ pub(crate) use fileio::AFTER_STAT;
 pub use fileio::{
     LinkRefused, copy_xattrs, create_temp_beside, is_read_only, locked_edit, locked_with,
     open_regular, open_regular_nofollow, read_regular, read_regular_nofollow, real_path, umask,
-    write_atomic, write_document, write_document_making_folders, write_document_with,
-    write_private, write_refused,
+    write_atomic, write_document, write_document_making_folders, write_document_stat,
+    write_document_with, write_private, write_refused,
 };
 #[cfg(test)]
 pub(crate) use fileio::{MODE_FAILS, REFILL_FAILS, RENAME_FAILS};
