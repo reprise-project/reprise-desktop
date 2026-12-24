@@ -159,7 +159,7 @@ pub async fn asking<T>(
     call: impl Future<Output = zbus::Result<T>>,
 ) -> zbus::Result<T> {
     match interactive {
-        true => asking_by(limit, withdraw, call).await,
+        true => asking_by(limit, &IN_FLIGHT, withdraw, call).await,
         false => {
             let start = std::time::Instant::now();
             (within(limit, call).await).map_err(|e| classified(e, start.elapsed()))
@@ -167,13 +167,15 @@ pub async fn asking<T>(
     }
 }
 
-/// [`asking`] for a call that may prompt, taking its prompts back through `withdraw`.
+/// [`asking`] for a call that may prompt, counted in `flight` and taking its prompts back through
+/// `withdraw`.
 pub async fn asking_by<T>(
     limit: Duration,
+    flight: &InFlight,
     withdraw: impl Fn() -> Option<u32>,
     call: impl Future<Output = zbus::Result<T>>,
 ) -> zbus::Result<T> {
-    asking_with(Limits::of(limit), call, &IN_FLIGHT, withdraw).await
+    asking_with(Limits::of(limit), call, flight, withdraw).await
 }
 
 /// How long [`asked`] waits.
@@ -330,13 +332,18 @@ async fn answered<T>(limit: Duration, call: impl Future<Output = T>) -> Option<T
     futures_lite::future::or(async { Some(call.await) }, late).await
 }
 
-/// The calls that may prompt under way in this process, and whether one that ended left its
-/// prompt open.
-struct InFlight(std::sync::Mutex<(usize, bool)>);
+/// The calls under way that may prompt, and whether one that ended left its prompt open.
+#[derive(Debug, Default)]
+pub struct InFlight(std::sync::Mutex<(usize, bool)>);
 
-static IN_FLIGHT: InFlight = InFlight(std::sync::Mutex::new((0, false)));
+/// This process's calls: [`withdraw`] takes the prompts of all of them.
+pub static IN_FLIGHT: InFlight = InFlight::new();
 
 impl InFlight {
+    pub const fn new() -> InFlight {
+        InFlight(std::sync::Mutex::new((0, false)))
+    }
+
     fn begin(&self) {
         crate::mutex::lock(&self.0).0 += 1;
     }
