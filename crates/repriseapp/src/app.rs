@@ -126,6 +126,12 @@ pub trait Extended {
     fn device_prompt(&self, _win: WinId) -> bool {
         false
     }
+    /// The process whose drive unlock waits for password box `win`, plain-captioned. Sent as its
+    /// xdg-toplevel-tag, `asked-by:PID`, when the window is made: the compositor, which hears it
+    /// from reprise-polkit alone, lets the box by the passphrase box of that process.
+    fn asked_by(&self, _win: WinId) -> Option<u32> {
+        None
+    }
     /// Whether window `win` is a floating tool window, such as a toolbar for a canvas. Its
     /// xdg-toplevel-tag is then `tool-window`: the compositor opens it beside its owner rather
     /// than over the middle of what the owner shows.

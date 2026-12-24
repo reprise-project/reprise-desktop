@@ -118,6 +118,8 @@ struct DrivesApp {
     /// Containers with an unlock under way, and whether it is still wanted: one cancelled while
     /// it ran is locked again when it lands.
     unlocking: HashMap<String, bool>,
+    /// The mounts under way.
+    mounting: usize,
     /// gvfs's mounts, whose phones and cameras get a Safely Remove row, named after
     /// `devices` ([`reprisefs::portable::dress`]).
     shares: Vec<reprisefs::netshare::Share>,
@@ -275,11 +277,7 @@ impl DrivesApp {
             self.open_after.insert(a.volume().to_string());
         }
         match a {
-            Arrival::Mount(v) => {
-                if let Some(c) = &self.calls {
-                    c.mount(v);
-                }
-            }
+            Arrival::Mount(v) => self.mount(v),
             Arrival::Unlock(v) => self.unlock_queue.push_back(v),
         }
     }
@@ -447,8 +445,17 @@ impl DrivesApp {
         self.unlock_turn = !self.unlock_turn;
     }
 
+    fn mount(&mut self, volume: String) {
+        if let Some(c) = &self.calls {
+            self.mounting += 1;
+            c.mount(volume);
+        }
+    }
+
+    /// Opens the next drive's box once no unlock or mount is under way: either may still bring up a
+    /// password box, which would come over a passphrase being typed.
     fn open_unlock(&mut self, ctx: &mut Ctx) {
-        if self.unlock.is_some() {
+        if self.unlock.is_some() || !self.unlocking.is_empty() || self.mounting > 0 {
             return;
         }
         let Some(volume) = self.unlock_queue.pop_front() else {
@@ -804,17 +811,19 @@ impl DrivesApp {
                 watch::Msg::Snapshot(s) => self.snapshot_in(s),
                 watch::Msg::Locked(v) => log::info!("{v} arrived under the lock; left alone"),
                 watch::Msg::Arrived(a) => self.arrived(a),
-                watch::Msg::Mounted { volume, result } => self.mounted(&volume, result),
-                watch::Msg::Unlocked { volume, result } => {
-                    let next = self.unlocked(&volume, result);
-                    if let Some(c) = &self.calls {
-                        match next {
-                            Some(Unlocked::Mount(clear)) => c.mount(clear),
-                            Some(Unlocked::Lock(volume)) => c.lock(volume),
-                            None => {}
+                watch::Msg::Mounted { volume, result } => {
+                    self.mounting = self.mounting.saturating_sub(1);
+                    self.mounted(&volume, result);
+                }
+                watch::Msg::Unlocked { volume, result } => match self.unlocked(&volume, result) {
+                    Some(Unlocked::Mount(clear)) => self.mount(clear),
+                    Some(Unlocked::Lock(volume)) => {
+                        if let Some(c) = &self.calls {
+                            c.lock(volume);
                         }
                     }
-                }
+                    None => {}
+                },
                 watch::Msg::Slow(target) => self.slow(&target),
                 watch::Msg::Removed { target, result } => self.removed(&target, result),
                 watch::Msg::Shares(shares) => self.shares_changed(shares),
@@ -1579,6 +1588,40 @@ mod tests {
             app.unlock.is_some(),
             "a late event on the first window misses the second box"
         );
+    }
+
+    #[test]
+    fn the_next_unlock_box_waits_for_the_unlock_and_the_mount_under_way() {
+        let sdc = "/org/freedesktop/UDisks2/block_devices/sdc";
+        let sdd = "/org/freedesktop/UDisks2/block_devices/sdd";
+        let clear = "/org/freedesktop/UDisks2/block_devices/dm_2d0";
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = DrivesApp {
+            bus: Some(rx),
+            ..Default::default()
+        };
+        let mut ctx = test_ctx(100);
+        app.unlock_queue.extend([sdc.to_string(), sdd.to_string()]);
+        app.open_unlock(&mut ctx);
+        app.unlocking.insert(sdc.into(), true);
+        let win = app.unlock_win();
+        let _ = app.event(win, Event::CloseRequest, &mut ctx);
+        assert!(app.unlock.is_none(), "the cancelled unlock still runs");
+        app.mounting = 1;
+        tx.send(watch::Msg::Unlocked {
+            volume: sdc.into(),
+            result: Ok(clear.into()),
+        })
+        .unwrap();
+        app.wake(&mut ctx);
+        assert!(app.unlock.is_none(), "a mount still runs");
+        tx.send(watch::Msg::Mounted {
+            volume: clear.into(),
+            result: Ok("/run/media/clear".into()),
+        })
+        .unwrap();
+        app.wake(&mut ctx);
+        assert_eq!(app.unlock.as_ref().map(|u| u.volume.as_str()), Some(sdd));
     }
 
     #[test]

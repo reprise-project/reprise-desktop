@@ -365,7 +365,6 @@ impl RunAs {
         }
     }
 
-    #[cfg(test)]
     pub fn busy(&self) -> bool {
         self.busy
     }

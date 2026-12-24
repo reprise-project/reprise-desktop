@@ -46,6 +46,40 @@ const EXEC_ACTION: &str = "org.freedesktop.policykit.exec";
 /// udisks2's action for opening a disk image, whose own message speaks of a loop device.
 const IMAGE_ACTION: &str = "org.freedesktop.udisks2.loop-setup";
 
+/// What udisks2's actions for unlocking an encrypted drive start with.
+const UNLOCK_ACTIONS: &str = "org.freedesktop.udisks2.encrypted-unlock";
+
+/// The `subject` of a check that `caller`, udisks2 at pid `udisks`, makes to unlock a drive for it,
+/// when it `is_drives`: only that program's passphrase box waits for the answer. Any program can
+/// have polkitd check another process of its user as the subject, so a check from anyone else names
+/// nobody. polkitd sets both pids itself and takes no details from such a program.
+fn unlocker(
+    action_id: &str,
+    caller: Option<u32>,
+    subject: Option<u32>,
+    udisks: Option<u32>,
+    is_drives: impl Fn(u32) -> bool,
+) -> Option<u32> {
+    let theirs = action_id.starts_with(UNLOCK_ACTIONS) && udisks.is_some() && caller == udisks;
+    subject.filter(|&pid| theirs && is_drives(pid))
+}
+
+fn runs_drives(pid: u32) -> bool {
+    i32::try_from(pid).is_ok_and(|p| reprisefs::multicall::runs_installed(p, "reprise-drives"))
+}
+
+/// The pid of udisks2, whose bus name only root may own; None when the bus gives no answer.
+async fn udisks_pid(conn: &zbus::Connection) -> Option<u32> {
+    let asked = async {
+        let name = zbus::names::BusName::try_from("org.freedesktop.UDisks2")?;
+        let bus = zbus::fdo::DBusProxy::new(conn).await?;
+        Ok(bus.get_connection_unix_process_id(name).await?)
+    };
+    let pid = reprisebus::within(reprisebus::METHOD_TIMEOUT, asked).await;
+    pid.inspect_err(|e| log::warn!("cannot tell udisks2's process: {e}"))
+        .ok()
+}
+
 fn purpose(action_id: &str, users: &[String], me: Option<&str>) -> Purpose {
     if action_id == EXEC_ACTION {
         Purpose::RunAs
@@ -72,6 +106,8 @@ pub struct Request {
     pub purpose: Purpose,
     pub users: Vec<User>,
     pub selected: usize,
+    /// The process whose drive unlock waits for the answer ([`unlocker`]).
+    pub unlocker: Option<u32>,
     pub done: async_channel::Sender<Outcome>,
 }
 
@@ -331,6 +367,11 @@ impl Agent {
         let caller: Option<u32> = details
             .get("polkit.caller-pid")
             .and_then(|p| p.parse().ok());
+        let udisks = match action_id.starts_with(UNLOCK_ACTIONS) {
+            true => udisks_pid(conn).await,
+            false => None,
+        };
+        let unlocker = unlocker(action_id, caller, pid, udisks, runs_drives);
         // NSS can block on the network (LDAP, SSSD); off the executor, so
         // the connection keeps serving CancelAuthentication meanwhile.
         let (users, names, me, shown) = blocking::unblock(move || {
@@ -359,6 +400,7 @@ impl Agent {
             purpose,
             users,
             selected,
+            unlocker,
             done,
         };
         let begin = || self.poster.post(Msg::Begin(request));
@@ -701,6 +743,30 @@ mod tests {
             Purpose::Admin
         );
         assert_eq!(purpose(set_time, &users(&["jan"]), None), Purpose::Admin);
+    }
+
+    #[test]
+    fn only_udisks_unlocking_a_drive_for_the_drives_applet_names_the_program_that_waits() {
+        let unlock = "org.freedesktop.udisks2.encrypted-unlock-system";
+        let mount = "org.freedesktop.udisks2.filesystem-mount-system";
+        let (udisks, drives, other) = (Some(700), Some(41), Some(9000));
+        let unlocker = |action, caller, subject, udisks| {
+            unlocker(action, caller, subject, udisks, |pid| Some(pid) == drives)
+        };
+        assert_eq!(unlocker(unlock, udisks, drives, udisks), drives);
+        assert_eq!(
+            unlocker(unlock, other, drives, udisks),
+            None,
+            "a program that names another as the subject"
+        );
+        assert_eq!(
+            unlocker(unlock, udisks, other, udisks),
+            None,
+            "a program that is not reprise-drives asks UDisks2"
+        );
+        assert_eq!(unlocker(mount, udisks, drives, udisks), None);
+        assert_eq!(unlocker(unlock, None, drives, None), None);
+        assert_eq!(unlocker(unlock, udisks, None, udisks), None);
     }
 
     #[test]

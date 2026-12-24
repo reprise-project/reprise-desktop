@@ -58,11 +58,15 @@ pub struct Calls {
 }
 
 impl Calls {
-    /// False when `f` does not run.
-    fn spawn(&self, name: &str, f: impl FnOnce(&Udisks, &Poster) + Send + 'static) -> bool {
+    /// An error when `f` does not run.
+    fn spawn(
+        &self,
+        name: &str,
+        f: impl FnOnce(&Udisks, &Poster) + Send + 'static,
+    ) -> std::io::Result<()> {
         let Some(u) = self.udisks.clone() else {
             log::warn!("no system bus; {name} dropped");
-            return false;
+            return Err(std::io::ErrorKind::NotConnected.into());
         };
         let p = self.poster.clone();
         let ran = std::thread::Builder::new()
@@ -71,11 +75,11 @@ impl Calls {
         if let Err(e) = &ran {
             log::warn!("could not start {name}: {e}");
         }
-        ran.is_ok()
+        ran.map(drop)
     }
 
     pub fn arrived(&self, arrival: crate::model::Arrival) {
-        self.spawn("arrival", move |u, p| {
+        let _ = self.spawn("arrival", move |u, p| {
             if session_locked(u) {
                 p.post(Msg::Locked(arrival.volume().to_string()));
             } else {
@@ -84,22 +88,34 @@ impl Calls {
         });
     }
 
+    /// Always ends in a [`Msg::Mounted`].
     pub fn mount(&self, volume: String) {
-        self.spawn("mount", move |u, p| {
-            let result = u.mount(&volume);
-            p.post(Msg::Mounted { volume, result });
+        let v = volume.clone();
+        let ran = self.spawn("mount", move |u, p| {
+            let result = u.mount(&v);
+            p.post(Msg::Mounted { volume: v, result });
         });
+        if let Err(e) = ran {
+            let result = Err(not_run(&e));
+            self.poster.post(Msg::Mounted { volume, result });
+        }
     }
 
+    /// Always ends in a [`Msg::Unlocked`].
     pub fn unlock(&self, volume: String, passphrase: Zeroizing<String>) {
-        self.spawn("unlock", move |u, p| {
-            let result = u.unlock(&volume, &passphrase);
-            p.post(Msg::Unlocked { volume, result });
+        let v = volume.clone();
+        let ran = self.spawn("unlock", move |u, p| {
+            let result = u.unlock(&v, &passphrase);
+            p.post(Msg::Unlocked { volume: v, result });
         });
+        if let Err(e) = ran {
+            let result = Err(not_run(&e));
+            self.poster.post(Msg::Unlocked { volume, result });
+        }
     }
 
     pub fn lock(&self, volume: String) {
-        self.spawn("lock", move |u, _| {
+        let _ = self.spawn("lock", move |u, _| {
             if let Err(e) = u.lock(&volume) {
                 log::warn!("locking {volume}: {e}");
             }
@@ -150,6 +166,16 @@ impl Calls {
             };
             p.post(Msg::Removed { target, result });
         })
+        .is_ok()
+    }
+}
+
+fn not_run(e: &std::io::Error) -> Error {
+    Error {
+        kind: udisks::ErrorKind::Other,
+        message: e.to_string(),
+        came_off: Vec::new(),
+        stuck: None,
     }
 }
 
@@ -203,6 +229,25 @@ mod tests {
             let _ = reprisebus::mutex::lock(&self.0).recv();
             HashMap::new()
         }
+    }
+
+    #[test]
+    fn a_mount_and_an_unlock_that_cannot_run_still_end() {
+        let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
+        let calls = Calls {
+            udisks: None,
+            poster,
+        };
+        calls.mount("sdc1".into());
+        calls.unlock("sdd".into(), Zeroizing::new("secret".into()));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Msg::Mounted { volume, result: Err(_) }) if volume == "sdc1"
+        ));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Msg::Unlocked { volume, result: Err(_) }) if volume == "sdd"
+        ));
     }
 
     #[test]

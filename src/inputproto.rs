@@ -217,29 +217,7 @@ impl State {
     }
 }
 
-/// Both are root-owned, so a match means root put the binary there.
-const INSTALL_DIRS: &[&str] = &["/usr/bin/", "/usr/local/bin/"];
-
-/// The kernel appends " (deleted)" once an upgrade replaces the file.
-pub fn is_installed_exe(exe: &[u8], program: &str) -> bool {
-    let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
-    INSTALL_DIRS.iter().any(|d| {
-        exe.strip_prefix(d.as_bytes())
-            .is_some_and(|name| name == program.as_bytes())
-    })
-}
-
-/// Its own binary, or the installed multi-call binary started as `program`.
-pub fn runs_installed(pid: i32, program: &str) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) else {
-        return false;
-    };
-    let exe = exe.as_os_str().as_bytes();
-    is_installed_exe(exe, program)
-        || (is_installed_exe(exe, reprisefs::multicall::BINARY)
-            && reprisefs::multicall::program_of(pid) == Some(program))
-}
+pub use reprisefs::multicall::{is_installed_exe, runs_installed};
 
 pub struct InputGlobal;
 
