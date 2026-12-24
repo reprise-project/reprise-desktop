@@ -3,7 +3,7 @@ pub mod eap;
 use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -23,35 +23,28 @@ const LABEL_W: i32 = 124;
 const FIELD_X: i32 = 140;
 const FIELD_W: i32 = CLIENT.0 - MARGIN - FIELD_X;
 const FIELD_H: i32 = 20;
-const ROW_Y: [i32; 2] = [112, 140];
+const KEY_Y: i32 = 112;
 const LABEL_DY: i32 = 4;
-const REMEMBER_DY: i32 = 7;
-/// Says why the keys were cleared.
-const STATUS_Y: i32 = 186;
-const HIDDEN_STATUS_Y: i32 = 174;
+const SHOW_DY: i32 = FIELD_H + 7;
+const REMEMBER_DY: i32 = SHOW_DY + CHECK + 7;
+/// Says why the keys were cleared, or what is wrong with the key.
+const STATUS_DY: i32 = REMEMBER_DY + CHECK + 6;
+const STATUS_LINES: i32 = 2;
 
 const BTN_Y: i32 = CLIENT.1 - MARGIN - BUTTON_H;
 const CANCEL_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
 const CONNECT_X: i32 = CANCEL_X - BUTTON_GAP - BUTTON_W;
 
-/// Two rows, name and security, come above the key rows.
-pub const HIDDEN_CLIENT: (i32, i32) = (CLIENT.0, 224);
-const HIDDEN_ROW_Y: [i32; 4] = [48, 76, 104, 132];
-const HIDDEN_SECURITY_COUNT: usize = 4;
+/// Two rows, name and security, come above the key row.
+pub const HIDDEN_CLIENT: (i32, i32) = (CLIENT.0, 236);
+const HIDDEN_ROW_Y: [i32; 3] = [48, 76, 104];
 
-fn hidden_security() -> [String; HIDDEN_SECURITY_COUNT] {
-    [
-        tr!("key-security-open"),
-        tr!("key-security-psk"),
-        tr!("key-security-sae"),
-        tr!("key-security-enterprise"),
-    ]
-}
-const HIDDEN_KINDS: [Security; 4] = [
-    Security::Open,
-    Security::Psk,
-    Security::Sae,
-    Security::Enterprise,
+/// The security a hidden network can have, the first one picked at the start.
+const HIDDEN_KINDS: [(Security, fn() -> String); 4] = [
+    (Security::Psk, || tr!("key-security-psk")),
+    (Security::Sae, || tr!("key-security-sae")),
+    (Security::Enterprise, || tr!("key-security-enterprise")),
+    (Security::Open, || tr!("key-security-open")),
 ];
 /// 802.11's limit, in bytes.
 const SSID_MAX: usize = 32;
@@ -62,6 +55,16 @@ fn key_ok(key: &str, security: Security, wep_kind: u32) -> bool {
         Security::Sae => rules::sae_valid(key),
         Security::Wep => rules::wep_valid(key, wep_kind),
         _ => rules::psk_valid(key),
+    }
+}
+
+/// What to say of a typed key [`key_ok`] refuses.
+fn key_rule(security: Security, wep_kind: u32) -> Option<String> {
+    match security {
+        Security::Psk => Some(tr!("key-psk-rule")),
+        Security::Wep if wep_kind == rules::WEP_KEY => Some(tr!("key-wep-rule")),
+        Security::Wep => Some(tr!("key-wep-passphrase-rule")),
+        _ => None,
     }
 }
 
@@ -76,7 +79,7 @@ pub enum Outcome {
     Cancel,
 }
 
-/// With `hidden`, the network's name and a choice of security come above the key rows.
+/// With `hidden`, the network's name and a choice of security come above the key row.
 pub struct KeyDialog {
     pub device: String,
     ssid: Ssid,
@@ -98,21 +101,14 @@ impl KeyDialog {
             Item::label_at(
                 "key_l",
                 LABEL_X,
-                ROW_Y[0] + LABEL_DY,
+                KEY_Y + LABEL_DY,
                 LABEL_W,
                 &tr!("key-network-key"),
             ),
-            field("key", ROW_Y[0]),
-            Item::label_at(
-                "confirm_l",
-                LABEL_X,
-                ROW_Y[1] + LABEL_DY,
-                LABEL_W,
-                &tr!("key-confirm"),
-            ),
-            field("confirm", ROW_Y[1]),
-            remember(ROW_Y[1]),
-            status(STATUS_Y, INTRO_W),
+            field("key", KEY_Y),
+            show(KEY_Y),
+            remember(KEY_Y),
+            status(KEY_Y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect_button(false),
             Item::button_at(
                 "cancel",
@@ -157,8 +153,8 @@ impl KeyDialog {
         let label = |id, i: usize, text: &str| {
             Item::label_at(id, LABEL_X, HIDDEN_ROW_Y[i] + LABEL_DY, LABEL_W, text)
         };
-        let key = field("key", HIDDEN_ROW_Y[2]);
-        let confirm = field("confirm", HIDDEN_ROW_Y[3]);
+        let key_y = HIDDEN_ROW_Y[2];
+        let kinds = HIDDEN_KINDS.map(|(_, label)| label());
         let btn_y = HIDDEN_CLIENT.1 - MARGIN - BUTTON_H;
         let mut connect = connect_button(false);
         connect.rect.y = btn_y;
@@ -184,15 +180,14 @@ impl KeyDialog {
                 FIELD_X,
                 HIDDEN_ROW_Y[1],
                 FIELD_W,
-                &hidden_security().each_ref().map(String::as_str),
-                HIDDEN_SECURITY_COUNT,
+                &kinds.each_ref().map(String::as_str),
+                kinds.len(),
             ),
             label("key_l", 2, &tr!("key-network-key")),
-            key,
-            label("confirm_l", 3, &tr!("key-confirm")),
-            confirm,
-            remember(HIDDEN_ROW_Y[3]),
-            status(HIDDEN_STATUS_Y, INTRO_W),
+            field("key", key_y),
+            show(key_y),
+            remember(key_y),
+            status(key_y + STATUS_DY, INTRO_W, STATUS_LINES),
             connect,
             Item::button_at(
                 "cancel",
@@ -207,7 +202,7 @@ impl KeyDialog {
             device: device.into(),
             ssid: Ssid::default(),
             ap: "/".into(),
-            security: Security::Open,
+            security: HIDDEN_KINDS[0].0,
             hidden: true,
             form: armed(items),
             shared: false,
@@ -233,7 +228,7 @@ impl KeyDialog {
     fn security(&self) -> Security {
         if self.hidden {
             let i = self.form.combo_selected("security").unwrap_or(0);
-            HIDDEN_KINDS.get(i).copied().unwrap_or_default()
+            HIDDEN_KINDS[i.min(HIDDEN_KINDS.len() - 1)].0
         } else {
             self.security
         }
@@ -251,10 +246,18 @@ impl KeyDialog {
                     self.wipe();
                 }
                 self.sync_button();
+                self.say_rule();
+                Outcome::Redraw
+            }
+            form::Event::Changed("show") => {
+                let shown = self.form.checked("show") == Some(true);
+                self.form.set_shown("key", shown);
+                self.say_rule();
                 Outcome::Redraw
             }
             form::Event::Changed(_) => {
                 self.sync_button();
+                self.say_rule();
                 Outcome::Redraw
             }
             form::Event::Pressed("connect") | form::Event::Default => {
@@ -290,7 +293,18 @@ impl KeyDialog {
         match self.security() {
             Security::Open | Security::Owe | Security::Enterprise => true,
             _ if !self.remembered() => true,
-            security => key == self.field("confirm") && key_ok(key, security, self.wep_kind),
+            security => key_ok(key, security, self.wep_kind),
+        }
+    }
+
+    /// After [`too_early`], which clears the status line on a change.
+    fn say_rule(&mut self) {
+        let key = self.field("key");
+        if key.is_empty() || key_ok(key, self.security(), self.wep_kind) {
+            return;
+        }
+        if let Some(rule) = key_rule(self.security(), self.wep_kind) {
+            self.form.set_lines("status", &[rule]);
         }
     }
 
@@ -309,7 +323,7 @@ impl KeyDialog {
             Security::Open | Security::Owe | Security::Enterprise
         );
         let remembered = self.remembered();
-        for id in ["key_l", "key", "confirm_l", "confirm"] {
+        for id in ["key_l", "key", "show"] {
             self.form.set_enabled(id, keyed && remembered);
         }
         self.form.set_enabled("remember", keyed && !self.shared);
@@ -331,11 +345,9 @@ impl KeyDialog {
     }
 
     pub fn wipe(&mut self) {
-        for id in ["key", "confirm"] {
-            if let Some(Control::Edit { edit, .. }) = self.form.item_mut(id).map(|i| &mut i.control)
-            {
-                edit.wipe();
-            }
+        if let Some(Control::Edit { edit, .. }) = self.form.item_mut("key").map(|i| &mut i.control)
+        {
+            edit.wipe();
         }
     }
 
@@ -382,8 +394,12 @@ fn too_early(form: &mut Form, ev: &form::Event, why: impl FnOnce() -> String) ->
     false
 }
 
-fn status(y: i32, w: i32) -> Item {
-    Item::lines("status", Rect::new(MARGIN, y, w, LINE_H), &[]).live()
+fn status(y: i32, w: i32, lines: i32) -> Item {
+    Item::lines("status", Rect::new(MARGIN, y, w, lines * LINE_H), &[]).live()
+}
+
+fn show(key_y: i32) -> Item {
+    Item::check("show", FIELD_X, key_y + SHOW_DY, &tr!("eap-show"))
 }
 
 fn field(id: &'static str, y: i32) -> Item {
@@ -398,11 +414,11 @@ fn field(id: &'static str, y: i32) -> Item {
     )
 }
 
-fn remember(confirm_y: i32) -> Item {
+fn remember(key_y: i32) -> Item {
     Item::check(
         "remember",
         FIELD_X,
-        confirm_y + FIELD_H + REMEMBER_DY,
+        key_y + REMEMBER_DY,
         &tr!("key-remember"),
     )
     .checked(true)
@@ -432,7 +448,18 @@ mod tests {
     #[test]
     fn the_dialog_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            vec![("key".into(), dialog().form.clone())]
+            [
+                tr!("key-retype"),
+                tr!("key-psk-rule"),
+                tr!("key-wep-rule"),
+                tr!("key-wep-passphrase-rule"),
+            ]
+            .map(|line| {
+                let mut form = dialog().form.clone();
+                form.set_lines("status", &[line]);
+                ("key".into(), form)
+            })
+            .into()
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -449,6 +476,13 @@ mod tests {
         d.form.item(id).unwrap_or_else(|| panic!("no {id}")).rect
     }
 
+    fn said(d: &KeyDialog) -> Vec<String> {
+        match &d.form.item("status").unwrap().control {
+            Control::Lines(lines) => lines.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn enabled(d: &KeyDialog, id: &str) -> bool {
         match d.form.item(id).unwrap().control {
             Control::Button { enabled, .. } => enabled,
@@ -462,12 +496,17 @@ mod tests {
         assert!(!d.valid(), "empty");
         assert!(!enabled(&d, "connect"));
         assert_eq!(d.event(form::Event::Pressed("connect")), Outcome::None);
-        type_into(&mut d, "key", "12345678");
-        assert!(!d.valid(), "the confirmation is still empty");
-        type_into(&mut d, "confirm", "1234567");
-        assert!(!d.valid(), "the two do not match");
+        assert!(
+            said(&d).is_empty(),
+            "nothing is wrong with an empty key yet"
+        );
+        type_into(&mut d, "key", "1234567");
+        assert!(!d.valid());
         assert!(!enabled(&d, "connect"));
-        type_into(&mut d, "confirm", "8");
+        let rule = "A WPA key is 8 to 63 characters, or 64 hexadecimal digits.";
+        assert_eq!(said(&d), [rule]);
+        type_into(&mut d, "key", "8");
+        assert!(said(&d).is_empty());
         assert!(d.valid());
         assert!(enabled(&d, "connect"));
         assert_eq!(
@@ -478,30 +517,22 @@ mod tests {
             d.event(form::Event::Default),
             Outcome::Connect(Some(Key::Psk(Psk::new("12345678"))))
         );
-        let mut short = dialog();
-        type_into(&mut short, "key", "1234567");
-        type_into(&mut short, "confirm", "1234567");
-        assert!(!short.valid());
         let long = "x".repeat(64);
         let mut over = dialog();
         type_into(&mut over, "key", &long);
-        type_into(&mut over, "confirm", &long);
         assert!(!over.valid());
         assert!(!enabled(&over, "connect"));
         let mut edge = dialog();
         let max = "x".repeat(63);
         type_into(&mut edge, "key", &max);
-        type_into(&mut edge, "confirm", &max);
         assert!(edge.valid());
         let raw = "0123456789abcdef".repeat(4);
         let mut hex = dialog();
         type_into(&mut hex, "key", &raw);
-        type_into(&mut hex, "confirm", &raw);
         assert!(hex.valid());
         assert!(enabled(&hex, "connect"));
         let mut upper = dialog();
         type_into(&mut upper, "key", &raw.to_uppercase());
-        type_into(&mut upper, "confirm", &raw.to_uppercase());
         assert!(upper.valid());
     }
 
@@ -512,26 +543,26 @@ mod tests {
         type_into(&mut d, "key", "hunter22");
         d.form.set_check("remember", false);
         d.event(form::Event::Changed("remember"));
-        assert!(!live(&d, "key") && !live(&d, "confirm"));
+        assert!(!live(&d, "key"));
         assert_eq!(d.field("key"), "", "the typed key is wiped");
         assert!(enabled(&d, "connect"), "no key is needed now");
         assert_eq!(
             d.event(form::Event::Default),
             Outcome::Connect(Some(Key::Psk(Psk::new(""))))
         );
-        let mut open = KeyDialog::hidden("/dev/1");
-        assert!(
-            !matches!(
-                open.form.item("remember").unwrap().control,
+        let mut hidden = KeyDialog::hidden("/dev/1");
+        let ticks = |d: &KeyDialog, id: &str| {
+            matches!(
+                d.form.item(id).unwrap().control,
                 Control::Check { enabled: true, .. }
-            ),
+            )
+        };
+        assert!(ticks(&hidden, "remember") && ticks(&hidden, "show"));
+        pick_security(&mut hidden, Security::Open);
+        assert!(
+            !ticks(&hidden, "remember") && !ticks(&hidden, "show"),
             "an open network keeps no key"
         );
-        pick_security(&mut open, 1);
-        assert!(matches!(
-            open.form.item("remember").unwrap().control,
-            Control::Check { enabled: true, .. }
-        ));
     }
 
     #[test]
@@ -542,8 +573,9 @@ mod tests {
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
 
-    fn pick_security(d: &mut KeyDialog, i: usize) {
-        d.form.set_combo("security", i);
+    fn pick_security(d: &mut KeyDialog, security: Security) {
+        let i = HIDDEN_KINDS.iter().position(|(s, _)| *s == security);
+        d.form.set_combo("security", i.unwrap());
         d.event(form::Event::Changed("security"));
     }
 
@@ -553,29 +585,29 @@ mod tests {
         assert_eq!(d.ap, "/");
         assert_eq!(d.client(), HIDDEN_CLIENT);
         assert!(!enabled(&d, "connect"), "no name yet");
-        assert!(!live(&d, "key"), "an open network takes no key");
         type_into(&mut d, "ssid", "Attic");
         assert_eq!(d.ssid(), "Attic".into());
-        assert_eq!(d.event(form::Event::Default), Outcome::Connect(None));
-        pick_security(&mut d, 1);
-        assert!(live(&d, "key") && live(&d, "confirm"));
+        assert!(live(&d, "key"));
         assert!(!enabled(&d, "connect"), "WPA-PSK waits for its key");
+        assert_eq!(d.event(form::Event::Default), Outcome::None);
         type_into(&mut d, "key", "hunter22");
-        type_into(&mut d, "confirm", "hunter22");
         assert_eq!(
             d.event(form::Event::Pressed("connect")),
             Outcome::Connect(Some(Key::Psk(Psk::new("hunter22"))))
         );
-        pick_security(&mut d, 2);
+        pick_security(&mut d, Security::Sae);
         assert!(live(&d, "key"), "WPA3-SAE takes a key");
         assert_eq!(
             d.event(form::Event::Pressed("connect")),
             Outcome::Connect(Some(Key::Sae(Psk::new("hunter22"))))
         );
-        pick_security(&mut d, 3);
+        pick_security(&mut d, Security::Enterprise);
         assert!(!live(&d, "key"));
         assert_eq!(label(&d, "connect"), "&Next >");
         assert_eq!(d.event(form::Event::Default), Outcome::Enterprise);
+        pick_security(&mut d, Security::Open);
+        assert!(!live(&d, "key"), "an open network takes no key");
+        assert_eq!(d.event(form::Event::Default), Outcome::Connect(None));
         let mut long = KeyDialog::hidden("/dev/1");
         type_into(&mut long, "ssid", &"x".repeat(33));
         assert!(!long.valid(), "33 bytes is one past an SSID");
@@ -600,7 +632,7 @@ mod tests {
         let d = KeyDialog::hidden("/dev/1");
         let r = |id: &str| rect(&d, id);
         let rows = [
-            "intro", "ssid", "security", "key", "confirm", "remember", "connect",
+            "intro", "ssid", "security", "key", "show", "remember", "status", "connect",
         ];
         for w in rows.windows(2) {
             assert!(r(w[1]).y > r(w[0]).bottom(), "{} sits below {}", w[1], w[0]);
@@ -614,12 +646,10 @@ mod tests {
         let wide = "é".repeat(32);
         let mut d = dialog();
         type_into(&mut d, "key", &wide);
-        type_into(&mut d, "confirm", &wide);
         assert!(!d.valid(), "64 bytes is one past the limit");
         let short = "éééé";
         let mut d = dialog();
         type_into(&mut d, "key", short);
-        type_into(&mut d, "confirm", short);
         assert!(d.valid(), "8 bytes is the minimum");
     }
 
@@ -629,22 +659,42 @@ mod tests {
             |kind| KeyDialog::new("/dev/1", &"Work".into(), "/ap/4", Security::Wep).wep_kind(kind);
         let mut d = wep(rules::WEP_KEY);
         type_into(&mut d, "key", "12345678");
-        type_into(&mut d, "confirm", "12345678");
         assert!(!d.valid(), "eight characters are no WEP key");
+        assert_eq!(
+            said(&d),
+            ["A WEP key is 5 or 13 characters, or 10 or 26 hexadecimal digits."]
+        );
         type_into(&mut d, "key", "90");
-        type_into(&mut d, "confirm", "90");
         assert_eq!(
             d.event(form::Event::Pressed("connect")),
             Outcome::Connect(Some(Key::Wep(Psk::new("1234567890"))))
         );
         let mut d = wep(rules::WEP_PASSPHRASE);
         type_into(&mut d, "key", "12345678");
-        type_into(&mut d, "confirm", "12345678");
         assert_eq!(
             d.event(form::Event::Pressed("connect")),
             Outcome::Connect(Some(Key::Wep(Psk::new("12345678")))),
             "a passphrase of any length up to 64"
         );
+        type_into(&mut d, "key", &"x".repeat(57));
+        assert_eq!(said(&d), ["A WEP passphrase is at most 64 characters."]);
+    }
+
+    #[test]
+    fn show_characters_unmasks_the_key_and_keeps_the_line_on_it() {
+        let mut d = dialog();
+        type_into(&mut d, "key", "short");
+        let rule = said(&d);
+        assert_eq!(rule.len(), 1);
+        for shown in [true, false] {
+            d.form.set_check("show", shown);
+            d.event(form::Event::Changed("show"));
+            let Control::Edit { edit, .. } = &d.form.item("key").unwrap().control else {
+                panic!("the key is a field");
+            };
+            assert_eq!(edit.is_shown(), shown);
+            assert_eq!(said(&d), rule);
+        }
     }
 
     #[test]
@@ -652,37 +702,31 @@ mod tests {
         let mut d = KeyDialog::new("/dev/1", &"Lab".into(), "/ap/7", Security::Sae);
         assert!(!d.valid(), "an empty password is refused");
         type_into(&mut d, "key", "abc");
-        type_into(&mut d, "confirm", "abc");
         assert!(d.valid());
         let long = "x".repeat(100);
         let mut d = KeyDialog::new("/dev/1", &"Lab".into(), "/ap/7", Security::Sae);
         type_into(&mut d, "key", &long);
-        type_into(&mut d, "confirm", &long);
         assert!(d.valid());
     }
 
     #[test]
-    fn a_paste_into_both_fields_enables_connect() {
+    fn a_pasted_key_enables_connect() {
         let mut d = dialog();
-        for id in ["key", "confirm"] {
-            d.form.focus_id(id);
-            d.form.ask_paste();
-            let ev = d.form.paste("correct horse\n".into());
-            d.event(ev);
-        }
+        d.form.focus_id("key");
+        d.form.ask_paste();
+        let ev = d.form.paste("correct horse\n".into());
+        d.event(ev);
         assert!(d.valid());
         assert_eq!(d.field("key"), "correct horse");
         assert!(enabled(&d, "connect"));
     }
 
     #[test]
-    fn wipe_empties_both_key_fields_in_place() {
+    fn wipe_empties_the_key_field_in_place() {
         let mut d = dialog();
         type_into(&mut d, "key", "hunter22");
-        type_into(&mut d, "confirm", "hunter22");
         d.wipe();
         assert_eq!(d.field("key"), "");
-        assert_eq!(d.field("confirm"), "");
     }
 
     #[test]
@@ -705,25 +749,23 @@ mod tests {
     #[test]
     fn the_form_fits_the_client() {
         let d = dialog();
-        for id in ["key", "confirm"] {
-            assert!(matches!(
-                &d.form.item(id).unwrap().control,
-                Control::Edit { edit, .. } if edit.is_secret()
-            ));
-            let r = rect(&d, id);
-            assert_eq!(r.right(), CLIENT.0 - MARGIN);
-            assert!(r.x > rect(&d, "key_l").right());
-        }
-        assert!(rect(&d, "confirm").y > rect(&d, "key").bottom());
+        assert!(matches!(
+            &d.form.item("key").unwrap().control,
+            Control::Edit { edit, .. } if edit.is_secret()
+        ));
+        assert_eq!(rect(&d, "key").right(), CLIENT.0 - MARGIN);
+        assert!(rect(&d, "key").x > rect(&d, "key_l").right());
+        assert!(rect(&d, "show").y > rect(&d, "key").bottom());
         assert!(
             rect(&d, "key").y > rect(&d, "intro").bottom(),
             "the fields clear the paragraphs"
         );
-        assert!(rect(&d, "remember").y > rect(&d, "confirm").bottom());
+        assert!(rect(&d, "remember").y > rect(&d, "show").bottom());
+        assert!(rect(&d, "status").y > rect(&d, "remember").bottom());
         for id in ["connect", "cancel"] {
             let r = rect(&d, id);
             assert!(r.right() <= CLIENT.0 && r.bottom() <= CLIENT.1);
-            assert!(r.y > rect(&d, "remember").bottom());
+            assert!(r.y > rect(&d, "status").bottom());
         }
         assert_eq!(rect(&d, "cancel").right(), CLIENT.0 - MARGIN);
         assert!(rect(&d, "connect").right() < rect(&d, "cancel").x);
@@ -748,7 +790,6 @@ mod tests {
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut d = dialog();
         type_into(&mut d, "key", "hunter22");
-        type_into(&mut d, "confirm", "hunter22");
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(

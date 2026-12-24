@@ -323,6 +323,9 @@ key-security-enterprise = Enterprise (802.1X)
 key-next = &Next >
 key-connect = &Connect
 key-remember = &Remember this key
+key-psk-rule = A WPA key is 8 to 63 characters, or 64 hexadecimal digits.
+key-wep-rule = A WEP key is 5 or 13 characters, or 10 or 26 hexadecimal digits.
+key-wep-passphrase-rule = A WEP passphrase is at most 64 characters.
 
 ## Enterprise network login dialog
 eap-title = Enterprise Network Login

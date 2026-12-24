@@ -4049,15 +4049,10 @@ mod tests {
         assert_eq!(k.form.edit_text("key"), "", "no key lands during the wait");
         key_ready(&mut app);
         typed(&mut app, &mut ctx, "ter22");
-        app.key.as_mut().unwrap().form.focus_id("confirm");
-        typed(&mut app, &mut ctx, "ter22");
         to_key(&mut app, &mut ctx, enter());
         assert!(sent.try_recv().is_err(), "nothing dialled");
         let k = app.key.as_ref().unwrap();
-        assert_eq!(
-            (k.form.edit_text("key"), k.form.edit_text("confirm")),
-            ("", "")
-        );
+        assert_eq!(k.form.edit_text("key"), "");
         let status = match k.form.item("status").map(|i| &i.control) {
             Some(reprisekit::controls::form::Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
@@ -4069,14 +4064,13 @@ mod tests {
         assert_eq!(sent.try_recv(), Ok(psk_dial("/dev/1", "/ap/1", "hunter22")));
     }
 
-    /// Still waiting, and after an Enter that followed dropped keys.
     #[test]
-    fn the_armed_key_prompt_pins_its_pixels_in_every_look() {
+    fn the_key_prompt_pins_its_pixels_in_every_look() {
         use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-            for retyped in [false, true] {
+            for state in ["waiting", "retyped", "short", "hidden"] {
                 let theme = reprisekit::interfaces::theme_for(i);
                 let mut ctx = test_ctx(keydlg::CLIENT);
                 ctx.text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig {
@@ -4087,7 +4081,16 @@ mod tests {
                 ctx.theme = theme;
                 let (mut app, _sent) = with_radios(&["/dev/1"]);
                 key_prompt(&mut app);
-                if retyped {
+                if state == "hidden" {
+                    app.key = Some(keydlg::KeyDialog::hidden("/dev/1"));
+                }
+                if state == "short" {
+                    type_key(&mut app, &mut ctx, "hunter2");
+                    let k = app.key.as_mut().unwrap();
+                    k.form.set_check("show", true);
+                    k.event(reprisekit::controls::form::Event::Changed("show"));
+                }
+                if state == "retyped" {
                     to_key(&mut app, &mut ctx, Event::Focus(true));
                     typed(&mut app, &mut ctx, "x");
                     key_ready(&mut app);
@@ -4095,9 +4098,8 @@ mod tests {
                     typed(&mut app, &mut ctx, "y");
                     to_key(&mut app, &mut ctx, enter());
                 }
-                let state = if retyped { "retyped" } else { "waiting" };
                 for d in [1, 2] {
-                    let size = keydlg::CLIENT;
+                    let size = app.key.as_ref().unwrap().client();
                     let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
                     ctx.at_scale(d, |ctx| app.draw(KEY, &mut c, ctx));
                     let key = format!("{} {state} @{d}", i.as_str());
@@ -4124,11 +4126,9 @@ mod tests {
 
     fn type_key(app: &mut NetApp, ctx: &mut Ctx, key: &str) {
         key_ready(app);
-        for field in ["key", "confirm"] {
-            app.key.as_mut().unwrap().form.focus_id(field);
-            app.event(KEY, ctrl_v(), ctx);
-            app.event(KEY, Event::Pasted(key.into()), ctx);
-        }
+        app.key.as_mut().unwrap().form.focus_id("key");
+        app.event(KEY, ctrl_v(), ctx);
+        app.event(KEY, Event::Pasted(key.into()), ctx);
     }
 
     fn psk_dial(device: &str, ap: &str, key: &str) -> nm::Cmd {
@@ -4217,7 +4217,7 @@ mod tests {
         let typed = app
             .key
             .as_ref()
-            .map(|k| k.form.edit_text("confirm").to_string());
+            .map(|k| k.form.edit_text("key").to_string());
         assert_eq!(
             typed.as_deref(),
             Some("hunter22"),

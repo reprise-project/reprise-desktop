@@ -140,7 +140,7 @@ impl EapDialog {
             secret("pkey_pw", PKEY_PW_Y),
             Item::check("show", FIELD_X, SHOW_Y, &tr!("eap-show")),
             Item::check("remember", FIELD_X, REMEMBER_Y, &tr!("eap-remember")).checked(true),
-            super::status(STATUS_Y, TEXT_W),
+            super::status(STATUS_Y, TEXT_W, 1),
             Item::button(
                 "connect",
                 Rect::new(CONNECT_X, BTN_Y, BUTTON_W, BUTTON_H),
