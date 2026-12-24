@@ -109,6 +109,18 @@ pub fn arrivals(prev: Option<&Snapshot>, next: &Snapshot) -> Vec<Arrival> {
     out
 }
 
+/// Whether `snap` still shows `named`, neither mounted nor unlocked since `a` offered that. A path
+/// alone does not tell: the next drive plugged in can get it.
+pub fn stands(snap: &Snapshot, a: &Arrival, named: &Volume) -> bool {
+    snap.volume(a.volume()).is_some_and(|v| {
+        v.same_as(named)
+            && match a {
+                Arrival::Mount(_) => v.mounts.is_empty(),
+                Arrival::Unlock(_) => v.locked(),
+            }
+    })
+}
+
 /// What a Safely Remove row takes away.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
