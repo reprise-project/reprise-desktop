@@ -670,8 +670,24 @@ impl Viewer {
         }
     }
 
+    /// None for a compressed folder's picture until it is copied out.
+    fn file(&self) -> Option<&Path> {
+        let path = self.folder.current()?;
+        let inside = (self.walk.as_ref()).is_some_and(|w| w.address(path) == path);
+        (!inside).then_some(path)
+    }
+
+    /// [`Viewer::file`] for another program, which may read it once another picture shows.
+    fn given(&self) -> Option<&Path> {
+        let path = self.file()?;
+        if let Some(w) = &self.walk {
+            w.hand_over_shown();
+        }
+        Some(path)
+    }
+
     fn copy(&self) -> Reply {
-        let Some(path) = self.folder.current() else {
+        let Some(path) = self.given() else {
             return Reply::none();
         };
         Reply {

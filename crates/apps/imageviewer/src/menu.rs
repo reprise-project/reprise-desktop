@@ -204,12 +204,9 @@ impl Viewer {
     }
 
     fn spawn_on_current(&self, argv: fn(&Path) -> Vec<OsString>) -> Reply {
-        let Some(path) = self.folder.current() else {
+        let Some(path) = self.given() else {
             return Reply::none();
         };
-        if let Some(w) = &self.walk {
-            w.hand_over_shown();
-        }
         Reply {
             spawn: vec![argv(path)],
             ..Reply::none()
@@ -242,6 +239,7 @@ impl Viewer {
 
     pub(crate) fn sync_menus(&mut self) {
         let file = self.folder.current().is_some();
+        let given = self.file().is_some();
         let shown = self.picture.is_some();
         let many = self.folder.pictures.len() > 1;
         // A picture out of a compressed folder is a copy; deleting it would leave the zip as is.
@@ -257,11 +255,11 @@ impl Viewer {
         let live = [
             (title::FILE, row::SAVE_AS, file && shown),
             (title::FILE, row::EDIT_PICTURE, file && shown),
-            (title::FILE, row::SHOW_IN_FOLDER, file),
+            (title::FILE, row::SHOW_IN_FOLDER, given),
             (title::FILE, row::BACKGROUND, shown && background),
             (title::FILE, row::PREVIEW, shown),
             (title::FILE, row::PRINT, shown),
-            (title::EDIT, row::COPY, file),
+            (title::EDIT, row::COPY, given),
             (title::EDIT, row::DELETE, deletes),
             (title::VIEW, row::PREVIOUS, many),
             (title::VIEW, row::NEXT, many),
