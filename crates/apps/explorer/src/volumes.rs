@@ -23,6 +23,11 @@ impl Explorer {
     /// Take UDisks2's snapshots as it changes, so Computer gains and loses a
     /// drive that is plugged in or pulled out without a mount.
     pub(crate) fn follow_volumes(&mut self, wake: repriseapp::Waker) {
+        let (moved, woken) = (self.mounts_moved.clone(), wake.clone());
+        reprisefs::archive::sweep_at_unmounts(move || {
+            moved.store(true, Ordering::Release);
+            woken.wake();
+        });
         let (tx, rx) = std::sync::mpsc::channel();
         reprisefs::udisks::follow(move |snap| {
             if tx.send(snap).is_ok() {

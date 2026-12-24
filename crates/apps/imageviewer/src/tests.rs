@@ -1654,7 +1654,9 @@ fn zip_of_photos() -> (tempfile::TempDir, PathBuf, PathBuf) {
         .status()
         .unwrap();
     assert!(made.success());
-    let copy = reprisefs::archive::scratch().unwrap().join("a.bmp");
+    let copy = reprisefs::archive::scratch(&reprisefs::archive::Store::Cache)
+        .unwrap()
+        .join("a.bmp");
     std::fs::write(&copy, bmp(2, 2)).unwrap();
     reprisefs::archivecopy::set_origin(&copy, &zip, Path::new("a.bmp")).unwrap();
     (dir, zip, copy)

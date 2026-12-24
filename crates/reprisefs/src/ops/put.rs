@@ -1289,6 +1289,16 @@ fn read_only() -> PutError {
     PutError::Io(of_entry(io::ErrorKind::PermissionDenied, text))
 }
 
+/// A fresh private folder in `dir`, from which a put into `dir` moves what it copies
+/// ([`super::parts::staging`]).
+pub(crate) fn make_stage(dir: &Path) -> io::Result<Part> {
+    use std::os::unix::fs::DirBuilderExt;
+    make_part(dir, |part| {
+        std::fs::DirBuilder::new().mode(0o700).create(part)
+    })
+    .inspect(super::parts::staging)
+}
+
 /// Make the temporary file beside the one being replaced with `make`,
 /// under a short hidden name naming this process (the file's name with more
 /// around it could run past the file system's limit), numbered past one

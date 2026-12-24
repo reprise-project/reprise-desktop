@@ -18,7 +18,7 @@
 //! temp file locked, and the next rewrite of that zip removes one no rewrite holds that was not
 //! written to for that rewrite's deadline. docs/security.md "Writing into zips" has the rules.
 
-use crate::archive::{self, Entry, Key, Kind, Scratch};
+use crate::archive::{self, Entry, Key, Kind, Scratch, Store};
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, STDERR_TAIL};
 use crate::flock::Locked;
 use crate::progress::{Meter, Phase, Totals};
@@ -490,7 +490,7 @@ fn make(
     made: Made,
     m: &Arc<Meter>,
 ) -> Result<(Wrote, Rewrote), Unwritten> {
-    let stage = Scratch::new().map_err(|e| Unwritten::Failed(e.to_string()))?;
+    let stage = Scratch::new(&Store::of(zip)).map_err(|e| Unwritten::Failed(e.to_string()))?;
     let mut pick = |old: &[Entry], left_out: &HashSet<PathBuf>| {
         let held = archive::children(old, under).into_iter().map(|c| c.name);
         let linked = (left_out.iter())
@@ -534,7 +534,13 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
     if bytes.len() as u64 > UPDATE_MOST {
         return Err(failed(too_large(bytes.len() as u64, UPDATE_MOST)));
     }
-    let stage = Scratch::new().map_err(io)?;
+    let store = Store::of(zip);
+    let stage = Scratch::new(&store).map_err(io)?;
+    let size = bytes.len() as u64;
+    if store != Store::Cache && size > archive::make_room(stage.path(), size, zip) {
+        let size = crate::props::short_size(size);
+        return Err(failed(tr!("archive-no-room", size = size)));
+    }
     let to = stage.path().join(inner);
     if let Some(parent) = to.parent() {
         std::fs::DirBuilder::new()
@@ -1307,7 +1313,7 @@ fn rewrite_watched(
     };
     let rules = edit.rules()?;
     let copy = edit.back.as_ref().map(|(copy, _, _)| copy.as_path());
-    let work = Scratch::new().map_err(io)?;
+    let work = Scratch::new(&Store::of(zip)).map_err(io)?;
     sweep_temps(dir, zip, stale);
     let (out, tmp) = temp_beside(zip, &before).map_err(io)?;
     let tmp = Temp(tmp);
@@ -2629,7 +2635,7 @@ mod tests {
 
     #[test]
     fn a_zip_none_of_whose_entries_stay_is_read_by_no_stage() {
-        let work = || Scratch::new().expect("a scratch folder");
+        let work = || Scratch::new(&Store::Cache).expect("a scratch folder");
         let adds = [Adding {
             dir: "/d".into(),
             names: vec!["a.txt".into()],

@@ -127,6 +127,29 @@ pub(crate) struct Part {
     /// Keeps the entry's inode number its own ([`super::cut`]).
     held: Cell<Option<OwnedFd>>,
     record: Option<PathBuf>,
+    /// Where in a folder of [`staging`] the entry was moved from, back to which [`Part::give_up`] moves it.
+    staged: Cell<Option<PathBuf>>,
+}
+
+/// The resolved parts of this process that are folders of what a put takes on ([`staging`]).
+static STAGES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Lets copies take what lies in the folder `part` by a rename ([`Dest::takes`]).
+pub(super) fn staging(part: &Part) {
+    let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+    stages.retain(|s| s.exists());
+    stages.extend(part.path.canonicalize());
+}
+
+/// Whether `path` lies in a folder of [`staging`].
+fn staged(path: &Path) -> bool {
+    let stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
+    if stages.is_empty() {
+        return false;
+    }
+    // A merge names a folder by its descriptor.
+    let real = path.parent().and_then(|dir| dir.canonicalize().ok());
+    real.is_some_and(|dir| stages.iter().any(|s| dir.starts_with(s)))
 }
 
 thread_local! {
@@ -196,6 +219,7 @@ impl Part {
             id: Cell::new(None),
             held: Cell::new(None),
             record,
+            staged: Cell::new(None),
         }
     }
 
@@ -248,7 +272,13 @@ impl Part {
     /// Give up the part after a failure and remove its entry. One that stays, as its drive went away,
     /// waits for the end of this thread's put ([`collect_left`]) or keeps its record for a later
     /// sweep.
-    pub(super) fn give_up(mut self) {
+    pub(crate) fn give_up(mut self) {
+        // A put tried again, or under another name, finds it there.
+        if let Some(from) = self.staged.take()
+            && crate::trash::rename_free(&self.path, &from).is_ok()
+        {
+            return;
+        }
         if !self.stays() {
             return;
         }
@@ -339,6 +369,10 @@ pub(crate) trait Dest {
     fn path(&self) -> &Path;
     /// The top entry now exists, open as `fd`, with the device and inode `id`.
     fn made_as(&self, _fd: BorrowedFd, _id: FileId) {}
+    /// Moves `from` here when it lies in a folder of [`staging`]; false when a copy has to be made.
+    fn takes(&self, _from: &Path) -> bool {
+        false
+    }
 }
 
 impl Dest for Path {
@@ -359,6 +393,14 @@ impl Dest for Part {
     }
     fn made_as(&self, fd: BorrowedFd, id: FileId) {
         Part::made_as(self, fd, id);
+    }
+    fn takes(&self, from: &Path) -> bool {
+        let took = staged(from) && crate::trash::rename_free(from, &self.path).is_ok();
+        if took {
+            self.staged.set(Some(from.to_path_buf()));
+            self.made();
+        }
+        took
     }
 }
 

@@ -169,7 +169,7 @@ Read remote login logs with:
 - **Xwayland:** 23.1 or later, needed for X11 programs.
 - **Fonts and icons:** A UI font and an icon theme. Classic and Blue are sized for Wine's Tahoma. On Arch, install `ttf-tahoma` from the AUR: the `wine` package keeps its copy outside the fontconfig path. On Ubuntu, the `.deb` recommends `fonts-wine`; its Tahoma is a link out of the font folders Flatpak shares with its sandboxes, so GTK programs, Flatpak or not, are handed DejaVu Sans. To have Tahoma there too, copy `/usr/share/wine/fonts/tahoma*.ttf` into `~/.local/share/fonts` and log in again. Without Tahoma, Reprise uses DejaVu Sans, which is wider. See [assets](assets.md#fonts) and [assets](assets.md#icons). Ubuntu's `.deb` also recommends `adwaita-icon-theme-legacy`.
 - **Desktop file system:** A file system with `user.` extended attributes (ext4, btrfs, xfs, or tmpfs) for desktop `.desktop` files marked `user.reprise.trusted`.
-- **Kernel features:** Linux 6.4 or later for non-blocking pipe writes, so other programs can paste what Reprise and its programs copied. Linux 6.6 or later with DRM syncobj timelines for explicit sync (NVIDIA). Linux 6.16 or later for Deskflow and libei input (`SO_PASSRIGHTS`).
+- **Kernel features:** Linux 6.4 or later for non-blocking pipe writes, so other programs can paste what Reprise and its programs copied. Linux 6.6 or later for opening and copying files out of a zip on an encrypted drive (`user.` extended attributes on the tmpfs of `$XDG_RUNTIME_DIR`), and with DRM syncobj timelines for explicit sync (NVIDIA). Linux 6.16 or later for Deskflow and libei input (`SO_PASSRIGHTS`).
 
 ### Optional
 

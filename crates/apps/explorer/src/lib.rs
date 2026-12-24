@@ -774,6 +774,8 @@ pub struct Explorer {
     /// The copies a compressed folder's Copy put on the clipboard, held while they are on it and
     /// handed over when the window closes, as the clipboard history may paste them later.
     pub(crate) clip_scratch: extracting::ClipCopies,
+    /// Set by the thread of [`Explorer::follow_volumes`] as the mount table changes.
+    pub(crate) mounts_moved: Arc<std::sync::atomic::AtomicBool>,
     /// The bin records of the Recycle Bin items this window cut and has not restored, as they
     /// were listed: a paste of its own cut restores only an item still holding its record.
     pub(crate) bin_cut: Vec<(PathBuf, reprisefs::trash::Trashed)>,
@@ -1714,6 +1716,7 @@ impl Explorer {
             drag_most: drag::DRAG_MOST,
             put_holds: Vec::new(),
             clip_scratch: Default::default(),
+            mounts_moved: Default::default(),
             bin_cut: Vec::new(),
             looked_through: HashSet::new(),
             departures: Default::default(),
@@ -3886,7 +3889,8 @@ impl Explorer {
             let key = self.archives.key(&file);
             let (globs, apps) = (self.globs.clone(), self.app_index.clone());
             let copy = move || {
-                let dir = match reprisefs::archive::scratch() {
+                let store = reprisefs::archive::Store::of(&file);
+                let dir = match reprisefs::archive::scratch(&store) {
                     Ok(dir) => dir,
                     Err(e) => return Opened::NotCopied(e.to_string()),
                 };
@@ -3907,15 +3911,14 @@ impl Explorer {
                     );
                 }
                 let name = entry.path.file_name().unwrap_or_default().to_string_lossy();
-                if reprisefs::archive::runs_as_a_program(
-                    &copy,
-                    globs.mime_of_name(&name).as_deref(),
-                    &apps,
-                ) {
-                    if !reprisefs::program::shows_as_text(&copy) {
-                        let _ = std::fs::remove_dir_all(&dir);
-                        return Opened::Runs;
-                    }
+                let mime = globs.mime_of_name(&name);
+                let runs = reprisefs::archive::runs_as_a_program(&copy, mime.as_deref(), &apps);
+                if runs && !reprisefs::program::shows_as_text(&copy) {
+                    reprisefs::archive::discard(&dir);
+                    return Opened::Runs;
+                }
+                reprisefs::archive::seal(&dir);
+                if runs {
                     let asked = reprisefs::program::Asked::Zipped;
                     let question = reprisefs::program::Question::new(&copy, asked);
                     return Opened::Copied(copy, Box::new(Opened::Ask(open, question)));
@@ -5809,6 +5812,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         units: repriseapp::start_forms().text,
     }))
     .unwrap_or_else(|e| e.exit());
+    reprisefs::archive::wait_erased(std::time::Duration::from_secs(3));
     // A lone Empty Recycle Bin ends as it empties, before its sound has played.
     repriseaudio::sounds::wait_quiet(std::time::Duration::from_secs(3));
 }

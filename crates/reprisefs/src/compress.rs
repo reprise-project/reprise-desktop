@@ -1,7 +1,7 @@
 //! Compressing items into a zip with `bsdtar`. The zip is written under a temp name beside it and
 //! renamed once whole, so a cancelled or failed run leaves no half zip.
 
-use crate::archive::Scratch;
+use crate::archive::{Scratch, Store};
 use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure};
 use crate::ops::{self, LeftOut, Why};
 use crate::progress::{Cause, Decision, Meter, Phase, Totals};
@@ -263,7 +263,11 @@ fn zip(
     let mut argv = compress_argv(&zipped, &tmp);
     let work = match skipped.is_empty() {
         true => None,
-        false => Some(Scratch::new().map_err(io_err).map_err(undo)?),
+        false => Some(
+            Scratch::new(&Store::of(dir))
+                .map_err(io_err)
+                .map_err(undo)?,
+        ),
     };
     if let Some(work) = &work {
         let options = leaving_out(work, skipped.iter().map(PathBuf::as_path))

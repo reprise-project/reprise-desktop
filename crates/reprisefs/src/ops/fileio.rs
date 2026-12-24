@@ -1126,6 +1126,11 @@ pub(crate) fn copy_meta(
     } else if !from_meta.is_dir() {
         mode.set_mode(mode.mode() & 0o1777);
     }
+    // Archive copies in memory are closed to saves ([`crate::archive::seal`]); this one is not.
+    let own = if from_meta.is_dir() { 0o700 } else { 0o600 };
+    if mode.mode() & own != own && crate::archive::sealed_source(from) {
+        mode.set_mode(mode.mode() | own);
+    }
     match set_mode(to, mode) {
         Err(e) if !from_meta.is_dir() && !keeps_no_modes(&e) => {
             return Err(e);

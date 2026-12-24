@@ -493,7 +493,7 @@ impl Explorer {
         ctx: &mut Ctx,
     ) -> Result<(Vec<PathBuf>, Staged), Box<Reply>> {
         let picks = (self.archive_picks(items)).ok_or_else(|| Box::new(Reply::none()))?;
-        let scratch = match reprisefs::archive::Scratch::new() {
+        let scratch = match reprisefs::archive::Scratch::new(&self.archives.store(&picks.archive)) {
             Ok(s) => s,
             Err(e) => {
                 return Err(Box::new(self.copy_out_failed(

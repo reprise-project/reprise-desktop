@@ -446,7 +446,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let xbel = dir.path().join("recently-used.xbel");
         let mut recent = Recent::at("reprise-notepad.desktop", Some(xbel));
-        let scratch = reprisefs::archive::scratch().unwrap();
+        let scratch = reprisefs::archive::scratch(&reprisefs::archive::Store::Cache).unwrap();
         recorded(&mut recent, &scratch, &["inside.txt"]);
         let docs = recorded(&mut recent, dir.path(), &["a.txt"]);
         let dotted = dir.path().join("sub/../a.txt");

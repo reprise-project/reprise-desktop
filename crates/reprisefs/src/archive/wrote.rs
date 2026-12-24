@@ -55,7 +55,7 @@ fn stamp(m: &Metadata) -> Option<Stamp> {
         .then_some([ino, size, dates[0], dates[1], dates[2], dates[3]])
 }
 
-fn record_of(dir: &Path) -> PathBuf {
+pub(super) fn record_of(dir: &Path) -> PathBuf {
     let mut path = dir.as_os_str().to_owned();
     path.push(SUFFIX);
     path.into()
@@ -86,6 +86,11 @@ pub(super) fn unfinished(dir: &Path) -> bool {
 pub(super) fn finish(dir: &Path) -> io::Result<()> {
     if !unfinished(dir) {
         return Ok(());
+    }
+    // Its age starts now, however long the copies took: a program still has to open them.
+    let touched = File::open(dir).and_then(|d| d.set_modified(SystemTime::now()));
+    if let Err(e) = touched {
+        log::debug!("archive: {} keeps its date: {e}", dir.display());
     }
     let mut wrote = Wrote::default();
     let noted = (wrote.add(dir, Path::new("")))
@@ -163,23 +168,91 @@ fn parse(line: &[u8]) -> Option<(PathBuf, Option<Stamp>)> {
     Some((path(parts.next()?), Some(stamp)))
 }
 
+/// Takes the write permissions off the finished scratch folder `dir`, the folders in it and the
+/// copies that still match its record, which then names them as they are.
+pub(super) fn seal(dir: &Path) {
+    let mut wrote = Wrote::of(dir).unwrap_or_default();
+    let mut changed = false;
+    for (path, was) in &mut wrote.0 {
+        let path = dir.join(path);
+        let Ok(m) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if m.is_dir() != was.is_none() || stamp(&m) != *was || !shut(&path, &m) {
+            continue;
+        }
+        // Only the ctime may differ now: with anything else changed too, a program wrote the copy.
+        let now = std::fs::symlink_metadata(&path).ok();
+        if let Some(now) = now.and_then(|m| stamp(&m))
+            && was.is_some_and(|was| was[..4] == now[..4])
+        {
+            *was = Some(now);
+            changed = true;
+        }
+    }
+    if changed && let Err(e) = std::fs::write(record_of(dir), wrote.bytes()) {
+        log::warn!("archive: no record of the copies in {}: {e}", dir.display());
+    }
+    if let Ok(m) = std::fs::symlink_metadata(dir) {
+        shut(dir, &m);
+    }
+}
+
+/// Takes the write permissions off the item `m` at `path`: whether it had any.
+fn shut(path: &Path, m: &Metadata) -> bool {
+    let mode = m.mode() & 0o7777;
+    let shut = std::fs::Permissions::from_mode(mode & !0o222);
+    mode & 0o222 != 0 && std::fs::set_permissions(path, shut).is_ok()
+}
+
+/// Runs `act` with the folder `dir` open to its owner again where [`seal`] closed it. Nothing in
+/// `act` may wait: a program's save by a rename lands in the folder meanwhile.
+fn unsealed<T>(dir: &Path, act: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    let was = std::fs::symlink_metadata(dir)?.permissions();
+    if was.mode() & 0o700 == 0o700 {
+        return act();
+    }
+    let open = std::fs::Permissions::from_mode(was.mode() & 0o7777 | 0o700);
+    std::fs::set_permissions(dir, open)?;
+    let done = act();
+    std::fs::set_permissions(dir, was)?;
+    done
+}
+
+/// Runs `write`, which writes the copy `copy` again, in its scratch folder, a sealed one opened for
+/// that. The record of a folder in memory takes the copy as it is then for Reprise's own.
+pub(crate) fn rewriting(copy: &Path, write: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    let dir = copy.parent().ok_or(io::ErrorKind::NotFound)?;
+    if !super::store::in_memory(dir) {
+        return write();
+    }
+    unsealed(dir, write)?;
+    let mut wrote = Wrote::of(dir).unwrap_or_default();
+    let name = copy.file_name().ok_or(io::ErrorKind::NotFound)?;
+    (wrote.0).insert(name.into(), stamp(&std::fs::symlink_metadata(copy)?));
+    std::fs::write(record_of(dir), wrote.bytes())
+}
+
 /// How long a sweep, or the last holder's [`settle`], waits in all for copies that are open: a
 /// program this one is starting holds the files open here until it runs, and an indexer only
 /// looks.
 pub(super) const CLOSING: Duration = Duration::from_millis(100);
 
-/// Empties the finished scratch folder `dir`, which nothing holds: erases the copies that still
-/// match its record and no program has open, waiting until `until` for those, moves what else
-/// last changed before `before` to the Recycle Bin, and removes the folder once it is empty. What
-/// stays is handed over ([`super::Scratch::hand_over`]).
+/// Erases what this module's rule allows of the finished folder `dir`, which nothing holds, waiting
+/// until `until` for open copies. The rest is binned if it last changed before `before`, or stays.
 pub(super) fn settle(dir: &Path, before: SystemTime, until: Instant) {
+    // Copies there whose program died before it closed them are closed now.
+    super::seal(dir);
+    // The bin of the runtime folder's file system would go with the session too.
+    let before = match super::store::in_memory(dir) {
+        true => SystemTime::UNIX_EPOCH,
+        false => before,
+    };
     let wrote = Wrote::of(dir).unwrap_or_default();
     clear(dir, Path::new(""), &wrote, (before, until));
     if std::fs::remove_dir(dir).is_ok() {
         let _ = std::fs::remove_file(record_of(dir));
-    } else if let Err(e) =
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(super::HANDED_OVER))
-    {
+    } else if let Err(e) = std::fs::set_permissions(dir, super::handed_mode(dir)) {
         log::debug!("archive: cannot hand over {}: {e}", dir.display());
     }
 }
@@ -214,7 +287,7 @@ fn clear(dir: &Path, under: &Path, wrote: &Wrote, (before, until): (SystemTime, 
             }
             Some(None) if m.is_dir() => {
                 clear(&path, &inner, wrote, (before, until));
-                let _ = std::fs::remove_dir(&path);
+                let _ = unsealed(dir, || std::fs::remove_dir(&path));
                 continue;
             }
             _ => {}
@@ -229,13 +302,21 @@ fn clear(dir: &Path, under: &Path, wrote: &Wrote, (before, until): (SystemTime, 
 
 /// Tests: runs in [`erase`] with the leased copy and its path, before the copy moves.
 #[cfg(test)]
-type Meanwhile = fn(&File, &Path);
+pub(super) type Meanwhile = fn(&File, &Path);
 
 #[cfg(test)]
 thread_local! {
     static LEASED: std::cell::Cell<Option<Meanwhile>> = const { std::cell::Cell::new(None) };
     /// Tests: the error every write lease is refused with.
     static REFUSED: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tests: runs `act` with `meanwhile` as what happens while a copy is leased.
+#[cfg(test)]
+pub(super) fn while_leased(meanwhile: Meanwhile, act: impl FnOnce()) {
+    LEASED.set(Some(meanwhile));
+    act();
+    LEASED.set(None);
 }
 
 /// Erases the copy `name` in `dir`, recorded as `wrote`, while no program has it open
@@ -257,8 +338,10 @@ fn erase(dir: &Path, name: &OsStr, wrote: &Stamp, until: Instant) -> io::Result<
         leased(&copy.file, &dir.join(name));
     }
     let aside = at::c_name(OsStr::new(&format!("{ASIDE}{}", wrote[0] as u64)))?;
-    at::rename_free(dir_fd, &c_name, dir_fd, &aside)?;
-    unlink_aside(dir_fd, &aside, name, &copy)
+    unsealed(dir, || {
+        at::rename_free(dir_fd, &c_name, dir_fd, &aside)?;
+        unlink_aside(dir_fd, &aside, name, &copy)
+    })
 }
 
 /// Ends the [`erase`] of the copy `name`, recorded as `wrote`, that was cut off with the file it
@@ -277,10 +360,10 @@ fn resume(
         let now = c.file.metadata().ok().and_then(|m| stamp(&m));
         now.is_some_and(|s| s[..4] == wrote[..4])
     };
-    match copy {
+    unsealed(dir, || match copy {
         Ok(copy) if whole(&copy) => unlink_aside(dir_fd, &aside, name, &copy),
         _ => put_back(dir_fd, &aside, name),
-    }
+    })
 }
 
 /// Unlinks `aside` while it is `copy` and no program asked for that meanwhile, else moves it back
@@ -375,7 +458,7 @@ fn no_leases(e: &io::Error, kind: Option<u64>) -> bool {
 }
 
 /// The `statfs` type of the file system `file` is on.
-fn fs_type(file: &File) -> Option<u64> {
+pub(super) fn fs_type(file: &File) -> Option<u64> {
     let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
     // SAFETY: `file` is open and `fs` points at room for a statfs.
     if unsafe { libc::fstatfs(file.as_raw_fd(), fs.as_mut_ptr()) } != 0 {
@@ -438,7 +521,7 @@ pub(super) fn drop_stray(base: &Path) {
 mod tests {
     use super::*;
     use crate::archive::{
-        HELD_PREFIX, Locked, Scratch, make_base, make_scratch, open_dir, sweep_at,
+        HELD_PREFIX, Locked, Scratch, Store, make_base, make_scratch, open_dir, sweep_at,
     };
     use crate::trash::{TempBin, restore, trashed};
     use std::fs;
@@ -702,11 +785,11 @@ mod tests {
                     let base = t.path().join("archives");
                     make_base(&base).unwrap();
                     let (dir, holder) = if how.ends_with("let go of") {
-                        let held = Scratch::new_in(&base).unwrap();
+                        let held = Scratch::new_in(&base, &Store::Cache).unwrap();
                         (held.path().to_path_buf(), Some(held))
                     } else {
                         (
-                            make_scratch(&base, &format!("{prefix}XXXXXX")).unwrap(),
+                            make_scratch(&base, &format!("{prefix}XXXXXX"), &Store::Cache).unwrap(),
                             None,
                         )
                     };
@@ -751,15 +834,13 @@ mod tests {
     /// A writable recorded copy `a.txt` in a new folder, emptied with `meanwhile` run while the
     /// copy is leased, of what was older than that; the folder.
     fn settled_while(t: &Path, meanwhile: Meanwhile) -> PathBuf {
-        let dir = make_scratch(t, "XXXXXX").unwrap();
+        let dir = make_scratch(t, "XXXXXX", &Store::Cache).unwrap();
         fs::write(dir.join("a.txt"), "copy").unwrap();
         finish(&dir).unwrap();
         settled_clock();
         let before = SystemTime::now();
         settled_clock();
-        LEASED.set(Some(meanwhile));
-        settle(&dir, before, Instant::now() + CLOSING);
-        LEASED.set(None);
+        while_leased(meanwhile, || settle(&dir, before, Instant::now() + CLOSING));
         let names: Vec<_> = (fs::read_dir(&dir).unwrap().flatten())
             .map(|e| e.file_name())
             .collect();
@@ -844,7 +925,7 @@ mod tests {
             let _bin = TempBin::at(t.path());
             let base = t.path().join("archives");
             make_base(&base).unwrap();
-            let dir = make_scratch(&base, &format!("{HELD_PREFIX}XXXXXX")).unwrap();
+            let dir = make_scratch(&base, &format!("{HELD_PREFIX}XXXXXX"), &Store::Cache).unwrap();
             let docs = dir.join("docs");
             fs::create_dir(&docs).unwrap();
             fs::write(docs.join("a.txt"), "copy").unwrap();
@@ -883,7 +964,7 @@ mod tests {
             let _bin = TempBin::at(t.path());
             let base = t.path().join("archives");
             make_base(&base).unwrap();
-            let dir = make_scratch(&base, &format!("{HELD_PREFIX}XXXXXX")).unwrap();
+            let dir = make_scratch(&base, &format!("{HELD_PREFIX}XXXXXX"), &Store::Cache).unwrap();
             let at = Path::new("a.txt");
             fill(&dir, at, Holds::Copy, Mark::Recorded);
             REFUSED.set(Some(errno));
@@ -949,7 +1030,7 @@ mod tests {
             let _bin = TempBin::at(t.path());
             let base = t.path().join("archives");
             make_base(&base).unwrap();
-            let dir = make_scratch(&base, &format!("{prefix}XXXXXX")).unwrap();
+            let dir = make_scratch(&base, &format!("{prefix}XXXXXX"), &Store::Cache).unwrap();
             let name = "saved by the archive sweep test.txt";
             fill(&dir, Path::new(name), Holds::Edited, Mark::Recorded);
             let record = fs::read(record_of(&dir)).unwrap();
@@ -1002,7 +1083,7 @@ mod tests {
         fs::write(t.path().join("Trash"), "").unwrap();
         let base = t.path().join("archives");
         make_base(&base).unwrap();
-        let dir = make_scratch(&base, "XXXXXX").unwrap();
+        let dir = make_scratch(&base, "XXXXXX", &Store::Cache).unwrap();
         fill(&dir, Path::new("a.txt"), Holds::Edited, Mark::Recorded);
         for days in [2, 4] {
             sweep_at(&base, DAY, later(days * DAY)).unwrap();
@@ -1015,7 +1096,7 @@ mod tests {
     #[test]
     fn a_finished_folder_is_not_recorded_again() {
         let t = tempfile::tempdir().unwrap();
-        let dir = make_scratch(t.path(), "XXXXXX").unwrap();
+        let dir = make_scratch(t.path(), "XXXXXX", &Store::Cache).unwrap();
         fs::write(dir.join("a.txt"), "copy").unwrap();
         finish(&dir).unwrap();
         settled_clock();
@@ -1028,7 +1109,7 @@ mod tests {
     #[test]
     fn a_record_reads_back_whole() {
         let t = tempfile::tempdir().unwrap();
-        let dir = make_scratch(t.path(), "XXXXXX").unwrap();
+        let dir = make_scratch(t.path(), "XXXXXX", &Store::Cache).unwrap();
         fs::create_dir_all(dir.join("folder a/b")).unwrap();
         for name in ["folder a/line\nbreak 1 2 3 4 5 6 7", "folder ", " 7"] {
             fs::write(dir.join(name), name).unwrap();

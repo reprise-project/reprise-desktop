@@ -270,6 +270,9 @@ pub(crate) fn build_dir(
 ) -> io::Result<Made> {
     let dest = to.path();
     let id = Ident::of(&std::fs::symlink_metadata(src)?);
+    if to.takes(src) {
+        return Ok(Made::new(id));
+    }
     let from = top.open(src, libc::O_DIRECTORY)?;
     let from_meta = from.metadata()?;
     let entries = listing(from.as_fd())?;
@@ -657,6 +660,9 @@ pub(crate) fn copy_read(from: &Path, top: Top, dest: &(impl Dest + ?Sized)) -> i
     #[cfg(test)]
     before_read(from);
     let src = top.open(from, libc::O_NONBLOCK)?;
+    if dest.takes(from) {
+        return Ok(Ident::of(&src.metadata()?));
+    }
     let (dir, name) = super::erase::parent_and_name(dest.path())?;
     let gadget = super::fileio::gadget_umask(from);
     let made = |held: BorrowedFd, id| dest.made_as(held, id);

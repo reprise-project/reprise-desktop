@@ -209,6 +209,7 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<Msg>, Calls) {
     let devices = poster.clone();
     reprisefs::portable::follow(move |d| devices.post(Msg::Devices(d)));
     udisks::follow(move |s| poster.post(Msg::Snapshot(s)));
+    reprisefs::archive::sweep_at_unmounts(|| {});
     (rx, calls)
 }
 
