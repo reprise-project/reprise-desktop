@@ -480,8 +480,7 @@ impl State {
             return false;
         };
         offers.extend((mark.types().into_iter()).map(|m| (m, Arc::from(&[][..]))));
-        self.clip_offer_each(offers);
-        self.clip.mark = mark;
+        self.clip_offer_each(offers, mark);
         true
     }
 

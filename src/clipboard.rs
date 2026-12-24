@@ -307,13 +307,14 @@ impl State {
             .iter()
             .map(|m| (m.to_string(), bytes.clone()))
             .collect();
-        self.clip_offer_each(offers);
+        self.clip_offer_each(offers, Mark::Host);
     }
 
-    pub fn clip_offer_each(&mut self, offers: Vec<Offer>) {
+    /// Offers `offers` as a copy of the program `mark` tells of, `Host` for Reprise's own.
+    pub fn clip_offer_each(&mut self, offers: Vec<Offer>, mark: Mark) {
         let mimes: Vec<String> = offers.iter().map(|(m, _)| m.clone()).collect();
         self.clip.offered.clear();
-        self.clip.mark = Mark::Host;
+        self.clip.mark = mark;
         self.wayland_selection_to_x11(SelectionTarget::Clipboard, Some(mimes.clone()));
         set_data_device_selection(
             &self.dh,
@@ -395,7 +396,12 @@ impl State {
             .map(crate::sandbox::window_app)
     }
 
+    /// The files Reprise's clipboard holds; None for a sandboxed program's list, which is never
+    /// carried out as a cut.
     pub fn own_file_clip(&self) -> Option<FileClip> {
+        if self.clip.mark.sandboxed() {
+            return None;
+        }
         own_files(&self.own_offers()?)
     }
 
@@ -1228,6 +1234,10 @@ mod tests {
 
     #[test]
     fn a_recorded_cut_list_offered_again_keeps_its_owners_sandbox_rule() {
+        use std::path::PathBuf;
+        const THESIS: &str = "/home/u/thesis.odt";
+        const NOTES: &str = "/home/u/notes.odt";
+        const CUT_TWO: &[u8] = b"cut\nfile:///home/u/thesis.odt\nfile:///home/u/notes.odt";
         for sandboxed in [true, false] {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
@@ -1237,7 +1247,7 @@ mod tests {
                 h.connect()
             };
             h.map_toplevel(&mut c, "test.app", 300, 200);
-            let source = c.copy(&["text/plain", GNOME_FILES], CUT_THESIS);
+            let source = c.copy(&["text/plain", GNOME_FILES], CUT_TWO);
             h.roundtrip(&mut c);
             recorded(&mut h, 1);
             let entry = h.state.panels.history.history.entries().next().unwrap();
@@ -1250,14 +1260,22 @@ mod tests {
             h.roundtrip(&mut c);
             assert!(h.state.own_offers().is_some(), "Reprise offers the entry");
             assert_eq!(h.state.clip.mark.sandboxed(), sandboxed);
-            let expected =
-                (!sandboxed).then(|| vec![std::path::PathBuf::from("/home/u/thesis.odt")]);
+            let expected = (!sandboxed).then(|| vec![PathBuf::from(THESIS), PathBuf::from(NOTES)]);
             assert_eq!(h.state.clip_has_files(), !sandboxed);
             assert_eq!(
                 clip_paths(&mut h, &mut c),
                 expected,
                 "sandboxed: {sandboxed}"
             );
+
+            h.state.cut_moved(&[PathBuf::from(THESIS)]);
+            assert_eq!(h.state.clip.mark.sandboxed(), sandboxed);
+            assert_eq!(h.state.clip_has_files(), !sandboxed);
+            let left = (!sandboxed).then(|| FileClip {
+                cut: true,
+                paths: vec![PathBuf::from(NOTES)],
+            });
+            assert_eq!(h.state.own_file_clip(), left, "sandboxed: {sandboxed}");
         }
     }
 
