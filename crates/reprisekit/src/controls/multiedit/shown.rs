@@ -72,7 +72,7 @@ pub fn shown(
         true => edit.selection(),
         false => (edit.caret, edit.caret),
     };
-    let down = vextent(text, m, edit, lay);
+    let down = vextent(text, m, edit.into(), lay);
     let row = |ri: usize| {
         let row = edit.row(text, m, lay.wrap, ri);
         let line = &edit.lines[row.line][row.start..row.end];
@@ -99,7 +99,7 @@ pub fn shown(
         left: view.left,
         lit: view.bars.lit(),
         down,
-        across: hextent(text, m, edit, lay, s),
+        across: hextent(text, m, edit.into(), lay, s),
         rows: (view.top..down.1.min(view.top + lay.rows))
             .map(row)
             .collect(),
