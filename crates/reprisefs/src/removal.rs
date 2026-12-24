@@ -501,7 +501,8 @@ impl RemoveJob {
                     };
                     let ev = match r {
                         Ok(removed) => RemoveEvent::Done { index, removed },
-                        Err(_) if m.cancelled() => break,
+                        // A zip's rewrite past its own deadline cancels the meter too.
+                        Err(e) if m.cancelled() && e.kind() != io::ErrorKind::TimedOut => break,
                         Err(e) => {
                             let error = match &places[index] {
                                 Some((path, folder, _)) => {

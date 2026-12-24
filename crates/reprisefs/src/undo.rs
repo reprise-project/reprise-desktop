@@ -744,15 +744,14 @@ impl Undoable {
             }
             Undoable::InZip { zip, wrote, .. } => {
                 let m = crate::progress::current().unwrap_or_default();
-                let other = |e: crate::zipwrite::Unwritten| io::Error::other(e.why());
                 let rewrote = match wrote {
-                    ZipUndo::Added { added, .. } => {
-                        crate::zipwrite::take_out(zip, added, &m).map_err(other)
-                    }
+                    ZipUndo::Added { added, .. } => crate::zipwrite::take_out(zip, added, &m)
+                        .map_err(|e| unwritten(&e, e.why())),
                     ZipUndo::Deleted(kept) => crate::zipwrite::put_back(zip, kept, &m)
                         .map_err(|e| not_back(zip, kept, &e)),
                     ZipUndo::Renamed { from, now } => {
-                        crate::zipwrite::rename_back(zip, from, now, &m).map_err(other)
+                        crate::zipwrite::rename_back(zip, from, now, &m)
+                            .map_err(|e| unwritten(&e, e.why()))
                     }
                 }?;
                 out.rewrote.push((zip.clone(), rewrote));
@@ -1384,7 +1383,7 @@ struct Redo {
 fn not_back(zip: &Path, kept: &crate::zipwrite::Kept, e: &crate::zipwrite::Unwritten) -> io::Error {
     let why = e.why();
     if !std::fs::symlink_metadata(&kept.copy).is_ok_and(|meta| meta.is_file()) {
-        return io::Error::other(why);
+        return unwritten(e, why);
     }
     if matches!(e, crate::zipwrite::Unwritten::Failed(_)) && crate::zipwrite::never_back(zip, kept)
     {
@@ -1396,7 +1395,21 @@ fn not_back(zip: &Path, kept: &crate::zipwrite::Kept, e: &crate::zipwrite::Unwri
             Err(e) => log::warn!("reprisefs: cannot move {} out: {e}", kept.copy.display()),
         }
     }
-    io::Error::other(CopyKept::new(&why, &kept.copy))
+    unwritten(e, CopyKept::new(&why, &kept.copy))
+}
+
+/// The error of an Undo that `e` refused, saying `why`. A passed deadline is a
+/// [`io::ErrorKind::TimedOut`]: it cancelled the job's meter, and only that kind tells it from a
+/// Cancel.
+fn unwritten(
+    e: &crate::zipwrite::Unwritten,
+    why: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+) -> io::Error {
+    let kind = match e {
+        crate::zipwrite::Unwritten::TooLong => io::ErrorKind::TimedOut,
+        _ => io::ErrorKind::Other,
+    };
+    io::Error::new(kind, why)
 }
 
 /// Why Undo stopped at a Delete in a zip whose copy is still there, and where that copy is: the

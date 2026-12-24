@@ -60,6 +60,9 @@ const HELD_EVERY: Duration = Duration::from_millis(50);
 /// How often a rewrite's deadline counts the time it ran.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
 
+/// How often [`Reading`] looks at what a child has read; tests look at every tick.
+const READ_EVERY: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 1 });
+
 /// Zip bytes per added file or entry kept, past its data: its local and central headers (the
 /// name counted apart), data descriptor and zip64 fields, with room to spare.
 const ENTRY_OVERHEAD: u64 = 512;
@@ -1002,6 +1005,8 @@ fn rewrite_keeping(
     let forced = std::env::var(DEADLINE_ENV)
         .ok()
         .and_then(|s| s.parse().ok());
+    #[cfg(test)]
+    let forced = forced.or_else(|| tests::deadline_of(zip));
     let bound = Bound {
         deadline: forced.map(Duration::from_secs).or(bound.deadline),
         ..bound
@@ -1356,7 +1361,7 @@ fn rewrite_watched(
     } else {
         (&*out).write_all(&EMPTY_ZIP).map_err(io)?;
     }
-    out.sync_all().map_err(io)?;
+    m.flush_wait(|| out.sync_all()).map_err(io)?;
     if password.is_some() && new_key.is_none() && archive::zip_encrypted(&tmp.0) {
         return Err(tr!("archive-update-mismatch"));
     }
@@ -1420,15 +1425,15 @@ fn rewrite_watched(
         }
     };
     unchanged(&std::fs::symlink_metadata(zip).map_err(io)?)?;
+    #[cfg(test)]
+    tests::reached(zip, tests::Hook::Renaming);
     if m.cancelled() {
         return Err(Failure::Cancelled.why());
     }
-    #[cfg(test)]
-    tests::reached(zip, tests::Hook::Renaming);
     let ours = out.metadata().map_err(io)?;
     replace((tmp, (ours.dev(), ours.ino())), zip, unchanged)?;
     if let Ok(d) = std::fs::File::open(dir) {
-        let _ = d.sync_all();
+        let _ = m.flush_wait(|| d.sync_all());
     }
     m.set_phase(Phase::Finishing);
     let rewrote = Rewrote {
@@ -2094,6 +2099,41 @@ fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
     argv
 }
 
+/// What a child has read, as steps for its job's watch: bsdtar ends an entry's line only once its
+/// data is written, so a large entry is a long silence. A child stuck on a dead mount reads
+/// nothing.
+struct Reading {
+    pid: u32,
+    read: u64,
+    at: Instant,
+}
+
+impl Reading {
+    fn of(pid: u32) -> Reading {
+        Reading {
+            pid,
+            read: 0,
+            at: Instant::now(),
+        }
+    }
+
+    /// Steps `m` when the child has read more since the last look, at most every [`READ_EVERY`].
+    fn look(&mut self, m: &Meter) {
+        if self.at.elapsed() < READ_EVERY {
+            return;
+        }
+        self.at = Instant::now();
+        let read = extract::io_count(self.pid, "rchar").unwrap_or(0);
+        let more = read > self.read;
+        if more {
+            self.read = read;
+            m.stir();
+        }
+        #[cfg(test)]
+        tests::looked(more);
+    }
+}
+
 /// Runs the chain `argvs`, the first reading `zip`, the last writing `out` and stopped past
 /// `out_most` bytes, each under `cpu` seconds, counting the entries the last writes against
 /// `total`, its bytes after the `from` counted before. Cancelling `m` kills them all; pausing it
@@ -2170,6 +2210,7 @@ fn run(
     let mut said = Vec::new();
     let mut done = 0u64;
     let mut last = kids.pop().ok_or_else(|| extract::no_pipe().why())?;
+    let mut reading = Reading::of(last.id());
     let read = extract::lines_ticking(
         &mut last,
         err,
@@ -2195,7 +2236,7 @@ fn run(
             }
             true
         },
-        || {},
+        || reading.look(m),
     );
     if !matches!(read, Ok(true)) {
         let _ = last.kill();
@@ -2237,7 +2278,8 @@ mod tests {
     pub(super) enum Hook {
         /// Another rewrite holds the zip.
         Waiting,
-        /// The checks passed and the temp file is about to take the zip's place.
+        /// The zip and its copy passed their checks: unless the rewrite is cancelled, the temp
+        /// file takes the zip's place next.
         Renaming,
     }
 
@@ -2247,7 +2289,13 @@ mod tests {
 
     static REFUSED: Mutex<Vec<(PathBuf, i32)>> = Mutex::new(Vec::new());
 
+    static DEADLINES: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
+
+    type Look = Box<dyn FnMut(bool)>;
+
     thread_local! {
+        /// Hears each look of this thread's [`Reading`], and whether it stepped the meter.
+        static LOOKED: std::cell::RefCell<Option<Look>> = const { std::cell::RefCell::new(None) };
         /// Whether this thread's file systems cannot swap two names, as a share can't.
         pub(super) static NO_SWAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
@@ -2257,6 +2305,21 @@ mod tests {
         (REFUSED.lock().unwrap().iter())
             .find(|(z, _)| z == zip)
             .map(|(_, e)| *e)
+    }
+
+    /// The seconds a test gives a rewrite of `zip`.
+    pub(super) fn deadline_of(zip: &Path) -> Option<u64> {
+        (DEADLINES.lock().unwrap().iter())
+            .find(|(z, _)| z == zip)
+            .map(|(_, secs)| *secs)
+    }
+
+    pub(super) fn looked(more: bool) {
+        LOOKED.with_borrow_mut(|l| {
+            if let Some(l) = l {
+                l(more);
+            }
+        });
     }
 
     pub(super) fn reached(zip: &Path, at: Hook) {
@@ -2859,6 +2922,159 @@ mod tests {
         assert_eq!(got, Ok(true), "the lock is taken once it is free");
         assert!(given.try_recv().is_err(), "no give-up over six deadlines");
         assert_eq!(m.phase(), Phase::Preparing);
+    }
+
+    /// A watch of `m` on `clock` with `deadline`, whether it gave up, and the job's end to set.
+    fn watched(
+        m: &Arc<Meter>,
+        deadline: Duration,
+        clock: &crate::progress::Clock,
+    ) -> (
+        std::sync::mpsc::Receiver<()>,
+        Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (gave_up, given) = std::sync::mpsc::channel();
+        crate::progress::watch(m, &ended, deadline, clock.clone(), "packing", move |_| {
+            let _ = gave_up.send(());
+        });
+        (given, ended)
+    }
+
+    #[test]
+    fn an_undo_that_packs_a_large_entry_again_is_no_stall() {
+        use std::io::Read;
+        let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let big = t.path().join("made/big");
+        let noise = std::fs::File::open("/dev/urandom").unwrap();
+        std::io::copy(
+            &mut noise.take(32 << 20),
+            &mut std::fs::File::create(&big).unwrap(),
+        )
+        .unwrap();
+        by_hand(
+            &zip,
+            &["-C", t.path().join("made").to_str().unwrap(), "big"],
+        );
+        let added = pasted(&zip, &["b.txt"]);
+
+        let (m, clock) = (meter(), crate::progress::Clock::held());
+        let deadline = Duration::from_millis(100);
+        let (given, ended) = watched(&m, deadline, &clock);
+        // Only a look that saw the child read moves the clock, so a starved child is no stall.
+        let looks = std::rc::Rc::new(std::cell::Cell::new(0));
+        LOOKED.set(Some(Box::new({
+            let looks = looks.clone();
+            move |more| {
+                if more {
+                    looks.set(looks.get() + 1);
+                    clock.advance(deadline / 3);
+                }
+            }
+        })));
+        let out = take_out(&zip, &added, &m);
+        LOOKED.set(None);
+        ended.store(true, std::sync::atomic::Ordering::Release);
+        assert!(out.is_ok(), "{:?}", out.err().map(|e| e.why()));
+        assert!(given.try_recv().is_err(), "no give-up while it packs");
+        assert!(
+            looks.get() > 3,
+            "it packs past the deadline: {}",
+            looks.get()
+        );
+        assert_eq!(held(&zip), ["a.txt", "big"]);
+    }
+
+    #[test]
+    fn a_packing_child_that_reads_nothing_is_given_up_on() {
+        let (_t, zip) = zip_of(&[("a.txt", "a")], &[]);
+        let (m, clock) = (meter(), crate::progress::Clock::held());
+        let deadline = Duration::from_millis(100);
+        let (given, _ended) = watched(&m, deadline, &clock);
+        LOOKED.set(Some(Box::new(move |_| clock.advance(deadline / 3))));
+        let out = tempfile::tempfile().unwrap();
+        let got = run(
+            &[["sleep", "60"].map(OsString::from).to_vec()],
+            (std::fs::File::open(&zip).unwrap(), out),
+            (&[], &[]),
+            (60, 1 << 20),
+            (0, Totals::default()),
+            &m,
+        );
+        LOOKED.set(None);
+        assert_eq!(got, Err(Failure::Cancelled.why()));
+        assert!(given.try_recv().is_ok(), "the watch gave up");
+    }
+
+    #[test]
+    fn an_undo_past_the_rewrites_deadline_says_so_and_keeps_its_entry() {
+        use crate::removal::{Removal, RemoveEvent, RemoveJob};
+        for deleted in [false, true] {
+            let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[("c.txt", "c")]);
+            let undo = crate::undo::SharedUndo::at(t.path().join("reprise-undo"));
+            let mut why = tr!("archive-update-too-long");
+            if deleted {
+                delete_kept(&zip, "a.txt", &undo);
+                let copy = top_copy(&undo);
+                why = tr!(
+                    "archive-undo-kept",
+                    why = why,
+                    copy = copy.display().to_string()
+                );
+            } else {
+                let (wrote, rewrote) = pasting(&zip, &["c.txt"]).unwrap();
+                let Wrote::Added(added) = wrote else {
+                    panic!("an undo entry, not {wrote:?}");
+                };
+                undo.push(crate::undo::Undoable::InZip {
+                    zip: zip.clone(),
+                    rewrote,
+                    wrote: ZipUndo::Added { added, made: false },
+                });
+            }
+            let (label, before) = (undo.label(), std::fs::read(&zip).unwrap());
+            let (u, running) = undo.take().expect("an entry to undo");
+            let steps = u.run(false).into_iter();
+            DEADLINES.lock().unwrap().push((zip.clone(), 0));
+            let meter: Arc<std::sync::OnceLock<Arc<Meter>>> = Arc::default();
+            // Only the deadline cancels the job.
+            let _hook = hook(&zip, {
+                let meter = meter.clone();
+                move |_| {
+                    while !meter.wait().cancelled() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+            });
+            let mut job = RemoveJob::start(
+                steps.map(|s| Removal::Undo(Box::new(s))).collect(),
+                None,
+                || {},
+            );
+            meter.set(job.meter().clone()).unwrap();
+            let until = Instant::now() + Duration::from_secs(30);
+            let mut got = Vec::new();
+            while !job.is_finished() {
+                assert!(Instant::now() < until, "the job ends");
+                got.extend(job.poll());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            DEADLINES.lock().unwrap().retain(|(z, _)| *z != zip);
+            let [
+                RemoveEvent::Failed { index: 0, error },
+                RemoveEvent::Finished,
+            ] = &got[..]
+            else {
+                panic!("a failure and the end, not {got:?}");
+            };
+            assert_eq!(reprisekit::ioerr::why(error), why);
+            let left = undo.put_back(u, running, 0, Some(error), Default::default());
+            assert!(
+                left.is_some() && undo.label() == label,
+                "it can be tried again"
+            );
+            assert_eq!(std::fs::read(&zip).unwrap(), before);
+        }
     }
 
     #[test]
