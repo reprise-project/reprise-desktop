@@ -214,6 +214,12 @@ pub(crate) fn ran_out(status: &std::process::ExitStatus) -> bool {
     matches!(status.signal(), Some(libc::SIGXCPU | libc::SIGKILL))
 }
 
+/// Why a file operation failed, as a reason that ends its box's text.
+pub(crate) fn io(e: std::io::Error) -> String {
+    let why = reprisekit::ioerr::why(&e);
+    format!("{}.", crate::ops::unstopped(&why))
+}
+
 /// Puts the child `cmd` starts under `cpu_secs` of CPU and [`CHILD_MEMORY`], with no core file,
 /// and when set no file it writes past `file_bytes` (SIGXFSZ).
 pub(crate) fn limit(cmd: &mut std::process::Command, cpu_secs: u64, file_bytes: Option<u64>) {
@@ -540,7 +546,7 @@ fn list_within(
         names <= most_names
     });
     let status = match read {
-        Ok(true) => child.wait().map_err(|e| e.to_string()),
+        Ok(true) => child.wait().map_err(io),
         _ => Err(extract::finish(child, &read)
             .err()
             .map_or_else(String::new, why)),
@@ -1056,7 +1062,7 @@ fn opens(archive: &Path, argv: &[OsString], key: &Key, m: &Meter) -> Result<bool
         let _ = child.kill();
     }
     let status = match far_enough {
-        true => child.wait().map_err(|e| e.to_string()),
+        true => child.wait().map_err(io),
         false => extract::finish_status(child, &read).map_err(why),
     };
     let stderr = drain.join().unwrap_or_default();
@@ -2270,7 +2276,7 @@ pub fn copy_job(
             Ok(copies) if !m.cancelled() => (wrote::finish(into))
                 .map(|()| seal(into))
                 .map(|()| copies)
-                .map_err(|e| e.to_string()),
+                .map_err(io),
             other => other,
         };
         // Let go before the end is told, so the host's holds decide when the folder goes.
@@ -2309,7 +2315,7 @@ pub fn copy_out(
     into: &Path,
 ) -> Result<PathBuf, String> {
     let copy = copy_out_within(archive, entry, into, make_room(into, entry.size, archive.0))?;
-    wrote::finish(into).map_err(|e| e.to_string())?;
+    wrote::finish(into).map_err(io)?;
     Ok(copy)
 }
 
@@ -2351,7 +2357,7 @@ pub fn read_head(
     let status = child.wait();
     let stderr = drain.join().unwrap_or_default();
     match read {
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(io(e)),
         Ok(_) if head.len() >= cap => Ok(head),
         Ok(false) => Err(tr!("archive-too-long")),
         Ok(true) => match status {
@@ -2442,7 +2448,7 @@ fn write_entries(
     );
     let copied = match (read, wrong) {
         (_, Some(why)) => Err(why),
-        (Err(e), None) => Err(e.to_string()),
+        (Err(e), None) => Err(io(e)),
         (Ok(false), None) => Err(Failure::Cancelled.why()),
         (Ok(true), None) => Ok(()),
     };
@@ -2470,7 +2476,7 @@ fn write_entries(
     match status {
         Ok(s) if s.success() => Ok(()),
         Ok(_) => Err(failed(made, extract::said(&stderr, &tr!("archive-unread")))),
-        Err(e) => Err(failed(made, e.to_string())),
+        Err(e) => Err(failed(made, io(e))),
     }
 }
 
@@ -2509,7 +2515,7 @@ impl Landing<'_> {
                 .mode((self.mode)(entry))
                 .custom_flags(libc::O_NOFOLLOW)
                 .open(to)
-                .map_err(|e| e.to_string())?;
+                .map_err(io)?;
             self.made += 1;
             self.file = Some(file);
             self.left = entry.size;
@@ -2533,7 +2539,7 @@ impl Landing<'_> {
                 let bytes = self.files.iter().map(|(e, _)| e.size).sum();
                 return Err(store::no_room(into, bytes, most));
             }
-            file.write_all(&chunk[..n]).map_err(|e| e.to_string())?;
+            file.write_all(&chunk[..n]).map_err(io)?;
             self.left -= n as u64;
             chunk = &chunk[n..];
         }
@@ -2776,7 +2782,7 @@ fn copy_tree_within(
         }
         let own = nodes[kid].folder;
         let mode = own.map_or(0o755, copied_mode);
-        (std::fs::DirBuilder::new().mode(mode).create(&path)).map_err(|e| e.to_string())?;
+        (std::fs::DirBuilder::new().mode(mode).create(&path)).map_err(io)?;
         folders.extend(own.map(|e| (path.clone(), e)));
         m.set_current(path.strip_prefix(into).unwrap_or(&path).as_os_str());
         done.items += 1;

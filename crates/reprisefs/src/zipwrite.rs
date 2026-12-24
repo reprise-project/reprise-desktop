@@ -18,9 +18,11 @@
 //! temp file locked, and the next rewrite of that zip removes one no rewrite holds that was not
 //! written to for that rewrite's deadline. docs/security.md "Writing into zips" has the rules.
 
-use crate::archive::{self, Entry, Key, Kind, Scratch, Store};
+use crate::archive::{self, Entry, Key, Kind, Scratch, Store, io};
 use crate::compress::{Surveyed, tell_left};
-use crate::extract::{self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, STDERR_TAIL};
+use crate::extract::{
+    self, ArchiveEvent, ArchiveJob, Failure, ForUndo, MAX_ENTRIES, STDERR_TAIL, Written,
+};
 use crate::flock::Locked;
 use crate::ops::LeftOut;
 use crate::progress::{Meter, Phase, Totals};
@@ -61,9 +63,6 @@ const HELD_EVERY: Duration = Duration::from_millis(50);
 
 /// How often a rewrite's deadline counts the time it ran.
 const WATCH_EVERY: Duration = Duration::from_millis(250);
-
-/// How often [`Reading`] looks at what a child has read; tests look at every tick.
-const READ_EVERY: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 1 });
 
 /// Zip bytes per added file or entry kept, past its data: its local and central headers (the
 /// name counted apart), data descriptor and zip64 fields, with room to spare.
@@ -516,7 +515,7 @@ fn make(
     made: Made,
     m: &Arc<Meter>,
 ) -> Result<(Wrote, Rewrote), Unwritten> {
-    let stage = Scratch::new(&Store::of(zip)).map_err(|e| Unwritten::Failed(e.to_string()))?;
+    let stage = Scratch::new(&Store::of(zip)).map_err(|e| Unwritten::Failed(io(e)))?;
     let mut pick = |old: &[Entry], left_out: &HashSet<PathBuf>| {
         let held = archive::children(old, under).into_iter().map(|c| c.name);
         let linked = (left_out.iter())
@@ -536,7 +535,7 @@ fn make(
             Made::TextDocument => std::fs::write(&path, b""),
             Made::Zip => std::fs::write(&path, EMPTY_ZIP),
         }
-        .map_err(|e| e.to_string())?;
+        .map_err(io)?;
         Ok(vec![Adding {
             dir: stage.path().to_path_buf(),
             names: vec![name.into()],
@@ -552,7 +551,7 @@ fn make(
 fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewrote, Unwritten> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let failed = |why: String| Unwritten::Failed(why);
-    let io = |e: std::io::Error| failed(e.to_string());
+    let io = |e: std::io::Error| failed(io(e));
     if !plain(inner) {
         return Err(failed(tr!("archive-unread")));
     }
@@ -1123,7 +1122,6 @@ fn rewrite_watched(
     let old_key = password.and_then(Password::old_key);
     let new_key = password.and_then(Password::new_key);
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let io = |e: std::io::Error| e.to_string();
     let Held {
         file,
         meta: before,
@@ -1181,8 +1179,10 @@ fn rewrite_watched(
     if password.is_some() && outside {
         return Err(tr!("archive-key-outside"));
     }
-    if password.is_some() && !left_out.is_empty() {
-        return Err(tr!("archive-key-links"));
+    if let Some(p) = password
+        && !left_out.is_empty()
+    {
+        return Err(tr!("archive-key-links", doing = p.rekey().word()));
     }
     if new_key.is_some() && !old.iter().any(|e| e.kind == Kind::File && e.size > 0) {
         return Err(tr!("archive-key-no-files"));
@@ -1441,9 +1441,14 @@ fn rewrite_watched(
             (input, sink),
             (&keys, &portal),
             (budget, out_most),
-            (checked, total),
+            Written {
+                from: checked,
+                total,
+                packed: password.is_some(),
+            },
             m,
-        )?;
+        )
+        .map_err(|why| extract::unwritten(why, dir, out_most))?;
         archive::unflag_bad_names(&out).map_err(io)?;
     } else {
         (&*out).write_all(&EMPTY_ZIP).map_err(io)?;
@@ -1566,7 +1571,6 @@ fn keep_copy(
     (cpu, total): (u64, Totals),
     m: &Meter,
 ) -> Result<edits::KeptFile, String> {
-    let io = |e: std::io::Error| e.to_string();
     let argv = edits::keep_argv(&taken.roots);
     let (kept, out) = edits::KeptFile::new(dir).map_err(io)?;
     let most = out_most(total.bytes, listing);
@@ -1590,9 +1594,14 @@ fn keep_copy(
         (input, sink),
         (&[], &[]),
         (cpu, most),
-        (0, total),
+        Written {
+            from: 0,
+            total,
+            packed: true,
+        },
         m,
-    )?;
+    )
+    .map_err(|why| extract::unwritten(why, dir, most))?;
     archive::unflag_bad_names(&out).map_err(io)?;
     match edits::kept_whole(&kept.path, taken, listing, m) {
         true => Ok(kept),
@@ -1611,7 +1620,6 @@ fn replace(
     unchanged: impl Fn(&std::fs::Metadata) -> Result<(), String>,
 ) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
-    let io = |e: std::io::Error| e.to_string();
     match exchange(&tmp.0, zip) {
         Ok(()) => {}
         Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) => {
@@ -1727,7 +1735,6 @@ struct Held {
 /// file it first opened. Cancelling `m` stops the wait.
 fn open_held(zip: &Path, m: &Meter, stay: bool) -> Result<Held, String> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let io = |e: std::io::Error| e.to_string();
     let id = |m: &std::fs::Metadata| (m.dev(), m.ino());
     let mut first = None;
     loop {
@@ -1788,7 +1795,7 @@ fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Option<Locked
                 return Ok(None);
             }
             Some(libc::EWOULDBLOCK) => {}
-            _ => return Err(e.to_string()),
+            _ => return Err(io(e)),
         }
         if m.cancelled() {
             return Err(Failure::Cancelled.why());
@@ -1929,9 +1936,9 @@ fn open_zip(zip: &Path) -> Result<(std::fs::File, std::fs::Metadata), String> {
         .open(zip)
         .map_err(|e| match e.raw_os_error() {
             Some(libc::ELOOP) => tr!("archive-update-not-own"),
-            _ => e.to_string(),
+            _ => io(e),
         })?;
-    let meta = file.metadata().map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(io)?;
     // SAFETY: geteuid has no preconditions.
     if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } {
         return Err(tr!("archive-update-not-own"));
@@ -1968,8 +1975,7 @@ fn beneath_portal(
     let root = crate::dropdata::document_root();
     let mut held = Vec::new();
     for a in adds.iter_mut().filter(|a| a.dir.starts_with(&root)) {
-        let dir = crate::ops::open_source(&a.dir, libc::O_PATH | libc::O_DIRECTORY)
-            .map_err(|e| e.to_string())?;
+        let dir = crate::ops::open_source(&a.dir, libc::O_PATH | libc::O_DIRECTORY).map_err(io)?;
         a.dir = format!("/proc/self/fd/{}", dir.as_raw_fd()).into();
         held.push(dir);
     }
@@ -2024,9 +2030,9 @@ fn walk(
             if meta.is_file() {
                 out.push((inner, Kind::File, meta.len()));
             } else if meta.is_dir() {
-                let kids = std::fs::read_dir(&path).map_err(|e| e.to_string())?;
+                let kids = std::fs::read_dir(&path).map_err(io)?;
                 for kid in kids {
-                    todo.push(name.join(kid.map_err(|e| e.to_string())?.file_name()));
+                    todo.push(name.join(kid.map_err(io)?.file_name()));
                 }
                 out.push((inner, Kind::Folder, 0));
             } else if meta.is_symlink() {
@@ -2054,7 +2060,6 @@ fn pattern(path: &Path) -> Vec<u8> {
 /// end, which the stage adding `a` reads from.
 fn link_under(work: &Scratch, i: usize, a: &Adding) -> Result<PathBuf, String> {
     use std::os::unix::fs::DirBuilderExt;
-    let io = |e: std::io::Error| e.to_string();
     let root = work.path().join(format!("stage-{i}"));
     let link = root.join(&a.under);
     let parent = link.parent().ok_or_else(|| tr!("archive-unread"))?;
@@ -2075,8 +2080,8 @@ fn write_list(work: &Scratch, name: &str, bytes: &[u8]) -> Result<PathBuf, Strin
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(&path)
-        .map_err(|e| e.to_string())?;
-    f.write_all(bytes).map_err(|e| e.to_string())?;
+        .map_err(io)?;
+    f.write_all(bytes).map_err(io)?;
     Ok(path)
 }
 
@@ -2205,44 +2210,9 @@ fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
     argv
 }
 
-/// What a child has read, as steps for its job's watch: bsdtar ends an entry's line only once its
-/// data is written, so a large entry is a long silence. A child stuck on a dead mount reads
-/// nothing.
-struct Reading {
-    pid: u32,
-    read: u64,
-    at: Instant,
-}
-
-impl Reading {
-    fn of(pid: u32) -> Reading {
-        Reading {
-            pid,
-            read: 0,
-            at: Instant::now(),
-        }
-    }
-
-    /// Steps `m` when the child has read more since the last look, at most every [`READ_EVERY`].
-    fn look(&mut self, m: &Meter) {
-        if self.at.elapsed() < READ_EVERY {
-            return;
-        }
-        self.at = Instant::now();
-        let read = extract::io_count(self.pid, "rchar").unwrap_or(0);
-        let more = read > self.read;
-        if more {
-            self.read = read;
-            m.stir();
-        }
-        #[cfg(test)]
-        tests::looked(more);
-    }
-}
-
 /// Runs the chain `argvs`, the first reading `zip`, the last writing `out` and stopped past
-/// `out_most` bytes, each under `cpu` seconds, counting the entries the last writes against
-/// `total`, its bytes after the `from` counted before. Cancelling `m` kills them all; pausing it
+/// `out_most` bytes, each under `cpu` seconds, with the last one's entries on the bar `bar`.
+/// Cancelling `m` kills them all; pausing it
 /// stops the last, and the rest wait on their pipes. With `keys` the chain is [`keyed_stage`],
 /// reading the keys on its stdin and the zip from the descriptor it names. Every child keeps
 /// `keep` open ([`beneath_portal`]).
@@ -2251,7 +2221,7 @@ fn run(
     (zip, out): (std::fs::File, std::fs::File),
     (keys, keep): (&[Key], &[std::os::fd::OwnedFd]),
     (cpu, out_most): (u64, u64),
-    (from, total): (u64, Totals),
+    bar: Written,
     m: &Meter,
 ) -> Result<(), String> {
     let mut kids: Vec<Child> = Vec::new();
@@ -2313,37 +2283,8 @@ fn run(
         return Err(extract::no_pipe().why());
     };
     let pids: Vec<u32> = kids.iter().map(Child::id).collect();
-    let mut said = Vec::new();
-    let mut done = 0u64;
     let mut last = kids.pop().ok_or_else(|| extract::no_pipe().why())?;
-    let mut reading = Reading::of(last.id());
-    let read = extract::lines_ticking(
-        &mut last,
-        err,
-        m,
-        |line| {
-            match line.strip_prefix(b"a ") {
-                Some(name) => {
-                    done = (done + 1).min(total.items);
-                    m.set_current(OsStr::from_bytes(extract::without_asks(name)));
-                    let share = u128::from(total.bytes) * u128::from(done);
-                    m.settle(Totals {
-                        items: done,
-                        bytes: from + (share / u128::from(total.items.max(1))) as u64,
-                    });
-                }
-                None => {
-                    said.extend_from_slice(line);
-                    said.push(b'\n');
-                    if said.len() > 2 * STDERR_TAIL {
-                        said.drain(..said.len() - STDERR_TAIL);
-                    }
-                }
-            }
-            true
-        },
-        || reading.look(m),
-    );
+    let (read, said) = extract::writing(&mut last, err, m, bar);
     if !matches!(read, Ok(true)) {
         let _ = last.kill();
         for &pid in &pids {
@@ -2361,15 +2302,19 @@ fn run(
     match read {
         Ok(true) => {}
         Ok(false) => return Err(Failure::Cancelled.why()),
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(io(e)),
     }
-    for (status, stderr) in statuses.iter().zip(&stderrs) {
-        match status {
+    let last_failed = !matches!(statuses.last(), Some(Ok(s)) if s.success());
+    let ends = statuses.len().saturating_sub(1);
+    for (i, (status, stderr)) in statuses.into_iter().zip(&stderrs).enumerate() {
+        match &status {
+            // The last one's own error tells why it went.
+            Ok(s) if i < ends && last_failed && extract::cut_off(s, stderr) => {}
             Ok(s) if s.success() => {}
             Ok(s) if archive::ran_out(s) => return Err(tr!("archive-update-too-long")),
             Ok(_) if archive::locked(stderr) => return Err(tr!("archive-locked")),
             Ok(_) => return Err(extract::said(stderr, &tr!("archive-unread"))),
-            Err(e) => return Err(e.to_string()),
+            Err(_) => return status.map(|_| ()).map_err(io),
         }
     }
     Ok(())
@@ -2398,12 +2343,7 @@ mod tests {
 
     static DEADLINES: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
 
-    type Look = Box<dyn FnMut(bool)>;
-
     thread_local! {
-        /// Hears each look of this thread's [`Reading`], and whether it stepped the meter.
-        static LOOKED: std::cell::RefCell<Option<Look>> = const { std::cell::RefCell::new(None) };
-        /// Whether this thread's file systems cannot swap two names, as a share can't.
         pub(super) static NO_SWAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
@@ -2419,14 +2359,6 @@ mod tests {
         (DEADLINES.lock().unwrap().iter())
             .find(|(z, _)| z == zip)
             .map(|(_, secs)| *secs)
-    }
-
-    pub(super) fn looked(more: bool) {
-        LOOKED.with_borrow_mut(|l| {
-            if let Some(l) = l {
-                l(more);
-            }
-        });
     }
 
     pub(super) fn reached(zip: &Path, at: Hook) {
@@ -3214,26 +3146,26 @@ mod tests {
         let deadline = Duration::from_millis(100);
         let (given, ended) = watched(&m, deadline, &clock);
         // Only a look that saw the child read moves the clock, so a starved child is no stall.
-        let looks = std::rc::Rc::new(std::cell::Cell::new(0));
-        LOOKED.set(Some(Box::new({
-            let looks = looks.clone();
+        let looks = std::rc::Rc::new(std::cell::RefCell::new(HashSet::new()));
+        crate::extract::tests::LOOKED.set(Some(Box::new({
+            let (looks, m) = (looks.clone(), m.clone());
             move |more| {
                 if more {
-                    looks.set(looks.get() + 1);
+                    looks.borrow_mut().insert(m.snapshot().bytes);
                     clock.advance(deadline / 3);
                 }
             }
         })));
         let out = take_out(&zip, &added, &m);
-        LOOKED.set(None);
+        crate::extract::tests::LOOKED.set(None);
         ended.store(true, std::sync::atomic::Ordering::Release);
         assert!(out.is_ok(), "{:?}", out.err().map(|e| e.why()));
         assert!(given.try_recv().is_err(), "no give-up while it packs");
         assert!(
-            looks.get() > 3,
-            "it packs past the deadline: {}",
-            looks.get()
+            looks.borrow().len() > 3,
+            "the bar moves with the data past the deadline: {looks:?}"
         );
+        assert_eq!(m.snapshot().bytes, m.snapshot().total_bytes);
         assert_eq!(held(&zip), ["a.txt", "big"]);
     }
 
@@ -3243,19 +3175,67 @@ mod tests {
         let (m, clock) = (meter(), crate::progress::Clock::held());
         let deadline = Duration::from_millis(100);
         let (given, _ended) = watched(&m, deadline, &clock);
-        LOOKED.set(Some(Box::new(move |_| clock.advance(deadline / 3))));
+        crate::extract::tests::LOOKED.set(Some(Box::new(move |_| clock.advance(deadline / 3))));
         let out = tempfile::tempfile().unwrap();
         let got = run(
             &[["sleep", "60"].map(OsString::from).to_vec()],
             (std::fs::File::open(&zip).unwrap(), out),
             (&[], &[]),
             (60, 1 << 20),
-            (0, Totals::default()),
+            Written {
+                from: 0,
+                total: Totals::default(),
+                packed: false,
+            },
             &m,
         );
-        LOOKED.set(None);
+        crate::extract::tests::LOOKED.set(None);
         assert_eq!(got, Err(Failure::Cancelled.why()));
         assert!(given.try_recv().is_ok(), "the watch gave up");
+    }
+
+    #[test]
+    fn a_chain_gives_the_error_that_ended_it() {
+        for (first, last, why) in [
+            ("Write error", "Disk on fire", "Disk on fire"),
+            ("ZIP bad CRC", "Truncated tar archive", "ZIP bad CRC"),
+            ("ZIP bad CRC", "", "ZIP bad CRC"),
+        ] {
+            let child = |said: &str| {
+                let fails = format!("cat; echo 'bsdtar: {said}' >&2; exit 1");
+                let runs = if said.is_empty() { "cat" } else { &fails };
+                ["sh", "-c", runs].map(OsString::from).to_vec()
+            };
+            let got = run(
+                &[child(first), child(last)],
+                (
+                    std::fs::File::open("/dev/null").unwrap(),
+                    tempfile::tempfile().unwrap(),
+                ),
+                (&[], &[]),
+                (60, 1 << 20),
+                Written {
+                    from: 0,
+                    total: Totals::default(),
+                    packed: false,
+                },
+                &meter(),
+            );
+            assert_eq!(got, Err(why.to_string()), "{first}, {last}");
+        }
+    }
+
+    #[test]
+    fn a_zip_in_a_folder_that_takes_no_file_says_so_in_words() {
+        use std::os::unix::fs::PermissionsExt;
+        let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
+        let mode = |mode| {
+            std::fs::set_permissions(t.path(), Permissions::from_mode(mode)).expect("chmod");
+        };
+        mode(0o500);
+        let refused = paste(&zip, &["b.txt"]);
+        mode(0o700);
+        assert_eq!(refused.err().as_deref(), Some("Access is denied."));
     }
 
     #[test]
