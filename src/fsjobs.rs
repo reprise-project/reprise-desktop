@@ -47,6 +47,8 @@ pub struct FsJobs {
     folder_starts: Pool,
     /// Reads of a drop's data, which wait on the dragging program.
     drops: Pool,
+    /// Adds of folder watches: every recent file may lie in a folder of one dead mount.
+    watches: Pool,
     /// None for [`crate::dnddrop::READ_TIMEOUT`]; tests shorten it.
     pub drop_wait: Option<Duration>,
     /// None for [`ACTION_DEADLINE`]; tests shorten it.
@@ -203,6 +205,7 @@ impl FsJobs {
         self.starts.start_waiting(&tx, "program starts", now);
         self.folder_starts.start_waiting(&tx, "folder starts", now);
         self.drops.start_waiting(&tx, "drop reads", now);
+        self.watches.start_waiting(&tx, "folder watches", now);
     }
 }
 
@@ -224,6 +227,10 @@ fn folder_starts(jobs: &mut FsJobs) -> &mut Pool {
 
 fn drops(jobs: &mut FsJobs) -> &mut Pool {
     &mut jobs.drops
+}
+
+fn watches(jobs: &mut FsJobs) -> &mut Pool {
+    &mut jobs.watches
 }
 
 impl Pool {
@@ -478,6 +485,14 @@ impl State {
         W: FnOnce() -> OnLoop + Send + 'static,
     {
         self.spawn_on(folder_starts, "folder starts", work, Some(wanted))
+    }
+
+    /// For adding a folder watch.
+    pub fn spawn_watch_job<W>(&mut self, work: W) -> bool
+    where
+        W: FnOnce() -> OnLoop + Send + 'static,
+    {
+        self.spawn_on(watches, "folder watches", work, None)
     }
 
     /// For reading a drop's data.
