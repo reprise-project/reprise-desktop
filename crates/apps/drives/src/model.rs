@@ -94,7 +94,9 @@ pub fn arrivals(prev: Option<&Snapshot>, next: &Snapshot) -> Vec<Arrival> {
         if !auto(next, v) {
             continue;
         }
-        let before = prev.volume(&v.path);
+        // Not by its UUID: a formatted drive has a new one and is no new drive.
+        let before = (prev.volume(&v.path))
+            .filter(|p| p.disk == v.disk && drive_size(prev, p) == drive_size(next, v));
         if v.filesystem
             && v.mounts.is_empty()
             && v.backing.is_none()
@@ -107,6 +109,12 @@ pub fn arrivals(prev: Option<&Snapshot>, next: &Snapshot) -> Vec<Arrival> {
         }
     }
     out
+}
+
+/// Of the whole drive `v` is on, in bytes: it tells two sticks without a serial number apart.
+fn drive_size(snap: &Snapshot, v: &Volume) -> Option<u64> {
+    let on = snap.volumes.iter().filter(|o| o.disk == v.disk);
+    on.map(|o| o.size).max()
 }
 
 /// Whether `snap` still shows `named`, neither mounted nor unlocked since `a` offered that. A path
@@ -432,6 +440,49 @@ mod tests {
         let before = snap(vec![disk("d", true)], vec![fat("sdb1", "d", true)]);
         let after = snap(vec![disk("d", true)], vec![fat("sdb1", "d", false)]);
         assert!(arrivals(Some(&before), &after).is_empty());
+    }
+
+    #[test]
+    fn a_drive_that_took_the_path_of_another_arrives_and_a_formatted_one_does_not() {
+        let on = |drive: &str, size: u64, v: &Volume| {
+            let whole = Volume {
+                filesystem: false,
+                size,
+                ..fat("sdb", drive, false)
+            };
+            let v = Volume {
+                disk: Some(drive.into()),
+                ..v.clone()
+            };
+            snap(vec![disk(drive, true)], vec![whole, v])
+        };
+        let container = Volume {
+            encrypted: true,
+            filesystem: false,
+            ..fat("sdb1", "d", false)
+        };
+        for (was, arrival) in [
+            (fat("sdb1", "d", true), Arrival::Mount("sdb1".into())),
+            (container, Arrival::Unlock("sdb1".into())),
+        ] {
+            let before = on("d", 8, &was);
+            let now = Volume {
+                uuid: "B".into(),
+                fs_type: "new".into(),
+                full_label: "NEW".into(),
+                size: 7,
+                mounts: Vec::new(),
+                ..was
+            };
+            for (what, drive, size, arrives) in [
+                ("formatted", "d", 8, false),
+                ("another drive", "e", 8, true),
+                ("another of its model, with no serial number", "d", 16, true),
+            ] {
+                let got = arrivals(Some(&before), &on(drive, size, &now));
+                assert_eq!(got.contains(&arrival), arrives, "{what}: {got:?}");
+            }
+        }
     }
 
     #[test]
