@@ -93,6 +93,8 @@ pub enum Cmd {
     Network(bool),
     Ppds,
     Add {
+        /// Comes back in [`Msg::Added`].
+        wizard: u64,
         printer: NewPrinter,
         default: bool,
         test_page: bool,
@@ -129,7 +131,12 @@ pub enum Msg {
     /// The network printers avahi-daemon sees; `None` without avahi-daemon.
     Network(Option<Vec<Device>>),
     Ppds(cups::Result<Vec<Ppd>>),
-    Added(cups::Result<String>),
+    /// Adding queue `name` ended.
+    Added {
+        wizard: u64,
+        name: String,
+        result: cups::Result<()>,
+    },
     TestPage(String),
     /// Dropped files that did not print: the title and body of the box that names them and the
     /// files that went. It covers the folder and takes the keyboard from the drag's source.
@@ -719,11 +726,18 @@ impl State {
                 return false;
             }
             Cmd::Add {
+                wizard,
                 printer,
                 default,
                 test_page,
             } => {
-                let r = cups::add(c, printer);
+                // cupsd takes an add under a name in use as a change of that queue.
+                let r = cups::snapshot(c).and_then(|now| {
+                    match cups::name_clash("", &printer.name, &now) {
+                        Some(why) => Err(cups::Error::Refused(why)),
+                        None => cups::add(c, printer),
+                    }
+                });
                 if r == Ok(cups::Added::Done) {
                     if *default {
                         self.hand_default(&printer.name);
@@ -741,8 +755,14 @@ impl State {
                     }
                 }
                 let name = printer.name.clone();
-                self.poster
-                    .post(Msg::Added(r.clone().map(|_| name.clone())));
+                if let Err(e) = &r {
+                    log::warn!("adding a printer: {e:?}");
+                }
+                self.poster.post(Msg::Added {
+                    wizard: *wizard,
+                    name: name.clone(),
+                    result: r.clone().map(drop),
+                });
                 if let Ok(cups::Added::Unfinished(why)) = r {
                     let unfinished = tr!(
                         "cups-add-unfinished",
@@ -1511,9 +1531,47 @@ mod tests {
         }
     }
 
+    fn lab() -> NewPrinter {
+        NewPrinter {
+            name: "Lab".into(),
+            device_uri: "cups-pdf:/".into(),
+            driver: cups::Driver::Everywhere,
+            info: String::new(),
+            location: String::new(),
+        }
+    }
+
+    #[test]
+    fn an_add_under_a_name_taken_since_the_last_read_leaves_that_queue_alone() {
+        use crate::cups::tests::{FakeCupsd, ok};
+        use crate::ipp::{PRINTER, Value};
+        for (listed, adds) in [("LAB", false), ("Attic", true)] {
+            let cupsd = FakeCupsd::start(move |_| {
+                ok().add(PRINTER, "printer-name", vec![Value::name(listed)])
+            });
+            let (mut st, rx) = state(cupsd.client());
+            st.handle(Cmd::Add {
+                wizard: 1,
+                printer: lab(),
+                default: false,
+                test_page: false,
+            });
+            let posted: Vec<Msg> = rx.try_iter().collect();
+            assert!(
+                matches!(posted.as_slice(), [Msg::Added { result, .. }] if result.is_ok() == adds),
+                "{listed}: {posted:?}"
+            );
+            assert_eq!(
+                cupsd.requests().contains(&"add Lab".into()),
+                adds,
+                "{listed}"
+            );
+        }
+    }
+
     #[test]
     fn an_add_left_unfinished_closes_the_wizard_and_says_what_may_be_left_and_what_was_skipped() {
-        use crate::cups::tests::{FakeCupsd, refused};
+        use crate::cups::tests::{FakeCupsd, ok, refused};
         use crate::pkhelper::fake::Fake;
         let left = "Lab was added, but the password prompt was closed before it was set up, so it \
                     may be shared, paused or not accepting documents.";
@@ -1532,7 +1590,10 @@ mod tests {
             ),
         ];
         for (default, test_page, skipped) in cases {
-            let cupsd = FakeCupsd::start(|_| refused(0x0403));
+            let cupsd = FakeCupsd::start(|r| match r.status {
+                0x4003 => refused(0x0403),
+                _ => ok(),
+            });
             let (mut st, rx) = state(Client {
                 helper: std::sync::Arc::new(Fake {
                     installed: true,
@@ -1543,18 +1604,20 @@ mod tests {
                 ..cupsd.client()
             });
             st.handle(Cmd::Add {
-                printer: NewPrinter {
-                    name: "Lab".into(),
-                    device_uri: "cups-pdf:/".into(),
-                    driver: cups::Driver::Everywhere,
-                    info: String::new(),
-                    location: String::new(),
-                },
+                wizard: 3,
+                printer: lab(),
                 default,
                 test_page,
             });
             let posted: Vec<Msg> = rx.try_iter().collect();
-            let [Msg::Added(Ok(name)), Msg::Failed { body, printer, .. }] = posted.as_slice()
+            let [
+                Msg::Added {
+                    wizard: 3,
+                    name,
+                    result: Ok(()),
+                },
+                Msg::Failed { body, printer, .. },
+            ] = posted.as_slice()
             else {
                 panic!("the add then a box, got {posted:?}");
             };

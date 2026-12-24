@@ -131,6 +131,8 @@ struct PrintersApp {
     sheet_over: HashMap<WinId, WinId>,
     ids: Ids,
     wizard: Option<addwiz::AddWizard>,
+    /// How many were opened: the newest one's [`addwiz::AddWizard::id`].
+    wizards: u64,
     browse: Option<(Host, FileDlg)>,
     confirm: Asks<Ask>,
     note: NoticeBox,
@@ -490,16 +492,11 @@ impl PrintersApp {
                         w.ppds_in(r, &self.snapshot);
                     }
                 }
-                Msg::Added(Ok(name)) => {
-                    self.close_wizard();
-                    self.hidden = false;
-                    self.select = Some(name);
-                }
-                Msg::Added(Err(e)) => {
-                    if let Some(w) = &mut self.wizard {
-                        w.add_failed(&e.text(), &self.snapshot);
-                    }
-                }
+                Msg::Added {
+                    wizard,
+                    name,
+                    result,
+                } => self.added(wizard, name, result),
                 Msg::TestPage(p) => {
                     let body = tr!("balloon-test-page", printer = p.as_str());
                     self.inform(&p, &tr!("balloon-test-page-title"), body);
@@ -612,6 +609,8 @@ impl PrintersApp {
     fn open_wizard(&mut self) {
         if self.wizard.is_none() {
             let mut w = addwiz::AddWizard::new(&self.snapshot, self.icon32.clone());
+            self.wizards += 1;
+            w.id = self.wizards;
             w.shield_admin(self.admin_prompts.any);
             self.wizard = Some(w);
             self.send(Cmd::Network(true));
@@ -623,6 +622,23 @@ impl PrintersApp {
         self.wizard = None;
         self.browse = None;
         self.send(Cmd::Network(false));
+    }
+
+    /// The `wizard` that sent the add may be closed, and another one open.
+    fn added(&mut self, wizard: u64, name: String, result: cups::Result<()>) {
+        let sender = self.wizard.as_mut().filter(|w| w.id == wizard);
+        match (result, sender) {
+            (Ok(()), sender) => {
+                if sender.is_some() {
+                    self.close_wizard();
+                }
+                self.hidden = false;
+                self.select = Some(name);
+            }
+            (Err(e), Some(w)) => w.add_failed(&e.text(), &self.snapshot),
+            (Err(cups::Error::Dismissed), None) => {}
+            (Err(e), None) => self.notify(None, &tr!("fail-add"), e.text()),
+        }
     }
 
     fn search(&self, out: Option<addwiz::Outcome>) {
@@ -1132,11 +1148,13 @@ impl PrintersApp {
                 Reply::redraw_all()
             }
             addwiz::Outcome::Add {
+                wizard,
                 printer,
                 default,
                 test_page,
             } => {
                 self.send(Cmd::Add {
+                    wizard,
                     printer,
                     default,
                     test_page,
@@ -2333,6 +2351,65 @@ mod tests {
         app.props.close(laser_sheet);
         worker_says(&mut app, [sent("Laser")]);
         assert_eq!(notice_over(&app), Some(laser_queue), "Laser's queue");
+    }
+
+    #[test]
+    fn the_answer_to_an_add_goes_to_the_wizard_that_sent_it_or_else_to_a_box() {
+        let finish = |app: &mut PrintersApp| {
+            app.open_wizard();
+            let service = avahi::announced("Lab", "_ipp._tcp", &[], 0);
+            worker_says(
+                app,
+                [Msg::Network(avahi::device(&service).map(|d| vec![d]))],
+            );
+            let w = app.wizard.as_mut().unwrap();
+            for _ in 0..2 {
+                let next = reprisekit::controls::form::Event::Pressed(wizard::NEXT);
+                w.event(next, &app.snapshot);
+            }
+            assert!(w.adding);
+            w.id
+        };
+        let answer = |app: &mut PrintersApp, wizard: u64, result: cups::Result<()>| {
+            let name = "Lab".to_string();
+            let added = Msg::Added {
+                wizard,
+                name,
+                result,
+            };
+            worker_says(app, [added]);
+        };
+        let refused = || Err(cups::Error::Refused("No such device.".into()));
+
+        let mut app = two_printers();
+        let closed = finish(&mut app);
+        app.event(WIZARD, Event::CloseRequest, &mut test_ctx((512, 364)));
+        assert!(app.wizard.is_none());
+        answer(&mut app, closed, Err(cups::Error::Dismissed));
+        assert!(
+            !app.note.is_shown(),
+            "a dismissed prompt has nothing to tell"
+        );
+        answer(&mut app, closed, refused());
+        let shown = app.note.shown().expect("the failure is told");
+        assert_eq!(shown.title, "Could not add the printer");
+        assert_eq!(shown.fields.text, "No such device.");
+        app.note.close();
+
+        // It adds the same name.
+        let open = finish(&mut app);
+        answer(&mut app, closed, refused());
+        assert!(app.note.is_shown());
+        answer(&mut app, closed, Ok(()));
+        assert!(app.wizard.as_ref().is_some_and(|w| w.adding));
+        app.note.close();
+        answer(&mut app, open, refused());
+        assert!(app.wizard.as_ref().is_some_and(|w| !w.adding));
+        assert!(!app.note.is_shown(), "its own page shows it");
+        app.wizard = None;
+        let open = finish(&mut app);
+        answer(&mut app, open, Ok(()));
+        assert!(app.wizard.is_none());
     }
 
     #[test]
