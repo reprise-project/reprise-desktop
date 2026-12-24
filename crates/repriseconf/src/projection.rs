@@ -58,7 +58,7 @@ pub fn homes(
             Home {
                 mode: pin.and_then(|o| o.mode),
                 position: pin.and_then(|o| o.position),
-                scale: pin.map(|o| f64::from(o.scale)),
+                scale: pin.and_then(OutputConfig::set_scale).map(f64::from),
                 primary: false,
             }
         })
@@ -419,7 +419,7 @@ mod tests {
     fn pins() -> Vec<OutputConfig> {
         let pin = |name: &str, mode: &str| OutputConfig {
             name: name.into(),
-            scale: 1.0,
+            scale: Some(1.0),
             mode: Some(OutputMode::parse(mode).unwrap()),
             adaptive_sync: None,
             transform: Default::default(),

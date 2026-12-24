@@ -28,6 +28,36 @@ pub fn is_built_in(connector: &str) -> bool {
         .any(|p| connector.starts_with(p))
 }
 
+/// Dots per inch from which a monitor starts at scale 2.
+const DENSE_DPI: f64 = 190.0;
+/// The smallest desktop scale 2 may leave, in logical pixels: long side, short side.
+const ROOMY: (i32, i32) = (1280, 720);
+/// Sizes in mm that are an EDID's aspect ratio, not a measure.
+const ASPECT_SIZES: [(i32, i32); 6] = [
+    (16, 9),
+    (16, 10),
+    (160, 90),
+    (160, 100),
+    (1600, 900),
+    (1600, 1000),
+];
+
+/// The scale a monitor `mm` large starts `mode` at while neither a saved layout nor
+/// [`OutputConfig::set_scale`] gives one: 2 on a dense one
+/// whose desktop stays roomy, else 1. A `mm` of 0, as on a virtual output, gives 1.
+pub fn default_scale(mode: (i32, i32), mm: (i32, i32)) -> f32 {
+    if mm.0 <= 0 || mm.1 <= 0 || ASPECT_SIZES.contains(&mm) {
+        return 1.0;
+    }
+    let diagonal = |(w, h): (i32, i32)| f64::from(w).hypot(f64::from(h));
+    let dpi = diagonal(mode) / diagonal(mm) * 25.4;
+    let (long, short) = (mode.0.max(mode.1) / 2, mode.0.min(mode.1) / 2);
+    match dpi >= DENSE_DPI && long >= ROOMY.0 && short >= ROOMY.1 {
+        true => 2.0,
+        false => 1.0,
+    }
+}
+
 /// One connected monitor as its EDID and connector name it.
 #[derive(Clone, Copy, Debug)]
 pub struct Monitor<'a> {
@@ -357,10 +387,15 @@ pub fn outputs_fingerprint(outputs: &[OutputConfig]) -> String {
             Some(VrrPolicy::On) => "Some(true)",
             Some(VrrPolicy::Fullscreen) => "Some(fullscreen)",
         };
+        // A missing scale is written as the 1 it once read as, so a file saved then matches. A set
+        // 1 differs from it only where a missing one can mean more.
+        let scale = match o.scale {
+            Some(1.0) if !o.arranges() => "=1".to_string(),
+            s => s.unwrap_or(1.0).to_string(),
+        };
         text += &format!(
-            "{}|{}|{mode}|{vrr}|{}|{:?}|{}\n",
+            "{}|{scale}|{mode}|{vrr}|{}|{:?}|{}\n",
             o.name,
-            o.scale,
             o.transform.name(),
             o.position,
             o.primary
@@ -376,6 +411,39 @@ pub fn outputs_fingerprint(outputs: &[OutputConfig]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_dense_monitor_with_room_starts_at_200_percent() {
+        let cases = [
+            ("14 inch 1920x1080", (1920, 1080), (309, 174), 1.0),
+            ("27 inch 2560x1440", (2560, 1440), (597, 336), 1.0),
+            ("27 inch 3840x2160", (3840, 2160), (597, 336), 1.0),
+            ("14 inch 2880x1800", (2880, 1800), (302, 189), 2.0),
+            ("14 inch 3840x2400", (3840, 2400), (302, 189), 2.0),
+            ("13.3 inch 2560x1600", (2560, 1600), (286, 179), 2.0),
+            ("a turned panel", (1800, 2880), (189, 302), 2.0),
+            ("7 inch 1920x1080", (1920, 1080), (155, 87), 1.0),
+            ("no size", (3840, 2160), (0, 0), 1.0),
+            ("half a size", (3840, 2160), (0, 340), 1.0),
+            ("an aspect ratio", (3840, 2160), (160, 90), 1.0),
+            ("an aspect ratio in cm", (3840, 2160), (16, 9), 1.0),
+        ];
+        for (what, mode, mm, scale) in cases {
+            assert_eq!(default_scale(mode, mm), scale, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_missing_scale_keeps_the_layouts_saved_while_it_read_as_1() {
+        let of = |keys: &str| {
+            let text = format!("[[outputs]]\nname = \"DP-1\"\n{keys}");
+            outputs_fingerprint(&crate::config::Config::parse(&text).unwrap().outputs)
+        };
+        let mode = "mode = \"2880x1800\"\n";
+        assert_eq!(of(mode), of(&format!("{mode}scale = 1\n")));
+        assert_ne!(of(""), of("scale = 2\n"));
+        assert_ne!(of(""), of("scale = 1\n"), "1 where a dense screen has 2");
+    }
 
     fn mon<'a>(connector: &'a str, make: &'a str, model: &'a str, serial: &'a str) -> Monitor<'a> {
         Monitor {
@@ -709,7 +777,7 @@ transform = "normal"
     fn the_outputs_fingerprint_changes_with_any_key() {
         let base = OutputConfig {
             name: "DP-1".into(),
-            scale: 1.0,
+            scale: Some(1.0),
             mode: None,
             adaptive_sync: None,
             transform: Transform::Normal,
@@ -731,7 +799,7 @@ transform = "normal"
     fn adaptive_sync_on_fingerprints_as_the_bool_it_was_written_as() {
         let vrr = |v| OutputConfig {
             name: "DP-1".into(),
-            scale: 1.0,
+            scale: None,
             mode: None,
             adaptive_sync: v,
             transform: Transform::Normal,

@@ -19,7 +19,7 @@ pub struct OutputKeys {
     /// Width, height and refresh in mHz; a refresh of 0 is written without its `@`.
     pub mode: Option<(i32, i32, i32)>,
     pub transform: Option<Transform>,
-    /// 1 removes the key, since 1 is what a missing one means; a whole number is written as an integer.
+    /// A whole number is written as an integer.
     pub scale: Option<f64>,
     pub adaptive_sync: Option<VrrPolicy>,
     pub position: Option<(i32, i32)>,
@@ -183,9 +183,7 @@ pub fn set_output_in(doc: &mut DocumentMut, name: &str, keys: &OutputKeys) -> Re
         table["transform"] = value(t.name());
     }
     if let Some(s) = keys.scale {
-        if s == 1.0 {
-            table.remove("scale");
-        } else if s.fract() == 0.0 {
+        if s.fract() == 0.0 {
             table["scale"] = value(s as i64);
         } else {
             table["scale"] = value(s);
@@ -535,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scale_is_written_into_the_entry_and_removed_at_one() {
+    fn a_scale_is_written_into_the_entry_100_percent_included() {
         let text = "[[outputs]]\nname = \"Virtual-1\"\nmode = \"1920x1080@60\"\n";
         let at = |s: f64| OutputKeys {
             scale: Some(s),
@@ -549,7 +547,11 @@ mod tests {
         let out = set_output(&out, "Virtual-1", &at(2.0)).unwrap();
         assert!(out.contains("scale = 2\n"), "{out}");
         let out = set_output(&out, "Virtual-1", &at(1.0)).unwrap();
-        assert_eq!(out, text, "scale 1 drops the key and keeps the rest");
+        assert_eq!(
+            out,
+            format!("{text}scale = 1\n"),
+            "100% is written like any other"
+        );
     }
 
     #[test]

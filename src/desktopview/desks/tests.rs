@@ -480,7 +480,7 @@ fn reload_primary(h: &mut Harness, name: &str) {
     let mut cfg = h.state.config.clone();
     cfg.outputs = vec![crate::config::OutputConfig {
         name: name.into(),
-        scale: 1.0,
+        scale: Some(1.0),
         mode: None,
         adaptive_sync: None,
         transform: Default::default(),

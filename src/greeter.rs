@@ -310,7 +310,7 @@ pub fn login_scale(mode: &crate::output::ModeInfo, missing: bool, scale: f32) ->
 fn output(o: &LoginOutput) -> crate::config::OutputConfig {
     crate::config::OutputConfig {
         name: o.name.clone(),
-        scale: o.scale(),
+        scale: Some(o.scale()),
         mode: o.mode.map(|m| crate::config::OutputMode {
             width: m.width as i32,
             height: m.height as i32,
@@ -448,7 +448,7 @@ mod tests {
             [
                 crate::config::OutputConfig {
                     name: "DP-1".into(),
-                    scale: 1.25,
+                    scale: Some(1.25),
                     mode: Some(crate::config::OutputMode::parse("2560x1440@59.951").unwrap()),
                     adaptive_sync: None,
                     transform: crate::config::Transform::Rotate90,
@@ -458,7 +458,7 @@ mod tests {
                 },
                 crate::config::OutputConfig {
                     name: "eDP-1".into(),
-                    scale: 1.0,
+                    scale: Some(1.0),
                     mode: None,
                     adaptive_sync: None,
                     transform: crate::config::Transform::Normal,

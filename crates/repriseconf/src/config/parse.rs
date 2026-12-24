@@ -1573,20 +1573,26 @@ impl Config {
             cfg.outputs = outs
                 .into_iter()
                 .map(|o| {
-                    let asked = o.scale.unwrap_or(1.0);
-                    if !(1.0..=4.0).contains(&asked) {
-                        return Err(format!(
-                            "outputs.{}: scale must be between 1 and 4, got {asked}",
-                            o.name
-                        ));
-                    }
-                    let scale = quarter_scale(asked as f32);
-                    if f64::from(scale) != asked {
-                        log::warn!(
-                            "outputs.{}: scale {asked} is not a multiple of 0.25; using {scale}",
-                            o.name
-                        );
-                    }
+                    let scale = match o.scale {
+                        None => None,
+                        Some(asked) if !(1.0..=4.0).contains(&asked) => {
+                            return Err(format!(
+                                "outputs.{}: scale must be between 1 and 4, got {asked}",
+                                o.name
+                            ));
+                        }
+                        Some(asked) => {
+                            let scale = quarter_scale(asked as f32);
+                            if f64::from(scale) != asked {
+                                log::warn!(
+                                    "outputs.{}: scale {asked} is not a multiple of 0.25; \
+                                     using {scale}",
+                                    o.name
+                                );
+                            }
+                            Some(scale)
+                        }
+                    };
                     let mode = o
                         .mode
                         .as_deref()

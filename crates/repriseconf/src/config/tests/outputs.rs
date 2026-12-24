@@ -39,6 +39,31 @@ fn tablets_parse_in_order_and_the_first_match_maps() {
 }
 
 #[test]
+fn an_entry_that_arranges_its_output_means_100_percent_without_a_scale() {
+    let at = |keys: &str| {
+        let text = format!("[[outputs]]\nname = \"eDP-1\"\n{keys}\n");
+        Config::parse(&text).unwrap().scale_for_output_name("eDP-1")
+    };
+    for keys in [
+        "position = [0, 0]",
+        "mode = \"2880x1800\"",
+        "transform = \"90\"",
+    ] {
+        assert_eq!(at(keys), Some(1.0), "{keys}");
+        assert_eq!(at(&format!("{keys}\nscale = 2")), Some(2.0), "{keys}");
+    }
+    for keys in [
+        "",
+        "wallpaper = \"/a.png\"",
+        "adaptive_sync = true",
+        "icc_profile = \"/a.icc\"",
+        "primary = true",
+    ] {
+        assert_eq!(at(keys), None, "{keys}");
+    }
+}
+
+#[test]
 fn outputs_section_parses_and_validates_scale() {
     let c = Config::parse(
         "[[outputs]]\nname = \"DP-1\"\nscale = 2\n\n[[outputs]]\nname = \"HDMI-A-1\"\nscale = 1\n",
@@ -46,9 +71,9 @@ fn outputs_section_parses_and_validates_scale() {
     .unwrap();
     assert_eq!(c.outputs.len(), 2);
     assert_eq!(c.outputs[0].name, "DP-1");
-    assert_eq!(c.outputs[0].scale, 2.0);
-    assert_eq!(c.scale_for_output_name("DP-1"), 2.0);
-    assert_eq!(c.scale_for_output_name("eDP-1"), 1.0);
+    assert_eq!(c.outputs[0].scale, Some(2.0));
+    assert_eq!(c.scale_for_output_name("DP-1"), Some(2.0));
+    assert_eq!(c.scale_for_output_name("eDP-1"), None);
     assert!(Config::default().outputs.is_empty());
     assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nscale = 0\n").is_err());
     assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nscale = 5\n").is_err());
@@ -58,6 +83,7 @@ fn outputs_section_parses_and_validates_scale() {
         Config::parse(&format!("[[outputs]]\nname = \"DP-1\"\nscale = {s}\n"))
             .unwrap()
             .scale_for_output_name("DP-1")
+            .unwrap()
     };
     assert_eq!(at("1.5"), 1.5);
     assert_eq!(at("1.75"), 1.75);
@@ -170,7 +196,7 @@ fn output_mode_parses_and_picks() {
         (1920, 1080, Some(59940))
     );
     assert_eq!(c.mode_for_output_name("DP-2"), None);
-    assert_eq!(c.outputs[0].scale, 1.0);
+    assert_eq!(c.outputs[0].scale, None);
     for bad in [
         "1920",
         "0x1080",

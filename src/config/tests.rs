@@ -627,7 +627,7 @@ fn a_reload_keeps_the_running_value_of_a_key_that_fails() {
         panic!("the file reloads, got {read:?}");
     };
     assert_eq!(c.outputs.len(), 1);
-    assert_eq!(c.outputs[0].scale, 2.0, "the output keeps scale 2");
+    assert_eq!(c.outputs[0].scale, Some(2.0), "the output keeps scale 2");
     assert_eq!(c.terminal, "foot", "the other keys in the file apply");
     let notice = notice.expect("the dropped key gets a notice").body;
     assert!(

@@ -844,7 +844,7 @@ mod tests {
         std::fs::write(&path, calibrated()).unwrap();
         h.state.config.outputs.push(crate::config::OutputConfig {
             name: output.name(),
-            scale: 1.0,
+            scale: Some(1.0),
             mode: None,
             adaptive_sync: None,
             transform: crate::config::Transform::Normal,

@@ -337,8 +337,9 @@ impl Config {
         self.outputs.iter().find(|o| o.name == name)
     }
 
-    pub fn scale_for_output_name(&self, name: &str) -> f32 {
-        self.output(name).map(|o| o.scale).unwrap_or(1.0)
+    /// The scale `[[outputs]]` sets; None leaves it to [`crate::displays::default_scale`].
+    pub fn scale_for_output_name(&self, name: &str) -> Option<f32> {
+        self.output(name).and_then(OutputConfig::set_scale)
     }
 
     pub fn mode_for_output_name(&self, name: &str) -> Option<OutputMode> {

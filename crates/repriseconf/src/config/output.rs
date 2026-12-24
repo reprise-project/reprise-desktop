@@ -5,7 +5,8 @@ use crate::hz_string;
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputConfig {
     pub name: String,
-    pub scale: f32,
+    /// As the entry has it; [`OutputConfig::set_scale`] is what it means.
+    pub scale: Option<f32>,
     pub mode: Option<OutputMode>,
     pub adaptive_sync: Option<VrrPolicy>,
     pub transform: Transform,
@@ -13,6 +14,20 @@ pub struct OutputConfig {
     pub primary: bool,
     /// An ICC profile whose `vcgt` calibration goes into the output's gamma table.
     pub icc_profile: Option<std::path::PathBuf>,
+}
+
+impl OutputConfig {
+    /// Whether the entry gives its output a mode, a turn or a place.
+    pub fn arranges(&self) -> bool {
+        self.mode.is_some() || self.position.is_some() || self.transform != Transform::Normal
+    }
+
+    /// The scale the entry sets: 1 when it arranges its output without naming one, as its
+    /// neighbours' places count on that size. None leaves it to
+    /// [`crate::displays::default_scale`].
+    pub fn set_scale(&self) -> Option<f32> {
+        self.scale.or(self.arranges().then_some(1.0))
+    }
 }
 
 /// `adaptive_sync`: when an output runs at a variable refresh rate. `true` and `false` read as

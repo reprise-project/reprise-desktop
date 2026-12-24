@@ -107,7 +107,7 @@ pub struct MachineConfig {
     pub login: LoginConfig,
     pub remote: MachineRemote,
     /// What the login screen runs on each connector; one not listed runs its preferred mode at
-    /// scale 1.
+    /// the scale a monitor of its size starts with.
     pub outputs: Vec<LoginOutput>,
 }
 
