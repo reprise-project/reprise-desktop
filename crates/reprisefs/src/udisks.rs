@@ -1345,7 +1345,14 @@ pub enum Mounting {
 
 /// How UDisks2 says in English that a file system is damaged or of an unknown kind. It answers in
 /// the daemon's language, so elsewhere its own reason is shown.
-const DAMAGED: [&str; 3] = ["wrong fs type", "bad superblock", "unknown filesystem type"];
+const DAMAGED: [&str; 6] = [
+    "wrong fs type",
+    "bad superblock",
+    "can't read superblock",
+    "corrupted filesystem",
+    "structure needs cleaning",
+    "unknown filesystem type",
+];
 /// The most of UDisks2's own reason shown, in characters.
 const REASON_MAX: usize = 200;
 
@@ -1817,6 +1824,16 @@ pub(crate) mod tests {
                 Some(damaged),
             ),
             (failed("unknown filesystem type 'x'"), Some(damaged)),
+            // What libmount 2.42.4 says on EUCLEAN, EBADMSG and EIO.
+            (
+                failed("fsconfig() failed: Structure needs cleaning"),
+                Some(damaged),
+            ),
+            (
+                failed("cannot mount; probably corrupted filesystem on /dev/sdb1"),
+                Some(damaged),
+            ),
+            (failed("can't read superblock on /dev/sdb1"), Some(damaged)),
             (
                 failed("Das Dateisystem ist beschädigt."),
                 Some("The drive could not be opened: Das Dateisystem ist beschädigt."),
