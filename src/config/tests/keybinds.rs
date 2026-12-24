@@ -184,7 +184,7 @@ fn super_digits_d_e_and_m_are_bound_by_default() {
     assert_eq!(on("Super+Shift+m"), [Action::RestoreMinimized]);
     assert_eq!(on("Super+comma"), [Action::PeekDesktop]);
     assert_eq!(on("Super+e"), [Action::Explorer]);
-    assert_eq!(on("Super+Shift+e"), [Action::Exit]);
+    assert_eq!(on("Super+Shift+e"), [Action::LogOff]);
 }
 
 #[test]
