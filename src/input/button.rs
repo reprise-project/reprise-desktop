@@ -260,6 +260,9 @@ impl State {
         // So a click on what opened a menu shuts it without reopening it.
         let closed = self.menu_root();
         crate::tooltip::press(self);
+        if !matches!(hit, Hit::Surface { .. }) {
+            crate::popupgrab::press_unheard(self);
+        }
         let flyout_was_on = crate::trayflyout::open_on(self);
         let calendar_was_open = crate::calendarview::is_open(self);
         let press_at = PressAt {
@@ -312,6 +315,7 @@ impl State {
                     self.focus_window(window);
                 }
                 if mods == keys::MOD_LOGO && button == BTN_LEFT && !inhibited {
+                    crate::popupgrab::press_unheard(self);
                     self.begin_move(window, false);
                 }
             }

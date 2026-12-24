@@ -761,6 +761,10 @@ fn the_file_dialogs_file_name_completes_from_its_folder_on_a_popup() {
     let spots = p.spots();
     assert_eq!(spots.len(), 1, "the list goes on a popup");
     assert!(matches!(spots[0].anchor, Anchor::Below(_)));
+    assert!(p.under_typing(), "which leaves File name the keys");
+    let mut left = d.clone();
+    assert!(left.set_keyboard(false) && !left.completion().0.is_open());
+    assert!(!left.set_keyboard(true), "and stays closed");
 
     assert!(matches!(
         key(&mut d, form::Key::Down),

@@ -1097,6 +1097,27 @@ impl Harness {
         h: i32,
         place: impl FnOnce(&xdg_positioner::XdgPositioner),
     ) -> Popup {
+        self.open_popup(c, t, (w, h), true, place)
+    }
+
+    /// [`Harness::map_popup`] without a grab, as a list under a field being typed into opens.
+    pub fn map_popup_ungrabbed(
+        &mut self,
+        c: &mut TestClient,
+        t: Toplevel,
+        size: (i32, i32),
+    ) -> Popup {
+        self.open_popup(c, t, size, false, |p| p.set_anchor_rect(0, 0, 1, 1))
+    }
+
+    fn open_popup(
+        &mut self,
+        c: &mut TestClient,
+        t: Toplevel,
+        (w, h): (i32, i32),
+        grabs: bool,
+        place: impl FnOnce(&xdg_positioner::XdgPositioner),
+    ) -> Popup {
         let qh = c.qh();
         let wm = c.side.wm_base.clone().expect("xdg_wm_base");
         let surface = (c.side.compositor.as_ref())
@@ -1108,8 +1129,10 @@ impl Harness {
         place(&positioner);
         let popup = xdg.get_popup(Some(&c.side.shells[t.shell].xdg), &positioner, &qh, ());
         positioner.destroy();
-        let seat = c.side.seat.as_ref().expect("wl_seat");
-        popup.grab(seat, c.side.enter_serial);
+        if grabs {
+            let seat = c.side.seat.as_ref().expect("wl_seat");
+            popup.grab(seat, c.side.enter_serial);
+        }
         surface.commit();
         self.roundtrip(c);
         attach(c.side.shm.as_ref().expect("wl_shm"), &qh, &surface, w, h);
@@ -2245,6 +2268,14 @@ impl TestClient {
     pub fn hide_popup(&mut self, p: &Popup) {
         p.popup.destroy();
         p.xdg.destroy();
+    }
+
+    /// Lets every press through `p`, as a tooltip does.
+    pub fn take_no_input(&self, p: &Popup) {
+        let compositor = self.side.compositor.as_ref().expect("wl_compositor");
+        let nowhere = compositor.create_region(&self.qh(), ());
+        p.surface.set_input_region(Some(&nowhere));
+        p.surface.commit();
     }
 
     /// Destroy toplevel `t`'s role objects, as a client closing it does.

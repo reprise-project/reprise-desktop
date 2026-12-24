@@ -220,6 +220,7 @@ fn a_list_wider_than_its_field_ends_at_the_fields_right_edge() {
         cm,
         px: 11,
     };
+    assert!(popped.under_typing(), "its popup leaves the box the keys");
     let spots = popped.spots();
     assert!(
         matches!(spots[0].anchor, Anchor::Below(r) if (r.x, r.right()) == (70, 160)),

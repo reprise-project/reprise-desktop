@@ -3,7 +3,7 @@
 //! placed by the compositor through an xdg_positioner and handed back to the model in the
 //! window's coordinates once configured; input on a popup reaches the owner as the window's own.
 //! Only the root takes a grab; submenus are plain children of it, so the keyboard stays on the
-//! root.
+//! root. A list under a field being typed into takes none ([`Hosted::under_typing`]).
 
 use std::time::Instant;
 
@@ -116,6 +116,10 @@ pub(crate) fn kept(have: &[Spot], want: &[Spot]) -> usize {
         .count()
 }
 
+fn grabs(level: usize, under_typing: bool) -> bool {
+    level == 0 && !under_typing
+}
+
 /// The menu on popups: the edit menu over a field of `ids`, else the first of `ids` whose
 /// program has one open.
 fn hosted<'a>(
@@ -214,10 +218,9 @@ impl Host {
         }
     }
 
-    /// The open menu's owner and levels, after the model hears that it is hosted and where its
-    /// configured levels are. Before each window draws, so the draw leaves the menu out and
-    /// lays it out where it shows.
-    pub(crate) fn place_menu(&mut self) -> Option<(WinId, Vec<Spot>)> {
+    /// The open menu's owner, levels and [`Hosted::under_typing`]. Runs before each window draws:
+    /// it tells the model that it is hosted and where, so the draw leaves the menu out.
+    pub(crate) fn place_menu(&mut self) -> Option<(WinId, Vec<Spot>, bool)> {
         let ids = self.shown_ids();
         let Some((owner, mut h)) = hosted(
             &mut self.edit_menu,
@@ -237,11 +240,11 @@ impl Host {
                 h.place(i, o);
             }
         }
-        let spots = h.spots();
+        let (spots, under_typing) = (h.spots(), h.under_typing());
         let due = h.due();
         drop(h);
         self.arm_menu_hover(due);
-        Some((owner, spots))
+        Some((owner, spots, under_typing))
     }
 
     fn shown_ids(&self) -> Vec<WinId> {
@@ -324,7 +327,7 @@ impl Host {
 
     /// Brings the popups in line with the open menu: a popup per level, each placed and drawn.
     pub(crate) fn sync_menu(&mut self) {
-        let Some((owner, spots)) = self.place_menu() else {
+        let Some((owner, spots, under_typing)) = self.place_menu() else {
             self.menu_popups = None;
             return;
         };
@@ -345,7 +348,7 @@ impl Host {
                     .menu_popups
                     .as_ref()
                     .is_some_and(|m| m.levels[i - 1].buffer.is_some());
-            if !parent_shown || !self.open_level(spot, i) {
+            if !parent_shown || !self.open_level(spot, i, grabs(i, under_typing)) {
                 break;
             }
         }
@@ -356,7 +359,7 @@ impl Host {
     }
 
     /// Opens level `i`'s popup for `spot`; `false` when it could not be made.
-    fn open_level(&mut self, spot: &Spot, i: usize) -> bool {
+    fn open_level(&mut self, spot: &Spot, i: usize, grabs: bool) -> bool {
         let p = placement(spot);
         let Some(owner) = self.menu_popups.as_ref().map(|m| m.owner) else {
             return false;
@@ -419,9 +422,7 @@ impl Host {
                 .wl_surface()
                 .set_input_region(Some(region.wl_region()));
         }
-        if i == 0
-            && let Some(seat) = &self.seat
-        {
+        if grabs && let Some(seat) = &self.seat {
             popup.xdg_popup().grab(seat, self.input_serial);
         }
         popup.wl_surface().commit();
@@ -626,6 +627,13 @@ mod tests {
                 | ConstraintAdjustment::SlideX
                 | ConstraintAdjustment::SlideY
         );
+    }
+
+    #[test]
+    fn only_a_root_with_no_field_being_typed_into_over_it_grabs() {
+        let asked = [(0, false), (1, false), (0, true), (1, true)];
+        let got = asked.map(|(level, under_typing)| grabs(level, under_typing));
+        assert_eq!(got, [true, false, false, false]);
     }
 
     #[test]
