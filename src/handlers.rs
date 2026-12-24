@@ -27,7 +27,7 @@ use smithay::{
             },
         },
     },
-    utils::Serial,
+    utils::{Logical, Point, Serial},
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -419,6 +419,44 @@ impl XdgShellHandler for State {
         }
     }
 
+    /// The right click on a title bar the program draws. Refused where a popup's grab is: under a
+    /// lock, under another program's prompt, and without a press or the keys behind it.
+    fn show_window_menu(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: WlSeat,
+        serial: Serial,
+        location: Point<i32, Logical>,
+    ) {
+        let root = surface.wl_surface();
+        let Some(win) = (self.window_for_surface(root))
+            .and_then(|w| self.win(w))
+            .filter(|w| w.mapped)
+        else {
+            return;
+        };
+        let w = win.id;
+        // `location` counts from the surface, whose shadow lies outside the frame.
+        let ((x, y), frame) = (win.surface_origin(), win.frame_rect());
+        let at = (
+            (x.saturating_add(location.x)).clamp(frame.x, frame.x.max(frame.right() - 1)),
+            (y.saturating_add(location.y)).clamp(frame.y, frame.y.max(frame.bottom() - 1)),
+        );
+        if self.desktop_locked()
+            || crate::layer::under_console_lock(self, root)
+            || self.prompt_bars_menu(root)
+            || !self.client_heard(root, serial)
+        {
+            log::debug!("window menu refused under {serial:?}");
+            return;
+        }
+        let holder = self.modal_target(w);
+        self.focus_window(holder);
+        if holder == w {
+            self.open_window_menu(w, at, false);
+        }
+    }
+
     fn title_changed(&mut self, surface: ToplevelSurface) {
         if let Some(w) = self.window_for_surface(surface.wl_surface()) {
             self.replan_unmapped(w);
@@ -482,20 +520,22 @@ impl State {
 }
 
 impl State {
-    /// Whether the client of popup root `root` may grab under `serial`: it hears the keys (a
-    /// menu opened from the keyboard, or a submenu), it heard the last press at or before
-    /// `serial` (a panel that takes no keyboard), or it just took a drop (its drop menu, whose
-    /// serial may be stale), once.
+    /// Whether `surface`'s client hears the keys (a menu opened from the keyboard, or a submenu)
+    /// or heard the last press at or before `serial` (a panel that takes no keyboard).
+    fn client_heard(&self, surface: &WlSurface, serial: Serial) -> bool {
+        (self.client_hearing_keys()).is_some_and(|s| s.id().same_client_as(&surface.id()))
+            || surface.client().is_some_and(|c| {
+                (self.last_press).heard_by(&c.id(), serial, std::time::Instant::now())
+            })
+    }
+
+    /// Whether the client of popup root `root` may grab under `serial`: [`State::client_heard`],
+    /// or it just took a drop (its drop menu, whose serial may be stale), once.
     fn popup_grab_heard(&mut self, root: &WlSurface, serial: Serial) -> bool {
-        let keys = (self.client_hearing_keys()).is_some_and(|s| s.id().same_client_as(&root.id()));
-        let Some(client) = root.client().map(|c| c.id()) else {
-            return keys;
-        };
-        let now = std::time::Instant::now();
-        if keys || self.last_press.heard_by(&client, serial, now) {
-            return true;
-        }
-        self.last_press.take_drop(&client, now)
+        self.client_heard(root, serial)
+            || root
+                .client()
+                .is_some_and(|c| (self.last_press).take_drop(&c.id(), std::time::Instant::now()))
     }
 
     fn held_by(&mut self, surface: &ToplevelSurface, serial: Serial) -> Option<WindowId> {
