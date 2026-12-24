@@ -192,7 +192,7 @@ pub struct Window {
     cut: Cut,
     /// The client's size when it was last laid out.
     size: (i32, i32),
-    /// The lines that say what the selected update may do, while Install waits for that.
+    /// The lines of what the text under the list has to say whole ([`Window::tell`]).
     told: Vec<String>,
     /// The widest version's width at 100%, which [`column_widths`] fits the columns to.
     version: i32,
@@ -499,13 +499,10 @@ impl Window {
             _ => model::headline(phase, updates, picked),
         };
         let (w, px) = (forms.text.len(MSG_W - self.cut.width), forms.fonts.size_px);
-        let lines = reprisekit::text::wrap(text, &headline, w, px);
+        let most = self.cut.message_lines();
+        let lines = reprisekit::text::wrap_capped(text, &headline, w, px, false, most);
         let lang = lines.first().and_then(|l| l.lang);
-        let lines: Vec<String> = lines
-            .into_iter()
-            .take(self.cut.message_lines())
-            .map(String::from)
-            .collect();
+        let lines: Vec<String> = lines.into_iter().map(String::from).collect();
         self.form.set_lines_in("message", &lines, lang);
         self.list.focus_ring = self.list_focus;
         let about = match self.cut.about {
@@ -566,10 +563,18 @@ impl Window {
         self.act = if enabled { act } else { Outcome::None };
     }
 
-    /// What an update gets access to is told whole: the list gives it the room.
+    /// What an update gets access to, and a result with no room above the list, is told whole: the
+    /// list gives it the room.
     fn tell(&mut self, phase: &Phase, text: &TextRenderer, forms: &Theme) {
+        let above = |said: &str| {
+            let bare = Cut::of(self.size, forms.text, &forms.controls(), 0);
+            let wide = forms.text.len(MSG_W - bare.width);
+            let lines = reprisekit::text::wrap(text, said, wide, forms.fonts.size_px);
+            lines.len() <= bare.message_lines()
+        };
         let about = match (phase, self.selected()) {
             (Phase::Needs(_, 1..), Some(u)) => u.about(),
+            (Phase::Failed(said), _) if !above(said) => said.clone(),
             _ => String::new(),
         };
         let wide = forms.text.len(LIST.width - self.cut.width);
@@ -1331,18 +1336,24 @@ mod tests {
             summary: told.clone(),
             ..long_version()
         };
+        let asks = Phase::Needs(0, 1);
+        let ended = |told: &str| Phase::Failed(tr!("install-late", why = told));
+        let long = format!("{told} {}", "word ".repeat(120).trim_end());
+        let cases = [(asks, told), (ended(&long), long)];
         let mut grew = 0;
-        for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
+        for ((phase, told), look) in cases.iter().flat_map(|case| {
+            [Interface::Classic, Interface::Blue, Interface::Glass].map(|look| (case, look))
+        }) {
             for (size, pct) in [(CLIENT, 100), (LEAST, 100), (LEAST, 150)] {
                 let forms = reprisekit::interfaces::theme_for(look).with_text_size(pct);
                 let (text, cm) = (TextRenderer::load(&forms.fonts), forms.controls());
-                let at = format!("{look:?}, {size:?} at {pct}%");
+                let at = format!("{phase:?}, {look:?}, {size:?} at {pct}%");
                 let mut w = Window::new(None, Family::Debian);
                 let mut size = forms.text.size(size);
                 let sync = |w: &mut Window, size| {
                     w.fit(size, forms.text, &cm);
                     let rows = std::slice::from_ref(&row);
-                    w.sync(&Phase::Needs(0, 1), rows, false, &text, &forms);
+                    w.sync(phase, rows, false, &text, &forms);
                 };
                 sync(&mut w, size);
                 if w.lacks() > 0 {
@@ -1355,7 +1366,7 @@ mod tests {
                 let Control::Lines(lines) = &about.control else {
                     panic!("{at}");
                 };
-                assert!(lines.join(" ").ends_with(&told), "{at}: {lines:?}");
+                assert!(lines.join(" ").ends_with(told), "{at}: {lines:?}");
                 assert!(about.rect.height >= lines.len() as i32 * LINE_H, "{at}");
                 let progress = w.form.item("progress").unwrap().rect;
                 assert!(about.rect.bottom() <= progress.y, "{at}");
@@ -1364,7 +1375,7 @@ mod tests {
                 assert!(lay.body.height >= 3 * cm.list_row, "{at}");
                 let mut c = Canvas::new(size.0 as u32, size.1 as u32);
                 let ((), short) = reprisekit::pins::shortened_text(|| {
-                    w.draw(&mut c, &text, &forms, &forms, &Phase::Needs(0, 1));
+                    w.draw(&mut c, &text, &forms, &forms, phase);
                 });
                 let short: Vec<_> = short.iter().map(|s| s.text.as_str()).collect();
                 assert!(!short.iter().any(|s| told.contains(s)), "{at}: {short:?}");
@@ -1706,6 +1717,7 @@ mod tests {
             !message(&w).contains('の'),
             "the kana is past the kept lines"
         );
+        assert!(message(&w).ends_with("..."), "{}", message(&w));
         let lang = w.form.item("message").and_then(|i| i.lang);
         assert_eq!(lang, Some(reprisekit::text::Lang::Ja));
     }

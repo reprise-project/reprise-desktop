@@ -9,6 +9,7 @@ use reprisekit::tr;
 
 use crate::access::{self, Access};
 use crate::restart::Due;
+use crate::worker::Outcome;
 
 /// As PackageKit rates it (firmware maps its urgency onto it, Flatpak and snaps are `Normal`). Most
 /// to least urgent, the order inside a group.
@@ -583,11 +584,53 @@ pub fn news_balloon(updates: &[Update]) -> (String, String) {
 }
 
 pub fn check_failed(why: &str) -> String {
-    tr!("check-failed", why = why)
+    tr!("check-failed", why = clipped(why))
 }
 
-pub fn install_failed(why: &str) -> String {
-    tr!("install-failed", why = why)
+/// The most of a reason that shows, in characters: other programs word them.
+const REASON_MOST: usize = 600;
+
+fn clipped(why: &str) -> String {
+    match why.char_indices().nth(REASON_MOST) {
+        Some((end, _)) => format!("{}...", &why[..end]),
+        None => why.into(),
+    }
+}
+
+/// What an install that ended has to say beside its restart: first, whole, the programs that got
+/// access nobody was told, then why the others failed. Empty when all went well.
+pub fn install_why(done: &Outcome) -> String {
+    let late = done.late.iter().map(|(name, access)| {
+        let access = access::told(access);
+        tr!("install-late-access", name = name.as_str(), access = access)
+    });
+    let dismissed = in_part(done).then(|| tr!("installer-password-dismissed"));
+    let failed = clipped(&done.failures.join(" "));
+    let why: Vec<String> = (late.chain(dismissed))
+        .chain([failed].into_iter().filter(|f| !f.is_empty()))
+        .collect();
+    why.join(" ")
+}
+
+/// A dismissed prompt kept some updates out. One that kept all out needs no word.
+fn in_part(done: &Outcome) -> bool {
+    done.dismissed && done.installed.is_some()
+}
+
+/// The balloon's title and the headline over `why` ([`install_why`]).
+pub fn install_ended(done: &Outcome, why: &str) -> (String, String) {
+    let whole = done.failures.is_empty() && !in_part(done);
+    match (done.installed.is_some(), whole) {
+        (_, true) => (tr!("install-late-title"), tr!("install-late", why = why)),
+        (true, false) => (
+            tr!("install-some-failed-title"),
+            tr!("install-some-failed", why = why),
+        ),
+        (false, false) => (
+            tr!("install-failed-title"),
+            tr!("install-failed", why = why),
+        ),
+    }
 }
 
 pub fn installed_balloon(restart: Restart, skipped: Skipped) -> (String, String) {
@@ -640,6 +683,65 @@ pub fn closed_balloon(phase: &Phase) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_install_tells_late_access_whole_and_first_then_a_bounded_reason() {
+        let late = || ("Pinball".to_string(), BTreeSet::from([Access::Files]));
+        let failed = |why: &str| vec![why.to_string()];
+        let long = "word ".repeat(400);
+        let pinball = "Pinball can do more now than Reprise could tell before. \
+                       It can read and change all your files. If you do not want that, \
+                       click Programs... and uninstall it.";
+        let dismissed = "Some updates could not be installed. The password prompt was dismissed.";
+        for (installed, dismissed, late, failures, starts, ends) in [
+            (
+                true,
+                false,
+                vec![],
+                vec![],
+                "The updates were installed. ",
+                "",
+            ),
+            (false, true, vec![], vec![], "", ""),
+            (true, true, vec![], vec![], dismissed, "was dismissed."),
+            (
+                true,
+                false,
+                vec![late()],
+                vec![],
+                "The updates were installed. Pinball",
+                pinball,
+            ),
+            (
+                true,
+                false,
+                vec![late()],
+                failed("Busy."),
+                "Some updates could not be installed. Pinball",
+                "uninstall it. Busy.",
+            ),
+            (
+                false,
+                false,
+                vec![],
+                failed(&long),
+                "The updates could not be installed. word",
+                "...",
+            ),
+        ] {
+            let done = Outcome {
+                installed: installed.then_some(Restart::None),
+                dismissed,
+                late,
+                failures,
+            };
+            let why = install_why(&done);
+            assert!(why.ends_with(ends) && why.len() < 900, "{why}");
+            assert_eq!(why.is_empty(), ends.is_empty());
+            let (_, said) = install_ended(&done, &why);
+            assert!(said.starts_with(starts), "{said}");
+        }
+    }
 
     #[test]
     fn counts_of_a_thousand_or_more_have_no_group_separator() {

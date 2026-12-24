@@ -86,16 +86,37 @@ fn parse_sources(out: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-pub(crate) fn complaint(stderr: &str) -> String {
-    let line = stderr
-        .lines()
-        .map(str::trim)
-        .rfind(|l| !l.is_empty())
-        .map_or_else(|| tr!("flatpak-failed"), str::to_string);
-    let line = line
-        .strip_prefix("error:")
-        .map_or(line.as_str(), str::trim_start);
-    let mut s = line.to_string();
+/// The last thing it said.
+fn complaint(stderr: &str) -> String {
+    let last = stderr.lines().map(str::trim).rfind(|l| !l.is_empty());
+    last.map_or_else(
+        || tr!("flatpak-failed"),
+        |l| sentence(l.strip_prefix("error:").unwrap_or(l)),
+    )
+}
+
+/// Why it failed, each reason once. An update goes on past a ref that fails and ends in an error
+/// that names none of them.
+pub(crate) fn reasons(stderr: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in stderr.lines() {
+        if let Some(why) = line.trim().strip_prefix("Error: ").map(sentence)
+            && !out.contains(&why)
+        {
+            out.push(why);
+        }
+    }
+    if out.is_empty() {
+        out.push(complaint(stderr));
+    }
+    out
+}
+
+/// The source words parts of these, so the length has a limit.
+const REASON_MOST: usize = 300;
+
+fn sentence(line: &str) -> String {
+    let mut s = reprisefs::names::shown_line(line.trim(), REASON_MOST);
     if let Some(first) = s.get(..1) {
         s.replace_range(..1, &first.to_uppercase());
     }
@@ -528,6 +549,25 @@ fn each<T: Send>(rows: &[Row], one: impl Fn(usize, &Row) -> T + Sync) -> Vec<Opt
 /// What `flatpak` prints for these arguments.
 type Ask<'a> = Box<dyn Fn(&[&str]) -> Option<String> + Sync + 'a>;
 
+/// What an installation holds before a run changes it.
+pub struct Before {
+    pub had: Vec<Option<String>>,
+    commits: Option<String>,
+}
+
+pub struct After<'r> {
+    /// Something went in, or Flatpak did not say whether.
+    pub some: bool,
+    /// The wide access that each app got beyond what it had and what was told.
+    pub late: Vec<(&'r Row, BTreeSet<Access>)>,
+}
+
+/// The commit `own` (`ID/ARCH/BRANCH`) is at in the answer of [`Reader::commits`].
+fn commit_of<'a>(commits: &'a str, own: &str) -> Option<&'a str> {
+    let mut refs = commits.lines().filter_map(|l| l.split_once('\t'));
+    refs.find(|(r, _)| r.trim() == own).map(|(_, at)| at.trim())
+}
+
 /// Reads what the apps of a run's table may do, from their metadata: the app writes parts of what
 /// `flatpak` prints above its table.
 pub struct Reader<'a> {
@@ -568,6 +608,19 @@ impl<'a> Reader<'a> {
         read.into_iter().map(Option::flatten).collect()
     }
 
+    pub fn before(&self, rows: &[Row]) -> Before {
+        Before {
+            had: self.installed(rows),
+            commits: self.commits(),
+        }
+    }
+
+    /// Every ref with the commit it is at; None when Flatpak cannot list them.
+    fn commits(&self) -> Option<String> {
+        let flag = flag(self.install);
+        (self.ask)(&["list", "--all", &flag, "--columns=ref,active"])
+    }
+
     /// The wide access that each row gets and has not `had` ([`Reader::installed`]), as its source
     /// tells it.
     pub fn gains(&self, rows: &[Row], had: &[Option<String>]) -> Vec<BTreeSet<Access>> {
@@ -587,29 +640,41 @@ impl<'a> Reader<'a> {
             .collect()
     }
 
-    /// The wide access that apps `there` got by a run beyond what they `had` and what was `told`:
-    /// Flatpak asks the source again when it installs, which can answer otherwise then.
-    pub fn late<'r>(
+    /// What a run did that ended `well` or not. Flatpak asks the source again when it installs,
+    /// which can answer otherwise than it did for what was `told`.
+    pub fn after<'r>(
         &self,
         rows: &'r [Row],
-        had: &[Option<String>],
-        there: Option<&Refs>,
+        before: &Before,
+        well: bool,
         told: impl Fn(&Row) -> BTreeSet<Access> + Sync,
-    ) -> Vec<(&'r Row, BTreeSet<Access>)> {
+    ) -> After<'r> {
+        let now = self.commits();
+        let both = before.commits.as_deref().zip(now.as_deref());
+        let apps = (self.ask)(&["list", &flag(self.install), "--app", "--columns=ref"]);
         let late = each(rows, |i, row| {
-            let app = format!("app/{}", row.reference());
-            let there = there.is_none_or(|refs| refs.apps.contains(&app));
-            if row.change == Change::Uninstall || !there {
+            let own = row.reference();
+            let app = (apps.as_ref()).is_none_or(|refs| refs.lines().any(|r| r.trim() == own));
+            // After a failure it may be the app from before, which nobody asked about.
+            let went = well
+                || both.is_some_and(|(was, is)| {
+                    let at = commit_of(is, &own);
+                    at.is_some() && at != commit_of(was, &own)
+                });
+            if row.change == Change::Uninstall || !app || !went {
                 return BTreeSet::new();
             }
-            let now = self.show("info", &[&app]);
+            let now = self.show("info", &[&format!("app/{own}")]);
             let told = told(row);
-            let mut got = access::gained(had[i].as_deref(), now.as_deref(), &self.home);
+            let mut got = access::gained(before.had[i].as_deref(), now.as_deref(), &self.home);
             got.retain(|a| !access::takes_in(&told, *a));
             got
         });
         let late = (rows.iter().zip(late)).map(|(row, got)| (row, got.unwrap_or_default()));
-        late.filter(|(_, got)| !got.is_empty()).collect()
+        After {
+            some: well || both.is_none_or(|(was, is)| was != is),
+            late: late.filter(|(_, got)| !got.is_empty()).collect(),
+        }
     }
 }
 
@@ -709,6 +774,15 @@ fn op_progress(line: &str) -> Option<(usize, usize, u32)> {
     Some((k, n, percent))
 }
 
+#[derive(Debug)]
+pub struct Installed {
+    pub ended: Result<(), Stop>,
+    /// Something went in, also where the run failed, or Flatpak did not say whether.
+    pub some: bool,
+    /// The access that an app got and its plan did not tell, by the app's id.
+    pub late: Vec<(String, BTreeSet<Access>)>,
+}
+
 /// `plan` is what [`plan`] said of `refs`: a run that differs stops before it changes anything.
 /// `step` gets the id of the operation running and the fraction of the whole done.
 pub fn install(
@@ -716,19 +790,46 @@ pub fn install(
     refs: &[String],
     plan: &[Op],
     step: &mut dyn FnMut(&str, f64),
-) -> Result<(), Stop> {
-    if refs.is_empty() {
-        return Ok(());
-    }
+) -> Installed {
     let reader = Reader::new(install, &|| false);
+    let mut before = None;
     let mut go = |said: &Follow| {
-        let gains = reader.gains(&said.rows, &reader.installed(&said.rows));
-        match !said.unread && as_planned(&said.rows, &gains, plan) {
-            true => Ok(()),
-            false => Err(Stop::Changed),
+        let now = reader.before(&said.rows);
+        if said.unread || !as_planned(&said.rows, &reader.gains(&said.rows, &now.had), plan) {
+            return Err(Stop::Changed);
         }
+        before = Some(now);
+        Ok(())
     };
-    update(install, refs, step, &mut go).ended
+    let ran = match refs {
+        [] => Ran {
+            said: Follow::default(),
+            ended: Ok(()),
+        },
+        refs => update(install, refs, step, &mut go),
+    };
+    let mut done = Installed {
+        some: ran.ended.is_ok(),
+        ended: ran.ended,
+        late: Vec::new(),
+    };
+    if let Some(before) = before {
+        let told = |row: &Row| planned(plan, row);
+        let after = reader.after(&ran.said.rows, &before, done.some, told);
+        done.some = after.some;
+        done.late = (after.late.into_iter())
+            .map(|(row, got)| (row.id.clone(), got))
+            .collect();
+    }
+    done
+}
+
+/// The access that `plan` tells of the app of `row`.
+fn planned(plan: &[Op], row: &Row) -> BTreeSet<Access> {
+    let same = plan
+        .iter()
+        .filter(|op| (&op.id, &op.branch) == (&row.id, &row.branch));
+    same.flat_map(|op| op.access.iter().copied()).collect()
 }
 
 fn update(
@@ -1362,18 +1463,19 @@ mod tests {
     #[test]
     fn access_that_came_only_with_the_run_is_found_after_it() {
         let rows = said(PLAN_OUT).rows;
-        let had: Vec<_> = rows.iter().map(|_| app("devices=all;")).collect();
-        let there = Refs {
-            apps: vec![format!("app/{TELEGRAM}")],
-            ..Refs::default()
-        };
-        let late = |now: Option<String>, told: &[Access], there: &Refs| {
+        let late = |now: Option<String>, told: &[Access], apps: &str| {
             let reader = Reader::asking(Install::User, |args| match args {
+                ["list", "--all", ..] => None,
+                ["list", .., "--app", "--columns=ref"] => Some(apps.into()),
                 ["info", .., "app/org.telegram.desktop/x86_64/stable"] => now.clone(),
                 args => panic!("{args:?}"),
             });
+            let before = Before {
+                had: rows.iter().map(|_| app("devices=all;")).collect(),
+                commits: None,
+            };
             let told = |_: &Row| told.iter().copied().collect();
-            let late = reader.late(&rows, &had, Some(there), told);
+            let late = reader.after(&rows, &before, true, told).late;
             (late.into_iter())
                 .map(|(row, got)| (row.id.clone(), got.into_iter().collect()))
                 .collect::<Vec<(String, Vec<Access>)>>()
@@ -1391,13 +1493,42 @@ mod tests {
             (None, &[Access::Unread], vec![]),
         ] {
             assert_eq!(
-                late(now.clone(), told, &there),
+                late(now.clone(), told, TELEGRAM),
                 want,
                 "{now:?} after {told:?}"
             );
         }
-        let gone = Refs::default();
-        assert_eq!(late(files, &[], &gone), [], "it did not go in");
+        assert_eq!(late(files, &[], ""), [], "it did not go in");
+    }
+
+    #[test]
+    fn a_run_that_failed_tells_only_of_an_app_that_went_in() {
+        let rows = said(PLAN_OUT).rows;
+        let at = |runtime: &str, app: &str| {
+            Some(format!(
+                "org.gnome.Platform/x86_64/51\t{runtime}\n{TELEGRAM}\t{app}\n"
+            ))
+        };
+        for (was, is, some, late) in [
+            (at("a1", "b1"), at("a1", "b1"), false, false),
+            (at("a1", "b1"), at("a2", "b1"), true, false),
+            (at("a1", "b1"), at("a1", "b2"), true, true),
+            (None, at("a1", "b2"), true, false),
+            (at("a1", "b1"), None, true, false),
+        ] {
+            let reader = Reader::asking(Install::User, |args| match args {
+                ["list", "--all", ..] => is.clone(),
+                ["list", ..] => Some(TELEGRAM.into()),
+                _ => app("filesystems=home;"),
+            });
+            let before = Before {
+                had: vec![None; rows.len()],
+                commits: was.clone(),
+            };
+            let after = reader.after(&rows, &before, false, |_| [Access::Unread].into());
+            let said = (after.some, !after.late.is_empty());
+            assert_eq!(said, (some, late), "{was:?}, then {is:?}");
+        }
     }
 
     #[test]
@@ -1933,12 +2064,24 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_says_its_last_line() {
+    fn a_failure_says_its_last_line_or_each_ref_that_failed() {
         assert_eq!(
             complaint("Looking for updates…\nerror: Unable to load summary from remote flathub\n"),
             "Unable to load summary from remote flathub."
         );
         assert_eq!(complaint(""), "Flatpak failed.");
+        let two = "Error: a.b.C needs a later flatpak version\nWarning: a.b.D not installed\n\
+                   Error: Server returned status 404\nError: Server returned status 404\n\
+                   error: There were one or more errors\n";
+        assert_eq!(
+            reasons(two),
+            [
+                "A.b.C needs a later flatpak version.",
+                "Server returned status 404."
+            ]
+        );
+        assert_eq!(reasons("error: No network\n"), ["No network."]);
+        assert!(complaint(&"x".repeat(9000)).len() <= REASON_MOST + 1);
     }
 
     #[test]

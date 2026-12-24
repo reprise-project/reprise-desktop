@@ -1359,27 +1359,27 @@ struct FlatpakRun<'a> {
     known: &'a mut Known,
 }
 
-/// Whether Flatpak gets its yes at the last question: the metadata that the rows have now, for
-/// [`flatpak::Reader::late`], or what stops the job.
+/// Whether Flatpak gets its yes at the last question: what the installation holds now, or what
+/// stops the job.
 fn consent(
     said: &flatpak::Follow,
     run: &mut FlatpakRun,
     reader: &flatpak::Reader,
     cancelled: &dyn Fn() -> bool,
-) -> Result<Vec<Option<String>>, flatpakrun::Stop> {
+) -> Result<flatpak::Before, flatpakrun::Stop> {
     let rows = (said.installing(run.app))
         .ok_or_else(|| flatpakrun::Stop::Failed(tr!("installer-plan-unread")))?;
-    let has = reader.installed(rows);
+    let before = reader.before(rows);
     let gains = match run.args.iter().any(|a| a == "--bundle") {
         // A bundle names its own source, whose answer then says nothing of the file.
         true => rows.iter().map(|_| [Access::Unread].into()).collect(),
-        false => reader.gains(rows, &has),
+        false => reader.gains(rows, &before.had),
     };
     // What a cancel cut short counts as not read, which the sheet may have told already.
     if cancelled() {
         return Err(flatpakrun::Stop::Declined);
     }
-    untold(rows, gains, &mut run.known.told).map(|()| has)
+    untold(rows, gains, &mut run.known.told).map(|()| before)
 }
 
 fn run_flatpak(
@@ -1396,10 +1396,10 @@ fn run_flatpak(
     let cancelled = || lock(stop).cancelled;
     let reader = flatpak::Reader::new(at, &cancelled);
     let source = run.source;
-    let mut had = None;
+    let mut held = None;
     let mut go = |said: &flatpak::Follow| {
         if verb == Verb::Install {
-            had = Some(consent(said, &mut run, &reader, &cancelled)?);
+            held = Some(consent(said, &mut run, &reader, &cancelled)?);
         }
         Ok(())
     };
@@ -1440,11 +1440,10 @@ fn run_flatpak(
             flatpakrun::Stop::Failed(why) => Failure::Text(why),
         }),
     };
-    if let Some(had) = had {
+    if let Some(held) = held {
         let told = |row: &flatpak::Row| run.known.told.get(&row.id).cloned().unwrap_or_default();
-        let there = flatpak::refs(at);
         let reader = flatpak::Reader::new(at, &|| false);
-        let late = reader.late(&ran.said.rows, &had, there.as_ref(), told);
+        let late = (reader.after(&ran.said.rows, &held, ended.is_ok(), told)).late;
         run.known.late = late.first().map(|(row, _)| Late {
             access: late.iter().flat_map(|(_, got)| got).copied().collect(),
             argv: uninstall_argv(installation, &row.reference()),

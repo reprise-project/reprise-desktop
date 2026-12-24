@@ -422,26 +422,27 @@ async fn transaction_within(
     Err(Error::Failed(tr!("pk-quiet")))
 }
 
-/// With `refresh` the lists are downloaded first, unless an offline update is prepared, which
-/// PackageKit discards once the lists change. A failed refresh leaves the old lists, still worth
-/// reading.
-pub async fn updates(conn: &Connection, refresh: bool) -> Result<Vec<Update>, Error> {
-    let prepared = refresh
-        && reprisebus::offline::status(conn)
-            .await
-            .is_some_and(|s| s.prepared);
+/// Leaves the lists alone while an offline update is prepared, which PackageKit discards once they
+/// change. Only [`Error::Unavailable`] comes back: after another failure the old lists still read.
+pub async fn refresh(conn: &Connection) -> Result<(), Error> {
+    let prepared = reprisebus::offline::status(conn)
+        .await
+        .is_some_and(|s| s.prepared);
     if prepared {
         log::info!("an offline update is prepared; the package lists stay as they are");
+        return Ok(());
     }
-    if refresh && !prepared {
-        match transaction(conn, Request::Refresh, false, &mut |_, _| {}, None).await {
-            Ok(_) | Err(Error::Dismissed) => {}
-            Err(Error::Unavailable) => return Err(Error::Unavailable),
-            Err(Error::Failed(e) | Error::SystemPackage(e)) => {
-                log::info!("refreshing the package lists: {e}")
-            }
+    match transaction(conn, Request::Refresh, false, &mut |_, _| {}, None).await {
+        Ok(_) | Err(Error::Dismissed) => {}
+        Err(Error::Unavailable) => return Err(Error::Unavailable),
+        Err(Error::Failed(e) | Error::SystemPackage(e)) => {
+            log::info!("refreshing the package lists: {e}")
         }
     }
+    Ok(())
+}
+
+pub async fn updates(conn: &Connection) -> Result<Vec<Update>, Error> {
     let said = transaction(conn, Request::GetUpdates, false, &mut |_, _| {}, None).await?;
     Ok(fold(said.packages))
 }
@@ -842,7 +843,7 @@ mod tests {
 
         use super::super::{
             EXIT_CANCELLED, EXIT_SUCCESS, Error, NAME, PATH, PROPERTIES, Request, STATUS_DOWNLOAD,
-            TX_IFACE, Tx, cancel, install_file, remove, transaction_within, updates,
+            TX_IFACE, Tx, cancel, install_file, refresh, remove, transaction_within,
         };
 
         use reprisebus::testbus::bus;
@@ -936,18 +937,11 @@ mod tests {
             ) {
                 self.finish(conn, "RefreshCache").await;
             }
-
-            async fn get_updates(&self, #[zbus(connection)] conn: &zbus::Connection, _filter: u64) {
-                self.finish(conn, "GetUpdates").await;
-            }
         }
 
         #[test]
-        fn a_check_leaves_the_package_lists_alone_while_an_offline_update_is_prepared() {
-            for (prepared, asked) in [
-                (true, &["GetUpdates"][..]),
-                (false, &["RefreshCache", "GetUpdates"][..]),
-            ] {
+        fn a_refresh_leaves_the_package_lists_alone_while_an_offline_update_is_prepared() {
+            for (prepared, asked) in [(true, &[][..]), (false, &["RefreshCache"][..])] {
                 let Some(bus) = bus() else {
                     return;
                 };
@@ -960,7 +954,7 @@ mod tests {
                     reprisebus::testbus::serve(&services, TID, lists).await;
                     services.request_name(NAME).await.unwrap();
                     let conn = connect(&bus.1).await;
-                    assert_eq!(updates(&conn, true).await, Ok(Vec::new()));
+                    assert_eq!(refresh(&conn).await, Ok(()));
                     assert_eq!(*seen.lock().unwrap(), asked, "prepared: {prepared}");
                 });
             }
