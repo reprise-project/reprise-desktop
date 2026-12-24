@@ -49,6 +49,10 @@ impl State {
     }
 
     fn apply_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        // Its release would end the X11 program's drag where the finger is.
+        if button == BTN_LEFT && self.finger_holds_left() {
+            return;
+        }
         self.settle_pointer();
         // Every press ends the last.
         if state == ButtonState::Pressed {

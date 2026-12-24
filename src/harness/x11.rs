@@ -59,7 +59,7 @@ impl X11Client {
         self.root
     }
 
-    fn atom(&self, name: &str) -> u32 {
+    pub fn atom(&self, name: &str) -> u32 {
         (self.conn.intern_atom(false, name.as_bytes()))
             .expect("intern_atom")
             .reply()

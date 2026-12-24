@@ -1,9 +1,7 @@
-//! The seat's pointer focus, and drag and drop with X11 programs.
+//! The seat's pointer and touch focus, and drag and drop with X11 programs.
 //!
-//! [`PointerFocus`] is a client surface or, during an X11 program's drag,
-//! Reprise's own drawing. As a drag target ([`DndFocus`]) it speaks XDND to
-//! X11 windows and `wl_data_device` to other clients, handing both the drag's
-//! [`DragSource`].
+//! As a drag target ([`DndFocus`]) [`PointerFocus`] speaks XDND to X11 windows and
+//! `wl_data_device` to other clients, handing both the drag's [`DragSource`].
 //!
 //! An X11 drag is started by the X11 window manager under its own grab.
 //! When that grab first offers the drag to a target, Reprise takes it up
@@ -31,6 +29,10 @@ use smithay::{
             GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent, MotionEvent,
             PointerTarget, RelativeMotionEvent,
         },
+        touch::{
+            DownEvent, FrameMarker, MotionEvent as TouchMotion, OrientationEvent, ShapeEvent,
+            TouchTarget, UpEvent,
+        },
     },
     reexports::wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Point, SERIAL_COUNTER, Serial},
@@ -47,8 +49,8 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub enum PointerFocus {
     Surface(WlSurface),
-    /// Reprise's own drawing, as the target of an X11 program's drag. Only a
-    /// grab is handed it (`State::pointer_motion`); the pointer is never focused on it.
+    /// Reprise's own drawing, as the target of an X11 program's drag. Only a pointer grab is
+    /// handed it; neither pointer nor touch is ever focused on it.
     Reprise,
 }
 
@@ -147,6 +149,32 @@ impl PointerTarget<State> for PointerFocus {
         gesture_hold_begin(event: &GestureHoldBeginEvent);
         gesture_hold_end(event: &GestureHoldEndEvent);
         leave(serial: Serial, time: InputTime);
+    }
+}
+
+macro_rules! forward_touch {
+    ($($name:ident($($arg:ident: $ty:ty),*);)*) => {$(
+        fn $name(&self, seat: &Seat<State>, data: &mut State, $($arg: $ty),*) {
+            if let PointerFocus::Surface(s) = self {
+                TouchTarget::<State>::$name(s, seat, data, $($arg),*);
+            }
+        }
+    )*};
+}
+
+impl TouchTarget<State> for PointerFocus {
+    forward_touch! {
+        down(event: &DownEvent);
+        up(event: &UpEvent);
+        motion(event: &TouchMotion);
+        frame(marker: FrameMarker);
+        cancel(marker: FrameMarker);
+        shape(event: &ShapeEvent);
+        orientation(event: &OrientationEvent);
+    }
+
+    fn last_frame(&self, seat: &Seat<State>, data: &mut State) -> Option<FrameMarker> {
+        TouchTarget::<State>::last_frame(self.surface()?, seat, data)
     }
 }
 
@@ -397,8 +425,29 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use crate::harness::{Harness, LEFT};
+    use crate::harness::{
+        Harness, LEFT,
+        x11::{X11Client, await_x, x_once},
+    };
     use crate::window::WindowId;
+    use x11rb::protocol::Event;
+
+    fn centre(h: &Harness, id: WindowId) -> (f64, f64) {
+        let w = h.state.win(id).expect("the window");
+        let g = w.geom.client;
+        (
+            f64::from(w.x + g.x + g.width / 2),
+            f64::from(w.y + g.y + g.height / 2),
+        )
+    }
+
+    /// The desk's touchscreen, once the server offers its programs touch.
+    fn add_x11_touchscreen(h: &mut Harness, window: WindowId) {
+        h.add_touchscreen();
+        h.until("Xwayland takes touch", |s| {
+            (s.win(window)).is_some_and(|w| s.accepts_touch(w.wl_surface()))
+        });
+    }
 
     #[test]
     fn an_x11_drag_starts_only_from_a_press_in_an_x11_window() {
@@ -416,14 +465,6 @@ mod tests {
         h.state.move_to(target.id, 40, 40);
         h.state.move_to(source, 600, 400);
         let xid = h.x11_id(source);
-        let centre = |h: &Harness, id: WindowId| {
-            let w = h.state.win(id).expect("the window");
-            let g = w.geom.client;
-            (
-                f64::from(w.x + g.x + g.width / 2),
-                f64::from(w.y + g.y + g.height / 2),
-            )
-        };
         let (tx, ty) = centre(&h, target.id);
         for (from, drags) in [(target.id, false), (source, true)] {
             let (px, py) = centre(&h, from);
@@ -439,5 +480,185 @@ mod tests {
             h.roundtrip(&mut c);
             assert_eq!(c.side.drops, u32::from(drags), "pressed in {from:?}");
         }
+    }
+
+    #[test]
+    fn an_x11_drag_held_by_a_finger_drops_on_a_wayland_window() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let mut c = h.connect();
+        let target = h.map_toplevel(&mut c, "target.app", 300, 200);
+        c.side.takes_drags = true;
+        c.data_device();
+        h.roundtrip(&mut c);
+        let source = h.map_x11(&x, "source", 300, 200);
+        add_x11_touchscreen(&mut h, source);
+        h.state.move_to(target.id, 40, 40);
+        h.state.move_to(source, 600, 400);
+        let xid = h.x11_id(source);
+        let (sx, sy) = centre(&h, source);
+        let (tx, ty) = centre(&h, target.id);
+        h.finger_down(0, sx, sy);
+        x.drag_text(xid);
+        h.x11_handled(&x, source, "dragging");
+        h.finger_to(0, sx + 20.0, sy);
+        assert!(h.state.x11_drag_running(), "the drag started");
+        assert!(h.state.drag_finger().is_some(), "the finger holds it");
+        h.finger_to(0, tx - 20.0, ty);
+        h.finger_to(0, tx, ty);
+        h.roundtrip(&mut c);
+        let pointer = h.state.seat.get_pointer().expect("the pointer");
+        assert_eq!(h.state.pointer_location(), (tx, ty).into());
+        h.button(LEFT, true);
+        h.button(LEFT, false);
+        assert!(pointer.is_grabbed(), "a mouse click lets go of nothing");
+        let held = pointer.grab_start_data().expect("the held button");
+        let on = held
+            .focus
+            .and_then(|(f, _)| h.state.x11_window_of(f.surface()?));
+        assert_eq!(
+            (held.button, on.map(|x| x.window_id())),
+            (LEFT, Some(xid)),
+            "the dragging program sees the pointer drag"
+        );
+        h.finger_up(0);
+        assert!(!pointer.is_grabbed(), "the button is up");
+        h.roundtrip(&mut c);
+        assert!(!h.state.drag_running(), "the drag ended");
+        assert_eq!(c.side.drops, 1, "it dropped");
+    }
+
+    #[test]
+    fn a_cancelled_finger_takes_its_x11_drag_off_every_x11_window_before_the_button_comes_up() {
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask};
+
+        for locks in [false, true] {
+            let mut h = Harness::new();
+            h.output("TEST-1", 1024, 768);
+            let Some(x) = h.connect_x11() else {
+                return;
+            };
+            let source = h.map_x11(&x, "source", 300, 200);
+            let other = h.map_x11(&x, "other", 300, 200);
+            add_x11_touchscreen(&mut h, source);
+            h.state.move_to(source, 600, 400);
+            h.state.move_to(other, 40, 40);
+            let xid = h.x11_id(source);
+            let (sx, sy) = centre(&h, source);
+            let (tx, ty) = centre(&h, other);
+            x_once(&mut h, &x, |c| {
+                let buttons = EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE;
+                let hears = ChangeWindowAttributesAux::new().event_mask(buttons);
+                (c.change_window_attributes(xid, &hears).expect("the mask"))
+                    .check()
+                    .expect("the window's events");
+            });
+            h.finger_down(0, sx, sy);
+            x.drag_text(xid);
+            h.x11_handled(&x, source, "dragging");
+            h.finger_to(0, sx + 20.0, sy);
+            h.finger_to(0, tx, ty);
+            assert!(h.state.x11_drag_running(), "the drag is on");
+            if locks {
+                crate::lockview::lock(&mut h.state);
+            } else {
+                h.finger_cancel(0);
+            }
+            assert!(!h.state.drag_running(), "the drag ended");
+            let (rx, ry) = x_once(&mut h, &x, |c| {
+                await_x(c, |e| match e {
+                    Event::ButtonRelease(e) => Some((e.root_x, e.root_y)),
+                    _ => None,
+                })
+            });
+            for id in [source, other] {
+                let f = h.state.win(id).expect("the window").frame_rect();
+                assert!(!f.contains(rx.into(), ry.into()), "{rx},{ry} is on {f:?}");
+            }
+            assert_eq!(h.state.pointer_location(), (tx, ty).into());
+        }
+    }
+
+    fn takes_x11_drags(h: &mut Harness, x: &X11Client, xid: u32) {
+        use x11rb::protocol::xproto::{AtomEnum, PropMode};
+        use x11rb::wrapper::ConnectionExt as _;
+        x_once(h, x, |c| {
+            let aware = x.atom("XdndAware");
+            c.change_property32(PropMode::REPLACE, xid, aware, AtomEnum::ATOM, &[5])
+                .expect("XdndAware")
+                .check()
+                .expect("the property");
+        });
+    }
+
+    /// Accepts each `XdndPosition` X window `xid` hears until `until` comes, and returns the
+    /// names of the messages it heard.
+    fn accept_x11_drag(h: &mut Harness, x: &X11Client, xid: u32, until: &[&str]) -> Vec<String> {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt as _, EventMask};
+        x_once(h, x, |c| {
+            let (status, copy) = (x.atom("XdndStatus"), x.atom("XdndActionCopy"));
+            let mut heard = Vec::new();
+            loop {
+                let (kind, from) = await_x(c, |e| match e {
+                    Event::ClientMessage(m) => Some((m.type_, m.data.as_data32()[0])),
+                    _ => None,
+                });
+                let name = c.get_atom_name(kind).unwrap().reply().unwrap().name;
+                let name = String::from_utf8(name).expect("an atom's name");
+                if name == "XdndPosition" {
+                    let answer = ClientMessageEvent::new(32, from, status, [xid, 1, 0, 0, copy]);
+                    c.send_event(false, from, EventMask::NO_EVENT, answer)
+                        .expect("the message");
+                    c.flush().expect("X flush");
+                }
+                let last = until.contains(&name.as_str());
+                heard.push(name);
+                if last {
+                    return heard;
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn a_wayland_drag_held_by_a_finger_drops_on_an_x11_window() {
+        let mut h = Harness::new();
+        h.output("TEST-1", 1024, 768);
+        let Some(x) = h.connect_x11() else {
+            return;
+        };
+        let target = h.map_x11(&x, "target", 300, 200);
+        let xid = h.x11_id(target);
+        takes_x11_drags(&mut h, &x, xid);
+        h.add_touchscreen();
+        let mut c = h.connect();
+        let source = h.map_toplevel(&mut c, "source.app", 300, 200);
+        c.bind_touch();
+        h.roundtrip(&mut c);
+        h.state.move_to(source.id, 40, 40);
+        h.state.move_to(target, 600, 400);
+        let (sx, sy) = centre(&h, source.id);
+        let (tx, ty) = centre(&h, target);
+        h.finger_down(0, sx, sy);
+        h.roundtrip(&mut c);
+        c.start_touch_text_drag(source.shell);
+        h.roundtrip(&mut c);
+        h.finger_to(0, tx - 20.0, ty);
+        let entered = accept_x11_drag(&mut h, &x, xid, &["XdndPosition"]);
+        assert!(entered.iter().any(|m| m == "XdndEnter"), "{entered:?}");
+        h.x11_handled(&x, target, "accepted");
+        h.finger_to(0, tx, ty);
+        h.finger_up(0);
+        let ended = accept_x11_drag(&mut h, &x, xid, &["XdndDrop", "XdndLeave"]);
+        assert_eq!(
+            ended.last().map(String::as_str),
+            Some("XdndDrop"),
+            "{ended:?}"
+        );
+        assert!(!h.state.drag_running(), "the drag ended");
     }
 }
