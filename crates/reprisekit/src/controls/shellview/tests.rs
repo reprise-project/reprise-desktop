@@ -413,8 +413,9 @@ fn list_steps_sideways_to_column_edges() {
     let end = lay.content.0 - lay.body.width;
     let edges = [first, first + COL_W, first + COL_W + lead + 30, end];
     assert!(edges[2] < end && end < edges[2] + COL_W);
-    let steps: [fn(&mut ShellView, i32, &Layout) -> bool; 3] = [
-        |sv, dir, lay| scroll(sv, dir * WHEEL_ROWS, lay),
+    let steps: [fn(&mut ShellView, i32, &Layout) -> bool; 4] = [
+        |sv, dir, lay| wheel(sv, dir * WHEEL_ROWS, lay),
+        scroll,
         hstep,
         |sv, dir, lay| scroll_across(sv, dir * WHEEL_ROWS, lay),
     ];
@@ -1316,16 +1317,17 @@ fn the_wheel_steps_list_mode_a_column_a_notch() {
     let mut sv = view(60);
     sv.mode = Mode::List;
     let lay = layout(&sv, Rect::new(0, 0, 300, 100), &ControlMetrics::CLASSIC);
-    assert!(!scroll(&mut sv, -WHEEL_ROWS, &lay), "already at the left");
-    assert!(scroll(&mut sv, WHEEL_ROWS, &lay));
+    assert!(!wheel(&mut sv, -WHEEL_ROWS, &lay), "already at the left");
+    assert!(wheel(&mut sv, WHEEL_ROWS, &lay));
     assert_eq!(sv.left, COL_W);
-    assert!(scroll(&mut sv, 2 * WHEEL_ROWS, &lay));
+    assert!(wheel(&mut sv, 2 * WHEEL_ROWS, &lay));
     assert_eq!(sv.left, 3 * COL_W);
-    assert!(!scroll(&mut sv, -1, &lay), "a part of a notch waits");
-    assert!(!scroll(&mut sv, 0, &lay), "0 rows keep it");
+    assert!(!wheel(&mut sv, -1, &lay), "a part of a notch waits");
+    assert!(!wheel(&mut sv, 0, &lay), "0 rows keep it");
+    assert!(!scroll(&mut sv, 0, &lay), "and so does a clamp");
     assert!(!scroll_across(&mut sv, -1, &lay), "sideways counts apart");
-    assert!(!scroll(&mut sv, -1, &lay));
-    assert!(scroll(&mut sv, -1, &lay));
+    assert!(!wheel(&mut sv, -1, &lay));
+    assert!(wheel(&mut sv, -1, &lay));
     assert_eq!(sv.left, 2 * COL_W);
     assert_eq!(sv.top, 0, "nothing scrolls down");
 }

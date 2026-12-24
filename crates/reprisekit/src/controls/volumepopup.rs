@@ -404,6 +404,7 @@ impl VolumePopup {
             Focus::Media(t) if !can(t) => Focus::Thumb(0),
             f => f,
         };
+        self.hover.follow(&remap);
         let output = sync_device(&mut self.output, &mix.outputs, mix.output);
         let input = sync_device(&mut self.input, &mix.inputs, mix.input);
         let bar = columns.len() - 1 > lay.fits;

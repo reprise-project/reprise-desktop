@@ -624,7 +624,7 @@ impl FileDlg {
             Some(Hit::Places(_) | Hit::PlacesBar(_)) => {
                 let cm = self.drawn.0.get();
                 let bar = self.places_rect(r, &cm);
-                let notches = self.wheel.notches(rows);
+                let notches = self.wheel.notches(Focus::Places, rows);
                 redraw(self.places.scroll(notches as isize, bar, &cm))
             }
             Some(Hit::NavPane(_)) => {
@@ -638,10 +638,12 @@ impl FileDlg {
                 redraw(tree.scroll(rows as i64, &tl))
             }
             Some(Hit::FileType(_)) if self.focus == Focus::FileType => {
-                redraw(step(&mut self.filetype, self.wheel.notches(rows)))
+                let notches = self.wheel.notches(Focus::FileType, rows);
+                redraw(step(&mut self.filetype, notches))
             }
             Some(Hit::LookIn(_)) if self.focus == Focus::LookIn => {
-                if !step(&mut self.lookin, self.wheel.notches(rows)) {
+                let notches = self.wheel.notches(Focus::LookIn, rows);
+                if !step(&mut self.lookin, notches) {
                     return Event::None;
                 }
                 match self.lookin_target(self.lookin.selected) {

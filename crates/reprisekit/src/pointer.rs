@@ -1,6 +1,6 @@
 //! Hot and held state for the parts of one surface. Rules: while a part is held nothing else is hot; a held part draws pressed while the pointer is on it and rests when dragged off; a sticky part (a thumb) stays pressed until release; a release acts only on the held part; leaving the surface clears the hot part, never the held one; keys never touch it.
 
-/// Rows one wheel notch scrolls; hosts report the wheel in rows, a control that steps by notches divides by this.
+/// Rows one wheel notch scrolls; hosts report the wheel in rows, and a control that steps by notches counts them with [`RowCarry`].
 pub const WHEEL_ROWS: i32 = 3;
 
 /// Px one column of sideways scroll moves a list or tree.
@@ -69,6 +69,33 @@ impl RowCarry {
         let total = self.0.saturating_add(rows);
         self.0 = total % WHEEL_ROWS;
         total / WHEEL_ROWS
+    }
+}
+
+/// A [`RowCarry`] for a surface with several parts `P` that step by notches: the rows short of
+/// one stay with the part the wheel turned over, and a turn over another part drops them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartCarry<P> {
+    on: Option<(P, RowCarry)>,
+}
+
+impl<P> Default for PartCarry<P> {
+    fn default() -> Self {
+        PartCarry { on: None }
+    }
+}
+
+impl<P: Copy + Eq> PartCarry<P> {
+    /// [`RowCarry::notches`] over `part`.
+    pub fn notches(&mut self, part: P, rows: i32) -> i32 {
+        let kept = self.on.filter(|(p, _)| *p == part);
+        let (_, carry) = self.on.insert(kept.unwrap_or((part, RowCarry::default())));
+        carry.notches(rows)
+    }
+
+    /// The parts moved: the rows go with theirs, or drop when `to` gives it no place.
+    pub fn follow(&mut self, to: impl FnOnce(P) -> Option<P>) {
+        self.on = self.on.and_then(|(p, carry)| Some((to(p)?, carry)));
     }
 }
 

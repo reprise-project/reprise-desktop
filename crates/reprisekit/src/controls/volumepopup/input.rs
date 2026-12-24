@@ -306,19 +306,24 @@ impl VolumePopup {
         self.lit(changed)
     }
 
-    /// The wheel turned `rows` rows ([`crate::pointer::WHEEL_ROWS`] per notch, positive is down) at (`x`, `y`): over an open list it scrolls it, over the program scrollbar a column per notch, over a column that column (down is quieter), anywhere else master. Rows short of a notch are kept for the next turn. The focus stays.
+    /// The wheel turned `rows` rows ([`crate::pointer::WHEEL_ROWS`] per notch, positive is down) at (`x`, `y`): over an open list it scrolls it, over the program scrollbar a column per notch, over a column that column (down is quieter), anywhere else master. Rows short of a notch are kept for the next turn over the same column. The focus stays.
     pub fn scroll(&mut self, lay: &Layout, x: i32, y: i32, rows: i32) -> Event {
         if let Some(ev) = self.scroll_list(lay, x, y, rows) {
             return ev;
         }
-        let notches = self.hover.wheel.notches(rows);
+        let on = match hit(self, lay, x, y) {
+            Hit::Track(i, _) | Hit::Mute(i) | Hit::Column(i) | Hit::Combo(Pick::App(i), _) => {
+                Some(i)
+            }
+            Hit::Bar(_) => None,
+            _ => Some(0),
+        };
+        let notches = self.hover.wheel.notches(on, rows);
         if notches == 0 {
             return Event::None;
         }
-        let i = match hit(self, lay, x, y) {
-            Hit::Track(i, _) | Hit::Mute(i) | Hit::Column(i) | Hit::Combo(Pick::App(i), _) => i,
-            Hit::Bar(_) => return self.scroll_bar(lay, notches),
-            _ => 0,
+        let Some(i) = on else {
+            return self.scroll_bar(lay, notches);
         };
         let ev = self.slide(i, |t| t.step(-notches));
         let lit = self.rehit(lay);

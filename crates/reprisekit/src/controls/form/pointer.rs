@@ -1119,7 +1119,7 @@ impl Form {
         let moved = match &mut self.items[i].control {
             Control::Combo(c) if !focused || c.edit.is_some() => false,
             Control::Combo(c) => {
-                let notches = self.wheel.notches(rows);
+                let notches = self.wheel.notches(i, rows);
                 if notches == 0 && c.can_step(rows > 0) {
                     return Event::Redraw;
                 }
@@ -1143,7 +1143,7 @@ impl Form {
             }
             Control::IconList(l) => {
                 let lay = icon_list_layout(l.flow, grows, rect, &cm);
-                let notches = i64::from(self.wheel.notches(rows));
+                let notches = i64::from(self.wheel.notches(i, rows));
                 l.scroll(notches, &lay) || (notches == 0 && l.can_scroll(rows > 0, &lay))
             }
             Control::Memo(memo) if memo.enabled => {

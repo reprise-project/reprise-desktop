@@ -771,6 +771,18 @@ fn the_wheel_scrolls_the_view_and_an_open_list() {
 }
 
 #[test]
+fn the_rows_of_a_notch_over_look_in_do_not_count_over_files_of_type() {
+    let mut d = multi(DlgMode::Open, false);
+    let on_type = Some(Hit::FileType(combo::Hit::Field));
+    let look_in = Some(Hit::LookIn(combo::Hit::Field));
+    d.focus = Focus::LookIn;
+    assert!(matches!(d.wheel(R, look_in, 2), Event::None));
+    d.focus = Focus::FileType;
+    assert!(matches!(d.wheel(R, on_type, 1), Event::None));
+    assert!(matches!(d.wheel(R, on_type, 2), Event::FilterChanged(1)));
+}
+
+#[test]
 fn hits_on_an_unchanged_dialog_lay_the_shell_view_out_once() {
     let t = text();
     let px = Theme::default().fonts.size_px;

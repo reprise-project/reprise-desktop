@@ -440,6 +440,31 @@ fn the_wheel_steps_the_column_under_it() {
 }
 
 #[test]
+fn the_rows_of_a_notch_stay_with_their_column() {
+    let mut m = Mixer::new(&lines(), false);
+    let l = lay(&m);
+    let (firefox, mpv) = (mid(col(&l, 1).rect), mid(col(&l, 2).rect));
+    let turn = |m: &mut Mixer, (x, y), rows| m.scroll(&l, x, y, rows);
+    assert_eq!(turn(&mut m, firefox, 2), Event::None);
+    assert_eq!(turn(&mut m, mpv, 1), Event::None, "another column");
+    assert_eq!(turn(&mut m, mpv, 1), Event::None);
+    assert_eq!(turn(&mut m, mpv, 1), Event::Volume("mpv".into(), 7));
+
+    assert_eq!(turn(&mut m, firefox, 2), Event::None);
+    let mut moved = lines();
+    moved.swap(1, 2);
+    m.sync(&l, &moved);
+    assert_eq!(turn(&mut m, firefox, 1), Event::None, "mpv stands there");
+    assert_eq!(turn(&mut m, mpv, 2), Event::None);
+    m.sync(&l, &lines());
+    assert_eq!(
+        turn(&mut m, firefox, 1),
+        Event::Volume("firefox".into(), 15),
+        "the rows moved with firefox"
+    );
+}
+
+#[test]
 fn sync_keeps_the_focus_and_a_held_thumb_by_key() {
     let mut m = Mixer::new(&lines(), false);
     let l = lay(&m);

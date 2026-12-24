@@ -22,7 +22,7 @@ use crate::controls::timefield::{self, TimeField};
 use crate::controls::treeview::{self, TreeView};
 use crate::controls::updown::{self, UpDown};
 use crate::look::Paint;
-use crate::pointer::{DoubleClick, Pointer, RowCarry};
+use crate::pointer::{DoubleClick, PartCarry, Pointer};
 use crate::raster::{Canvas, Rect};
 use crate::text::{Align, DialogFont};
 use crate::textedit::{Caret, TextEdit};
@@ -386,8 +386,8 @@ pub struct Form {
     /// The last left press on a field, by item, pairing the next into a double click
     /// ([`Form::press`]).
     clicks: DoubleClick<usize>,
-    /// The wheel's rows short of a notch, over a control that steps by notches.
-    wheel: RowCarry,
+    /// The wheel's rows short of a notch, over an item that steps by notches.
+    wheel: PartCarry<usize>,
 }
 
 /// A scrolled form's window onto the surface: every item but those in `keep` draws and takes
@@ -723,7 +723,7 @@ impl Form {
             arm: None,
             paste_to: None,
             clicks: DoubleClick::default(),
-            wheel: RowCarry::default(),
+            wheel: PartCarry::default(),
             start: None,
         };
         let first = (0..form.items.len()).find(|&i| form.tab_stop(i));
