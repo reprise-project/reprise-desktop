@@ -270,6 +270,11 @@ pub enum ArchiveEvent {
         text: String,
         why: Option<String>,
     },
+    /// The drive could not take in all that landed on it; `text` says so. Comes after every
+    /// [`ArchiveEvent::Landed`].
+    Unflushed {
+        text: String,
+    },
     /// An encrypted zip: the job waits for a password ([`ArchiveJob::unlock`]).
     Locked {
         index: usize,
@@ -295,6 +300,43 @@ pub enum ForUndo {
     Rewrote(std::path::PathBuf, crate::undo::Rewrote),
     /// It merged or replaced what was there, or changed a zip's password: Undo must not pass it.
     Barrier,
+}
+
+/// The folders a job lands things in, each opened before its first write there for the flush at the
+/// end ([`crate::jobs::flush_at_end`]).
+#[derive(Default)]
+pub(crate) struct Flushes(Vec<(PathBuf, std::io::Result<std::fs::File>, bool)>);
+
+impl Flushes {
+    pub(crate) fn before(&mut self, dir: &Path) {
+        if !self.0.iter().any(|(d, _, _)| d == dir) {
+            let opened = crate::jobs::open_for_flush(dir);
+            self.0.push((dir.to_path_buf(), opened, false));
+        }
+    }
+
+    pub(crate) fn landed(&mut self, dir: &Path) {
+        (self.0.iter_mut())
+            .filter(|(d, _, _)| d == dir)
+            .for_each(|(_, _, landed)| *landed = true);
+    }
+
+    /// Waits until each drive something landed on holds it, and sends the first failure
+    /// ([`ArchiveEvent::Unflushed`]). A cancelled job waits for none.
+    pub(crate) fn end(self, m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool) {
+        let mut unflushed = None;
+        for (dir, opened, _) in self.0.into_iter().filter(|(_, _, landed)| *landed) {
+            if m.cancelled() {
+                break;
+            }
+            let failed = crate::jobs::flush_at_end(m, &dir, opened, &|| {});
+            unflushed = unflushed.or(failed);
+        }
+        if let Some(e) = unflushed {
+            let text = tr!("put-unflushed", why = e.to_string());
+            send(ArchiveEvent::Unflushed { text });
+        }
+    }
 }
 
 /// Why an extraction asks for a password ([`ArchiveEvent::Locked`]).
@@ -511,6 +553,7 @@ fn run(
     let mut done = Totals::default();
     let mut index = 0;
     let mut again = false;
+    let mut flushes = Flushes::default();
     while let Some(a) = items.get(index) {
         if m.hold().is_err() {
             break;
@@ -523,6 +566,8 @@ fn run(
                 m.add_totals(measure(a, l));
             }
         }
+        let dir = a.to.as_deref().or(a.src.parent()).unwrap_or(Path::new("/"));
+        flushes.before(dir);
         let r = match &lists[index] {
             Ok(l) => loop {
                 let mut failed = Vec::new();
@@ -549,6 +594,7 @@ fn run(
         };
         let ev = match r {
             Ok(Extracted { into, made, left }) => {
+                flushes.landed(dir);
                 if !left.is_empty() && !send(ArchiveEvent::Left { index, left }) {
                     return;
                 }
@@ -593,6 +639,7 @@ fn run(
         }
         index += 1;
     }
+    flushes.end(m, send);
     send(ArchiveEvent::Finished);
 }
 
@@ -2254,6 +2301,50 @@ pub(crate) mod tests {
             "{half:?}"
         );
         assert_eq!(m.snapshot().items, 6);
+    }
+
+    #[test]
+    fn an_extraction_and_a_compression_end_once_the_drive_holds_what_landed() {
+        use crate::progress::{FLUSH_FAULT, FlushFault};
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::write(d.join("a.txt"), "a").unwrap();
+        bsdtar(d, &["-cf", "a.tar", "a.txt"]);
+        let finished = |onto_a_drive, fault| {
+            crate::jobs::ONTO_A_DRIVE.set(Some(onto_a_drive));
+            FLUSH_FAULT.set(fault);
+            let mut ended = Vec::new();
+            let archives = [false, true].map(|here| Archive {
+                src: d.join("a.tar"),
+                here,
+                to: None,
+            });
+            for zips in [false, true] {
+                let m = Meter::default();
+                let got = std::cell::RefCell::new(Vec::new());
+                let send = |ev| {
+                    got.borrow_mut().push(ev);
+                    true
+                };
+                match zips {
+                    false => run(&archives, &Given::default(), Limits::of, &m, &send),
+                    true => crate::compress::tests::compressed(&d.join("a.txt"), &m, &send),
+                }
+                let told = got.into_inner().into_iter().find_map(|ev| match ev {
+                    ArchiveEvent::Unflushed { text } => Some(text),
+                    _ => None,
+                });
+                ended.push((m.phase(), told));
+            }
+            ended
+        };
+        let calm = finished(false, Some(FlushFault::Eio));
+        assert_eq!(calm, vec![(Phase::Copying, None); 2], "an internal disk");
+        assert_eq!(finished(true, None), vec![(Phase::Finishing, None); 2]);
+        let said = "Some of the items may not have been written completely: \
+                    The drive cannot be read or written";
+        let failed = (Phase::Finishing, Some(said.to_string()));
+        assert_eq!(finished(true, Some(FlushFault::Eio)), vec![failed; 2]);
     }
 
     #[test]

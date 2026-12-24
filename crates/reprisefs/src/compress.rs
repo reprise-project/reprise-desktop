@@ -117,6 +117,9 @@ impl ArchiveJob {
 
 /// The job's body; `path` replaces the `PATH` bsdtar is looked up in.
 fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent) -> bool) {
+    let folder = c.zip.parent().unwrap_or(Path::new("/"));
+    let mut flushes = extract::Flushes::default();
+    flushes.before(folder);
     let ev = match zip(c, m, path, send) {
         Ok((into, left)) => {
             if !tell_left(left, into.is_some(), send) {
@@ -150,11 +153,15 @@ fn run(c: &Compress, m: &Meter, path: Option<&OsStr>, send: &dyn Fn(ArchiveEvent
             })
         }
     };
+    if let Some(ArchiveEvent::Landed { .. }) = &ev {
+        flushes.landed(folder);
+    }
     if let Some(ev) = ev
         && !send(ev)
     {
         return;
     }
+    flushes.end(m, send);
     send(ArchiveEvent::Finished);
 }
 
@@ -319,7 +326,7 @@ fn zip(
     let (read, first) = extract::writing(&mut child, err, m, bar);
     let ok = extract::finish(child, &read).map_err(undo)?;
     if !ok {
-        let said = extract::said(&first, "bsdtar stopped.");
+        let said = extract::said(&first, &tr!("compress-stopped"));
         let said = extract::unwritten(said, folder, total.bytes);
         return Err(undo(Failure::Tool(locate(said, &zipped))));
     }
@@ -469,12 +476,21 @@ fn entries(dir: &Path, m: &Meter) -> Result<Vec<(PathBuf, Metadata)>, Shut> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    /// Zips `item` beside itself.
+    pub(crate) fn compressed(item: &Path, m: &Meter, send: &dyn Fn(ArchiveEvent) -> bool) {
+        let c = Compress {
+            paths: vec![item.to_path_buf()],
+            zip: item.with_extension("zip"),
+        };
+        run(&c, m, None, send);
+    }
 
     fn events(c: &Compress, m: &Meter, path: Option<&OsStr>) -> Vec<ArchiveEvent> {
         let (tx, rx) = mpsc::channel();

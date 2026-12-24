@@ -170,7 +170,9 @@ impl JobBox {
         for ev in r.job.poll() {
             match ev {
                 ArchiveEvent::Landed { .. } => r.landed = true,
-                ArchiveEvent::Failed { text, .. } => r.failed = Some(text),
+                ArchiveEvent::Failed { text, .. } | ArchiveEvent::Unflushed { text } => {
+                    r.failed = Some(text);
+                }
                 ArchiveEvent::Left { .. }
                 | ArchiveEvent::Unread { .. }
                 | ArchiveEvent::Locked { .. }
