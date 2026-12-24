@@ -4,10 +4,10 @@
 //! records an area, clipped to the output holding most of it. None starts while locked. A stop
 //! lets the recorder finish its file; one idle for `STOP_GRACE`, past `finish_cap` or stopped
 //! again after `STOP_GRACE` is killed. A file with a picture in it is kept however the recorder
-//! ended: it plays up to its last whole fragment. One stopped before its first picture came leaves
-//! no file and no notice; one that lost the pictures it had leaves no file and says so. An area
-//! recording stops when its output's scale or transform changes. A running recording holds off the
-//! screen saver and the lock (`idle`).
+//! ended: it plays up to its last whole fragment. One that ended by a stop before its first picture
+//! came leaves no file and no notice; one killed before it, or that lost the pictures it had,
+//! leaves no file and says so. An area recording stops when its output's scale or transform
+//! changes. A running recording holds off the screen saver and the lock (`idle`).
 
 use std::ffi::OsString;
 use std::io::BufRead;
@@ -462,13 +462,6 @@ impl State {
             Ended::Exited {
                 made,
                 status: Some(STOPPED_UNSTARTED),
-                ..
-            }
-            | Ended::Exited {
-                made,
-                status: None,
-                killed: true,
-                held: Held::Nothing,
                 ..
             } => {
                 log::info!("screen recording stopped before a picture was written");
@@ -1217,25 +1210,18 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         let dir = std::env::temp_dir().join(format!("reprise-record-none-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (unstarted, killed) = (dir.join("a.mp4"), dir.join("b.mp4"));
-        for (path, status, was_killed) in [
-            (&unstarted, Some(STOPPED_UNSTARTED), false),
-            (&killed, None, true),
-        ] {
-            let file = std::fs::File::create(path).unwrap();
-            let ended = Ended::Exited {
-                made: Made::of(&file, path.clone()).unwrap(),
-                ok: false,
-                status,
-                last_line: String::new(),
-                killed: was_killed,
-                held: Held::Nothing,
-            };
-            h.state.recording_ended(None, ended);
-        }
-        h.until("both files removed", |_| {
-            !unstarted.exists() && !killed.exists()
-        });
+        let path = dir.join("Screencast.mp4");
+        let file = std::fs::File::create(&path).unwrap();
+        let ended = Ended::Exited {
+            made: Made::of(&file, path.clone()).unwrap(),
+            ok: false,
+            status: Some(STOPPED_UNSTARTED),
+            last_line: String::new(),
+            killed: false,
+            held: Held::Nothing,
+        };
+        h.state.recording_ended(None, ended);
+        h.until("the file removed", |_| !path.exists());
         assert!(
             h.state
                 .notify
@@ -1282,8 +1268,8 @@ mod tests {
             ),
             (None, "", true, killed),
         ] {
-            for held in [Held::Pictures, Held::Header] {
-                let empty = held == Held::Header;
+            for held in [Held::Pictures, Held::Nothing, Held::Header] {
+                let empty = held != Held::Pictures;
                 if by_us && !empty {
                     continue;
                 }
