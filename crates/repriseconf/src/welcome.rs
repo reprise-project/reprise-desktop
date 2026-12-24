@@ -35,12 +35,14 @@ pub fn mark_first_login(config: &Path, state: &Path) -> bool {
 }
 
 /// Whether Welcome still has to show at this login.
-pub fn pending(state: &Path) -> bool {
-    std::fs::read_to_string(state)
-        .ok()
-        .and_then(|t| t.parse::<DocumentMut>().ok())
-        .and_then(|d| d.get(KEY).and_then(Item::as_bool))
-        .unwrap_or(false)
+pub fn pending(state: &Path) -> std::io::Result<bool> {
+    let text = match std::fs::read_to_string(state) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let flag = (text.parse::<DocumentMut>().ok()).and_then(|d| d.get(KEY)?.as_bool());
+    Ok(flag.unwrap_or(false))
 }
 
 /// Whether Welcome has to show at this login, clearing the flag in the same locked edit: of two
@@ -90,9 +92,9 @@ mod tests {
         let d = dir("new");
         let (config, state) = (d.join("config.toml"), d.join("reprise/state.toml"));
         assert!(mark_first_login(&config, &state));
-        assert!(pending(&state));
+        assert!(pending(&state).unwrap());
         set(&state, false).unwrap();
-        assert!(!pending(&state));
+        assert!(!pending(&state).unwrap());
         assert!(
             !mark_first_login(&config, &state),
             "the cleared flag is an entry, so the next login is not a first one"
@@ -113,7 +115,7 @@ mod tests {
         assert_eq!(take(&state), Ok(false));
         let text = std::fs::read_to_string(&state).unwrap();
         assert!(text.contains("run_history = [\"foot\"]"), "{text}");
-        assert!(!pending(&state));
+        assert!(!pending(&state).unwrap());
     }
 
     #[test]
@@ -122,13 +124,13 @@ mod tests {
         let (config, state) = (d.join("config.toml"), d.join("state.toml"));
         std::fs::write(&config, "").unwrap();
         assert!(!mark_first_login(&config, &state));
-        assert!(!pending(&state));
+        assert!(!pending(&state).unwrap());
         assert!(!state.exists(), "nothing is written for an existing user");
 
         std::fs::remove_file(&config).unwrap();
         std::fs::write(&state, "auto_arrange = true\n").unwrap();
         assert!(!mark_first_login(&config, &state));
-        assert!(!pending(&state));
+        assert!(!pending(&state).unwrap());
     }
 
     #[test]
@@ -139,6 +141,6 @@ mod tests {
         set(&state, true).unwrap();
         let text = std::fs::read_to_string(&state).unwrap();
         assert!(text.contains("run_history = [\"foot\"]"), "{text}");
-        assert!(pending(&state));
+        assert!(pending(&state).unwrap());
     }
 }

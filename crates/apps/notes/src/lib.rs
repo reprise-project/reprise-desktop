@@ -938,7 +938,7 @@ pub fn main(args: Vec<std::ffi::OsString>) {
         Claim::Handed => return,
         Claim::Alone => None,
     };
-    let mut notes = Notes::new(store::dir(), restoring);
+    let mut notes = Notes::new(reprisefs::notes::dir(), restoring);
     notes.requests = requests;
     notes.forms = repriseapp::start_forms();
     notes.dialog_text = repriseapp::start_text();

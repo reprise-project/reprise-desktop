@@ -50,20 +50,36 @@ fn on_path(program: &str) -> bool {
     reprisefs::autostart::find_program(program).is_some()
 }
 
-/// Spawns the autostart entries, then restores the last session. Runs after `WAYLAND_DISPLAY` is
-/// exported. The scan and the spawns run on a job thread so the first frames don't wait on them.
-/// They wait for `session_begun`: until the session target's start jobs are queued, its units'
-/// conditions are not checked and [`find`] would misread them.
+/// Runs once `WAYLAND_DISPLAY` is exported. The session's units are read after `session_begun`,
+/// which queues their start jobs, or after [`crate::access::BUS_WAIT_AT_MOST`].
 pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, after_crash: bool) {
+    let at_most = crate::access::BUS_WAIT_AT_MOST;
+    start_within(state, session_begun, at_most, after_crash);
+}
+
+fn start_within(
+    state: &mut State,
+    session_begun: std::thread::JoinHandle<()>,
+    at_most: Duration,
+    after_crash: bool,
+) {
     let desktops = reprisefs::autostart::desktop_names(Some(&state.env.desktop));
     let terminal = state.config.terminal.clone();
     let mut env = state.env.clone();
     let token = state.helpers.begin_start();
     let root = state.helpers.root.clone();
     let power_icon = state.config.power.always_show_icon;
+    let (read, launch) = (state.helpers.reread, state.helpers.start);
+    let state_file = crate::state::path();
     state.spawn_job(move || {
-        let _ = session_begun.join();
-        let (run, waiting) = needed::split(find(&desktops), &root, power_icon);
+        if crate::backend::join_until(vec![session_begun], at_most) > 0 {
+            log::warn!(
+                "autostart: the session's units have not begun after {at_most:?}; going on without them"
+            );
+        }
+        let (run, idle) =
+            needed::with_work(read(&desktops), &state_file, reprisefs::notes::dir());
+        let (mut run, waiting) = needed::split(run, &root, power_icon);
         crate::proxywatch::read_owed(&mut env);
         let session = reprisefs::scope::launch_session();
         let session = session.as_deref();
@@ -79,6 +95,8 @@ pub fn start(state: &mut State, session_begun: std::thread::JoinHandle<()>, afte
         );
         let kept = surviving(&run, &children, &started, &terminal);
         started.extend(kept);
+        // The restore starts none of what the login left out either.
+        run.extend(idle);
         Box::new(move |state: &mut State| {
             let early = state.helpers.started(token, started, Instant::now());
             helpers_ended(state, &early);
@@ -867,6 +885,28 @@ mod tests {
             clean: false,
             code: None,
         }
+    }
+
+    #[test]
+    fn a_last_session_that_does_not_end_holds_the_entries_back_only_so_long() {
+        static STARTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let mut h = crate::harness::Harness::new();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.helpers.reread = |_| vec![helper("reprise-sound")];
+        h.state.helpers.start = |_, _, _| {
+            STARTED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            None
+        };
+        let stuck = std::thread::spawn(|| {
+            loop {
+                std::thread::park();
+            }
+        });
+        start_within(&mut h.state, stuck, Duration::from_millis(20), false);
+        h.until("the restore", |s| {
+            s.session.started || s.session.held.is_some()
+        });
+        assert_eq!(STARTED.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

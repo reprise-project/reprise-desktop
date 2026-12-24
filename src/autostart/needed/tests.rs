@@ -91,6 +91,36 @@ fn an_entry_the_user_wrote_does_not_wait_and_one_settings_wrote_does() {
 }
 
 #[test]
+fn welcome_and_sticky_notes_start_only_with_something_to_do_or_when_nothing_tells() {
+    let root = root("needed-work");
+    let state = root.join("state.toml");
+    let notes = root.join("notes");
+    let run = |user| ["reprise-welcome", "reprise-notes"].map(|id| parsed(id, "", user));
+    let starts = |user| {
+        let (starts, idle) = with_work(run(user).into(), &state, Some(notes.clone()));
+        assert_eq!(starts.len() + idle.len(), 2);
+        ids(&starts).join(" ")
+    };
+    assert_eq!(starts(false), "", "neither file is there");
+    assert_eq!(starts(true), "reprise-welcome reprise-notes", "the user's");
+    write(&root, "state.toml", b"welcome_pending = false\n");
+    write(&root, "notes/1.note", b"colour = blue\n");
+    assert_eq!(starts(false), "");
+    write(&root, "notes/1.txt", b"");
+    assert_eq!(starts(false), "reprise-notes");
+    write(&root, "state.toml", b"welcome_pending = true\n");
+    assert_eq!(starts(false), "reprise-welcome reprise-notes");
+    write(&root, "state.toml", b"\xff");
+    std::fs::remove_dir_all(&notes).unwrap();
+    write(&root, "notes", b"");
+    assert_eq!(
+        starts(false),
+        "reprise-welcome reprise-notes",
+        "what cannot be read starts"
+    );
+}
+
+#[test]
 fn a_helper_starts_once_when_its_hardware_appears() {
     let root = root("needed-devices");
     let mut h = waiting(&root);
