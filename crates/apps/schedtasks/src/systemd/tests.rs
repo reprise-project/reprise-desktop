@@ -790,10 +790,7 @@ fn new_task_writes_reloads_and_enables_its_timer() {
             "a deleted task's stamp has it miss nothing"
         );
         let none = create(&conn, None, &new_task(), &[]).await;
-        assert_eq!(
-            none.map_err(|e| told(&e)),
-            Err("the user manager lists no folder for your own unit files".into())
-        );
+        assert_eq!(none.map_err(|e| told(&e)), Err(tr!("no-unit-folder")));
     });
 }
 
@@ -937,10 +934,7 @@ fn delete_removes_only_a_pair_new_task_wrote() {
         let (_fake, conn, calls) =
             manager_with(&bus, vec![("reprise-task-back-up.timer", made)]).await;
         let refused = delete(&conn, Some(&folders), "backup.timer").await;
-        assert_eq!(
-            refused.map_err(|e| told(&e)),
-            Err("Scheduled Tasks did not make this task".into())
-        );
+        assert_eq!(refused.map_err(|e| told(&e)), Err(tr!("not-ours")));
         assert!(
             theirs.exists() && lock(&calls).is_empty(),
             "nothing touched"
@@ -1008,10 +1002,7 @@ fn edit_rewrites_only_a_pair_new_task_wrote_unchanged_since_and_reloads() {
             manager_with(&bus, vec![("reprise-task-back-up.timer", made)]).await;
         let was = new_task();
         let refused = edit(&conn, Some(&own(&dir)), "backup.timer", &was, &changed).await;
-        assert_eq!(
-            refused.map_err(|e| told(&e)),
-            Err("Scheduled Tasks did not make this task".into())
-        );
+        assert_eq!(refused.map_err(|e| told(&e)), Err(tr!("not-ours")));
         assert_eq!(
             std::fs::read_to_string(&theirs).unwrap(),
             format!("{}\n", units::MARKER)
@@ -1021,10 +1012,7 @@ fn edit_rewrites_only_a_pair_new_task_wrote_unchanged_since_and_reloads() {
         let by_hand = opened.clone() + "Environment=A=1\n";
         std::fs::write(&path, &by_hand).unwrap();
         let refused = edit(&conn, Some(&own(&dir)), &timer, &was, &changed).await;
-        assert_eq!(
-            refused.map_err(|e| told(&e)),
-            Err("its files changed since Edit opened them".into())
-        );
+        assert_eq!(refused.map_err(|e| told(&e)), Err(tr!("edit-changed")));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             by_hand,
@@ -1577,7 +1565,7 @@ fn an_edit_that_cannot_be_written_leaves_the_timer_alone() {
             args: vec!["\n".into()],
             ..trial.edited(to)
         };
-        assert_eq!(edit_with(unwritable).await, Err("Control".into()));
+        assert_eq!(edit_with(unwritable).await, Err(tr!("new-control")));
         let other = hold(&folders, TIMER_NAME, to.0).unwrap();
         let busy = edit_with(trial.edited(to)).await;
         assert_eq!(busy, Err("Another window is changing it.".into()));

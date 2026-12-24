@@ -270,13 +270,26 @@ impl NewTaskBox {
         b
     }
 
-    pub fn edit(clock: fn() -> Local, twelve: bool, timer: &str, task: &NewTask) -> NewTaskBox {
+    /// `was` is the task as the files of `timer` hold it, `task` what the fields show.
+    pub fn edit(
+        clock: fn() -> Local,
+        twelve: bool,
+        timer: &str,
+        was: &NewTask,
+        task: &NewTask,
+    ) -> NewTaskBox {
         let mut b = NewTaskBox::new(clock, twelve);
-        b.editing = Some((timer.to_string(), task.clone()));
+        b.editing = Some((timer.to_string(), was.clone()));
         if let Some(Control::Button { label, .. }) = b.form.item_mut(CREATE).map(|i| &mut i.control)
         {
             *label = tr!("edit-ok");
         }
+        b.filled(task)
+    }
+
+    /// Fills the fields of a box just made.
+    pub fn filled(mut self, task: &NewTask) -> NewTaskBox {
+        let b = &mut self;
         b.form.show_edit_text(NAME, &task.name);
         b.form
             .show_edit_text(PROGRAM, &task.program.to_string_lossy());
@@ -313,7 +326,7 @@ impl NewTaskBox {
         b.form.set_combo(KIND, kind_row(kind));
         b.form.set_check(MISSED, task.run_missed);
         b.sync();
-        b
+        self
     }
 
     /// In place of the one on `PATH`, which a test's host may lack.
@@ -516,7 +529,8 @@ impl NewTaskBox {
                 Ok(t) => return Outcome::Create(t),
                 Err(_) => Outcome::Redraw,
             },
-            form::Event::None => Outcome::None,
+            // Every pointer move ends here, and `sync` looks the program up on the disk.
+            form::Event::None => return Outcome::None,
             _ => Outcome::Redraw,
         };
         self.sync();
@@ -545,7 +559,7 @@ fn words(s: &Schedule, twelve: bool) -> String {
     }
 }
 
-fn problem(p: Problem) -> String {
+pub fn problem(p: Problem) -> String {
     match p {
         Problem::Control => tr!("new-control"),
         Problem::Program => tr!("new-no-program"),
@@ -729,7 +743,7 @@ mod tests {
         typed(&mut b, NAME, "Back up 2");
         assert!(enabled(&b, CREATE));
         let task = filled().task().unwrap();
-        let mut e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task)
+        let mut e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task, &task)
             .with_taken(taken());
         assert!(enabled(&e, CREATE), "two that share a name already");
         typed(&mut e, NAME, "back up");
@@ -778,6 +792,13 @@ mod tests {
         let t = b.task().unwrap();
         assert!(t.program.is_absolute(), "a bare name found on PATH");
         assert_eq!(t.args, ["-c", "true"]);
+        let tmp = tempfile::tempdir().unwrap();
+        let program = tmp.path().join("run");
+        std::fs::copy("/bin/sh", &program).unwrap();
+        typed(&mut b, PROGRAM, &program.to_string_lossy());
+        std::fs::remove_file(&program).unwrap();
+        assert_eq!(b.event(form::Event::None), Outcome::None);
+        assert_eq!(label(&b, HINT), "", "a pointer move looks nothing up");
     }
 
     #[test]
@@ -799,7 +820,7 @@ mod tests {
         assert_eq!(b.schedule(), Ok(Schedule::MonthEnd { at: (9, 0) }));
         assert_eq!(label(&b, SETTING), "Last day of every month at 09:00");
         let task = b.task().unwrap();
-        let e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task);
+        let e = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task, &task);
         assert_eq!(e.schedule(), Ok(task.schedule), "Edit opens on Last day");
     }
 
@@ -958,7 +979,7 @@ mod tests {
                 schedule,
                 run_missed: run_missed && schedule.catches_up(),
             };
-            let mut b = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task);
+            let mut b = NewTaskBox::edit(|| NOW, false, "reprise-task-back-up.timer", &task, &task);
             b.helper = Some(HELPER.into());
             b.sync();
             assert_eq!(label(&b, HINT), "", "{schedule:?}");

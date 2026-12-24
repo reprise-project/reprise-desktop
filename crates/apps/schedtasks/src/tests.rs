@@ -1247,6 +1247,56 @@ fn a_refusal_is_told_in_a_box() {
 }
 
 #[test]
+fn a_refused_task_comes_back_as_it_was_typed_under_the_reason() {
+    use repriseapp::Extended;
+    let task = |name: &str| units::NewTask {
+        name: name.into(),
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), "echo hi".into()],
+        schedule: units::Schedule::Weekly { day: 2, at: (3, 0) },
+        run_missed: false,
+    };
+    let (timer, was, typed) = (made().timer, task("Back up"), task("Back up 2"));
+    let edit = |task: &units::NewTask| Cmd::Edit {
+        timer: timer.clone(),
+        was: was.clone(),
+        task: task.clone(),
+    };
+    let create = || Cmd::Create {
+        task: typed.clone(),
+        taken: Vec::new(),
+    };
+    let ticked_in_properties = units::NewTask {
+        run_missed: true,
+        ..was.clone()
+    };
+    let editing = Some((timer.clone(), was.clone()));
+    for (cmd, back) in [
+        (create(), Some((None, typed.clone()))),
+        (edit(&typed), Some((editing, typed.clone()))),
+        (edit(&ticked_in_properties), None),
+    ] {
+        let mut w = window();
+        w.tell(Update::Tasks(Ok(vec![backup(), made()])));
+        w.tell(Update::Refused(cmd.clone(), "The disk is full.".into()));
+        let open = (w.app.new_task.as_ref()).map(|b| (b.editing.clone(), b.task().unwrap()));
+        assert_eq!(open, back, "{cmd:?}");
+        let note = w.app.note.win().expect("the reason");
+        let over = open.map_or(MAIN, |_| NEW_TASK);
+        assert_eq!(w.app.parent(note), Some(over), "{cmd:?}");
+        w.app.event(NEW_TASK, Event::CloseRequest, &mut ctx());
+        assert_eq!(w.app.note.is_shown(), over == MAIN, "{cmd:?}");
+    }
+    let mut w = window();
+    w.app.open_new();
+    let b = w.app.new_task.as_mut().unwrap();
+    b.form.show_edit_text(newtask::NAME, "Clean");
+    w.tell(Update::Refused(create(), "The disk is full.".into()));
+    let b = w.app.new_task.as_ref().unwrap();
+    assert_eq!(b.form.edit_text(newtask::NAME), "Clean", "another one open");
+}
+
+#[test]
 fn a_failed_edit_says_whether_the_files_changed() {
     let timer = "reprise-task-back-up.timer".to_string();
     let task = units::NewTask {

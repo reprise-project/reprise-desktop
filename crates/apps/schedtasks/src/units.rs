@@ -2,6 +2,8 @@
 //! folder ([`config_dir`]), each opening with [`MARKER`]. Edit and Delete take only a pair that is
 //! ours by [`ours`].
 
+use crate::newtask::problem;
+use reprisekit::tr;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Write};
@@ -504,7 +506,7 @@ pub fn write(
     taken: &[String],
     notifier: Option<&Path>,
 ) -> io::Result<String> {
-    let (service, timer) = texts(task, notifier).map_err(|p| io::Error::other(format!("{p:?}")))?;
+    let (service, timer) = texts(task, notifier).map_err(|p| io::Error::other(problem(p)))?;
     let dir = &folders.own;
     std::fs::create_dir_all(dir)?;
     let stem = free_stem(folders, &slug(&task.name), taken);
@@ -783,10 +785,9 @@ pub fn schedule(dir: &Path, timer: &str) -> Option<Schedule> {
 /// service's old text goes back, so the pair never mixes two tasks. The caller has checked the pair
 /// is [`ours`].
 pub fn rewrite(dir: &Path, timer: &str, task: &NewTask, notifier: Option<&Path>) -> io::Result<()> {
-    let (service, timer_text) =
-        texts(task, notifier).map_err(|p| io::Error::other(format!("{p:?}")))?;
+    let (service, timer_text) = texts(task, notifier).map_err(|p| io::Error::other(problem(p)))?;
     let stem = timer.strip_suffix(".timer").filter(|s| is_our_stem(s));
-    let stem = stem.ok_or_else(|| io::Error::other("not a task New Task makes"))?;
+    let stem = stem.ok_or_else(|| io::Error::other(tr!("not-ours")))?;
     let service_path = dir.join(format!("{stem}.service"));
     let was = std::fs::read_to_string(&service_path)?;
     put_over(&service_path, &service)?;
@@ -825,7 +826,7 @@ fn put_new(path: &Path, text: &str) -> io::Result<()> {
 /// A file already gone is no error.
 pub fn remove(dir: &Path, timer: &str) -> io::Result<()> {
     let stem = timer.strip_suffix(".timer").filter(|s| is_our_stem(s));
-    let stem = stem.ok_or_else(|| io::Error::other("not a task New Task makes"))?;
+    let stem = stem.ok_or_else(|| io::Error::other(tr!("not-ours")))?;
     let link = dir.join("timers.target.wants").join(timer);
     if link
         .symlink_metadata()
