@@ -14,7 +14,7 @@ use repriseapp::unlock::{self, Outcome, Unlock};
 use repriseapp::{Ctx, Event, Reply};
 use reprisefs::listing::Item;
 use reprisefs::portable::{self, Device};
-use reprisefs::udisks::{self, BadLabelChar, Disk, Error, ErrorKind, Snapshot, Volume};
+use reprisefs::udisks::{self, BadLabelChar, Disk, Error, ErrorKind, Mounting, Snapshot, Volume};
 use reprisekit::tr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -239,6 +239,7 @@ impl Explorer {
                 Ok(at) => ex.go(Place::Folder(at), ctx),
                 Err(e) => ex.udisks_failed(
                     &tr!("volumes-mount-and-open-could-not-open-name", name = name),
+                    Mounting::Drive,
                     &e,
                     ctx,
                 ),
@@ -327,6 +328,7 @@ impl Explorer {
                     Ok(Ok(at)) => self.go(Place::Folder(at), ctx),
                     Ok(Err(e)) => self.udisks_failed(
                         &tr!("volumes-unlocked-could-not-open-name", name = name),
+                        Mounting::Drive,
                         &e,
                         ctx,
                     ),
@@ -409,11 +411,7 @@ impl Explorer {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let title = tr!("volumes-mount-image-at-could-not-mount-name", name = name);
         let Some(udisks) = self.udisks.clone() else {
-            return self.message_box(
-                &title,
-                tr!("volumes-mount-image-at-udisks2-is-not-running"),
-                ctx,
-            );
+            return self.udisks_failed(&title, Mounting::Image, &Error::no_service(), ctx);
         };
         let image = path.clone();
         let started = self.spawn_job(ctx, move || {
@@ -425,7 +423,7 @@ impl Explorer {
                 ex.refresh_chrome(ctx);
                 match mounted {
                     Ok(at) => ex.go(Place::Folder(at), ctx),
-                    Err(e) => ex.udisks_failed(&title, &e, ctx),
+                    Err(e) => ex.udisks_failed(&title, Mounting::Image, &e, ctx),
                 }
             })
         });
@@ -807,11 +805,12 @@ impl Explorer {
     }
 
     /// A box titled `title` over a failed UDisks2 call; nothing for a dismissed prompt.
-    fn udisks_failed(&mut self, title: &str, e: &Error, ctx: &mut Ctx) -> Reply {
-        if e.kind == ErrorKind::Cancelled {
+    fn udisks_failed(&mut self, title: &str, what: Mounting, e: &Error, ctx: &mut Ctx) -> Reply {
+        let Some(why) = udisks::mount_failed_text(what, e) else {
             return Reply::redraw();
-        }
-        self.message_box(title, e.message.clone(), ctx)
+        };
+        log::info!("mounting failed: {e}");
+        self.message_box(title, why, ctx)
     }
 }
 
@@ -950,7 +949,7 @@ fn too_long_text(limit: Option<usize>) -> String {
 pub(crate) fn relabel_failed_text(name: &str, fs_type: &str, e: &Error) -> String {
     match e.kind {
         ErrorKind::Changed => drive_changed(),
-        ErrorKind::TimedOut | ErrorKind::GaveUp => e.message.clone(),
+        ErrorKind::TimedOut | ErrorKind::GaveUp | ErrorKind::NoService => e.message.clone(),
         ErrorKind::NotAuthorized => tr!(
             "volumes-relabel-failed-text-you-do-not-have-permission-to",
             name = name

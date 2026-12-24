@@ -289,7 +289,6 @@ volumes-mount-and-open-could-not-open-name = Could not open { $name }
 volumes-unlock-event-removable-disk = Removable Disk
 volumes-unlocked-could-not-open-name = Could not open { $name }
 volumes-mount-image-at-could-not-mount-name = Could not mount { $name }
-volumes-mount-image-at-udisks2-is-not-running = UDisks2 is not running.
 # The status line while a disk image is being mounted; $name is its file name.
 volumes-mounting-image = Mounting { $name }...
 volumes-relabel-rename = Rename

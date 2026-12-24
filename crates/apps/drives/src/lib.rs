@@ -25,7 +25,7 @@ use std::sync::mpsc::Receiver;
 
 use repriseapp::unlock;
 use repriseapp::{App, BTN_LEFT, Child, Ctx, Event, PointerInput, Reply, WinId};
-use reprisefs::udisks::{ErrorKind, Snapshot, Volume};
+use reprisefs::udisks::{ErrorKind, Mounting, Snapshot, Volume};
 use reprisekit::access::{ROOT, Tree};
 use reprisekit::controls::menu::{
     MenuAction, MenuCtx, MenuItem, MenuKey, MenuTree, PopupMenu, place_popup,
@@ -488,13 +488,12 @@ impl DrivesApp {
                     t.notify_clickable(&summary, &body, tag);
                 }
             }
-            Err(e) if e.kind == ErrorKind::Cancelled => {
-                self.open_after.remove(volume);
-            }
             Err(e) => {
                 self.open_after.remove(volume);
-                log::warn!("mounting {volume}: {e}");
-                self.notify((tr!("mount-failed", name = name.as_str()), e.message));
+                if let Some(why) = reprisefs::udisks::mount_failed_text(Mounting::Drive, &e) {
+                    log::warn!("mounting {volume}: {e}");
+                    self.notify((tr!("mount-failed", name = name.as_str()), why));
+                }
             }
         }
     }

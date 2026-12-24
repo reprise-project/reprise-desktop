@@ -603,6 +603,10 @@ pub enum ErrorKind {
     TimedOut,
     /// The call ended with no answer; the change may have been made.
     GaveUp,
+    /// UDisks2 is not on the bus and the bus cannot start it.
+    NoService,
+    /// Nothing on the disk image can be mounted.
+    NoFileSystem,
     Other,
 }
 
@@ -653,6 +657,7 @@ impl From<zbus::Error> for Error {
             _ if reprisebus::error::timed_out(&e) => {
                 return late(ErrorKind::GaveUp, tr!("no-answer"));
             }
+            _ if reprisebus::error::no_service(&e) => return Error::no_service(),
             _ => {}
         }
         match reprisebus::error::name(&e) {
@@ -668,6 +673,13 @@ impl From<zbus::Error> for Error {
 }
 
 impl Error {
+    pub fn no_service() -> Error {
+        Error {
+            message: tr!("udisks-missing"),
+            ..bare(ErrorKind::NoService)
+        }
+    }
+
     /// This error of a call whose prompt was open too long in the call's own words: `nothing` for
     /// one that changed nothing, `unsure` for one that may have.
     fn late(self, nothing: String, unsure: String) -> Error {
@@ -687,7 +699,7 @@ impl Error {
 
 fn io_error(e: std::io::Error) -> Error {
     Error {
-        message: e.to_string(),
+        message: reprisekit::ioerr::why(&e),
         ..bare(ErrorKind::Other)
     }
 }
@@ -901,8 +913,7 @@ impl Udisks {
     }
 
     fn mount_with(&self, volume: &str, options: Options) -> Result<PathBuf, Error> {
-        let reply = (self.call(volume, FILESYSTEM_IFACE, "Mount", &(options,)))
-            .map_err(|e| e.late(tr!("mount-late"), tr!("mount-unsure")))?;
+        let reply = self.call(volume, FILESYSTEM_IFACE, "Mount", &(options,))?;
         let at: String = reply.body().deserialize()?;
         Ok(PathBuf::from(at))
     }
@@ -1016,15 +1027,13 @@ impl Udisks {
         let failed = match first {
             Some(Ok(at)) => return Ok(at),
             Some(Err(e)) => e,
-            None => Error {
-                kind: ErrorKind::Other,
-                message: format!(
-                    "{} holds no file system that can be opened.",
-                    file.file_name().unwrap_or_default().to_string_lossy()
-                ),
-                came_off: Vec::new(),
-                stuck: None,
-            },
+            None => {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                Error {
+                    message: tr!("mount-image-empty", name = name),
+                    ..bare(ErrorKind::NoFileSystem)
+                }
+            }
         };
         if let Err(e) = self.delete_loop(&loop_path) {
             log::info!("{loop_path} stayed set up: {e}");
@@ -1312,6 +1321,45 @@ pub fn image_balloon(image: &str) -> (String, String) {
     (image.to_string(), tr!("image-body"))
 }
 
+/// What [`mount_failed_text`] tells of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mounting {
+    Drive,
+    Image,
+}
+
+/// How UDisks2 says in English that a file system is damaged or of an unknown kind. It answers in
+/// the daemon's language, so elsewhere its own reason is shown.
+const DAMAGED: [&str; 3] = ["wrong fs type", "bad superblock", "unknown filesystem type"];
+/// The most of UDisks2's own reason shown, in characters.
+const REASON_MAX: usize = 200;
+
+/// Why a drive or disk image did not open, in words; `None` when the user dismissed the prompt.
+pub fn mount_failed_text(what: Mounting, e: &Error) -> Option<String> {
+    let what = match what {
+        Mounting::Drive => "drive",
+        Mounting::Image => "image",
+    };
+    Some(match e.kind {
+        ErrorKind::Cancelled => return None,
+        ErrorKind::NotAuthorized => tr!("mount-denied", what = what),
+        ErrorKind::TimedOut => tr!("mount-late", what = what),
+        ErrorKind::GaveUp => tr!("mount-unsure", what = what),
+        ErrorKind::NoService | ErrorKind::NoFileSystem => e.message.clone(),
+        ErrorKind::Busy | ErrorKind::Changed | ErrorKind::Other => {
+            let said = e.message.to_lowercase();
+            // "Error mounting /dev/sdb1 at /run/media/ann/STICK: " comes before the reason.
+            let why = e.message.rsplit(": ").next().unwrap_or_default();
+            let why = crate::names::shown_line(why, REASON_MAX);
+            match why.trim_end_matches('.') {
+                _ if DAMAGED.iter().any(|w| said.contains(w)) => tr!("mount-damaged", what = what),
+                "" => tr!("mount-failed", what = what),
+                why => tr!("mount-failed-why", what = what, why = why),
+            }
+        }
+    })
+}
+
 /// Why `volume`, or the volume the removal stopped at, stayed in after Eject or Safely Remove
 /// Hardware, in words, naming the volumes that had already come off; `None` when the user
 /// dismissed the prompt.
@@ -1326,7 +1374,11 @@ pub fn eject_failed_text(volume: &str, e: &Error) -> Option<String> {
         }
         ErrorKind::TimedOut => tr!("eject-late", volume = volume),
         ErrorKind::GaveUp if e.stuck.is_some() => tr!("eject-unsure", volume = volume),
-        ErrorKind::GaveUp | ErrorKind::Other | ErrorKind::Changed => e.message.clone(),
+        ErrorKind::GaveUp
+        | ErrorKind::NoService
+        | ErrorKind::NoFileSystem
+        | ErrorKind::Other
+        | ErrorKind::Changed => e.message.clone(),
     };
     Some(why + &already_off(&e.came_off))
 }
@@ -1615,6 +1667,59 @@ pub(crate) mod tests {
         ));
         assert_eq!(e.kind, ErrorKind::Other);
         assert_eq!(e.message, "No such interface on object");
+    }
+
+    #[test]
+    fn a_failed_mount_says_why_in_words() {
+        let reply = |name: &str, said: &str| Error::from(reprisebus::error::reply(name, said));
+        let udisks =
+            |name: &str, said: &str| reply(&format!("org.freedesktop.UDisks2.Error.{name}"), said);
+        let at = "Error mounting /dev/sdb1 at /run/media/ann/STICK: ";
+        let failed = |said: &str| udisks("Failed", &format!("{at}{said}"));
+        let missing = "UDisks2, which opens drives and disk images, is not installed. Install the \
+                       udisks2 package, then try again.";
+        let damaged = "The file system on this drive is damaged, or of a kind this computer cannot \
+                       read.";
+        for (e, told) in [
+            (udisks("NotAuthorizedDismissed", ""), None),
+            (
+                udisks("NotAuthorized", "Not authorized to perform operation"),
+                Some("You do not have permission to open this drive."),
+            ),
+            (
+                reply(
+                    "org.freedesktop.DBus.Error.ServiceUnknown",
+                    "The name is not activatable",
+                ),
+                Some(missing),
+            ),
+            (
+                reply("org.freedesktop.DBus.Error.NameHasNoOwner", ""),
+                Some(missing),
+            ),
+            (
+                failed("wrong fs type, bad option, bad superblock on /dev/sdb1"),
+                Some(damaged),
+            ),
+            (failed("unknown filesystem type 'x'"), Some(damaged)),
+            (
+                failed("Das Dateisystem ist beschädigt."),
+                Some("The drive could not be opened: Das Dateisystem ist beschädigt."),
+            ),
+            (udisks("Failed", ""), Some("The drive could not be opened.")),
+            (
+                bare(ErrorKind::GaveUp),
+                Some("No answer came, so the drive may not be open. Check it and try again."),
+            ),
+            (
+                io_error(std::io::Error::from_raw_os_error(libc::EACCES)),
+                Some("The drive could not be opened: Access is denied."),
+            ),
+        ] {
+            assert_eq!(mount_failed_text(Mounting::Drive, &e).as_deref(), told);
+            let image = mount_failed_text(Mounting::Image, &e);
+            assert!(!image.is_some_and(|t| t.contains("this drive") || t.contains("the drive")));
+        }
     }
 
     #[test]
@@ -2634,8 +2739,8 @@ pub(crate) mod tests {
             };
             let e = f.udisks.mount_image(&f.file).expect_err("nothing to mount");
             assert_eq!(
-                e.message,
-                "disk.img holds no file system that can be opened."
+                mount_failed_text(Mounting::Image, &e).as_deref(),
+                Some("disk.img holds no file system that can be opened.")
             );
             assert_eq!(
                 calls(&f),
