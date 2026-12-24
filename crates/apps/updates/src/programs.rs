@@ -246,22 +246,27 @@ fn files_of(p: &Package) -> Option<Vec<String>> {
     (p.asked || list.contains(".desktop\n")).then(|| listed_files(&list))
 }
 
-fn installed() -> Vec<Package> {
-    let run = |program: &str, args: &[&str]| {
+/// And whether that is all of it: without apt-mark's answer no command is known as asked for.
+fn installed() -> (Vec<Package>, bool) {
+    let mut failed = false;
+    let mut run = |program: &str, args: &[&str]| {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         output(program, &args).unwrap_or_else(|e| {
             log::warn!("{program}: {e}");
+            failed = true;
             String::new()
         })
     };
-    match family() {
+    let all = match family() {
         Family::Arch => pacman_packages(guard::pacman_installed()),
         Family::Debian => {
             let asked = run("apt-mark", &["showmanual"]);
             let all = run("dpkg-query", &["-W", "-f", DPKG_FORMAT]);
             dpkg_packages(&all, &asked.lines().collect(), guard::native_arch())
         }
-    }
+    };
+    let whole = !failed && !all.is_empty();
+    (all, whole)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -377,7 +382,7 @@ fn is_gone(all: &[Package], name: &str) -> bool {
 }
 
 pub fn package_named(name: &str) -> Named {
-    let all = installed();
+    let (all, _) = installed();
     if is_gone(&all, name) {
         return Named::Gone;
     }
@@ -419,8 +424,9 @@ pub fn runs_by_itself(files: &[String]) -> bool {
     (files.iter()).any(|f| BY_ITSELF.iter().any(|place| f.starts_with(place)))
 }
 
-fn packages(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
-    let all = installed();
+/// And whether no program of a package is missing.
+fn packages(shown: &HashMap<PathBuf, AppEntry>) -> (Vec<Program>, bool) {
+    let (all, whole) = installed();
     let in_start = InStart::new(shown, apps::default_dirs());
     let program = |(p, offer): (&Package, Offer)| match offer {
         Offer::Entries(files) => {
@@ -445,9 +451,10 @@ fn packages(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
         }),
     };
     let called = Called::read(Path::new("/"));
-    (offered_here(&all, &in_start, &called).into_iter())
+    let programs = (offered_here(&all, &in_start, &called).into_iter())
         .filter_map(program)
-        .collect()
+        .collect();
+    (programs, whole)
 }
 
 /// `at` as `--flatpak=` takes it.
@@ -455,16 +462,12 @@ fn scope(at: Installation) -> &'static str {
     at.flag().trim_start_matches('-')
 }
 
-fn flatpaks(at: Installation, shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
+fn flatpaks(at: Installation, shown: &HashMap<PathBuf, AppEntry>) -> Result<Vec<Program>, String> {
     let install = match at {
         Installation::System => Install::System,
         Installation::User => Install::User,
     };
-    let apps = flatpak::apps(install).unwrap_or_else(|e| {
-        log::warn!("the Flatpaks: {e}");
-        Vec::new()
-    });
-    (apps.into_iter())
+    Ok((flatpak::apps(install)?.into_iter())
         .map(|a| {
             let icon = first_icon(&startplace::of_app(at, &a.id), shown).or(Some(a.id));
             Program {
@@ -475,7 +478,7 @@ fn flatpaks(at: Installation, shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program
                 target: vec![format!("--flatpak={}", scope(at)), a.reference],
             }
         })
-        .collect()
+        .collect())
 }
 
 /// The first by id, so each read of the list picks the same.
@@ -484,15 +487,8 @@ fn first_icon(entries: &startplace::Entries, shown: &HashMap<PathBuf, AppEntry>)
     files.values().find_map(|&f| shown.get(f)?.icon.clone())
 }
 
-fn snaps(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
-    if !snap::present() {
-        return Vec::new();
-    }
-    let snaps = snap::programs().unwrap_or_else(|e| {
-        log::warn!("the snaps: {e:?}");
-        Vec::new()
-    });
-    (snaps.into_iter())
+fn snaps(shown: &HashMap<PathBuf, AppEntry>) -> Result<Vec<Program>, snap::Error> {
+    Ok((snap::programs()?.into_iter())
         .map(|s| Program {
             icon: s.files.iter().find_map(|f| shown.get(f)?.icon.clone()),
             name: s.title,
@@ -500,7 +496,7 @@ fn snaps(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
             size: s.size,
             target: vec!["--snap".into(), s.name],
         })
-        .collect()
+        .collect())
 }
 
 fn appimages(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
@@ -538,18 +534,54 @@ fn wine(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
         .collect()
 }
 
-pub fn read() -> Vec<Program> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
+    Packages,
+    Flatpak,
+    Snap,
+}
+
+#[derive(Debug, Default)]
+pub struct Listed {
+    pub programs: Vec<Program>,
+    /// The sources that did not answer, so programs of them are missing.
+    pub unread: BTreeSet<Source>,
+}
+
+pub fn read() -> Listed {
     let shown = start_entries();
-    let mut all = packages(&shown);
-    if flatpak::present() {
-        all.extend(flatpaks(Installation::System, &shown));
-        all.extend(flatpaks(Installation::User, &shown));
+    let mut unread = BTreeSet::new();
+    let (mut all, whole) = packages(&shown);
+    if !whole {
+        unread.insert(Source::Packages);
     }
-    all.extend(snaps(&shown));
+    if flatpak::present() {
+        for at in [Installation::System, Installation::User] {
+            match flatpaks(at, &shown) {
+                Ok(found) => all.extend(found),
+                Err(e) => {
+                    log::warn!("the Flatpaks: {e}");
+                    unread.insert(Source::Flatpak);
+                }
+            }
+        }
+    }
+    if snap::present() {
+        match snaps(&shown) {
+            Ok(found) => all.extend(found),
+            Err(e) => {
+                log::warn!("the snaps: {e:?}");
+                unread.insert(Source::Snap);
+            }
+        }
+    }
     all.extend(appimages(&shown));
     all.extend(wine(&shown));
     all.sort_by_cached_key(|p| (p.name.to_lowercase(), p.target.clone()));
-    all
+    Listed {
+        programs: all,
+        unread,
+    }
 }
 
 #[cfg(test)]

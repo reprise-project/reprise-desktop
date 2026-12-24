@@ -1,6 +1,7 @@
 //! `--uninstall` alone: the list of the programs that can be uninstalled. Uninstall... opens the
 //! install sheet, and the list reads again once it has the focus back.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
@@ -19,7 +20,8 @@ use reprisekit::raster::{Canvas, Rect};
 use reprisekit::theme::TextUnits;
 use reprisekit::{kit_tr, tr};
 
-use crate::programs::{self, Kind, Program};
+use crate::guard;
+use crate::programs::{self, Kind, Listed, Program, Source};
 
 const CLIENT: (i32, i32) = (500, 400);
 const MARGIN: i32 = 12;
@@ -69,6 +71,18 @@ fn sort(all: &mut [Program], (column, ascending): (usize, bool)) {
     }
 }
 
+fn unread_note(unread: &BTreeSet<Source>) -> Option<String> {
+    let names: Vec<String> = (unread.iter())
+        .map(|s| match s {
+            Source::Packages => tr!("programs-unread-packages"),
+            Source::Flatpak => tr!("programs-unread-flatpaks"),
+            Source::Snap => tr!("programs-unread-snaps"),
+        })
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    (!names.is_empty()).then(|| tr!("programs-unread", sources = guard::listed(&names)))
+}
+
 fn items(selected: bool) -> Vec<Item> {
     let act = Rect::new(CLOSE_X - BUTTON_GAP - ACT_W, BTN_Y, ACT_W, BUTTON_H);
     let close = Rect::new(CLOSE_X, BTN_Y, BUTTON_W, BUTTON_H);
@@ -86,9 +100,10 @@ struct ProgramList {
     form: Form,
     list: ListView,
     all: Vec<Program>,
+    unread: BTreeSet<Source>,
     order: (usize, bool),
     list_focus: bool,
-    found: Option<Receiver<Vec<Program>>>,
+    found: Option<Receiver<Listed>>,
     waker: Option<repriseapp::Waker>,
     /// A sheet was opened, so what is installed may change behind the list.
     opened: bool,
@@ -120,6 +135,7 @@ impl ProgramList {
                 ..ListView::default()
             },
             all: Vec::new(),
+            unread: BTreeSet::new(),
             order: (NAME, true),
             list_focus: true,
             found: None,
@@ -163,7 +179,8 @@ impl ProgramList {
                 row(p, icon.map(Rc::new))
             })
             .collect();
-        self.list.note = all.is_empty().then(|| tr!("programs-none"));
+        self.list.note = (all.is_empty())
+            .then(|| unread_note(&self.unread).unwrap_or_else(|| tr!("programs-none")));
         self.list.sort = Some(self.order);
         let at = match keep {
             Some(k) => all.iter().position(|p| p.target == k),
@@ -254,11 +271,12 @@ impl ProgramList {
     fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
             Event::Wake => {
-                let Some(all) = self.found.as_ref().and_then(|f| f.try_recv().ok()) else {
+                let Some(found) = self.found.as_ref().and_then(|f| f.try_recv().ok()) else {
                     return Reply::none();
                 };
                 self.found = None;
-                self.fill(all, ctx);
+                self.unread = found.unread;
+                self.fill(found.programs, ctx);
                 return Reply::redraw();
             }
             Event::Focus(true) if self.opened => {
@@ -312,6 +330,8 @@ impl ProgramList {
                 self.focus_list(true);
             }
         }
+        let more = unread_note(&self.unread).unwrap_or_else(|| tr!("programs-more"));
+        self.form.set_text("more", &more);
     }
 }
 
@@ -424,6 +444,7 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    use reprisekit::controls::form::Control;
     use reprisekit::interface::Interface;
     use reprisekit::theme::Theme;
 
@@ -440,10 +461,17 @@ mod tests {
             .with_text_size(pct)
     }
 
+    fn posted(found: Listed) -> Receiver<Listed> {
+        let (poster, rx) = repriseapp::Poster::channel(repriseapp::Waker::noop());
+        poster.post(found);
+        rx
+    }
+
     fn came(app: &mut ProgramList, all: Vec<Program>, ctx: &mut Ctx) {
-        let (poster, found) = repriseapp::Poster::channel(repriseapp::Waker::noop());
-        poster.post(all);
-        app.found = Some(found);
+        app.found = Some(posted(Listed {
+            programs: all,
+            unread: BTreeSet::new(),
+        }));
         app.event(repriseapp::MAIN, Event::Wake, ctx);
     }
 
@@ -505,9 +533,14 @@ mod tests {
     #[test]
     fn the_window_fits_its_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
-            [true, false]
-                .map(|on| (format!("selected {on}"), Form::new(items(on))))
-                .into()
+            let mut unread = Form::new(items(true));
+            let every = [Source::Packages, Source::Flatpak, Source::Snap].into();
+            unread.set_text("more", &unread_note(&every).unwrap());
+            vec![
+                ("selected".to_string(), Form::new(items(true))),
+                ("none selected".to_string(), Form::new(items(false))),
+                ("no source read".to_string(), unread),
+            ]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -532,6 +565,30 @@ mod tests {
         app.fill(Vec::new(), &mut ctx);
         app.sync(&ctx);
         assert!(!app.form.can_focus(ACT) && app.list.note.is_some());
+    }
+
+    #[test]
+    fn a_source_that_did_not_answer_is_named_under_the_list_and_in_an_empty_one() {
+        let mut ctx = ctx(Theme::default(), 100);
+        let snaps = "Missing here, because Reprise could not read them: snaps.";
+        let (more, none) = (tr!("programs-more"), tr!("programs-none"));
+        for (programs, unread, line, note) in [
+            (some(), None, &*more, None),
+            (some(), Some(Source::Snap), snaps, None),
+            (Vec::new(), None, &more, Some(&*none)),
+            (Vec::new(), Some(Source::Snap), snaps, Some(snaps)),
+        ] {
+            let mut app = ProgramList::new();
+            let unread = unread.into_iter().collect();
+            app.found = Some(posted(Listed { programs, unread }));
+            app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
+            let label = &app.form.item("more").unwrap().control;
+            assert!(
+                matches!(label, Control::Label { text, .. } if text == line),
+                "{label:?}"
+            );
+            assert_eq!(app.list.note.as_deref(), note);
+        }
     }
 
     #[test]
