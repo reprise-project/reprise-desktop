@@ -1645,7 +1645,8 @@ fn too_deep() -> io::Error {
 
 /// The files a merge of folder `src` into folder `dest` would put over a file, by path under
 /// `src`, each as it is now: what the prompt asks about after the folder's Yes. A tree it cannot
-/// read is cut short there, as the merge refuses it anyway ([`preflight_merge`]).
+/// read is cut short there, as the merge refuses it anyway ([`preflight_merge`]), and one whose
+/// [`Look`](crate::progress::Look) was given up where it is.
 pub(crate) fn merge_clashes(src: &Path, dest: &Path, moving: bool) -> Vec<(PathBuf, Seen)> {
     fn walk(src: &Path, dest: &Path, rel: &Path, moving: bool, out: &mut Vec<(PathBuf, Seen)>) {
         if rel.components().count() >= MAX_DEPTH {
@@ -1654,9 +1655,12 @@ pub(crate) fn merge_clashes(src: &Path, dest: &Path, moving: bool) -> Vec<(PathB
         let Ok(rd) = std::fs::read_dir(src) else {
             return;
         };
-        let mut entries: Vec<_> = rd.flatten().collect();
+        let go_on = |_: &_| crate::progress::go_on();
+        let mut entries: Vec<_> = rd.flatten().take_while(go_on).collect();
         entries.sort_by_key(|e| e.file_name());
-        for entry in entries {
+        for entry in entries.into_iter().take_while(go_on) {
+            #[cfg(test)]
+            crate::testfs::slow::crawl(&entry.path());
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
                 continue;
             };

@@ -16,6 +16,7 @@ use reprisefs::deadline::Gate;
 use reprisefs::jobs::{PutEvent, PutItem, PutJob, With};
 use reprisefs::names;
 use reprisefs::ops::{DropOp, Reason};
+use reprisefs::progress::{self, Look};
 use reprisefs::props::Editor;
 use reprisefs::replace::{self, Answer, Asker, Clash, KeepBoth, Step, Verdict};
 use reprisefs::sendto::{self, SendTo, SendToRow};
@@ -1343,6 +1344,7 @@ impl Explorer {
         let read = move || {
             let puts: Vec<_> = puts
                 .into_iter()
+                .take_while(|_| progress::go_on())
                 .map(|(src, op)| {
                     // A link put as a link is never read through (its target may be a dead mount),
                     // so any link counts as a folder and the tree refills either way.
@@ -1390,9 +1392,9 @@ impl Explorer {
         self.check_put(dir, &title, check, ctx)
     }
 
-    /// Runs `check`, which reads what a put into `dir` would meet there, on a listing thread and
-    /// what it gives on the window. The window is busy until then, and `title`'s box says so when
-    /// the check misses its deadline ([`Explorer::take_clashes`]).
+    /// Runs `check`, which reads what a put into `dir` would meet there, on a listing thread as a
+    /// [`Look`] and what it gives on the window. The window is busy until then, and `title`'s box
+    /// says so when the look is given up ([`Explorer::take_clashes`]).
     pub(crate) fn check_put(
         &mut self,
         dir: &Path,
@@ -1400,34 +1402,38 @@ impl Explorer {
         check: impl FnOnce() -> JobDone + Send + 'static,
         ctx: &mut Ctx,
     ) -> Reply {
+        let look = Look::default();
+        let check = look.over(check);
         let job = if self.clashing.is_empty() {
             match self.read_job(ctx, check) {
-                Ok(done) => return done(self, ctx),
+                Ok(done) => return done.map_or_else(Reply::none, |done| done(self, ctx)),
                 Err(job) => job,
             }
         } else {
             // Behind a batch still being checked, so the prompts come in the order pasted.
             repriseapp::listjob::Job::spawn(Some(&ctx.wake), check)
         };
+        let wake = ctx.wake.clone();
+        look.give_up_after(self.action_deadline, move || wake.wake());
         self.clashing.push_back(Clashing {
             dir: dir.to_path_buf(),
             job,
-            deadline: Deadline::start(self.action_deadline, ctx),
+            look,
             title: title.to_string(),
         });
         Reply::none()
     }
 
     /// Asks about the batches whose check ([`Explorer::check_put`]) answered late, in order; one
-    /// past its deadline is dropped with an error box.
+    /// given up is dropped with an error box.
     pub(crate) fn take_clashes(&mut self, ctx: &mut Ctx) -> Option<Reply> {
         let mut reply: Option<Reply> = None;
         while let Some(front) = self.clashing.front() {
-            if let Some(done) = front.job.take() {
+            if let Some(Some(done)) = front.job.take() {
                 self.clashing.pop_front();
                 let put = done(self, ctx);
                 reply = Some(reply.unwrap_or_default().and(put));
-            } else if front.deadline.passed(std::time::Instant::now()) {
+            } else if front.look.gave_up() {
                 let c = self.clashing.pop_front()?;
                 log::warn!("explorer: a put's check into {} gave up", c.dir.display());
                 self.message_box(
@@ -2800,12 +2806,14 @@ impl Explorer {
                 if let Some(refused) = bin_paste_refused(&items, dir) {
                     return Err(refused);
                 }
-                for it in items.iter_mut().filter(|it| it.record.is_none()) {
+                let bare = items.iter_mut().filter(|it| it.record.is_none());
+                for it in bare.take_while(|_| progress::go_on()) {
                     it.record = reprisefs::trash::trashed(&it.path).ok();
                 }
             }
             // An item no longer the one listed asks nothing: its restore fails.
             let to: Vec<Option<PathBuf>> = (items.iter())
+                .take_while(|_| progress::go_on())
                 .map(|it| {
                     let listed = reprisefs::trash::check_listed(&it.path, it.record.as_ref());
                     let t = it.record.as_ref().filter(|_| listed.is_ok())?;
@@ -2823,7 +2831,7 @@ impl Explorer {
         let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
         self.act(
             ctx,
-            Action::reads(title.clone()),
+            Action::looks(title.clone()),
             work,
             move |ex, done, ctx| {
                 let (items, to, clashes) = match done {
@@ -3913,8 +3921,9 @@ impl Explorer {
 /// box that says it gave up.
 pub(crate) struct Clashing {
     dir: PathBuf,
-    job: repriseapp::listjob::Job<JobDone>,
-    deadline: Deadline,
+    /// None from a look given up.
+    job: repriseapp::listjob::Job<Option<JobDone>>,
+    look: Look,
     title: String,
 }
 

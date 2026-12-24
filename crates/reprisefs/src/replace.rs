@@ -224,7 +224,8 @@ fn clash_among(
 
 /// [`clash_at`] for each item of one batch into `dir`, as `(source, op,
 /// is_app)`. A later item with an earlier one's file name never asks, so it
-/// lands numbered rather than replacing the batch's own put.
+/// lands numbered rather than replacing the batch's own put. Each entry looked at is a step of a
+/// [`Look`](crate::progress::Look), and one given up ends there.
 pub fn clashes<'a>(
     items: impl IntoIterator<Item = (&'a Path, DropOp, bool)>,
     dir: &Path,
@@ -235,6 +236,9 @@ pub fn clashes<'a>(
     items
         .into_iter()
         .map(|(src, op, is_app)| {
+            if !crate::progress::go_on() {
+                return None;
+            }
             let first = src.file_name().is_none_or(|n| seen.insert(n.to_owned()));
             clash_among(src, dir, op, is_app, &names).filter(|_| first)
         })
@@ -244,7 +248,7 @@ pub fn clashes<'a>(
 /// The clash of each Recycle Bin item restoring to its original path, as `(files/ entry, original)`
 /// (None for an item with no record), as [`clashes`] finds a cut's: a file onto a file, or a
 /// folder onto a folder with the files its merge would put over a file. A later item with an
-/// earlier one's original path never asks: it comes back numbered.
+/// earlier one's original path never asks: it comes back numbered. It steps as [`clashes`] does.
 pub fn restore_clashes<'a>(
     items: impl IntoIterator<Item = (&'a Path, Option<&'a Path>)>,
 ) -> Vec<Option<Found>> {
@@ -267,6 +271,9 @@ pub fn restore_clashes<'a>(
     items
         .into_iter()
         .map(|(files, original)| {
+            if !crate::progress::go_on() {
+                return None;
+            }
             let original = original.filter(|o| first.insert(o.to_path_buf()))?;
             found(files, original)
         })
@@ -420,8 +427,8 @@ fn files_of(i: usize, found: &Found) -> impl Iterator<Item = (FileAt, PathBuf, S
     own.into_iter().chain(inside)
 }
 
-/// How long the plan counts what a batch writes. The questions wait for it, and their check has
-/// [`crate::deadline::ACTION_DEADLINE`] in all.
+/// How long the plan counts what a batch writes. The questions wait for it, and their check is
+/// given up after [`crate::deadline::ACTION_DEADLINE`] without a step.
 const COUNT_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// An item's source, how it is put, and the path it takes.
@@ -430,7 +437,8 @@ type Put<'a> = (&'a Path, DropOp, PathBuf);
 /// Which files of `clashes`, one per item of `puts`, a Yes deletes for good: those whose drive has
 /// no Recycle Bin or one too small for them, and, in the order of the batch, the rest from the one on
 /// that takes the bin past its limit with those before it, or its drive past its `free` room. That
-/// room is taken to be enough when it is not counted `within` that time.
+/// room is taken to be enough when it is not counted `within` that time. A look that was given up
+/// ends it early, and drops the answer.
 fn gone_for_good(
     clashes: &[Option<Found>],
     puts: &[Put],
@@ -451,6 +459,9 @@ fn gone_for_good(
             };
             let dir = file.parent().unwrap_or(Path::new("."));
             if !found_bins.contains_key(dir) {
+                if !crate::progress::go_on() {
+                    return gone;
+                }
                 found_bins.insert(dir.into(), bins.and_then(|b| b.room_in(dir)));
             }
             let stays = found_bins[dir].as_ref().is_some_and(|(root, cap)| {
@@ -1143,6 +1154,48 @@ mod tests {
             merge_folder(item, Path::new("2024/q1/r.txt")),
             "Reports/2024/q1"
         );
+    }
+
+    /// The clashes a copy and a Restore of a folder of 40 files, half of them in one inside, meet
+    /// under a [`Look`](crate::progress::Look)'s `meter`, and the step count at each entry read.
+    fn looked(meter: &std::sync::Arc<crate::progress::Meter>) -> [(Option<Found>, Vec<u64>); 2] {
+        [false, true].map(|restore| {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("src/Photos"), t.path().join("dest/Photos"));
+            for dir in [&src, &dest] {
+                std::fs::create_dir_all(dir.join("in")).unwrap();
+                for i in 0..20 {
+                    std::fs::write(dir.join(format!("{i}")), "x").unwrap();
+                    std::fs::write(dir.join(format!("in/{i}")), "x").unwrap();
+                }
+            }
+            crate::testfs::slow::set(&src, std::time::Duration::ZERO);
+            let found = crate::progress::metered(meter, || match restore {
+                false => clashes([(&*src, DropOp::Copy, false)], dest.parent().unwrap()),
+                true => restore_clashes([(&*src, Some(&*dest))]),
+            });
+            let stirs = crate::testfs::slow::clear(&src);
+            let stirs = stirs.into_iter().map(|s| s.expect("under the look"));
+            (found.into_iter().next().unwrap(), stirs.collect())
+        })
+    }
+
+    #[test]
+    fn a_look_for_clashes_steps_at_each_entry_of_a_merge() {
+        for (found, stirs) in looked(&Default::default()) {
+            assert_eq!(found.map(|f| f.inside.len()), Some(40));
+            assert_eq!(stirs.len(), 41);
+            assert!(stirs.windows(2).all(|w| w[0] < w[1]), "{stirs:?}");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_look_for_clashes_reads_nothing_more() {
+        let meter = std::sync::Arc::new(crate::progress::Meter::default());
+        meter.cancel();
+        for (found, stirs) in looked(&meter) {
+            assert_eq!((found, stirs), (None, Vec::new()));
+        }
     }
 
     /// A clash of `kind` over a file seen as `Seen::default()`.
@@ -1863,6 +1916,32 @@ mod tests {
         assert_eq!(gone(None), [(0, None), (1, None)].into());
         bins.policy.global.remove_immediately = true;
         assert_eq!(gone(Some(&bins)), [(0, None), (1, None)].into());
+    }
+
+    #[test]
+    fn the_look_at_the_bins_steps_per_folder_and_ends_once_it_is_given_up() {
+        let t = tempfile::tempdir().unwrap();
+        let bins = crate::trash::Bins::new(t.path().join("Trash"), Vec::new());
+        let puts = ["a/x", "b/x", "b/y"].map(|n| (Path::new(n), DropOp::Copy, t.path().join(n)));
+        let clashes = [0; 3].map(|_| {
+            let found = c(Clash::File)?;
+            let seen = Seen {
+                len: 1 << 50,
+                ..found.seen
+            };
+            Some(Found { seen, ..found })
+        });
+        let meter = std::sync::Arc::new(crate::progress::Meter::default());
+        let look = || {
+            crate::progress::metered(&meter, || {
+                gone_for_good(&clashes, &puts, Some(&bins), |_| None, COUNT_WITHIN).len()
+            })
+        };
+        let before = meter.stirring().0;
+        assert_eq!(look(), 3);
+        assert!(meter.stirring().0 >= before + 2, "a and b");
+        meter.cancel();
+        assert_eq!(look(), 0);
     }
 
     /// Cancel stops the batch whatever stands, and stands for nothing itself.
