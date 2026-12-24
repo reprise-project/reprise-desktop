@@ -175,6 +175,9 @@ pub enum PutEvent {
     Unfinished {
         paths: Vec<PathBuf>,
     },
+    /// The drive or server refused copies the dates of what they are copies of. Comes before
+    /// [`PutEvent::Finished`].
+    Undated,
     Finished,
 }
 
@@ -399,7 +402,7 @@ impl PutJob {
         #[cfg(test)]
         let onto_a_drive = ONTO_A_DRIVE.get();
         #[cfg(test)]
-        let lost = ops::LOST.get();
+        let (lost, times_fail) = (ops::LOST.get(), ops::TIMES_FAIL.get());
         #[cfg(test)]
         let (after_swap, no_exchange) = (ops::AFTER_SWAP.get(), ops::NO_EXCHANGE.get());
         #[cfg(test)]
@@ -414,6 +417,8 @@ impl PutJob {
                 #[cfg(test)]
                 ops::LOST.set(lost);
                 #[cfg(test)]
+                ops::TIMES_FAIL.set(times_fail);
+                #[cfg(test)]
                 ops::AFTER_SWAP.set(after_swap);
                 #[cfg(test)]
                 ops::NO_EXCHANGE.set(no_exchange);
@@ -423,6 +428,9 @@ impl PutJob {
                 let stop = &m.cancel;
                 ops::collect_left();
                 let finish = || {
+                    if ops::take_undated() && !m.cancelled() {
+                        let _ = tx.send(PutEvent::Undated);
+                    }
                     let paths = progress::metered(&m, || ops::settle_left(stop));
                     if !paths.is_empty() {
                         let _ = tx.send(PutEvent::Unfinished { paths });
@@ -2920,6 +2928,34 @@ mod tests {
         };
         let part = std::fs::read_dir(&dest).unwrap().next().unwrap().unwrap();
         assert_eq!(*paths, [part.path()]);
+    }
+
+    #[test]
+    fn a_put_whose_copies_are_refused_their_dates_says_so_once() {
+        for (errno, said) in [
+            (Some(libc::EACCES), 1),
+            (Some(libc::EOPNOTSUPP), 0),
+            (None, 0),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let (src, dest) = (t.path().join("src"), t.path().join("dest"));
+            std::fs::create_dir(&src).unwrap();
+            std::fs::create_dir(&dest).unwrap();
+            for name in ["a.txt", "b.txt"] {
+                std::fs::write(src.join(name), name).unwrap();
+            }
+            let (wtx, woke) = channel();
+            ops::TIMES_FAIL.set(errno);
+            let job = PutJob::start(vec![item(src, DropOp::Copy)], dest.clone(), move || {
+                let _ = wtx.send(());
+            });
+            ops::TIMES_FAIL.set(None);
+            let got = run(job, woke);
+            assert!(matches!(got[0], PutEvent::Landed { .. }), "{got:?}");
+            let undated = got.iter().filter(|e| matches!(e, PutEvent::Undated));
+            assert_eq!(undated.count(), said, "{errno:?}");
+            assert!(dest.join("src/b.txt").is_file());
+        }
     }
 
     #[test]

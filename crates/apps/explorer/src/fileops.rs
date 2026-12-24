@@ -2033,6 +2033,11 @@ impl Explorer {
                     put.failed.get_or_insert(DropOp::unchecked());
                 }
                 PutEvent::Unfinished { paths } => put.left_out.unfinished(&paths),
+                PutEvent::Undated => {
+                    if put.landed.iter().any(Option::is_some) {
+                        put.left_out.undated();
+                    }
+                }
                 PutEvent::Finished => finished = true,
             }
         }

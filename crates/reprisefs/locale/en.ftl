@@ -545,6 +545,10 @@ unfinished-copy-many =
         [one] 1 unfinished copy could not be removed. It is hidden. Delete it once the drive or server answers again.
        *[other] { $count } unfinished copies could not be removed. They are hidden. Delete them once the drive or server answers again.
     }
+# Copies on a drive or server that takes files but no change of their dates, as some shares do for a
+# guest. A move to another drive copies too.
+undated-title = Some Dates Were Not Kept
+undated = Some items have today's date, because the drive or server did not let them keep their own.
 # A move of one item whose source stayed whole.
 left-out-kept-changed = { $name } changed while it was moved, so it stays where it was. The copy holds it as it was before the change.
 left-out-kept-stuck = { $name } was copied but stays where it was, as it cannot be removed: { $why }
