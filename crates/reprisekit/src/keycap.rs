@@ -45,6 +45,13 @@ pub fn keysym(name: &str) -> Option<u32> {
     (sym != 0).then_some(sym)
 }
 
+/// None for a function key.
+pub fn key_char(sym: u32) -> Option<char> {
+    // SAFETY: a pure function on a value.
+    let c = unsafe { xkb_keysym_to_utf32(sym) };
+    char::from_u32(c).filter(|&c| c != '\0')
+}
+
 /// As a key cap reads: "A", "/", "Page Down", "Print".
 pub fn key_text(sym: u32) -> String {
     if let Some(c) = char::from_u32(sym).filter(|_| (0x21..=0x7e).contains(&sym)) {

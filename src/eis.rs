@@ -971,8 +971,12 @@ impl State {
         }
     }
 
-    fn eis_key_giving(&mut self, sym: u32) -> Option<u32> {
-        let Some((code, 0)) = self.key_for_sym(sym) else {
+    pub(crate) fn eis_key_giving(&mut self, sym: u32) -> Option<u32> {
+        let mods = self.held_mods();
+        if let Some(code) = self.shortcut_key_for_sym(sym, mods) {
+            return Some(code);
+        }
+        let Some((code, 0)) = self.key_for_sym(sym, mods) else {
             return None;
         };
         let keyboard = self.seat.get_keyboard()?;

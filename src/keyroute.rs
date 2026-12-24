@@ -19,11 +19,10 @@ pub struct KeyPress {
     pub lower: Vec<u32>,
     pub mods: u32,
     pub pressed: bool,
-    /// The keysym the key stands for whatever the active layout gives it, when not among `lower`:
-    /// for a chord `keys::chord_key_for`, else `keys::place_key_for`. Binds match it
-    /// only when no `lower` keysym is bound.
+    /// The keysym the key stands for by its place (`keyboard::decode`), when not among `lower`.
+    /// Binds match it only when no `lower` keysym is bound.
     pub place: Option<u32>,
-    /// The Latin keysym of a key that types a non-Latin letter (`keys::latin_for`), for a surface
+    /// The Latin keysym of a key on a non-Latin layout (`Layouts::latin`), for a surface
     /// that takes bare letters as commands.
     pub latin: Option<u32>,
 }

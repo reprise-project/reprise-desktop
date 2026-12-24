@@ -3,6 +3,7 @@
 //! hang the loop; keys type uncomposed until it is there.
 
 use crate::{Host, MAIN, WinId};
+use reprisekit::chordkey::Layouts;
 use reprisekit::compose::{Fed, Press, Sequence};
 use reprisekit::textedit::{EditKey, TextSpot};
 use smithay_client_toolkit::{
@@ -241,18 +242,27 @@ impl Xkb {
         })
     }
 
-    /// For a chord, when the active layout gives the key `sym`
-    /// (`reprisekit::textedit::latin_fallback`).
+    fn layouts(&self) -> Option<Layouts<impl Fn(u32, u32, u32) -> Option<u32>>> {
+        let state = self.state.as_ref()?;
+        let keymap = state.get_keymap();
+        Some(Layouts {
+            active: state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE),
+            count: keymap.num_layouts(),
+            sym: move |code, layout, level| {
+                let syms = keymap.key_get_syms_by_level(xkb::Keycode::new(code), layout, level);
+                syms.first().map(|s| s.raw())
+            },
+        })
+    }
+
+    /// For a chord, when the active layout gives the key `sym` ([`Layouts::latin`]).
     pub(crate) fn latin(&self, code: u32, sym: Keysym) -> Option<u32> {
-        let keymap = self.state.as_ref()?.get_keymap();
-        let code = xkb::Keycode::new(code + 8);
-        reprisekit::textedit::latin_fallback(
-            sym.key_char(),
-            (0..keymap.num_layouts_for_key(code)).filter_map(|layout| {
-                let base = keymap.key_get_syms_by_level(code, layout, 0);
-                base.first().map(|s| s.raw())
-            }),
-        )
+        self.layouts()?.latin(code + 8, &[sym.raw()])
+    }
+
+    /// [`Layouts::before_sign`].
+    pub(crate) fn before_sign(&self, code: u32, sym: Keysym) -> Option<u32> {
+        self.layouts()?.before_sign(code + 8, sym.raw())
     }
 
     fn repeats(&self, code: u32) -> bool {
@@ -545,6 +555,18 @@ mod tests {
     }
 
     #[test]
+    fn the_hungarian_key_above_tab_goes_by_its_place_before_the_0_it_types() {
+        let mut xkb = Xkb::default();
+        let (fd, size) = layouts_fd("hu");
+        xkb.take_keymap(fd, size);
+        let zero = xkb.key(1, 41, true).expect("a keymap");
+        assert_eq!(zero.keysym, Keysym::_0);
+        assert_eq!(xkb.before_sign(41, zero.keysym), Some(0x60));
+        let one = xkb.key(2, 2, true).expect("a keymap");
+        assert_eq!(xkb.before_sign(2, one.keysym), None);
+    }
+
+    #[test]
     fn a_russian_letter_reads_the_us_letter_of_its_key() {
         let mut xkb = Xkb::default();
         let (fd, size) = layouts_fd("us,ru");
@@ -556,6 +578,10 @@ mod tests {
         xkb.modifiers(1 << 2, 0, 0, 0);
         let c = xkb.key(2, 46, true).expect("a keymap");
         assert_eq!(xkb.latin(46, c.keysym), None, "the us letter is its own");
+        let (fd, size) = layouts_fd("ru");
+        xkb.take_keymap(fd, size);
+        let c = xkb.key(3, 46, true).expect("a keymap");
+        assert_eq!(xkb.latin(46, c.keysym), Some(0x63), "ru alone");
     }
 
     #[test]

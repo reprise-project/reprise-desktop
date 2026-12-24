@@ -68,7 +68,7 @@ pub fn from_keyboard(
 }
 
 /// The editing key `code` stands for under `state`, none under Super; a Ctrl chord on a non-Latin
-/// letter reads the Latin keysym another configured layout gives the key.
+/// layout also reads the key's Latin keysym (`Layouts::latin`).
 pub fn edit_key(state: &xkb::State, code: Keycode, mods: &ModifiersState) -> Option<EditKey> {
     if mods.logo {
         return None;
@@ -77,7 +77,7 @@ pub fn edit_key(state: &xkb::State, code: Keycode, mods: &ModifiersState) -> Opt
     let text = KeyText::of_key(state, code);
     let utf8 = text.as_ref().map(KeyText::as_str);
     let syms: Vec<u32> = state.key_get_syms(code).iter().map(|s| s.raw()).collect();
-    let latin = ctrl.then(|| crate::keys::latin_for(state, code, &syms));
+    let latin = ctrl.then(|| crate::keys::layouts(state).latin(code.raw(), &syms));
     (syms.into_iter().chain(latin.flatten())).find_map(|s| key_for(s, ctrl, shift, utf8))
 }
 
@@ -94,14 +94,19 @@ pub(crate) mod tests {
         }
     }
 
+    /// A keymap state on `layout`, its group `group` locked.
+    pub(crate) fn on_layout(layout: &str, group: u32) -> xkb::State {
+        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let keymap = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", layout, "", None, 0)
+            .expect("the keymap compiles");
+        let mut state = xkb::State::new(&keymap);
+        state.update_mask(0, 0, 0, 0, 0, group);
+        state
+    }
+
     /// A "us,ru" keymap with the ru group locked.
     pub(crate) fn russian() -> xkb::State {
-        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let keymap = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", "us,ru", "", None, 0)
-            .expect("the us,ru keymap compiles");
-        let mut state = xkb::State::new(&keymap);
-        state.update_mask(0, 0, 0, 0, 0, 1);
-        state
+        on_layout("us,ru", 1)
     }
 
     fn held(ctrl: bool, shift: bool, logo: bool) -> ModifiersState {
@@ -120,6 +125,11 @@ pub(crate) mod tests {
         assert_eq!(
             edit_key(&state, c, &held(true, false, false)),
             Some(EditKey::Copy)
+        );
+        assert_eq!(
+            edit_key(&on_layout("ru", 0), c, &held(true, false, false)),
+            Some(EditKey::Copy),
+            "ru alone"
         );
         let z = Keycode::new(44 + 8);
         assert_eq!(

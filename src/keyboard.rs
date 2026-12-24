@@ -134,10 +134,8 @@ pub fn key_press(syms: Vec<u32>, mods: u32, pressed: bool) -> KeyPress {
     }
 }
 
-/// Key `code` under `state` before the key updates it, `mods` held: its keysyms plus F13 to F24
-/// for those keys whatever the keymap gives them, the Latin keysym another configured layout gives
-/// a non-Latin letter, and its place, which for a Ctrl, Alt or Super chord is
-/// `keys::chord_key_for`.
+/// Key `code` under `state` before the key updates it, `mods` held. A chord that goes by its place
+/// first (`Layouts::before_sign`) has it in `lower` and the typed sign in `place`.
 pub fn decode(state: &xkb::State, code: Keycode, mods: u32, pressed: bool) -> KeyPress {
     let mut syms: Vec<u32> = state.key_get_syms(code).iter().map(|s| s.raw()).collect();
     if let Some(f) = keys::function_key_for(code.raw())
@@ -146,18 +144,20 @@ pub fn decode(state: &xkb::State, code: Keycode, mods: u32, pressed: bool) -> Ke
         syms.push(f);
     }
     let chord = mods & (keys::MOD_CTRL | keys::MOD_ALT | keys::MOD_LOGO) != 0;
-    let latin = keys::latin_for(state, code, &syms);
-    let by_key = chord.then(|| {
-        let layout = state.key_get_layout(code);
-        let keymap = state.get_keymap();
-        let shifted = keymap.key_get_syms_by_level(code, layout, 1).first();
-        keys::chord_key_for(code.raw(), &syms, latin, shifted.map(|s| s.raw()))
-    });
+    let layouts = keys::layouts(state);
+    let latin = layouts.latin(code.raw(), &syms);
+    let by_key = chord.then(|| layouts.stands_for(code.raw(), &syms));
     let mut k = key_press(syms, mods, pressed);
     k.latin = latin;
     k.place = (by_key.flatten())
         .or_else(|| keys::place_key_for(code.raw()))
         .filter(|s| !k.lower.contains(s));
+    if chord
+        && let &[typed] = k.lower.as_slice()
+        && let Some(place) = layouts.before_sign(code.raw(), typed)
+    {
+        (k.lower, k.place) = (vec![place], Some(typed));
+    }
     k
 }
 
@@ -1614,6 +1614,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editkeys::tests::on_layout;
 
     fn route_on(
         state: &xkb::State,
@@ -1679,30 +1680,57 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_russian_letter_and_a_lone_russian_layout_have_no_latin_place() {
-        let state = crate::editkeys::tests::russian();
+    fn a_russian_letter_has_a_latin_place_under_super_alone_and_beside_us() {
         let l = Keycode::new(38 + 8);
-        assert_eq!(decode(&state, l, 0, true).place, None);
-        assert_eq!(decode(&state, l, keys::MOD_SHIFT, true).place, None);
-        assert_eq!(
-            decode(&state, l, keys::MOD_LOGO, true).place,
-            Some(keys::KEY_l)
-        );
-        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let ru = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", "ru", "", None, 0)
-            .expect("the ru keymap compiles");
-        let alone = xkb::State::new(&ru);
-        assert_eq!(decode(&alone, l, keys::MOD_LOGO, true).place, None);
+        for (layout, group) in [("us,ru", 1), ("ru", 0)] {
+            let state = on_layout(layout, group);
+            let place = |mods| decode(&state, l, mods, true).place;
+            assert_eq!(place(0), None, "{layout}");
+            assert_eq!(place(keys::MOD_SHIFT), None, "{layout}");
+            assert_eq!(place(keys::MOD_LOGO), Some(keys::KEY_l), "{layout}");
+        }
     }
 
-    /// A keymap state on `layout`, its group `group` locked.
-    fn on_layout(layout: &str, group: u32) -> xkb::State {
-        let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let keymap = xkb::Keymap::new_from_names(&ctx, "evdev", "pc105", layout, "", None, 0)
-            .expect("the keymap compiles");
-        let mut state = xkb::State::new(&keymap);
-        state.update_mask(0, 0, 0, 0, 0, group);
-        state
+    #[test]
+    fn a_key_goes_by_its_place_when_another_key_stands_for_the_sign_it_types() {
+        use crate::config::Action;
+        use crate::magnifier::ZoomStep;
+        let (logo, alt) = (keys::MOD_LOGO, keys::MOD_ALT);
+        for (layout, group, evdev, mods, action) in [
+            // The key above Tab types 0, and the one left of Backspace o acute.
+            ("hu", 0, 41, logo, Action::Tab(false)),
+            ("hu", 0, 41, alt, Action::CycleApp),
+            ("hu", 0, 11, logo, Action::Zoom(ZoomStep::Reset)),
+            ("hu", 0, 13, logo, Action::Zoom(ZoomStep::In)),
+            ("us,bg", 1, 16, logo, Action::Close),
+            ("us,bg", 1, 51, logo, Action::PeekDesktop),
+            ("bg", 0, 16, logo, Action::Close),
+            ("bg", 0, 51, logo, Action::PeekDesktop),
+            // This key types the period.
+            ("bg", 0, 13, logo, Action::EmojiPicker),
+            ("us,il", 1, 17, logo, Action::Overview),
+            ("us,gr", 1, 16, logo, Action::Close),
+            ("ru,us", 0, 16, logo, Action::Close),
+            ("in(ben)", 0, 16, logo, Action::Close),
+            ("in(ben)", 0, 44, logo, Action::SnapLayouts),
+            // The M key types a comma, and no other key does.
+            ("us,fr", 1, 50, logo, Action::PeekDesktop),
+        ] {
+            let route = route_on(&on_layout(layout, group), evdev, mods, &Default::default());
+            let expected = KeyRoute::Binds(vec![action]);
+            assert_eq!(route, expected, "{layout}, key {evdev}");
+        }
+    }
+
+    #[test]
+    fn a_bind_on_a_sign_only_one_key_types_wins_over_its_letter() {
+        // The Hebrew W key types an apostrophe.
+        let state = on_layout("us,il", 1);
+        let k = decode(&state, Keycode::new(17 + 8), keys::MOD_LOGO, true);
+        assert_eq!(
+            (k.lower, k.place),
+            (vec![keys::KEY_apostrophe], Some(keys::KEY_w))
+        );
     }
 
     #[test]
@@ -1716,7 +1744,16 @@ mod tests {
             ("cz", 0),
             ("de", 0),
             ("es", 0),
+            ("hu", 0),
             ("us,ru", 1),
+            ("us,bg", 1),
+            ("us,il", 1),
+            ("us,gr", 1),
+            ("us,pk(urd-phonetic)", 1),
+            ("ru,us", 0),
+            ("ru", 0),
+            ("bg", 0),
+            ("in(ben)", 0),
         ] {
             let mut state = on_layout(layout, group);
             for b in binds.iter().filter(|b| b.key().is_some() && !b.is_chord()) {
