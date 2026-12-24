@@ -520,8 +520,9 @@ impl State {
         if !forward && !modes.captured && keyboard.modifier_state() != mods_before {
             keyboard.advertise_modifier_state(self);
         }
-        // The input method's grab hears it too, unless the key reached it.
-        if !to_ime && keyboard.modifier_state() != mods_before {
+        // The input method's grab hears it too, unless the key told it: one made since the press
+        // gets no release.
+        if keyboard.modifier_state() != mods_before {
             self.ime_grab_modifiers();
         }
         self.follow_layout();

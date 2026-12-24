@@ -949,6 +949,7 @@ mod tests {
 
 #[cfg(test)]
 mod harness_tests {
+    use crate::caret::Editor;
     use crate::harness::{Harness, ImHeard, TestClient};
 
     const KEY_A: u32 = 30;
@@ -1025,6 +1026,82 @@ mod harness_tests {
             m.side.ims[0].active(),
             "the window's text input has it back"
         );
+    }
+
+    #[test]
+    fn the_run_box_over_a_desktop_rename_composes_and_gives_the_rename_the_input_method_back() {
+        const KEY_ESC: u32 = 1;
+        const KEY_F2: u32 = 60;
+        const KEY_R: u32 = 19;
+        const KEY_LEFTMETA: u32 = 125;
+        let (mut h, mut m) = with_input_method();
+        crate::fsjobs::setup(&mut h.state);
+        h.state.focus_desktop();
+        let desk = crate::harness::scratch().join("rename-under-run");
+        std::fs::create_dir_all(&desk).unwrap();
+        std::fs::write(desk.join("a.txt"), "").unwrap();
+        crate::desktopview::create(&mut h.state, desk, Default::default(), None);
+        h.state.rescan_desktop();
+        h.until("the file listed", |s| {
+            s.desktop.as_ref().is_some_and(|d| !d.entries.is_empty())
+        });
+        h.state
+            .desktop
+            .as_mut()
+            .unwrap()
+            .selection
+            .set_only(Some(0));
+        let settle = |h: &mut Harness, m: &mut TestClient| {
+            for _ in 0..3 {
+                h.run_for(20);
+                h.roundtrip(m);
+            }
+        };
+        h.key(KEY_F2, true);
+        h.key(KEY_F2, false);
+        settle(&mut h, &mut m);
+        assert_eq!(h.state.editor(), Some(Editor::Rename));
+        m.grab_keyboard(0);
+        h.roundtrip(&mut m);
+        assert!(h.state.ime_takes_field_keys(), "the rename has it");
+
+        h.key(KEY_LEFTMETA, true);
+        h.key(KEY_R, true);
+        settle(&mut h, &mut m);
+        // fcitx5 grabs anew for each field it is activated for, here with the chord still down.
+        m.release_grab(0);
+        m.grab_keyboard(0);
+        settle(&mut h, &mut m);
+        h.key(KEY_R, false);
+        h.key(KEY_LEFTMETA, false);
+        settle(&mut h, &mut m);
+        assert_eq!(
+            m.side.ims[0].grab_mods.last(),
+            Some(&0),
+            "the grab hears Super go up: {:?}",
+            m.side.ims[0].grab_mods
+        );
+        assert_eq!(h.state.editor(), Some(Editor::Dialog), "the Run box is up");
+        assert!(m.side.ims[0].active(), "{:?}", m.side.ims[0].events);
+        assert!(h.state.ime_takes_field_keys(), "the Run box has it");
+        m.side.ims[0].grab_keys.clear();
+        h.key(KEY_A, true);
+        h.key(KEY_A, false);
+        h.roundtrip(&mut m);
+        assert_eq!(m.side.ims[0].grab_keys, [(KEY_A, true), (KEY_A, false)]);
+        m.im_preedit_string(0, "ni");
+        settle(&mut h, &mut m);
+        assert_eq!(
+            h.state.ime_field_preedit(Editor::Dialog).map(|p| p.text),
+            Some("ni".into())
+        );
+
+        h.key(KEY_ESC, true);
+        h.key(KEY_ESC, false);
+        h.state.close_all_dialogs();
+        settle(&mut h, &mut m);
+        assert_eq!(h.state.editor(), Some(Editor::Rename));
+        assert!(h.state.ime.field.active() && m.side.ims[0].active());
     }
 
     #[test]
