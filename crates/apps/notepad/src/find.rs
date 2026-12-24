@@ -153,20 +153,22 @@ impl Notepad {
         {
             return r;
         }
-        match form_event(
-            &mut self.find,
-            &ev,
-            &ctx.text,
-            self.forms.fonts.size_px,
-            ctx.caret_on,
-        ) {
-            FormStep::Closed => {
+        let Some(form) = self.find.as_mut() else {
+            return Reply::none();
+        };
+        match ev {
+            Event::CloseRequest => {
                 self.find = None;
                 Reply::redraw_all()
             }
-            FormStep::Redraw => Reply::redraw(),
-            FormStep::None => Reply::none(),
-            FormStep::Out(out) => self.find_outcome(out, ctx),
+            Event::Blink => {
+                form.blink(ctx.caret_on);
+                Reply::redraw()
+            }
+            ev => match form_input(form, &ev, ctx) {
+                Some(out) => self.find_outcome(out, ctx),
+                None => Reply::none(),
+            },
         }
     }
 
@@ -205,20 +207,22 @@ impl Notepad {
         {
             return r;
         }
-        match form_event(
-            &mut self.replace,
-            &ev,
-            &ctx.text,
-            self.forms.fonts.size_px,
-            ctx.caret_on,
-        ) {
-            FormStep::Closed => {
+        let Some(form) = self.replace.as_mut() else {
+            return Reply::none();
+        };
+        match ev {
+            Event::CloseRequest => {
                 self.replace = None;
                 Reply::redraw_all()
             }
-            FormStep::Redraw => Reply::redraw(),
-            FormStep::None => Reply::none(),
-            FormStep::Out(out) => self.replace_outcome(out, ctx),
+            Event::Blink => {
+                form.blink(ctx.caret_on);
+                Reply::redraw()
+            }
+            ev => match form_input(form, &ev, ctx) {
+                Some(out) => self.replace_outcome(out, ctx),
+                None => Reply::none(),
+            },
         }
     }
 

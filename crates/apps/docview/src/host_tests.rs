@@ -1627,6 +1627,23 @@ fn the_keys_and_the_page_field_go_from_page_to_page() {
         Some(1),
         "and moves the caret"
     );
+    let r = v.page_field(&ctx).unwrap().0.field;
+    let press = PointerInput::Press {
+        x: r.x + 2,
+        y: r.y + r.height / 2,
+        button: repriseapp::BTN_LEFT,
+        time: 0,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    };
+    pointer(&mut v, press, &mut ctx);
+    assert_eq!(
+        v.field.edit().map(|e| e.selected_text()),
+        Some("3"),
+        "a Shift press selects from the caret"
+    );
     key(&mut v, keysym::RETURN, false, &mut ctx);
     assert_eq!((v.current, v.focus), (2, Focus::Pages));
     assert_eq!(status(&mut v, &ctx)[0], "Page 3 of 5");

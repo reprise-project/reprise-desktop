@@ -678,3 +678,42 @@ fn a_press_on_an_open_combo_lists_thumb_keeps_the_list_open_through_the_release(
     f.release();
     assert!(open(&f), "and so does the release");
 }
+
+#[test]
+fn a_press_that_extends_keeps_the_selections_other_end() {
+    let number = Control::UpDown(UpDown::new(1234, 1, 9999));
+    for (item, part) in [
+        (
+            Item::edit("name", Rect::new(10, 10, 150, 21), "hello", true),
+            Part::Edit as fn(usize) -> Part,
+        ),
+        (
+            Item::new("copies", Rect::new(10, 10, 50, 20), number),
+            |at| Part::UpDown(updown::Hit::Edit(at)),
+        ),
+    ] {
+        let mut f = Form::new(vec![item]);
+        let mut press = |at, time, extend| {
+            let hit = Hit {
+                item: 0,
+                part: part(at),
+                x: 0,
+            };
+            let click = crate::pointer::Click {
+                x: 20,
+                y: 20,
+                time,
+                double_ms: 500,
+            };
+            f.press(Some(hit), click, extend);
+            match f.focused_edit() {
+                Some(FocusedEdit::Line(e)) => e.selection(),
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(press(3, 1000, false), 3..3);
+        assert_eq!(press(1, 3000, true), 1..3);
+        assert_eq!(press(4, 5000, true), 3..4, "the first press stays the end");
+        assert_eq!(press(4, 7000, false), 4..4);
+    }
+}

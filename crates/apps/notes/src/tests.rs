@@ -177,6 +177,36 @@ fn a_first_start_opens_one_empty_note_and_keeps_it() {
 }
 
 #[test]
+fn a_shift_press_selects_from_the_caret() {
+    let mut ctx = test_ctx();
+    let mut n = Notes::new(None, false);
+    let win = n.add(Saved {
+        id: "1".into(),
+        text: "milk and apples".into(),
+        colour: Colour::Yellow,
+        size: None,
+    });
+    let r = n.edit_layout(&n.notes[0], &ctx).inner;
+    let mut press = |x, time, shift| {
+        let press = PointerInput::Press {
+            x,
+            y: r.y + 4,
+            button: BTN_LEFT,
+            time,
+            mods: Mods {
+                shift,
+                ..Mods::default()
+            },
+        };
+        n.event(win, Event::Pointer(press), &mut ctx);
+        n.event(win, release(x, r.y + 4), &mut ctx);
+        n.notes[0].edit.selected_text()
+    };
+    assert_eq!(press(r.x + 1, 1000, false), "");
+    assert_eq!(press(r.right() - 4, 3000, true), "milk and apples");
+}
+
+#[test]
 fn alt_and_a_letter_types_nothing() {
     let mut ctx = test_ctx();
     let mut n = Notes::new(None, false);

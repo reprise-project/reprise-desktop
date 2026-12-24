@@ -1666,13 +1666,15 @@ impl Explorer {
                     y,
                     button: BTN_LEFT,
                     time,
-                    ..
+                    mods,
                 }) => {
                     let hit = form.hit(x, y, &self.dialog_text, self.forms.fonts.size_px);
                     let at = ctx.theme.metrics.click(x, y, time);
                     let double = self.dialog_clicks.press(hit.map(|h| h.item), at);
                     if double {
                         form.double_click(hit)
+                    } else if mods.shift {
+                        form.shift_click(hit)
                     } else {
                         form.click(hit)
                     }

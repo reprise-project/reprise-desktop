@@ -590,11 +590,12 @@ impl Form {
             .is_some_and(|open| hit.is_none_or(|h| h.item != open))
     }
 
-    /// A left press on `hit` at `at`, for a host that pairs no clicks itself. The second press of
-    /// a double click on an edit field's text or a number field's digits is
-    /// [`Form::double_click`]; any other press is [`Form::click`], so a double click on a list row
-    /// never presses the default button. A press that only closes a dropped list starts no pair.
-    pub fn press(&mut self, hit: Option<Hit>, at: Click) -> Event {
+    /// A left press on `hit` at `at`, for a host that pairs no clicks itself; `extend` (Shift
+    /// held) as in [`Form::shift_click`]. The second press of a double click on an edit field's
+    /// text or a number field's digits is [`Form::double_click`]; any other press is
+    /// [`Form::click`], so a double click on a list row never presses the default button. A press
+    /// that only closes a dropped list starts no pair.
+    pub fn press(&mut self, hit: Option<Hit>, at: Click, extend: bool) -> Event {
         let field = hit.filter(|h| {
             !self.popup_open()
                 && matches!(h.part, Part::Edit(_) | Part::UpDown(updown::Hit::Edit(_)))
@@ -609,7 +610,7 @@ impl Form {
         if double {
             self.double_click(field)
         } else {
-            self.click(hit)
+            self.holding_tip(|f| f.click_now(hit, extend))
         }
     }
 
@@ -848,7 +849,7 @@ impl Form {
                     updown::Hit::Up => u.step(1),
                     updown::Hit::Down => u.step(-1),
                     updown::Hit::Edit(at) => {
-                        u.place(at);
+                        u.place(at, extend);
                         false
                     }
                 };

@@ -22,7 +22,7 @@ mod window;
 
 reprisekit::strings!("notepad");
 
-use dialogs::{Ask, FormStep, form_event, goto_form, ok_box};
+use dialogs::{Ask, goto_form, ok_box};
 use document::{
     ENCODINGS, Encoding, Format, MAX_RECOVERED_BYTES, READ_AS, Undecodable, encode, encoding_name,
     open_failed_text, read_recovered, recovery_dir, shown_encoding,
@@ -35,7 +35,7 @@ use repriseapp::asks::{Answer, Asks};
 use repriseapp::filedlg::{Driven, Host};
 use repriseapp::jobbox::{JobBox, Woke};
 use repriseapp::keys::AltArm;
-use repriseapp::keys::{dialog_key, fields_before, form_clipboard, name_fields};
+use repriseapp::keys::{fields_before, form_input, name_fields};
 use repriseapp::oneshot::{self, MsgBox};
 use repriseapp::print::Printing;
 use repriseapp::recent::{MenuFiles, Recent};
@@ -578,14 +578,6 @@ impl App for Notepad {
         if win != MAIN {
             self.alt_arm.interrupt();
         }
-        // Selection and text change in many places (the pointer, Find, Replace), so the rows
-        // are greyed after every event, before the next draw or menu choice.
-        let clip = match win {
-            GOTO | FIND | REPLACE_WIN | FONT => self
-                .drop_form(win)
-                .map(|d| form_clipboard(d.form.focused_edit(), &ev)),
-            _ => None,
-        };
         // The edit shows its selection while Find or Replace has the keyboard, so their focus
         // redraws it too.
         let find_focus = match (win, &ev) {
@@ -648,10 +640,6 @@ impl App for Notepad {
             Woke::Shown => reply.and(Reply::redraw_all()),
             Woke::Ended(ended) => reply.and(self.zip_saved(ended)),
         };
-        let reply = match clip {
-            Some(clip) => reply.with_clipboard(clip),
-            None => reply,
-        };
         let reply = Reply {
             redraw_all: reply.redraw_all || find_focus.is_some() || printed || recycled || listed,
             ..reply
@@ -664,6 +652,8 @@ impl App for Notepad {
         if win == MAIN {
             self.hold_caret(ctx);
         }
+        // Selection and text change in many places (the pointer, Find, Replace), so the rows
+        // are greyed after every event, before the next draw or menu choice.
         self.sync_menus();
         self.keep_text(std::time::Instant::now());
         self.tell_unsaved();

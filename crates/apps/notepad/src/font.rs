@@ -57,15 +57,22 @@ impl Notepad {
     }
 
     pub(crate) fn font_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let px = self.forms.fonts.size_px;
-        match form_event(&mut self.font, &ev, &ctx.text, px, ctx.caret_on) {
-            FormStep::Closed => {
+        let Some(form) = self.font.as_mut() else {
+            return Reply::none();
+        };
+        match ev {
+            Event::CloseRequest => {
                 self.close_font();
                 Reply::redraw_all()
             }
-            FormStep::Redraw => Reply::redraw(),
-            FormStep::None => Reply::none(),
-            FormStep::Out(out) => self.font_outcome(out, ctx),
+            Event::Blink => {
+                form.blink(ctx.caret_on);
+                Reply::redraw()
+            }
+            ev => match form_input(form, &ev, ctx) {
+                Some(out) => self.font_outcome(out, ctx),
+                None => Reply::none(),
+            },
         }
     }
 

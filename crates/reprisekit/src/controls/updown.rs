@@ -116,11 +116,12 @@ impl UpDown {
         self.edit = None;
     }
 
-    pub fn place(&mut self, at: usize) {
+    /// The caret at byte `at` of the number; `extend` keeps the selection's other end.
+    pub fn place(&mut self, at: usize, extend: bool) {
         if self.blank {
             return;
         }
-        self.edit_mut().place(at, false);
+        self.edit_mut().place(at, extend);
     }
 
     /// A double click on the number: all of it is selected, its sign too, so typing replaces it.
@@ -709,7 +710,7 @@ mod tests {
     fn a_placed_caret_takes_digits_where_it_is() {
         let mut ud = UpDown::new(30, 1, 999);
         ud.enter();
-        ud.place(1);
+        ud.place(1, false);
         assert!(ud.digit('5'));
         assert_eq!((ud.value(), ud.shown().as_str()), (350, "350"));
         assert!(ud.key(&EditKey::Home { select: false }) == Some(false));
@@ -728,7 +729,7 @@ mod tests {
     fn a_digit_typed_after_a_zero_replaces_it() {
         let mut ud = UpDown::new(0, 0, 99999);
         ud.enter();
-        ud.place(1);
+        ud.place(1, false);
         assert_eq!(ud.key(&EditKey::Insert("1047".into())), Some(true));
         assert_eq!((ud.value(), ud.shown().as_str()), (1047, "1047"));
         assert!(ud.digit('9'), "the zero took no digit of the five");
@@ -737,18 +738,18 @@ mod tests {
 
         let mut zero = UpDown::new(0, 0, 99);
         zero.enter();
-        zero.place(1);
+        zero.place(1, false);
         assert!(!zero.digit('0'));
         assert_eq!(zero.shown(), "0", "a lone zero stays");
         assert!(zero.digit('5'));
         assert_eq!((zero.value(), zero.shown().as_str()), (5, "5"));
-        zero.place(0);
+        zero.place(0, false);
         assert!(!zero.digit('0'));
         assert_eq!(zero.shown(), "5", "a zero in front is dropped");
 
         let mut before = UpDown::new(0, 0, 99);
         before.enter();
-        before.place(0);
+        before.place(0, false);
         assert!(before.digit('5'));
         assert_eq!((before.value(), before.shown().as_str()), (50, "50"));
     }
@@ -757,13 +758,13 @@ mod tests {
     fn a_deleted_leading_digit_leaves_its_zeros_until_the_next_digit() {
         let mut ud = UpDown::new(1047, 0, 9999);
         ud.enter();
-        ud.place(1);
+        ud.place(1, false);
         assert!(ud.backspace());
         assert_eq!((ud.value(), ud.shown().as_str()), (47, "047"));
         assert!(ud.digit('2'));
         assert_eq!((ud.value(), ud.shown().as_str()), (2047, "2047"));
         assert!(ud.backspace());
-        ud.place(1);
+        ud.place(1, false);
         assert!(ud.digit('3'));
         assert_eq!((ud.value(), ud.shown().as_str()), (347, "347"));
         assert_eq!(
@@ -777,7 +778,7 @@ mod tests {
     fn setting_the_same_value_keeps_the_caret() {
         let mut ud = UpDown::new(30, 1, 99);
         ud.enter();
-        ud.place(0);
+        ud.place(0, false);
         assert!(!ud.set(30));
         assert!(ud.digit('1'));
         assert_eq!(ud.shown(), "130", "the caret stayed in front");
@@ -790,7 +791,7 @@ mod tests {
     fn a_step_selects_the_new_value() {
         let mut ud = UpDown::new(30, 1, 99);
         ud.enter();
-        ud.place(2);
+        ud.place(2, false);
         assert!(ud.step(1));
         assert!(ud.digit('7'));
         assert_eq!(ud.value(), 7, "the stepped value was replaced");
@@ -858,7 +859,7 @@ mod tests {
         assert!(ink, "the digits are drawn in the highlight text colour");
         // A click drops the selection and puts the caret between the
         // digits.
-        ud.place(1);
+        ud.place(1, false);
         let c = render(&ud);
         assert_eq!(c.get(x0, 285), cs.window.argb());
         let cx = x0 + text.measure("1", false, 11);
@@ -1471,7 +1472,7 @@ mod tests {
         let mut ud = UpDown::new(1, 1, 99);
         ud.blank = true;
         ud.enter();
-        ud.place(0);
+        ud.place(0, false);
         ud.select_number();
         ud.press_for_menu(0);
         assert!(!ud.step(1));

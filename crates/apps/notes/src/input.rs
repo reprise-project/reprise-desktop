@@ -246,7 +246,7 @@ impl Notes {
                 y,
                 button: BTN_LEFT,
                 time,
-                ..
+                mods,
             } => {
                 let over = stickynote::hit(&lay, x, y);
                 if n.strip.press(over) {
@@ -257,7 +257,7 @@ impl Notes {
                     if n.clicks.press((), ctx.theme.metrics.click(x, y, time)) {
                         n.edit.select_word_at(pos);
                     } else {
-                        n.edit.place(pos, false);
+                        n.edit.place(pos, mods.shift);
                         n.dragging = Some((x, y));
                     }
                     return Reply::redraw();

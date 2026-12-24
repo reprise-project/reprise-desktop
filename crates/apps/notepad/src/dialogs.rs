@@ -1,5 +1,4 @@
-//! Go To, the message boxes and what their answers do, and the event loop the form
-//! dialogs share.
+//! Go To, the message boxes and what their answers do.
 
 use super::*;
 use crate::file::MeantFor;
@@ -87,108 +86,6 @@ pub(crate) fn goto_form(value: &str) -> Form {
     ])
 }
 
-pub(crate) type FormStep = oneshot::Step;
-
-pub(crate) fn form_event(
-    form: &mut Option<Form>,
-    ev: &Event,
-    text: &TextRenderer,
-    px: u32,
-    caret_on: bool,
-) -> FormStep {
-    match ev {
-        Event::CloseRequest => FormStep::Closed,
-        Event::Blink => {
-            if let Some(f) = form {
-                f.blink(caret_on);
-            }
-            FormStep::Redraw
-        }
-        Event::Key(k) => {
-            let Some(key) = dialog_key(k) else {
-                return FormStep::None;
-            };
-            let Some(f) = form else {
-                return FormStep::None;
-            };
-            FormStep::Out(f.key(key))
-        }
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            ..
-        }) => {
-            let Some(f) = form else {
-                return FormStep::None;
-            };
-            let hit = f.hit(*x, *y, text, px);
-            FormStep::Out(f.click(hit))
-        }
-        Event::Pointer(PointerInput::Release {
-            button: BTN_LEFT, ..
-        }) => {
-            let Some(f) = form else {
-                return FormStep::None;
-            };
-            let out = f.release();
-            repriseapp::keys::note_pick(f.settle_pick());
-            FormStep::Out(out)
-        }
-        Event::KeyUp(k) if keysym::is_shift(k.sym) => {
-            if let Some(f) = form {
-                repriseapp::keys::note_pick(f.settle_pick());
-            }
-            FormStep::None
-        }
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_MIDDLE,
-            ..
-        }) => {
-            let Some(f) = form else {
-                return FormStep::None;
-            };
-            let hit = f.hit(*x, *y, text, px);
-            if !f.middle_press(hit) {
-                return FormStep::None;
-            }
-            repriseapp::keys::note_paste_primary();
-            FormStep::Redraw
-        }
-        Event::Pointer(PointerInput::Motion { x, y }) => {
-            let Some(f) = form else {
-                return FormStep::None;
-            };
-            let hit = f.hit(*x, *y, text, px);
-            FormStep::Out(f.motion(*x, *y, hit))
-        }
-        Event::Pointer(PointerInput::Leave) => match form {
-            Some(f) => FormStep::Out(f.leave()),
-            None => FormStep::None,
-        },
-        Event::FieldDropped(e) => FormStep::Out(*e),
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_RIGHT,
-            ..
-        }) => match form {
-            Some(f) => {
-                let hit = f.hit(*x, *y, text, px);
-                FormStep::Out(f.right_press(hit))
-            }
-            None => FormStep::None,
-        },
-        Event::Pasted(t) | Event::PastedPrimary(t) => match form {
-            Some(f) => FormStep::Out(f.paste(t.clone())),
-            None => FormStep::None,
-        },
-        _ => FormStep::None,
-    }
-}
-
 /// A Notepad box with one OK button.
 pub(crate) fn ok_box(text: String, icon: Option<Canvas>) -> MsgBox {
     MsgBox::new(
@@ -242,15 +139,22 @@ impl Notepad {
     }
 
     pub(crate) fn goto_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
-        let px = ctx.forms().fonts.size_px;
-        match form_event(&mut self.goto, &ev, &ctx.text, px, ctx.caret_on) {
-            FormStep::Closed => {
+        let Some(form) = self.goto.as_mut() else {
+            return Reply::none();
+        };
+        match ev {
+            Event::CloseRequest => {
                 self.goto = None;
                 Reply::redraw_all()
             }
-            FormStep::Redraw => Reply::redraw(),
-            FormStep::None => Reply::none(),
-            FormStep::Out(out) => self.goto_outcome(out, ctx),
+            Event::Blink => {
+                form.blink(ctx.caret_on);
+                Reply::redraw()
+            }
+            ev => match form_input(form, &ev, ctx) {
+                Some(out) => self.goto_outcome(out, ctx),
+                None => Reply::none(),
+            },
         }
     }
 
