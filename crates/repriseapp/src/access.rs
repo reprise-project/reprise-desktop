@@ -379,6 +379,7 @@ impl Host {
     }
 
     fn reader_focus(&mut self, win: WinId, at: (f64, f64)) {
+        self.caret_blink.stir();
         self.reader_act(win, Reader::Focus((at.0 as i32, at.1 as i32)));
     }
 

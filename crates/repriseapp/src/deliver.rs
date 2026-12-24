@@ -8,6 +8,7 @@ use crate::clipboard::{
 use crate::sizing::{bounded, sane_size};
 use crate::windows::send_tag;
 use crate::{DropForm, Event, Host, MAIN, Reply, WinId, editmenu, fielddrop, filedlg, keys};
+use reprisekit::anim::CaretBlink;
 use reprisekit::controls::menu::MenuCtx;
 use reprisekit::raster::Rect;
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -692,8 +693,13 @@ pub(crate) fn blink_target(
         .find(|&w| blinks(w))
 }
 
-/// Its last frame drew a focused field's `caret`, or a label tip waits on it. The host's blink
-/// timer runs only while one window does.
-pub(crate) fn takes_blinks(id: WinId, caret: bool, tip_waits: bool, focus: Option<WinId>) -> bool {
-    (caret && focus == Some(id)) || tip_waits
+/// `caret` is what the caret of a focused field in its last frame has turned; a label tip may wait
+/// on the blinks too. The host's blink timer runs only while one window takes them.
+pub(crate) fn takes_blinks(
+    id: WinId,
+    caret: Option<CaretBlink>,
+    tip_waits: bool,
+    focus: Option<WinId>,
+) -> bool {
+    (caret.is_some_and(|c| !c.rests()) && focus == Some(id)) || tip_waits
 }

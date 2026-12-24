@@ -64,8 +64,12 @@ use wayland_client::{Connection, QueueHandle, globals::registry_queue_init};
 const BLINK_MS: u64 = 530;
 
 impl Host {
+    fn blinks(&self, s: &crate::Slot) -> bool {
+        s.blinks(self.focus, self.caret_blink)
+    }
+
     pub(crate) fn arm_blink(&mut self) {
-        if self.blink_armed || !self.slots.iter().any(|s| s.blinks(self.focus)) {
+        if self.blink_armed || !self.slots.iter().any(|s| self.blinks(s)) {
             return;
         }
         let timer = Timer::from_duration(Duration::from_millis(BLINK_MS));
@@ -78,23 +82,24 @@ impl Host {
         }
     }
 
+    /// Input that a caret at rest blinks again for. Pointer motion is none.
+    pub(crate) fn stir_caret(&mut self) {
+        self.ctx.caret_on = true;
+        self.caret_blink.stir();
+    }
+
     /// A window that was clean draws at once where its caret blinks ([`motion::SlotBlink::area`]).
     fn blink(&mut self) -> TimeoutAction {
-        if !self.slots.iter().any(|s| s.blinks(self.focus)) {
-            self.blink_armed = false;
-            // The next caret shows in its first frame.
-            self.ctx.caret_on = true;
-            return TimeoutAction::Drop;
-        }
-        self.ctx.caret_on = !self.ctx.caret_on;
         let slot = |win| self.slots.iter().find(|s| s.id == win);
-        let blinks = |win| slot(win).is_some_and(|s| s.blinks(self.focus));
+        let blinks = |win| slot(win).is_some_and(|s| self.blinks(s));
         let target = blink_target(self.focus, self.pointer_in, blinks)
             .and_then(slot)
             .map(|s| {
                 let clean = !s.owes_frame() && !s.frame_pending && s.configured;
                 (s.id, s.blink.area().filter(|_| clean))
             });
+        // Turned after the target is picked: the last turn still goes to its window, to light it.
+        self.ctx.caret_on = self.caret_blink.turn(self.ctx.caret_on);
         if let Some((win, caret)) = target {
             let caret = caret.filter(|_| self.menu_popups.is_none());
             self.send(win, Event::Blink);
@@ -106,7 +111,13 @@ impl Host {
                 self.draw_frame(win, &qh, Some(Only::Rects(&[caret])));
             }
         }
-        TimeoutAction::ToDuration(Duration::from_millis(BLINK_MS))
+        if self.slots.iter().any(|s| self.blinks(s)) {
+            return TimeoutAction::ToDuration(Duration::from_millis(BLINK_MS));
+        }
+        self.blink_armed = false;
+        // The next caret shows in its first frame.
+        self.ctx.caret_on = true;
+        TimeoutAction::Drop
     }
 }
 
@@ -365,6 +376,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
         icons_deferred: false,
         icon_jobs: Default::default(),
         blink_armed: false,
+        caret_blink: Default::default(),
         motion: Default::default(),
         shm_trouble: Default::default(),
         shm_retry: false,

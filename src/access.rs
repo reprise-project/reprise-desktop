@@ -848,6 +848,7 @@ fn open_icon(state: &mut State, act: Act, hit: &Hit) -> bool {
 
 /// Gives the keyboard to what lies at `at` (layout), pressing nothing, its focus rectangle shown.
 fn focus_dialog(state: &mut State, index: usize, at: (f64, f64)) {
+    state.restart_caret();
     let px = state.config.theme.fonts.size_px;
     let Some(v) = state.dialogs.views.get_mut(index) else {
         return;
@@ -1159,6 +1160,34 @@ mod tests {
                 "single_click {single}: nothing opens: {spawned:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_readers_focus_in_a_field_blinks_its_resting_caret() {
+        use reprisekit::startpanel::Spot;
+        let mut config = crate::config::Config::default();
+        config.startmenu_style = crate::config::StartMenuStyle::Glass;
+        let mut h = crate::harness::Harness::with_config(config);
+        h.output("TEST-1", 1024, 768);
+        let blinks = |h: &mut crate::harness::Harness, focus: &dyn Fn(&mut State)| {
+            h.run_for(12_000);
+            assert!(h.state.caret.on, "the caret rests");
+            focus(&mut h.state);
+            h.run_for(800);
+            !h.state.caret.on
+        };
+        h.state.toggle_start(h.state.bars[0].tree);
+        assert!(!blinks(&mut h, &|s| s.start_panel_focus(Spot::AllPrograms)));
+        assert!(blinks(&mut h, &|s| s.start_panel_focus(Spot::Search)));
+        h.state.close_start_panel();
+
+        h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        assert!(blinks(&mut h, &|s| {
+            let v = &s.dialogs.views[0];
+            let r = v.dialog.field_rect().expect("the Run field");
+            let at = (f64::from(v.x + r.x + 2), f64::from(v.y + r.y + 2));
+            focus_dialog(s, 0, at);
+        }));
     }
 
     #[test]

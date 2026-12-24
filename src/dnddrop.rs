@@ -1914,6 +1914,8 @@ mod tests {
         crate::fsjobs::setup(&mut h.state);
         h.pointer_to(500.0, 400.0);
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
+        h.run_for(11_000);
+        assert!(h.state.caret.on, "the caret rests");
         let mut c = h.connect_sandboxed();
         let theirs = c.data_source(&[dropdata::URI_LIST, "text/plain"], b"https://a.test/");
         theirs.set_actions(WcAction::Copy);
@@ -1949,6 +1951,8 @@ mod tests {
             h.run_for(5);
         }
         assert_eq!(text(&h), "https://a.test/");
+        h.run_for(800);
+        assert!(!h.state.caret.on, "it blinks again");
     }
 
     #[test]
