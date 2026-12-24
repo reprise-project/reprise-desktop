@@ -389,3 +389,99 @@ fn a_program_started_from_starts_menu_takes_the_keyboard_from_the_window_clicked
     let new = h.map_toplevel(&mut settings, "test.settings", 300, 200);
     assert_eq!(h.state.focused, Some(new.id));
 }
+
+/// Super held and a left press on `window`'s content, dragged 60 px right: how far the frame went
+/// and the buttons the client heard.
+fn super_drag(h: &mut Harness, c: &mut TestClient, window: WindowId) -> (i32, Vec<(u32, bool)>) {
+    const KEY_LEFTMETA: u32 = 125;
+    let w = h.state.win(window).expect("the window");
+    let (r, from) = (w.geom.client, w.frame_rect().x);
+    let (x, y) = (w.x + r.x + r.width / 2, w.y + r.y + r.height / 2);
+    h.pointer_to(f64::from(x), f64::from(y));
+    h.roundtrip(c);
+    c.side.buttons.clear();
+    h.key(KEY_LEFTMETA, true);
+    h.button(LEFT, true);
+    h.pointer_to(f64::from(x + 60), f64::from(y));
+    h.state.settle_moves();
+    h.button(LEFT, false);
+    h.key(KEY_LEFTMETA, false);
+    h.roundtrip(c);
+    let to = h.state.win(window).expect("the window").frame_rect().x;
+    (to - from, std::mem::take(&mut c.side.buttons))
+}
+
+fn one_window() -> (Harness, TestClient, crate::harness::Toplevel) {
+    let mut h = Harness::new();
+    h.output("TEST-1", 1024, 768);
+    let mut c = h.connect();
+    let t = h.map_toplevel(&mut c, "test.app", 300, 200);
+    h.state.move_to(t.id, 100, 100);
+    h.dispatch();
+    (h, c, t)
+}
+
+#[test]
+fn super_drag_moves_a_window_whatever_the_lock_keys_are() {
+    const KEY_CAPSLOCK: u32 = 58;
+    const KEY_NUMLOCK: u32 = 69;
+    for lock in [None, Some(KEY_NUMLOCK), Some(KEY_CAPSLOCK)] {
+        let (mut h, mut c, t) = one_window();
+        if let Some(code) = lock {
+            h.key(code, true);
+            h.key(code, false);
+            let m = h.state.seat.get_keyboard().unwrap().modifier_state();
+            assert!(m.num_lock || m.caps_lock, "the lock is on");
+        }
+        assert_eq!(super_drag(&mut h, &mut c, t.id), (60, vec![]), "{lock:?}");
+    }
+}
+
+#[test]
+fn super_drag_goes_to_a_focused_program_that_took_the_shortcuts() {
+    let (mut h, mut c, t) = one_window();
+    let _inhibitor = c.inhibit_shortcuts(t);
+    h.roundtrip(&mut c);
+    assert!(h.state.key_input.inhibit.active());
+    let heard = vec![(LEFT, true), (LEFT, false)];
+    assert_eq!(super_drag(&mut h, &mut c, t.id), (0, heard));
+
+    let other = h.map_toplevel(&mut c, "test.other", 100, 100);
+    h.state.move_to(other.id, 600, 400);
+    h.dispatch();
+    assert_eq!(h.state.focused, Some(other.id));
+    assert_eq!(
+        super_drag(&mut h, &mut c, t.id),
+        (60, vec![]),
+        "without the keyboard it heard no Super, so the drag moves it"
+    );
+}
+
+#[test]
+fn a_program_starts_no_resize_of_its_maximized_or_full_screen_window() {
+    use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
+    let (mut h, mut c, t) = one_window();
+    let seat = c.seat().clone();
+    let asks = |h: &mut Harness, c: &mut TestClient| {
+        h.pointer_to(250.0, 250.0);
+        c.side.buttons.clear();
+        h.button(LEFT, true);
+        h.roundtrip(c);
+        assert_eq!(c.side.buttons, [(LEFT, true)], "the window heard the press");
+        let serial = c.side.button_serial;
+        (c.side.shells[t.shell].toplevel).resize(&seat, serial, ResizeEdge::Right);
+        h.roundtrip(c);
+        let started = h.state.interaction;
+        h.button(LEFT, false);
+        started
+    };
+    let started = asks(&mut h, &mut c);
+    assert!(matches!(started, Interaction::Resize { .. }), "{started:?}");
+    h.state.set_maximized(t.id, true);
+    h.roundtrip(&mut c);
+    assert_eq!(asks(&mut h, &mut c), Interaction::Idle, "maximized");
+    h.state.set_maximized(t.id, false);
+    h.state.set_fullscreen(t.id, true);
+    h.roundtrip(&mut c);
+    assert_eq!(asks(&mut h, &mut c), Interaction::Idle, "full screen");
+}

@@ -79,7 +79,7 @@ fn wheel_trigger(axis: usize, v: i32) -> Mouse {
 
 impl State {
     /// The modifiers the keyboard holds, Caps and Num Lock left out.
-    fn held_mods(&self) -> u32 {
+    pub(crate) fn held_mods(&self) -> u32 {
         (self.seat.get_keyboard()).map_or(0, |k| keys::mask(&k.modifier_state()))
             & (keys::MOD_SHIFT | keys::MOD_CTRL | keys::MOD_ALT | keys::MOD_LOGO)
     }

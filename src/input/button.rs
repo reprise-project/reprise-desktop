@@ -249,10 +249,7 @@ impl State {
         if self.interaction.ends_on_press() {
             self.cancel_interaction();
         }
-        let mods = self
-            .seat
-            .get_keyboard()
-            .map_or(0, |k| keys::mask(&k.modifier_state()));
+        let mods = self.held_mods();
         let hit = self.scene_hit(pos);
         if log::log_enabled!(log::Level::Debug)
             && !matches!(hit, Hit::Taskbar { .. })
@@ -318,10 +315,13 @@ impl State {
                     crate::layer::press(self, &surface);
                     return;
                 };
+                // Asked before the press moves the focus: a window without the keyboard did not
+                // hear Super go down.
+                let inhibited = self.focused == Some(window) && self.key_input.inhibit.active();
                 if self.focuses_on_press(window) {
                     self.focus_window(window);
                 }
-                if mods == keys::MOD_LOGO && button == BTN_LEFT {
+                if mods == keys::MOD_LOGO && button == BTN_LEFT && !inhibited {
                     self.begin_move(window, false);
                 }
             }
