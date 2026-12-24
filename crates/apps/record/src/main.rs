@@ -2049,6 +2049,15 @@ mod tests {
         file.sound(Source::Played, &pcm, end)
     }
 
+    /// Gives an encoder more than 3 s behind the picture of `ms` the time a real recording has
+    /// until the next one: SVT-AV1 codes on threads of its own, which a busy machine holds up.
+    fn keep_up(file: &File, ms: u64) {
+        let behind = |m: &Movie| !m.gave(-3_000);
+        if ms >= 3_000 && file.movie.as_ref().is_some_and(behind) {
+            std::thread::sleep(Duration::from_millis(STEP as u64));
+        }
+    }
+
     fn with_sound(codec: Codec, audio_codec: AudioCodec) -> Making {
         let settings = Recording {
             codec,
@@ -2077,6 +2086,7 @@ mod tests {
             let t0 = Instant::now();
             for ms in (0..12_000).step_by(STEP) {
                 step(&mut file, t0, ms, true).unwrap();
+                keep_up(&file, ms);
             }
             let cut = dir.path().join("cut.mp4");
             std::fs::copy(&path, &cut).unwrap();
