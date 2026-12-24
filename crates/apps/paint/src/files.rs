@@ -867,9 +867,10 @@ impl Paint {
     pub(crate) fn paste_picked(&mut self, path: &Path, ctx: &Ctx) -> Reply {
         match file::load(path) {
             Ok(pic) => {
-                self.open = None;
-                self.paste_from = false;
-                self.paste_picture(pic, ctx);
+                if self.paste_picture(pic, ctx) {
+                    self.open = None;
+                    self.paste_from = false;
+                }
             }
             Err(e) => {
                 self.error(tr!(

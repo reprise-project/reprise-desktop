@@ -102,14 +102,22 @@ impl Bitmap {
     /// `outside` fills where `r` leaves the picture.
     pub fn copy(&self, r: Rect, outside: u32) -> Bitmap {
         let mut out = Bitmap::new(r.width, r.height, outside);
-        for y in 0..out.h {
-            for x in 0..out.w {
-                if let Some(c) = self.get(r.x + x, r.y + y) {
-                    out.px[(y * out.w + x) as usize] = c;
-                }
-            }
-        }
+        let on = r.intersect(&self.bounds());
+        out.put_rows((on.x - r.x, on.y - r.y), self, on);
         out
+    }
+
+    /// `part` of `src` with its top-left at `(x, y)`, all of it on both pictures.
+    fn put_rows(&mut self, (x, y): (i32, i32), src: &Bitmap, part: Rect) {
+        if part.is_empty() {
+            return;
+        }
+        let width = part.width as usize;
+        for row in 0..part.height {
+            let from = ((part.y + row) * src.w + part.x) as usize;
+            let to = ((y + row) * self.w + x) as usize;
+            self.px[to..to + width].copy_from_slice(&src.px[from..from + width]);
+        }
     }
 
     /// With [`over`].
@@ -133,11 +141,9 @@ impl Bitmap {
 
     /// Puts `src` in place of the pixels under it, with its top-left at `(x, y)`.
     pub fn paste(&mut self, x: i32, y: i32, src: &Bitmap) {
-        for sy in 0..src.h {
-            for sx in 0..src.w {
-                self.set(x + sx, y + sy, src.px[(sy * src.w + sx) as usize]);
-            }
-        }
+        let on = Rect::new(x, y, src.w, src.h).intersect(&self.bounds());
+        let part = Rect::new(on.x - x, on.y - y, on.width, on.height);
+        self.put_rows((on.x, on.y), src, part);
     }
 
     /// 4-connected; returns the changed bounds, None when nothing changed.
@@ -371,6 +377,21 @@ mod tests {
             b.invert_rect(r);
         }
         assert_eq!(b, Bitmap::new(4, 4, WHITE));
+    }
+
+    #[test]
+    fn copy_and_paste_past_every_side_keep_to_the_pictures() {
+        let b = from_rows(&["#.", ".#"]);
+        let big = b.copy(Rect::new(-1, -1, 4, 4), R);
+        assert_eq!(rows(&big), ["rrrr", "r#.r", "r.#r", "rrrr"]);
+        assert_eq!(rows(&b.copy(Rect::new(5, 0, 2, 1), R)), ["rr"]);
+        let mut on = b.clone();
+        on.paste(-1, -1, &big);
+        assert_eq!(on, b);
+        on.paste(1, 1, &big);
+        assert_eq!(rows(&on), ["#.", ".r"]);
+        on.paste(2, 0, &big);
+        assert_eq!(rows(&on), ["#.", ".r"]);
     }
 
     #[test]

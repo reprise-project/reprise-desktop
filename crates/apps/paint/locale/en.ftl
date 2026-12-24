@@ -357,6 +357,8 @@ bad-width = Please enter a width from 1 to { $max }, a whole number.
 bad-height = Please enter a height from 1 to { $max }, a whole number.
 bad-number = Please enter a whole number from { $lo } to { $hi }.
 too-large = The picture would be more than { $max } pixels wide or high.
+# Attributes: this computer's memory does not hold a picture of the size typed.
+sheet-too-large = A picture of this size is too large for this computer's memory.
 resize-too-large = The picture is too large to resize with this filter.
 resize-failed = The resize stopped before it was done.
 draw-failed = Paint could not draw this window. { $error }

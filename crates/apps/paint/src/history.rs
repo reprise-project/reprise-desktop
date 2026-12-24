@@ -1,7 +1,9 @@
-//! Undo and redo: a step keeps the changed rectangle before and after. Past [`DEPTH`] steps or
-//! [`BUDGET`] bytes the oldest go; the newest stays.
+//! Undo and redo: a step keeps the pixels its side of the change has and the picture lacks, and
+//! undo and redo swap the two. Past [`DEPTH`] steps or [`BUDGET`] bytes the oldest go; the newest
+//! stays.
 
 use crate::bitmap::Bitmap;
+use reprisekit::raster::Rect;
 
 pub const DEPTH: usize = 50;
 
@@ -10,21 +12,28 @@ pub const BUDGET: usize = 256 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
-    Patch {
-        at: (i32, i32),
-        before: Bitmap,
-        after: Bitmap,
-    },
-    Whole {
-        before: Bitmap,
-        after: Bitmap,
-    },
+    /// The changed rectangle, its top-left at `at`.
+    Patch { at: (i32, i32), px: Bitmap },
+    /// The change was of the size too.
+    Whole(Bitmap),
 }
 
 impl Step {
     fn bytes(&self) -> usize {
-        let (Step::Patch { before, after, .. } | Step::Whole { before, after }) = self;
-        (before.px.len() + after.px.len()) * 4
+        let (Step::Patch { px, .. } | Step::Whole(px)) = self;
+        px.px.len() * 4
+    }
+
+    /// The step then holds what `img` had.
+    fn swap(&mut self, img: &mut Bitmap) {
+        match self {
+            Step::Patch { at, px } => {
+                let had = img.copy(Rect::new(at.0, at.1, px.w, px.h), 0);
+                img.paste(at.0, at.1, px);
+                *px = had;
+            }
+            Step::Whole(px) => std::mem::swap(img, px),
+        }
     }
 }
 
@@ -47,20 +56,16 @@ impl Default for History {
 
 impl History {
     /// False when `before` and `after` are the same.
-    pub fn record(&mut self, before: &Bitmap, after: &Bitmap) -> bool {
+    pub fn record(&mut self, before: Bitmap, after: &Bitmap) -> bool {
         let step = if (before.w, before.h) != (after.w, after.h) {
-            Step::Whole {
-                before: before.clone(),
-                after: after.clone(),
-            }
+            Step::Whole(before)
         } else {
             let Some(r) = before.differing(after) else {
                 return false;
             };
             Step::Patch {
                 at: (r.x, r.y),
-                before: before.copy(r, 0),
-                after: after.copy(r, 0),
+                px: before.copy(r, 0),
             }
         };
         self.redo.clear();
@@ -86,43 +91,29 @@ impl History {
     }
 
     pub fn undo(&mut self, img: &mut Bitmap) -> bool {
-        let Some(step) = self.undo.pop() else {
+        let Some(mut step) = self.undo.pop() else {
             return false;
         };
-        apply(img, &step, false);
+        step.swap(img);
         self.redo.push(step);
         true
     }
 
     pub fn redo(&mut self, img: &mut Bitmap) -> bool {
-        let Some(step) = self.redo.pop() else {
+        let Some(mut step) = self.redo.pop() else {
             return false;
         };
-        apply(img, &step, true);
+        step.swap(img);
         self.undo.push(step);
         true
     }
 }
 
-fn apply(img: &mut Bitmap, step: &Step, forward: bool) {
-    match step {
-        Step::Patch { at, before, after } => {
-            img.paste(at.0, at.1, if forward { after } else { before });
-        }
-        Step::Whole { before, after } => {
-            *img = if forward { after } else { before }.clone();
-        }
-    }
-}
-
-#[cfg(test)]
-use reprisekit::raster::Rect;
-
 #[cfg(test)]
 fn patch_rect(h: &History) -> Option<Rect> {
     match h.undo.last()? {
-        Step::Patch { at, before, .. } => Some(Rect::new(at.0, at.1, before.w, before.h)),
-        Step::Whole { .. } => None,
+        Step::Patch { at, px } => Some(Rect::new(at.0, at.1, px.w, px.h)),
+        Step::Whole(_) => None,
     }
 }
 
@@ -139,7 +130,7 @@ mod tests {
         let before = img.clone();
         img.set(2, 3, BLACK);
         img.set(4, 5, BLACK);
-        assert!(h.record(&before, &img));
+        assert!(h.record(before, &img));
         assert_eq!(
             patch_rect(&h),
             Some(Rect::new(2, 3, 3, 3)),
@@ -147,7 +138,7 @@ mod tests {
         );
         let drawn = img.clone();
         let grown = img.with_size(10, 4, WHITE);
-        assert!(h.record(&img, &grown));
+        assert!(h.record(img.clone(), &grown));
         img = grown.clone();
         assert!(h.undo(&mut img));
         assert_eq!(img, drawn);
@@ -156,7 +147,7 @@ mod tests {
         assert!(!h.undo(&mut img));
         assert!(h.redo(&mut img) && h.redo(&mut img));
         assert_eq!(img, grown);
-        assert!(!h.record(&img, &img.clone()), "no change is no step");
+        assert!(!h.record(img.clone(), &img), "no change is no step");
     }
 
     #[test]
@@ -165,11 +156,11 @@ mod tests {
         let mut h = History::default();
         let b = img.clone();
         img.set(0, 0, BLACK);
-        h.record(&b, &img);
+        h.record(b, &img);
         h.undo(&mut img);
         let b = img.clone();
         img.set(1, 1, BLACK);
-        h.record(&b, &img);
+        h.record(b, &img);
         assert!(!h.can_redo());
     }
 
@@ -180,23 +171,24 @@ mod tests {
         for i in 0..DEPTH + 5 {
             let b = img.clone();
             img.set(0, 0, i as u32 | BLACK);
-            h.record(&b, &img);
+            h.record(b, &img);
         }
         assert_eq!(h.depth(), DEPTH);
     }
 
     #[test]
-    fn a_step_over_the_budget_still_undoes_alone() {
-        let side = 64;
-        let mut h = History {
-            budget: side as usize * side as usize * 12,
-            ..History::default()
-        };
-        let a = Bitmap::new(side, side, WHITE);
-        let b = Bitmap::new(side, side, BLACK);
-        h.record(&a, &b);
-        h.record(&b, &a);
-        h.record(&a, &b);
-        assert_eq!(h.depth(), 1, "each step is two thirds of the budget");
+    fn steps_past_the_budget_drop_the_oldest_and_one_always_stays() {
+        let (white, black) = (Bitmap::new(64, 64, WHITE), Bitmap::new(64, 64, BLACK));
+        for (pictures, depth) in [(3, 3), (1, 1), (0, 1)] {
+            let mut h = History {
+                budget: pictures * 64 * 64 * 4,
+                ..History::default()
+            };
+            for _ in 0..2 {
+                h.record(white.clone(), &black);
+                h.record(black.clone(), &white);
+            }
+            assert_eq!(h.depth(), depth, "a budget of {pictures} pictures");
+        }
     }
 }

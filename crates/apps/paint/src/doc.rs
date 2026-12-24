@@ -304,7 +304,7 @@ impl Doc {
     pub fn commit(&mut self) {
         self.preview = None;
         if let Some(b) = self.base.take()
-            && self.hist.record(&b, &self.img)
+            && self.hist.record(b, &self.img)
         {
             self.changed(true);
         }
@@ -820,7 +820,8 @@ impl Doc {
         };
         if let Some(f) = &s.float {
             if keep {
-                stamp_float(&mut self.img, s, f, secondary, opaque);
+                let at = (s.rect.x, s.rect.y);
+                stamp_float(&mut self.img, at, s, f, secondary, opaque);
                 self.lifted_from = None;
             }
             return;
@@ -853,7 +854,8 @@ impl Doc {
             if unmoved {
                 self.restore();
             } else {
-                stamp_float(&mut self.img, &s, f, self.secondary, self.opts.opaque);
+                let at = (s.rect.x, s.rect.y);
+                stamp_float(&mut self.img, at, &s, f, self.secondary, self.opts.opaque);
             }
             self.commit();
         }
@@ -947,11 +949,16 @@ impl Doc {
         self.commit();
     }
 
+    /// The picture's size once it holds `pic` at `at`.
+    pub fn pasted_size(&self, pic: &Bitmap, at: P) -> (i32, i32) {
+        (self.img.w.max(at.0 + pic.w), self.img.h.max(at.1 + pic.h))
+    }
+
     /// As a selection at `at`, ready to move; the picture grows to hold it.
     pub fn paste(&mut self, pic: Bitmap, at: P) {
         self.finish();
         self.begin();
-        let (w, h) = (self.img.w.max(at.0 + pic.w), self.img.h.max(at.1 + pic.h));
+        let (w, h) = self.pasted_size(&pic, at);
         if (w, h) != (self.img.w, self.img.h) {
             self.img = self.img.with_size(w, h, self.secondary);
         }
@@ -1022,12 +1029,8 @@ impl Doc {
         if let Some(s) = &self.sel
             && let Some(f) = &s.float
         {
-            let moved = Selection {
-                rect: Rect::new(s.rect.x - r.x, s.rect.y - r.y, s.rect.width, s.rect.height),
-                mask: s.mask.clone(),
-                float: None,
-            };
-            stamp_float(&mut out, &moved, f, self.secondary, self.opts.opaque);
+            let at = (s.rect.x - r.x, s.rect.y - r.y);
+            stamp_float(&mut out, at, s, f, self.secondary, self.opts.opaque);
         }
         out
     }
@@ -1055,11 +1058,10 @@ pub fn blend_cover(img: &mut Bitmap, r: Rect, cover: &[u8], ink: u32) {
     }
 }
 
-/// A transparent selection also leaves out its secondary-coloured pixels.
-fn stamp_float(img: &mut Bitmap, s: &Selection, f: &Bitmap, secondary: u32, opaque: bool) {
-    img.lay_over(s.rect.x, s.rect.y, f, |i, c| {
-        floats_out(s, i, c, secondary, opaque)
-    });
+/// `s`'s float with its top-left at `at`. A transparent selection also leaves out its
+/// secondary-coloured pixels.
+fn stamp_float(img: &mut Bitmap, at: P, s: &Selection, f: &Bitmap, secondary: u32, opaque: bool) {
+    img.lay_over(at.0, at.1, f, |i, c| floats_out(s, i, c, secondary, opaque));
 }
 
 /// Whether px `i` of `s`'s float, coloured `c`, is left out of the picture under it.

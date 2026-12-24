@@ -128,6 +128,8 @@ struct Paint {
     encoding: Option<files::Encoding>,
     /// For a JPEG XL; tests put their own in.
     encoder: files::Encoder,
+    /// What an effect, a resize and a grown picture may take ([`effects::memory_cap`]).
+    memory_cap: u64,
     /// Tests put their own in.
     effect_run: effects::Run,
     fx: effects::Effects,
@@ -278,6 +280,7 @@ impl Paint {
             exif_unread: false,
             encoding: None,
             encoder: file::encode,
+            memory_cap: effects::memory_cap(),
             effect_run: effects::run,
             fx: effects::Effects::default(),
             waker: None,
