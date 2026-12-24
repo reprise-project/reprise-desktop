@@ -1163,11 +1163,7 @@ impl Sound {
             return Reply::none();
         };
         let out = match ev {
-            // The X hides the sheet; the tray item keeps the process up.
-            Event::CloseRequest => {
-                self.hidden = true;
-                return Reply::redraw();
-            }
+            Event::CloseRequest => s.event(propsheet::Event::Cancel),
             ev => match sheet_input(&mut s.sheet, &ev, ctx) {
                 Some(ev) => s.event(ev),
                 None => return Reply::none(),
@@ -1758,6 +1754,25 @@ mod tests {
             s.meter_targets().contains(&mic),
             "reopened after closing while minimized"
         );
+    }
+
+    #[test]
+    fn closing_the_window_drops_what_was_not_applied() {
+        let mut s = Sound {
+            snapshot: snap(),
+            ..Sound::default()
+        };
+        let mut ctx = test_ctx();
+        s.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
+        let sheet = s.sheet.as_mut().unwrap();
+        sheet.open(sheet::AUDIO);
+        sheet.sheet.open_mut().focus_id("sink_mute");
+        let ev = sheet.sheet.key(form::Key::Space, None);
+        sheet.event(ev);
+        assert!(sheet.dirty());
+        s.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx);
+        assert!(s.hidden);
+        assert!(!s.sheet.unwrap().dirty());
     }
 
     #[test]
