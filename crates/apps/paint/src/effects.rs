@@ -14,11 +14,17 @@ pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 /// In [`Effect::cost`] units; past it the dialog says the preview is off.
 const PREVIEW_COST: u64 = 64_000_000;
 
-/// The most memory an effect or a resize may work in, beyond the picture and its undo copy.
-pub(crate) const MEMORY_CAP: u64 = repriseapp::picture::WORK_CAP;
+/// The most memory an effect or a resize may work in, beyond the picture and its undo copy, and a
+/// sheet may take ([`sheet_px`]).
+pub(crate) fn memory_cap() -> u64 {
+    repriseapp::picture::work_cap(reprisefs::sysinfo::mem_total())
+}
 
 /// Paint's own copies around a job: the source pixels, the worker's RGBA and the result.
 const PAINT_BYTES: u64 = 12;
+
+/// The picture, one undo step, the copy a stroke starts from and the copy a save encodes.
+const SHEET_BYTES: u64 = 16;
 
 #[derive(Default)]
 pub(crate) struct Effects {
@@ -95,8 +101,39 @@ impl Effects {
     }
 }
 
-pub(crate) fn fits(e: Effect, px: u64) -> bool {
-    e.bytes(px).saturating_add(px.saturating_mul(PAINT_BYTES)) <= MEMORY_CAP
+pub(crate) fn fits(e: Effect, px: u64, cap: u64) -> bool {
+    e.bytes(px).saturating_add(px.saturating_mul(PAINT_BYTES)) <= cap
+}
+
+/// The most pixels a sheet may grow to in `cap` bytes.
+fn sheet_px(cap: u64) -> u64 {
+    cap / SHEET_BYTES
+}
+
+fn area((w, h): (i32, i32)) -> u64 {
+    w.max(0) as u64 * h.max(0) as u64
+}
+
+/// Whether a sheet of size `from` may become one of `size`: always when it does not grow.
+pub(crate) fn takes_size(from: (i32, i32), size: (i32, i32), cap: u64) -> bool {
+    area(size) <= sheet_px(cap).max(area(from))
+}
+
+/// `size`, dragged out from `from`, held to what `cap` lets a sheet grow to: the height gives way
+/// first, and neither side below where it started.
+pub(crate) fn held_size(size: (i32, i32), from: (i32, i32), cap: u64) -> (i32, i32) {
+    let most = sheet_px(cap).max(area(from));
+    // At least `from`, and no more than `side`.
+    let held = |side: i32, other: i32, from: i32| {
+        let room = most / u64::from(other.max(1).unsigned_abs());
+        side.min(i32::try_from(room).unwrap_or(i32::MAX).max(from))
+    };
+    let (w, h) = size;
+    if area(size) <= most {
+        return size;
+    }
+    let h = held(h, w, from.1);
+    (held(w, h, from.0), h)
 }
 
 impl Paint {
@@ -110,7 +147,7 @@ impl Paint {
     /// Kept as one step once the worker lands; an effect too large for memory is refused with a
     /// message.
     pub(crate) fn keep_effect(&mut self, e: Effect) {
-        if !fits(e, self.effect_pixels()) {
+        if !fits(e, self.effect_pixels(), self.memory_cap) {
             self.error(tr!("effect-too-large"));
             return;
         }
@@ -157,7 +194,7 @@ impl Paint {
     /// large.
     pub(crate) fn previews(&mut self, e: Effect) -> bool {
         let px = self.effect_pixels();
-        let small = e.cost(px) <= PREVIEW_COST && fits(e, px);
+        let small = e.cost(px) <= PREVIEW_COST && fits(e, px, self.memory_cap);
         let Some((_, f)) = &mut self.dialog else {
             return small;
         };

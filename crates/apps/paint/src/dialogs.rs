@@ -487,6 +487,11 @@ impl Paint {
                 let w = whole(f, WIDTH, sides, || tr!("bad-width", max = MAX_SIDE));
                 let h = whole(f, HEIGHT, sides, || tr!("bad-height", max = MAX_SIDE));
                 match (w, h) {
+                    (Ok(w), Ok(h))
+                        if !effects::takes_size((img.w, img.h), (w, h), self.memory_cap) =>
+                    {
+                        Err(tr!("sheet-too-large").into())
+                    }
                     (Ok(w), Ok(h)) => Ok(Change::Picture(img.with_size(w, h, self.doc.secondary))),
                     (Err(e), _) | (_, Err(e)) => Err(e),
                 }
@@ -512,8 +517,14 @@ impl Paint {
                             + 4 * px(grown_w, grown_h);
                         if grown_w > i64::from(MAX_SIDE) || grown_h > i64::from(MAX_SIDE) {
                             Err(tr!("too-large", max = MAX_SIDE).into())
-                        } else if bytes > effects::MEMORY_CAP {
+                        } else if bytes > self.memory_cap {
                             Err(tr!("resize-too-large").into())
+                        } else if !effects::takes_size(
+                            (img.w, img.h),
+                            (grown_w as i32, grown_h as i32),
+                            self.memory_cap,
+                        ) {
+                            Err(tr!("sheet-too-large").into())
                         } else {
                             Ok(Change::Stretch(effects::Work::Stretch {
                                 size: (w, h),

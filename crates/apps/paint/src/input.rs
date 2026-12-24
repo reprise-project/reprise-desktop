@@ -85,7 +85,9 @@ impl Paint {
             return Reply::none();
         }
         match file::decode_with(&self.decoders, bytes) {
-            Ok(pic) => self.paste_picture(pic, ctx),
+            Ok(pic) => {
+                self.paste_picture(pic, ctx);
+            }
             Err(e) => {
                 log::info!("paste: {e}");
                 self.error(tr!("paste-failed"));
@@ -95,7 +97,8 @@ impl Paint {
     }
 
     /// Floats `pic` at the top left of the view, with the Select tool picked.
-    pub(crate) fn paste_picture(&mut self, pic: Bitmap, ctx: &Ctx) {
+    /// False, with a box, when the picture would grow past memory to hold it.
+    pub(crate) fn paste_picture(&mut self, pic: Bitmap, ctx: &Ctx) -> bool {
         if let Some((dialogs::Kind::Effect(_), _)) = self.dialog {
             self.close_dialog();
         }
@@ -104,8 +107,15 @@ impl Paint {
         let l = self.lay(ctx);
         let corner = l.view.scaled_by(self.d());
         let (x, y) = l.map.picture_of((corner.x, corner.y));
-        self.doc.paste(pic, (x.max(0), y.max(0)));
+        let at = (x.max(0), y.max(0));
+        let (img, size) = (&self.doc.img, self.doc.pasted_size(&pic, at));
+        if !effects::takes_size((img.w, img.h), size, self.memory_cap) {
+            self.error(tr!("picture-too-large"));
+            return false;
+        }
+        self.doc.paste(pic, at);
         self.hold_scroll(ctx);
+        true
     }
 
     fn tick(&mut self, ctx: &Ctx) -> Reply {
@@ -479,7 +489,10 @@ impl Paint {
         let Some(d) = &mut self.sizing else {
             return Reply::none();
         };
-        let changed = d.motion(device, (l.map.zoom.p, l.map.zoom.q), dialogs::MAX_SIDE);
+        let before = d.size;
+        d.motion(device, (l.map.zoom.p, l.map.zoom.q), dialogs::MAX_SIDE);
+        d.size = effects::held_size(d.size, d.from, self.memory_cap);
+        let changed = d.size != before;
         Reply {
             redraw: changed || moved,
             tick: d.past(l.view.scaled_by(l.map.d)) != (0, 0),
@@ -513,6 +526,7 @@ impl Paint {
         );
         if let Some(d) = &mut self.sizing {
             d.scrolled(by, (after.zoom.p, after.zoom.q), dialogs::MAX_SIDE);
+            d.size = effects::held_size(d.size, d.from, self.memory_cap);
         }
         self.hover = Some(after.picture_of(d.at));
         Reply {

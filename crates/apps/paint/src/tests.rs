@@ -4444,8 +4444,17 @@ fn resize_runs_on_the_worker_and_holds_input_until_it_lands() {
 #[test]
 fn a_whole_50_mpx_photo_takes_a_large_blur() {
     use repriseapp::picture::Effect;
-    assert!(effects::fits(Effect::Blur { radius: 20 }, 50_000_000));
-    assert!(!effects::fits(Effect::Blur { radius: 20 }, 60_000_000));
+    let cap = repriseapp::picture::WORK_CAP;
+    assert!(effects::fits(Effect::Blur { radius: 20 }, 50_000_000, cap));
+    assert!(!effects::fits(Effect::Blur { radius: 20 }, 60_000_000, cap));
+}
+
+#[test]
+fn a_blur_of_30_mpx_is_refused_on_4_gb() {
+    use repriseapp::picture::{Effect, work_cap};
+    let blur = Effect::Blur { radius: 5 };
+    assert!(!effects::fits(blur, 30_000_000, work_cap(Some(4 << 30))));
+    assert!(effects::fits(blur, 30_000_000, work_cap(Some(16 << 30))));
 }
 
 #[test]
@@ -5979,5 +5988,90 @@ fn the_colours_and_the_line_width_stay_through_open_new_a_scan_and_a_recovered_p
         let kept = (p.doc.primary, p.doc.secondary, p.doc.opts.width);
         assert_eq!(kept, (RED, BLACK, 5), "{how}");
         assert_eq!(p.hscroll.top, 0, "{how}");
+    }
+}
+
+/// Room for a picture of `w` by `h` and no larger.
+fn cap_for(w: u64, h: u64) -> u64 {
+    w * h * 16
+}
+
+#[test]
+fn attributes_and_a_resize_past_memory_are_refused_and_change_nothing() {
+    let mut ctx = test_ctx();
+    for (kind, fields) in [
+        (dialogs::Kind::Attributes, ["width", "height"]),
+        (dialogs::Kind::Stretch, ["resize-h", "resize-v"]),
+    ] {
+        let mut p = Paint::new(None);
+        p.doc.img = Bitmap::new(100, 100, WHITE);
+        p.memory_cap = cap_for(280, 300);
+        p.open_dialog(kind);
+        let f = &mut p.dialog.as_mut().unwrap().1;
+        f.set_combo("filter", 0);
+        for field in fields {
+            set_edit(f, field, "300");
+        }
+        p.event(DIALOG, key(0xff0d, false), &mut ctx);
+        let text = "A picture of this size is too large for this computer's memory.";
+        assert_eq!(prompt_text(&p).as_deref(), Some(text), "{kind:?}");
+        assert!(p.dialog.is_some() && !p.doc.dirty && !p.fx.applying);
+        assert_eq!((p.doc.img.w, p.doc.img.h), (100, 100));
+    }
+}
+
+#[test]
+fn a_paste_grows_the_picture_only_as_far_as_memory_holds() {
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.memory_cap = 0;
+    p.event(MAIN, Event::PastedImage(black_png()), &mut ctx);
+    assert!(p.doc.sel.is_some(), "one that fits the sheet takes no more");
+
+    let mut p = Paint::new(None);
+    p.memory_cap = cap_for(480, 330);
+    assert!(!p.paste_picture(Bitmap::new(10, 331, BLACK), &ctx));
+    assert_eq!(
+        prompt_text(&p).as_deref(),
+        Some("This picture is too large to open.")
+    );
+    assert!(p.doc.sel.is_none() && p.doc.img.h == 320);
+    p.prompt.close();
+    assert!(p.paste_picture(Bitmap::new(10, 330, BLACK), &ctx));
+    assert_eq!(p.doc.img.h, 330);
+}
+
+#[test]
+fn a_sizing_drag_stops_at_the_area_memory_holds() {
+    let cap = cap_for(200, 100);
+    for (size, held) in [
+        ((200, 100), (200, 100)),
+        ((400, 50), (400, 50)),
+        ((100, 900), (100, 200)),
+        ((900, 100), (200, 100)),
+        ((400, 400), (200, 100)),
+        ((5, 9000), (5, 4000)),
+    ] {
+        assert_eq!(effects::held_size(size, (100, 100), cap), held, "{size:?}");
+    }
+    let past = effects::held_size((400, 300), (300, 300), cap);
+    assert_eq!(past, (300, 300), "a picture past it keeps its size");
+
+    let mut ctx = test_ctx();
+    let mut p = Paint::new(None);
+    p.doc.img = Bitmap::new(40, 30, WHITE);
+    let (x, y) = handle_point(&p, &ctx, sizehandles::Handle::Right);
+    let edge = p.lay(&ctx).view.right();
+    // By the pointer, then by the view that scrolls under it.
+    for (to, most) in [(x + 100, 60), (edge + 10, ctx.size.0 + 100)] {
+        p.memory_cap = cap_for(most as u64, 30);
+        p.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
+        let mut reply = p.event(MAIN, motion(to, y), &mut ctx);
+        while reply.tick {
+            reply = p.event(MAIN, Event::Tick, &mut ctx);
+        }
+        assert_eq!(p.sizing.unwrap().size, (most, 30));
+        p.event(MAIN, key(0xff1b, false), &mut ctx);
+        p.event(MAIN, release(to, y, BTN_LEFT), &mut ctx);
     }
 }
