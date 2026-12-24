@@ -169,7 +169,7 @@ pub(crate) fn excluding(name: &[u8]) -> OsString {
     OsString::from_vec([b"^".as_slice(), &escaped(name), b"$"].concat())
 }
 
-/// [`excluding`], and with it all below it.
+/// Takes what is below the entry too.
 pub(crate) fn excluding_below(name: &[u8]) -> OsString {
     OsString::from_vec([b"^".as_slice(), &escaped(name)].concat())
 }
@@ -825,9 +825,8 @@ fn directory_place(f: &std::fs::File) -> std::io::Result<Option<(u64, u64)>> {
     Ok(place.filter(|(offset, size)| offset.checked_add(*size).is_some_and(|end| end <= len)))
 }
 
-/// Clears the UTF-8 flag bsdtar sets on every name of the zip `zip` that is not ASCII from those
-/// that are not UTF-8: it refuses to list or extract an entry flagged so. `zip` is one that
-/// bsdtar wrote, open for writing.
+/// bsdtar flags every name that is not ASCII as UTF-8, and then refuses to list or extract one that
+/// is not. `zip` is open for writing and one that bsdtar wrote.
 pub(crate) fn unflag_bad_names(zip: &std::fs::File) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::FileExt;

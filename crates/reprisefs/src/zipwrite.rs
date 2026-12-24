@@ -136,10 +136,8 @@ impl Unwritten {
 /// What a rewrite writes besides the entries it keeps.
 #[derive(Clone, Copy)]
 enum Writes<'a> {
-    /// The files picked, each with its own mode, or with `keep_modes` the mode of the zip's file
-    /// it replaces. With `shown`, the listing the person was asked about, only while each file it
-    /// replaces is as listed there.
-    /// With `asks`, an item that cannot be read asks first.
+    /// With `keep_modes` each takes the mode of the file it replaces. With `shown`, the listing the
+    /// person was asked about, only a file as listed there is replaced.
     Adds {
         keep_modes: bool,
         shown: Option<&'a [Entry]>,
@@ -255,12 +253,8 @@ pub struct Bound {
 }
 
 impl ArchiveJob {
-    /// Adds `adds` to the zip `zip` on a thread ([`rewrite`]): one [`ArchiveEvent::Landed`] with
-    /// the zip and its undo ([`for_undo`]), or one [`ArchiveEvent::Failed`], a passed deadline
-    /// among them. A cancelled job sends neither and leaves the zip as it was. A file that came
-    /// into the zip or changed there since `shown`, the listing the replace prompt read, is not
-    /// replaced: the job fails. An item that cannot be read asks first, and one a zip cannot hold is
-    /// left out, as [`ArchiveJob::compress`] says; when that leaves nothing, the zip stays as it was.
+    /// Fails when a file it would replace is not as in `shown`, the listing the person saw. An
+    /// item that can't be read asks as in [`ArchiveJob::compress`].
     pub fn add_to_zip(
         zip: PathBuf,
         adds: Vec<Adding>,
@@ -764,9 +758,8 @@ fn fingerprint<'a>(held: &'a [archive::Stored], roots: &[PathBuf]) -> (Vec<&'a P
     (under, digest)
 }
 
-/// What a rewrite that wrote the zip `out` with `walked` and `links` added leaves for Undo. `held`
-/// is what the zip held before: its entries' paths and kinds, the folders above them, and the
-/// folders above the links and other entries its listing leaves out (`left_out`).
+/// `held` is the zip before: its entries, the folders above them, and those above the links and
+/// other entries its listing leaves out (`left_out`).
 fn recorded(
     out: &Path,
     (walked, links): (&[Listed], &[PathBuf]),
@@ -1766,9 +1759,8 @@ fn open_held(zip: &Path, m: &Meter, stay: bool) -> Result<Held, String> {
     }
 }
 
-/// `lock` once this process holds the exclusive `flock` on it, waiting (as [`Phase::Waiting`])
-/// while another rewrite holds it. Where the file system refuses locks, the rewrite goes on by the
-/// swap's check alone.
+/// Waits while another rewrite holds it. Where the file system refuses locks, the rewrite goes on
+/// by the swap's check alone.
 fn take_lock(lock: std::fs::File, zip: &Path, m: &Meter) -> Result<Locked, String> {
     let mut waited = false;
     let held = loop {
@@ -1966,12 +1958,8 @@ fn beneath_portal(
     Ok((adds, held))
 }
 
-/// The files and folders under `adds` as the rewritten zip lists them: regular files with their
-/// sizes and folders, by their paths in the zip; and, apart, the paths of the links, which are not
-/// followed and which the listing leaves out. Refused past `most` entries or at a name holding a
-/// `\`, which zip readers take as a folder separator; cancelling `m` stops it. Each adding gets
-/// the name of each item it adds, down to the last folder's ([`stages`]): none of those `skipped`,
-/// nor, when it keeps the zip's files, of those `held` in the zip and the links there (`left_out`).
+/// What the rewritten zip lists, and apart the links, which its listing leaves out. Each adding
+/// gets the name of each item it adds: none `skipped`, nor what it keeps of the zip's own.
 fn walk(
     adds: &mut [Adding],
     (held, left_out, skipped): (&HashMap<&Path, Kind>, &HashSet<PathBuf>, &HashSet<PathBuf>),
@@ -2060,9 +2048,8 @@ fn write_list(work: &Scratch, name: &str, bytes: &[u8]) -> Result<PathBuf, Strin
     Ok(path)
 }
 
-/// bsdtar's options that leave out what `patterns` match ([`archive::excluding`]). A folder it reads
-/// from the disk goes with all below it, an archive's entry alone. The patterns go in a file in
-/// `work` it reads by line, but one holding a line break goes on the command line.
+/// A pattern ([`archive::excluding`]) takes a folder read from the disk with all below it, but an
+/// archive's entry alone. One holding a line break can't go in the file bsdtar reads by line.
 pub(crate) fn leaving_out(
     work: &Scratch,
     patterns: impl Iterator<Item = OsString>,
@@ -2083,14 +2070,8 @@ pub(crate) fn leaving_out(
     Ok(argv)
 }
 
-/// The chain's argument lists: the zip read as a pax stream (its own stdin) less what the patterns
-/// `excluded` match, its names edited by the `-s` rules `rules`, unless that is `None`; and a last
-/// stage writing the zip, which adds the names of `adds`, or without any the entries of the zip
-/// `copy`. It reads each folder of `adds` through a link of its own in `work`, below a folder `mark`,
-/// which a rule puts the folder of the zip in place of.
-/// The names go by `-T` as NUL-ended lines, where neither `@` nor `-C` mean more. They are each
-/// item it adds ([`walk`]), so the stage reads no folder: an `--exclude` there, for what is left
-/// out, would leave the zip's own file of that path out of the stream too.
+/// The stage that adds reads each folder through a link below `mark`, which a rule takes off again.
+/// It names every item: an `--exclude` there would leave out the zip's own entry of that path too.
 fn stages(
     work: &Scratch,
     excluded: Option<Vec<OsString>>,
@@ -2190,12 +2171,8 @@ fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
     argv
 }
 
-/// Runs the chain `argvs`, the first reading `zip`, the last writing `out` and stopped past
-/// `out_most` bytes, each under `cpu` seconds, with the last one's entries on the bar `bar`.
-/// Cancelling `m` kills them all; pausing it
-/// stops the last, and the rest wait on their pipes. With `keys` the chain is [`keyed_stage`],
-/// reading the keys on its stdin and the zip from the descriptor it names. Every child keeps
-/// `keep` open ([`beneath_portal`]).
+/// Pausing stops the last child, and the rest wait on their pipes. With `keys` the chain is one
+/// [`keyed_stage`]. Every child keeps `keep` open ([`beneath_portal`]).
 fn run(
     argvs: &[Vec<OsString>],
     (zip, out): (std::fs::File, std::fs::File),
