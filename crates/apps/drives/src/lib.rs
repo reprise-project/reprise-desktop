@@ -311,9 +311,11 @@ impl DrivesApp {
     /// Button `i` of ask balloon `tag`: 0 mounts and opens, 1 mounts. One pressed from the
     /// history does nothing once the drive it named went or is in use.
     fn ask_answered(&mut self, tag: u32, i: usize) {
-        if let Some((a, v)) = self.asks.remove(&tag)
-            && model::stands(self.snap(), &a, &v)
-        {
+        let Some((a, v)) = self.asks.remove(&tag) else {
+            return;
+        };
+        self.withdraw(Some(tag));
+        if model::stands(self.snap(), &a, &v) {
             self.go(a, i == 0);
         }
     }
@@ -398,6 +400,7 @@ impl DrivesApp {
         let Some(asked) = self.bolt_asks.remove(&tag) else {
             return false;
         };
+        self.withdraw(Some(tag));
         let Some(change) = thunderbolt::change_for(i) else {
             return false;
         };
@@ -479,7 +482,7 @@ impl DrivesApp {
                 let seen = self.snap().volumes.iter().any(|v| v.mounts.contains(&at));
                 self.balloons.insert(tag, (at, seen));
                 if let Some(t) = &self.tray {
-                    t.notify_clickable(&summary, &body, tag);
+                    t.notify_resident(&summary, &body, tag, &[]);
                 }
             }
             Err(e) => {
@@ -618,7 +621,7 @@ impl DrivesApp {
                 let tag = self.tag();
                 self.force_asks.insert(tag, at);
                 if let Some(t) = &self.tray {
-                    t.notify_buttons(&summary, &body, tag, &[&tr!("remove-anyway")]);
+                    t.notify_resident(&summary, &body, tag, &[&tr!("remove-anyway")]);
                 }
             }
             Err(e) => {
@@ -646,6 +649,7 @@ impl DrivesApp {
         let Some(at) = self.force_asks.remove(&tag) else {
             return;
         };
+        self.withdraw(Some(tag));
         let target = Target::Mount(at.clone());
         let Some(s) = self.shares.iter().find(|s| s.path == at) else {
             return;
@@ -713,8 +717,8 @@ impl DrivesApp {
     }
 
     fn open_folder(&mut self, tag: u32) {
-        if let Some((at, _)) = self.balloons.remove(&tag) {
-            self.open_path(&at);
+        if let Some((at, _)) = self.balloons.get(&tag) {
+            self.open_path(at);
         } else if let Some(d) = self.device_asks.get(&tag) {
             self.open_device(d.uri.clone());
         }
@@ -742,7 +746,7 @@ impl DrivesApp {
             let tag = self.tag();
             self.device_asks.insert(tag, d);
             if let Some(t) = &self.tray {
-                t.notify_clickable(&summary, &body, tag);
+                t.notify_resident(&summary, &body, tag, &[]);
             }
         }
     }
@@ -1191,6 +1195,18 @@ mod tests {
         })
     }
 
+    fn dock() -> reprisebus::bolt::Device {
+        reprisebus::bolt::Device {
+            path: "/org/freedesktop/bolt/devices/dock".into(),
+            uid: "dock".into(),
+            name: "Dock".into(),
+            vendor: "Acme".into(),
+            status: reprisebus::bolt::Status::Connected,
+            stored: false,
+            auto: false,
+        }
+    }
+
     #[test]
     fn a_new_drive_balloon_goes_with_its_drive_and_its_button_leaves_the_next_drive_alone() {
         use reprisetray::Seen;
@@ -1241,6 +1257,57 @@ mod tests {
     }
 
     #[test]
+    fn a_balloon_that_was_answered_leaves_the_history() {
+        use reprisetray::Seen;
+        type Step = fn(&mut DrivesApp);
+        let cases: [(&str, Step, Step); 3] = [
+            (
+                "new drive",
+                |app| {
+                    app.snapshot_in(plain("A", None));
+                    app.ask(Arrival::Mount("sdb1".into()));
+                },
+                |app| app.ask_answered(0, 1),
+            ),
+            (
+                "Thunderbolt",
+                |app| {
+                    app.bolt_found(Some(reprisebus::bolt::Found {
+                        domains: 1,
+                        devices: vec![dock()],
+                    }));
+                },
+                |app| assert!(!app.bolt_answered(0, 2), "Ignore"),
+            ),
+            (
+                "Remove Anyway",
+                |app| {
+                    let at = PathBuf::from("/run/user/1000/gvfs/mtp:host=Pixel");
+                    let r = Removing {
+                        disk: "Pixel 9".into(),
+                        named: "Pixel 9".into(),
+                        forced: false,
+                        notice: None,
+                    };
+                    app.removing.insert(Target::Mount(at.clone()), r);
+                    let busy = reprisefs::netshare::Problem::Other("busy".into());
+                    app.unmounted(at, Err(busy));
+                },
+                |app| app.remove_anyway(0),
+            ),
+        ];
+        for (what, ask, answer) in cases {
+            let (mut app, sent) = recorded();
+            ask(&mut app);
+            // Only a resident one can be withdrawn after a press.
+            let asked = sent.stream();
+            assert!(matches!(asked.last(), Some(Seen::Resident(_))), "{what}");
+            answer(&mut app);
+            assert_eq!(sent.stream(), [Seen::Withdrawn(0)], "{what}");
+        }
+    }
+
+    #[test]
     fn a_mounted_balloon_goes_once_a_mount_that_was_listed_is_not() {
         use reprisetray::Seen;
         let gone = |sent: &reprisetray::Sent| sent.stream().contains(&Seen::Withdrawn(0));
@@ -1248,6 +1315,7 @@ mod tests {
             let (mut app, sent) = recorded();
             app.snapshot_in(plain("A", listed_first.then_some("/m/A")));
             app.mounted("sdb1", Ok("/m/A".into()));
+            assert!(matches!(sent.stream()[..], [.., Seen::Resident(_)]));
             if !listed_first {
                 app.snapshot_in(plain("A", None));
                 assert!(!gone(&sent), "read before the mount");
@@ -1450,7 +1518,8 @@ mod tests {
         app.devices_changed(Vec::new());
         app.devices_changed(vec![pixel.clone()]);
         assert_eq!(app.device_asks.values().collect::<Vec<_>>(), [&pixel]);
-        sent.stream();
+        let up = reprisetray::Seen::Resident("New device: Pixel 9".into());
+        assert_eq!(sent.stream().last(), Some(&up));
         app.devices_changed(Vec::new());
         assert!(app.device_asks.is_empty(), "unplugged");
         assert_eq!(sent.stream(), [reprisetray::Seen::Withdrawn(0)]);
@@ -1485,15 +1554,7 @@ mod tests {
     #[test]
     fn a_device_being_authorized_takes_no_second_change_until_the_first_ends() {
         use reprisebus::bolt::{Device, Found, Status};
-        let dock = Device {
-            path: "/org/freedesktop/bolt/devices/dock".into(),
-            uid: "dock".into(),
-            name: "Dock".into(),
-            vendor: "Acme".into(),
-            status: Status::Connected,
-            stored: false,
-            auto: false,
-        };
+        let dock = dock();
         let (mut app, sent) = recorded();
         let found = |devices: Vec<Device>| {
             Some(Found {
@@ -1546,7 +1607,7 @@ mod tests {
 
     #[test]
     fn a_thunderbolt_balloon_asks_to_stay_up_for_30_seconds() {
-        use reprisebus::bolt::{Device, Found, Status};
+        use reprisebus::bolt::Found;
         let (tray, sent) = reprisetray::TrayHandle::recording();
         let mut app = DrivesApp {
             tray: Some(tray),
@@ -1554,15 +1615,7 @@ mod tests {
         };
         app.bolt_found(Some(Found {
             domains: 1,
-            devices: vec![Device {
-                path: "/org/freedesktop/bolt/devices/dock".into(),
-                uid: "dock".into(),
-                name: "Dock".into(),
-                vendor: "Acme".into(),
-                status: Status::Connected,
-                stored: false,
-                auto: false,
-            }],
+            devices: vec![dock()],
         }));
         let expires: Vec<_> = sent.balloons().into_iter().map(|(_, e)| e).collect();
         assert_eq!(expires, [Some(std::time::Duration::from_secs(30))]);
