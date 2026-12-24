@@ -5,6 +5,7 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use reprisebus::login::LOGIN_MANAGER_WHO;
 use reprisekit::controls::osd::Level;
 use smithay::{
     backend::input::{Switch, SwitchState},
@@ -50,9 +51,6 @@ const HINT_RETRY: Duration = Duration::from_secs(5);
 /// drops out briefly) time to show up.
 /// logind's `HoldoffTimeoutSec` default.
 const LID_GRACE: Duration = Duration::from_secs(30);
-
-/// Who the login manager's inhibitors name.
-const LOGIN_MANAGER: &str = "Reprise login manager";
 
 /// Under `$XDG_RUNTIME_DIR`: the darkened panels, one `connector level` per line.
 const DARKENED_RECORD: &str = "reprise-darkened";
@@ -174,7 +172,7 @@ pub type Inhibitor = (String, String, String, String, u32, u32);
 /// that root holds in its name.
 pub fn remote_elsewhere(inhibitors: &[Inhibitor]) -> bool {
     inhibitors.iter().any(|(what, who, _, mode, uid, _)| {
-        who == LOGIN_MANAGER
+        who == LOGIN_MANAGER_WHO
             && mode == "block"
             && *uid == 0
             && what.split(':').any(|w| w == "sleep")
@@ -1477,7 +1475,7 @@ mod tests {
             let why = "A Remote Desktop client is connected";
             remote_elsewhere(&[(what.into(), who.into(), why.into(), mode.into(), uid, 1)])
         };
-        let who = "Reprise login manager";
+        let who = LOGIN_MANAGER_WHO;
         assert!(held("sleep:idle", who, "block", 0));
         assert!(!held("idle", who, "block", 0));
         assert!(!held("sleep", "reprise", "block", 0));
