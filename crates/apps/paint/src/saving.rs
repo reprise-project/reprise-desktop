@@ -13,6 +13,7 @@ use reprisefs::stillfile::{Coded, Still};
 use reprisekit::controls::copyprogress::SHOW_AFTER;
 use reprisekit::controls::msgbox;
 use reprisexdg::worker::{Answer, Worker};
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
@@ -97,7 +98,8 @@ struct Look {
 /// The first look that stopped a save, or its end.
 enum Found {
     StillWriting,
-    ReadOnly,
+    /// `ReadOnlyFilesystem` for the drive, else the file's mode.
+    ReadOnly(ErrorKind),
     Recovery,
     Taken,
     Loses(Loss),
@@ -138,8 +140,8 @@ fn save(l: Look, encode: impl FnOnce() -> Result<Coded, String>, settled: &Atomi
     if l.late.iter().any(|late| one_file(late, path)) {
         return Found::StillWriting;
     }
-    if reprisefs::ops::is_read_only(path) {
-        return Found::ReadOnly;
+    if let Some(why) = reprisefs::ops::write_refused(path) {
+        return Found::ReadOnly(why);
     }
     if l.rescued.is_some_and(|rescued| one_file(&rescued, path)) {
         return Found::Recovery;
@@ -362,7 +364,7 @@ impl Paint {
             Found::StillWriting => {
                 self.save_refused(tr!("save-still-writing", name = name_of(&path)));
             }
-            Found::ReadOnly => self.read_only(&path, to),
+            Found::ReadOnly(why) => self.read_only(&path, why, to),
             Found::Recovery => self.save_refused(tr!(
                 "saveas-recovery-file",
                 path = path.display().to_string()
@@ -443,6 +445,7 @@ impl Paint {
                 self.close_saveas();
                 self.path = Some(path);
                 self.zip_entry = None;
+                self.locked_zip = None;
                 self.after_save.take()
             }
         };
@@ -450,8 +453,14 @@ impl Paint {
     }
 
     /// For the picture's own file the box's OK opens Save As.
-    fn read_only(&mut self, path: &Path, to: Dest) {
-        let text = tr!("read-only", name = name_of(path));
+    fn read_only(&mut self, path: &Path, why: ErrorKind, to: Dest) {
+        let name = name_of(path);
+        let own = self.path.as_deref() == Some(path);
+        let text = match self.locked_zip.as_deref().filter(|_| own) {
+            Some(zip) => tr!("locked-archive", name = name, archive = name_of(zip)),
+            None if why == ErrorKind::ReadOnlyFilesystem => tr!("read-only-drive", name = name),
+            None => tr!("read-only", name = name),
+        };
         match to {
             Dest::File(_, After::Then(then)) => {
                 self.ask(text, ok(), 0, Prompt::ReadOnly(then));
@@ -470,6 +479,7 @@ impl Paint {
 mod tests {
     use super::*;
     use crate::bitmap::BLACK;
+    use crate::files::Loaded;
     use crate::tests::{answer, key, press_close, prompt_text, test_ctx};
     use repriseapp::filedlg::Driven;
     use std::sync::mpsc::{Receiver, Sender, channel};
@@ -554,6 +564,32 @@ mod tests {
         assert!(p.saving.is_none() && p.prompt.is_empty() && p.late.is_empty());
         assert!(p.doc.dirty && p.rescued.as_ref().unwrap().exists());
         assert!(invert(&mut p, &mut ctx), "the window takes keys again");
+    }
+
+    #[test]
+    fn a_save_that_a_drive_or_a_locked_zip_refuses_names_it_and_ok_opens_save_as() {
+        use reprisefs::archivecopy::ZipOrigin;
+        let path = PathBuf::from("/run/media/ann/DISC/dunes.png");
+        let mut p = Paint::new(None);
+        for (zip, said) in [
+            (
+                Some(ZipOrigin::Locked("/home/u/Locked.zip".into())),
+                "dunes.png came out of the password-protected compressed folder Locked.zip, which \
+                 cannot be updated.",
+            ),
+            (None, "The drive dunes.png is on is read-only."),
+        ] {
+            let (doc, stamp) = (Doc::new(Bitmap::new(2, 2, BLACK)), None);
+            p.opened(path.clone(), Ok(Loaded { doc, stamp, zip }), false);
+            let to = Dest::File(path.clone(), After::Then(Some(Then::Quit)));
+            let refused = Found::ReadOnly(ErrorKind::ReadOnlyFilesystem);
+            assert!(!p.save_found(PNG, to, refused).quit);
+            let text = prompt_text(&p).unwrap();
+            assert_eq!(text.lines().next(), Some(said));
+            answer(&mut p, Some(0));
+            assert!(p.saveas.take().is_some());
+            assert_eq!(p.after_save.take(), Some(Then::Quit));
+        }
     }
 
     #[test]

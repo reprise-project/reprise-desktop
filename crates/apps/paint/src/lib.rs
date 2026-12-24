@@ -122,6 +122,8 @@ struct Paint {
     /// The zip the picture was copied out of, the path inside it, and whether a Yes to updating the
     /// zip was given, after which saves update it without asking.
     zip_entry: Option<(PathBuf, PathBuf, bool)>,
+    /// The password-protected zip it was copied out of instead, which no save can update.
+    locked_zip: Option<PathBuf>,
     /// The save into `zip_entry`'s zip, with its progress box and what runs once it lands.
     zip_save: JobBox,
     zip_then: Option<Then>,
@@ -272,6 +274,7 @@ impl Paint {
             tool: Tool::Pencil,
             before_pick: Tool::Pencil,
             zip_entry: None,
+            locked_zip: None,
             zip_save: JobBox::default(),
             zip_then: None,
             profile_refused: false,

@@ -323,6 +323,14 @@ open-failed = Paint cannot read this file.
 read-only =
     { $name } is read-only.
     Click OK to save your changes under another name or in another folder.
+# The same for a file on a read-only drive.
+read-only-drive =
+    The drive { $name } is on is read-only.
+    Click OK to save your changes on another drive.
+# The same for a picture opened from a compressed folder with a password.
+locked-archive =
+    { $name } came out of the password-protected compressed folder { $archive }, which cannot be updated.
+    Click OK to save your changes under another name or in another folder.
 update-archive =
     { $name } came out of the compressed folder { $archive }.
     Do you want to update { $archive } with your changes?
