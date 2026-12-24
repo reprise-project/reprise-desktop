@@ -69,6 +69,23 @@ fn accept_carries_every_selected_name() {
 }
 
 #[test]
+fn accept_carries_names_with_a_quote_in_them() {
+    let mut d = multi(DlgMode::Open, true);
+    let names = ["a\"b.txt", "c.txt"].map(String::from);
+    d.set_listing(folder(2, None, names.iter().map(|n| file(n)).collect()));
+    d.click(R, entry_hit(1), Mods::default());
+    d.click(R, entry_hit(0), CTRL);
+    match d.key(R, form::Key::Enter, None, Mods::default()) {
+        Event::Accept(got) => assert_eq!(got, names),
+        e => panic!("expected Accept, got {e:?}"),
+    }
+    d.type_file_name("\"c.txt\"");
+    assert_eq!(d.names(), ["c.txt"], "typed text is read again");
+    assert!(d.set_dropped_names(&names));
+    assert_eq!(d.names(), names);
+}
+
+#[test]
 fn quoted_names_split_and_a_plain_name_stays_whole() {
     assert_eq!(
         split_names("\"a b.txt\" \"c.txt\""),

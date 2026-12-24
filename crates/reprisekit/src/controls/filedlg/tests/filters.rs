@@ -280,6 +280,84 @@ fn save_adds_the_types_extension_to_a_bare_unquoted_name() {
 }
 
 #[test]
+fn save_adds_the_types_extension_to_a_typed_name_whose_last_dot_starts_none() {
+    use std::path::PathBuf;
+    let mut d = multi(DlgMode::Save, false);
+    d.set_type_patterns(vec!["*.txt".into(), "*.txt".into()]);
+    let saved = |d: &FileDlg| {
+        let path = d.with_type_ext(PathBuf::from("/home/u").join(d.file_name()));
+        path.file_name().unwrap().to_str().unwrap().to_string()
+    };
+    for (typed, want) in [
+        ("Notes 2026.12.24", "Notes 2026.12.24.txt"),
+        ("Report v1.2 final", "Report v1.2 final.txt"),
+        ("Meeting 9.30", "Meeting 9.30.txt"),
+        ("notes.md", "notes.md"),
+        ("a.7z", "a.7z"),
+        ("photo.jpg ", "photo.jpg "),
+        ("foo.", "foo.txt"),
+        ("foo. ", "foo.txt"),
+    ] {
+        d.type_file_name(typed);
+        assert_eq!(saved(&d), want);
+    }
+    assert!(d.set_dropped_names(&["/var/log/syslog.1".into()]));
+    assert_eq!(saved(&d), "syslog.1", "a dropped path stays");
+    d.type_file_name("/var/log/syslog.2");
+    assert_eq!(saved(&d), "syslog.2.txt", "a typed path is a typed name");
+    d.set_file_name("syslog.1");
+    assert_eq!(saved(&d), "syslog.1", "the host's name stays");
+    d.set_listing(folder(2, None, vec![file("backup.2026")]));
+    d.type_file_name("backup.2026");
+    assert_eq!(saved(&d), "backup.2026", "a listed name stays");
+    for (pattern, typed, want) in [
+        ("*.1", "foo.1", "foo.1"),
+        ("*.1", "foo.1 ", "foo.1 "),
+        ("*.1", "foo.2", "foo.2.1"),
+        ("*.log;*.log.*", "app.log.1", "app.log.1"),
+        ("*.txt;*", "notes", "notes.txt"),
+    ] {
+        d.set_type_patterns(vec![pattern.into(), pattern.into()]);
+        d.type_file_name(typed);
+        assert_eq!(saved(&d), want, "{typed} under {pattern}");
+    }
+}
+
+#[test]
+fn the_name_and_the_type_follow_each_other_under_a_hosts_plain_labels() {
+    let mut d = FileDlg::new(
+        Fields {
+            title: "Save As".into(),
+            accept_label: "Save".into(),
+            filters: vec!["PNG image".into(), "JPEG image".into(), "Scans".into()],
+            mode: DlgMode::Save,
+            multiple: false,
+        },
+        vec![],
+    );
+    d.set_file_name("b.png");
+    d.set_type_patterns(vec![
+        "*.[pP][nN][gG]".into(),
+        "*.[jJ][pP][gG]".into(),
+        String::new(),
+    ]);
+    d.focus = Focus::FileType;
+    assert!(matches!(
+        d.key(R, form::Key::Down, None, Mods::default()),
+        Event::FilterChanged(1)
+    ));
+    assert_eq!(d.file_name(), "b.jpg");
+    d.focus = Focus::FileName;
+    d.filename.select_all();
+    let typed = form::Key::Edit(EditKey::Insert("x.png".into()));
+    let ev = d.key(R, typed, None, Mods::default());
+    assert!(matches!(ev, Event::FilterChanged(0)), "{ev:?}");
+    d.set_filter(2);
+    d.type_file_name("y.jpg");
+    assert_eq!(d.filter(), 2, "a type without globs may keep the name");
+}
+
+#[test]
 fn save_adds_the_first_extension_of_a_type_with_several_globs() {
     use std::path::PathBuf;
     let mut d = FileDlg::new(
