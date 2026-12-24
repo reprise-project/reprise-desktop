@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use reprisefs::apps::AppEntry;
-use reprisefs::undo::SharedUndo;
+use reprisefs::undo::{SharedUndo, Undoable, file_id};
 use reprisekit::taskbar::{TaskbarHit, TaskbarLayout};
 use reprisescene::{BufferId, Input, TreeId};
 use smithay::output::Output;
@@ -1292,8 +1292,8 @@ impl State {
             if !gate.change(&dir) {
                 return Box::new(|_| {});
             }
-            history.iter().for_each(SharedUndo::clear);
             let mut landed = Vec::new();
+            let mut news = Vec::new();
             let mut failed = None;
             for (link, cell) in links.iter().zip(cells) {
                 use reprisefs::dropdata::{Dropped, link_name};
@@ -1316,6 +1316,8 @@ impl State {
                     Ok(dest) => {
                         let file = dest.file_name().unwrap_or_default();
                         landed.push((file.to_string_lossy().into_owned(), cell));
+                        let id = file_id(&dest);
+                        news.push(Undoable::New(dest, id));
                     }
                     Err(e) => {
                         log::warn!("drop into {}: {e}", dir.display());
@@ -1323,6 +1325,9 @@ impl State {
                         break;
                     }
                 }
+            }
+            if let Some(h) = &history {
+                h.push_all(news);
             }
             Box::new(move |state| {
                 for (name, cell) in landed {
