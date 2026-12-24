@@ -30,6 +30,8 @@ pub struct Props {
     pub form: Form,
     keys: Vec<String>,
     devices: Vec<String>,
+    /// The device list's row at the start: [`Options::device`] stands behind it.
+    opened_on: usize,
     hidden: std::collections::BTreeSet<String>,
 }
 
@@ -90,6 +92,7 @@ impl Props {
             form: Form::new(items).set_in(DialogFont::ShellDlg),
             keys: Vec::new(),
             devices,
+            opened_on: picked,
             hidden: o.hidden.clone(),
         };
         p.fill(snap, o.view);
@@ -161,7 +164,9 @@ impl Props {
     pub fn options(&mut self, o: &Options) -> Options {
         self.read_list();
         let device = match self.form.combo_selected(DEVICE) {
-            Some(i) if self.form.item(DEVICE).is_some_and(enabled) => self.devices.get(i).cloned(),
+            Some(i) if i != self.opened_on && self.form.item(DEVICE).is_some_and(enabled) => {
+                self.devices.get(i).cloned()
+            }
             _ => o.device.clone(),
         };
         Options {
@@ -347,6 +352,11 @@ mod tests {
     fn ok_takes_the_ticks_and_the_device() {
         let o = Options::new(View::Playback);
         let mut p = Props::new(&snap(), &o);
+        assert_eq!(
+            p.options(&o).device,
+            None,
+            "untouched, it follows the default"
+        );
         p.form.set_combo(DEVICE, 0);
         if let Some(l) = p.list() {
             l.checks[1] = false;

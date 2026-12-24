@@ -17,7 +17,7 @@ use repriseconf::config::OnConnect;
 
 use crate::appicons::AppIcon;
 use crate::pipewire::meters::Target;
-use crate::pipewire::{App, Device, Direction, Scale, Snapshot};
+use crate::pipewire::{App, Device, Direction, Scale, Snapshot, named_index};
 
 pub const CLIENT: (i32, i32) = (361, 634);
 
@@ -797,11 +797,11 @@ impl Sheet {
         let (list, default) = row_of(snap, sink);
         let pick = self.pick(sink);
         let old = pick.and_then(|i| old_list.get(i));
-        let moved = pick != default_index(old_list, old_default);
+        let moved = pick != named_index(old_list, old_default);
         let held = old
             .filter(|_| moved)
             .and_then(|o| list.iter().position(|d| d.name == o.name));
-        let pick = held.or_else(|| default_index(list, default));
+        let pick = held.or_else(|| named_index(list, default));
         let Some(d) = pick.and_then(|i| list.get(i)) else {
             return (pick, 0.0, false);
         };
@@ -912,8 +912,8 @@ impl Sheet {
             }
         }
         self.applied = snap.clone();
-        self.pending.sink = repoint(&snap.sinks, sink.as_deref());
-        self.pending.source = repoint(&snap.sources, source.as_deref());
+        self.pending.sink = named_index(&snap.sinks, sink.as_deref());
+        self.pending.source = named_index(&snap.sources, source.as_deref());
         self.write();
     }
 
@@ -1039,7 +1039,9 @@ impl Sheet {
         let meters = self.row_meters(ids.sink);
         let scale = self.scale(ids.sink);
         let page = &mut self.sheet.pages[AUDIO];
-        if let Some(item) = page.item_mut(ids.list) {
+        if let Some(Control::ListBox { list, icons }) =
+            page.item_mut(ids.list).map(|i| &mut i.control)
+        {
             let (mut items, mut detail, mut greyed) = (Vec::new(), Vec::new(), Vec::new());
             for (name, state, grey) in rows {
                 items.push(name);
@@ -1049,27 +1051,19 @@ impl Sheet {
             if items.is_empty() {
                 (items, greyed) = (vec![(ids.empty)()], vec![true]);
             }
-            let top = match &item.control {
-                Control::ListBox { list, .. } if list.items.len() == items.len() => list.top,
-                _ => 0,
-            };
-            let icons = if entries.is_empty() {
+            *icons = if entries.is_empty() {
                 vec![None]
             } else {
                 vec![icon; entries.len()]
             };
-            let mut list = ListBox {
+            let rows = ListBox {
                 greyed,
                 detail,
                 tall: true,
                 meters,
                 ..ListBox::new(items, None)
             };
-            list.top = top;
-            if let Some(i) = sel {
-                list.select(i, LIST_ROWS);
-            }
-            item.control = Control::ListBox { list, icons };
+            update_list(list, rows, sel, LIST_ROWS);
         }
         if let Some(item) = page.item_mut(ids.set_default) {
             item.control = button(&tr!("set-default"), can_default);
@@ -1147,33 +1141,21 @@ impl Sheet {
         }
 
         let page = &mut self.sheet.pages[APPS];
-        if let Some(item) = page.item_mut(APP_LIST) {
-            let top = match &item.control {
-                Control::ListBox { list, .. } if list.items.len() == rows.len() => list.top,
-                _ => 0,
-            };
-            let (mut list, icons) = if rows.is_empty() {
-                let mut l = ListBox::new(vec![app_empty()], None);
-                l.greyed = vec![true];
-                (l, vec![None])
-            } else {
-                let mut items = Vec::new();
-                let mut detail = Vec::new();
-                let mut icons = Vec::new();
-                for (label, d, icon) in rows {
-                    items.push(label);
-                    detail.push(d);
-                    icons.push(icon.map(Rc::new));
-                }
-                let mut l = ListBox::new(items, None);
-                l.detail = detail;
-                (l, icons)
-            };
-            list.top = top;
-            if let Some(i) = sel {
-                list.select(i, APP_ROWS);
+        if let Some(Control::ListBox { list, icons }) =
+            page.item_mut(APP_LIST).map(|i| &mut i.control)
+        {
+            let mut fresh = ListBox::default();
+            icons.clear();
+            for (label, detail, icon) in rows {
+                fresh.items.push(label);
+                fresh.detail.push(detail);
+                icons.push(icon.map(Rc::new));
             }
-            item.control = Control::ListBox { list, icons };
+            if fresh.items.is_empty() {
+                (fresh.items, fresh.greyed) = (vec![app_empty()], vec![true]);
+                icons.push(None);
+            }
+            update_list(list, fresh, sel, APP_ROWS);
         }
         if let Some(item) = page.item_mut(APP_ICON) {
             item.control = Control::Picture {
@@ -1316,16 +1298,26 @@ fn volume_bar(scale: Scale) -> TrackBar {
     TrackBar::new(0, scale.count()).boosted(scale.full_at())
 }
 
+/// Puts `rows` in the `list` on the page, which keeps its scroll, its lit row and the letters
+/// typed; `sel` comes into view only when it is another row than before.
+fn update_list(list: &mut ListBox, rows: ListBox, sel: Option<usize>, visible: usize) {
+    let was = list.selected;
+    let top = list.top.min(rows.items.len().saturating_sub(visible));
+    let hot = list.hot.filter(|_| top == list.top);
+    list.refill(ListBox {
+        selected: sel,
+        top,
+        hot: hot.filter(|&i| i < rows.items.len()),
+        ..rows
+    });
+    if let Some(i) = sel.filter(|_| sel != was) {
+        list.reveal(i, visible);
+    }
+}
+
 /// The trackbar's step is all the sheet can express, and so all it ever compares.
 fn quantized(scale: Scale, volume: f64) -> f64 {
     scale.volume(scale.pos(volume))
-}
-
-/// The one the metadata names, else the first.
-fn default_index(list: &[Device], default: Option<&str>) -> Option<usize> {
-    default
-        .and_then(|n| list.iter().position(|d| d.name == n))
-        .or_else(|| (!list.is_empty()).then_some(0))
 }
 
 /// The devices and the name of their default.
@@ -1335,11 +1327,6 @@ fn row_of(snap: &Snapshot, sink: bool) -> (&[Device], Option<&str>) {
     } else {
         (&snap.sources, snap.default_source.as_deref())
     }
-}
-
-fn repoint(list: &[Device], name: Option<&str>) -> Option<usize> {
-    name.and_then(|n| list.iter().position(|d| d.name == n))
-        .or_else(|| (!list.is_empty()).then_some(0))
 }
 
 /// Picking the device that is already default is no change, so a sheet whose metadata names nothing
@@ -1355,7 +1342,7 @@ fn row_changes(
     let Some(d) = sel.and_then(|i| list.get(i)) else {
         return;
     };
-    if sel != default_index(list, default) {
+    if sel != named_index(list, default) {
         out.push(Change::Default(direction, d.name.clone()));
     }
     let volume_set = out
@@ -1438,8 +1425,8 @@ fn row_items(ids: &Row, y: i32, title: &str) -> Vec<Item> {
 
 impl Pending {
     fn from_snapshot(snap: &Snapshot) -> Pending {
-        let sink = default_index(&snap.sinks, snap.default_sink.as_deref());
-        let source = default_index(&snap.sources, snap.default_source.as_deref());
+        let sink = named_index(&snap.sinks, snap.default_sink.as_deref());
+        let source = named_index(&snap.sources, snap.default_source.as_deref());
         let at = |list: &[Device], i: Option<usize>| {
             i.and_then(|i| list.get(i))
                 .map(|d| (d.volume, d.mute))
@@ -2513,6 +2500,61 @@ mod tests {
             app("mpv", "mpv", &[92], 0.5, true),
         ];
         snap
+    }
+
+    #[test]
+    fn a_refresh_leaves_a_scrolled_list_alone_until_its_picked_row_moves() {
+        let named = |i: usize| format!("n{i:02}");
+        let mut snap = Snapshot {
+            default_sink: Some(named(0)),
+            sinks: (0..LIST_ROWS + 2)
+                .map(|i| dev(i as u32, &named(i), &named(i), 0.5, false, None))
+                .collect(),
+            apps: (0..APP_ROWS + 2)
+                .map(|i| app(&named(i), &named(i), &[90 + i as u32], 0.5, false))
+                .collect(),
+            ..Snapshot::default()
+        };
+        for (tab, id, visible) in [(AUDIO, SINK.list, LIST_ROWS), (APPS, APP_LIST, APP_ROWS)] {
+            let mut s = sheet(&snap);
+            s.open(tab);
+            match s.sheet.open_mut().item_mut(id).map(|i| &mut i.control) {
+                Some(Control::ListBox { list, .. }) => {
+                    assert!(list.scroll(2, visible), "{id} scrolls");
+                    list.hot = Some(3);
+                }
+                other => panic!("{id} is {other:?}"),
+            }
+            let at = |s: &Sheet| {
+                let l = list(s, id);
+                (l.selected, l.top, l.hot)
+            };
+            snap.sinks[1].volume += 0.1;
+            snap.apps[1].volume += 0.1;
+            s.refresh(&snap);
+            assert_eq!(at(&s), (Some(0), 2, Some(3)), "{id}: a louder device");
+
+            let mut fewer = snap.clone();
+            fewer.sinks.pop();
+            fewer.apps.pop();
+            s.refresh(&fewer);
+            assert_eq!(
+                at(&s),
+                (Some(0), 1, None),
+                "{id}: no gap under the last row"
+            );
+
+            let mut moved = snap.clone();
+            moved.sinks.rotate_left(1);
+            moved.apps.rotate_left(1);
+            s.refresh(&moved);
+            let last = visible + 1;
+            assert_eq!(
+                at(&s),
+                (Some(last), 2, None),
+                "{id}: the picked row is in view"
+            );
+        }
     }
 
     fn combo(s: &Sheet, id: &str) -> (Vec<String>, usize, bool) {

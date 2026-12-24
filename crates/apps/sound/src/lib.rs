@@ -224,18 +224,13 @@ fn app_name(app: &pipewire::App) -> String {
 }
 
 /// "VLC media player (LibVLC 3.0.24)" is VLC media player.
-fn without_version(label: &str) -> &str {
+pub fn without_version(label: &str) -> &str {
     let split = label.strip_suffix(')').and_then(|l| l.rsplit_once(" ("));
     let version = |w: &str| w.starts_with(|c: char| c.is_ascii_digit()) && w.contains('.');
     match split {
         Some((name, added)) if added.rsplit(' ').next().is_some_and(version) => name,
         _ => label,
     }
-}
-
-fn pick(list: &[pipewire::Device], name: Option<&str>) -> Option<usize> {
-    name.and_then(|n| list.iter().position(|d| d.name == n))
-        .or_else(|| (!list.is_empty()).then_some(0))
 }
 
 /// Master is the tray's sink; `icons` is keyed by `App::key`.
@@ -245,7 +240,7 @@ fn mix(
     boost: bool,
 ) -> volumepopup::Mix {
     let track_pos = |v| scale(boost).pos(v);
-    let output = pick(&snap.sinks, snap.default_sink.as_deref());
+    let output = pipewire::named_index(&snap.sinks, snap.default_sink.as_deref());
     let master = output.map_or_else(Default::default, |i| volumepopup::Level {
         pos: track_pos(snap.sinks[i].volume),
         mute: snap.sinks[i].mute,
@@ -258,7 +253,7 @@ fn mix(
         outputs: labels(&snap.sinks),
         output,
         inputs: labels(&snap.sources),
-        input: pick(&snap.sources, snap.default_source.as_deref()),
+        input: pipewire::named_index(&snap.sources, snap.default_source.as_deref()),
         playing: None,
         boost,
         metered: false,
@@ -952,7 +947,8 @@ fn program(change: &sheet::Change) -> &'static str {
     }
 }
 
-fn device_name(d: &pipewire::Device) -> String {
+/// A sink's monitor listed as an input is "Monitor of" the sink.
+pub fn device_name(d: &pipewire::Device) -> String {
     match d.is_monitor() {
         true => tr!("monitor-of", device = d.label.as_str()),
         false => d.label.clone(),

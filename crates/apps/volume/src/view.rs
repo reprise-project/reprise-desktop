@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use reprise_sound::device_name;
 use repriseaudio::{Channels, Device, Scale, Snapshot};
 use reprisekit::controls::mixer::{self, Check, Line, Route};
 use reprisekit::tr;
@@ -56,10 +57,9 @@ pub fn source_key(name: &str) -> String {
 
 /// The output device Playback sets: `device`, else the default, else the first.
 pub fn sink<'a>(snap: &'a Snapshot, device: Option<&str>) -> Option<&'a Device> {
-    let named = |n: Option<&str>| n.and_then(|n| snap.sinks.iter().find(|d| d.name == n));
-    named(device)
-        .or_else(|| named(snap.default_sink.as_deref()))
-        .or_else(|| snap.sinks.first())
+    device
+        .and_then(|n| snap.sinks.iter().find(|d| d.name == n))
+        .or_else(|| snap.default_output())
 }
 
 pub fn source(snap: &Snapshot) -> Option<&Device> {
@@ -106,7 +106,7 @@ pub fn all_lines(snap: &Snapshot, o: &Options) -> Vec<Line> {
                     .max_by(|x, y| x.channels.volume().total_cmp(&y.channels.volume()));
                 Line {
                     key: app_key(&a.key),
-                    title: a.label.clone(),
+                    title: reprise_sound::without_version(&a.label).to_string(),
                     volume: scale(o.boost).pos(a.volume),
                     balance: loudest.and_then(|s| balance(&s.channels)),
                     check: Check::Mute,
@@ -164,14 +164,6 @@ pub fn status(snap: &Snapshot, o: &Options) -> String {
         View::Recording => source(snap),
     };
     d.map(device_name).unwrap_or_default()
-}
-
-/// The name a device is shown under: a sink's monitor listed as an input is "Monitor of" the sink.
-fn device_name(d: &Device) -> String {
-    match d.is_monitor() {
-        true => tr!("monitor-of", device = d.label.as_str()),
-        false => d.label.clone(),
-    }
 }
 
 pub type Recent = repriseaudio::Recent<String, (usize, usize)>;
@@ -260,7 +252,7 @@ mod tests {
             apps: vec![App {
                 key: "firefox".into(),
                 program: "firefox".into(),
-                label: "Firefox".into(),
+                label: "Firefox (libcubeb 1.5.0)".into(),
                 media: None,
                 icon_hints: Vec::new(),
                 pids: Vec::new(),

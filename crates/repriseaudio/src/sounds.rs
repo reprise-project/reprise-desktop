@@ -83,11 +83,29 @@ fn inherits(dirs: &[PathBuf], theme: &str) -> Vec<String> {
 /// Ends a cycle or a deep chain.
 const MAX_THEMES: usize = 10;
 
+/// What the themes have under a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lookup {
+    Found(PathBuf),
+    /// Switched off by a `NAME.disabled` file: neither an inherited theme nor another name plays.
+    Silenced,
+    Missing,
+}
+
+impl Lookup {
+    pub fn file(self) -> Option<PathBuf> {
+        match self {
+            Lookup::Found(path) => Some(path),
+            Lookup::Silenced | Lookup::Missing => None,
+        }
+    }
+}
+
 /// Looks in `theme`, the themes it inherits depth-first, then [`FALLBACK_THEME`]. A name with no
 /// file tries its shorter dash prefixes (`message-new-instant`, `message-new`, `message`).
-pub fn resolve(dirs: &[PathBuf], theme: &str, name: &str) -> Option<PathBuf> {
+pub fn resolve(dirs: &[PathBuf], theme: &str, name: &str) -> Lookup {
     if !safe_name(name) {
-        return None;
+        return Lookup::Missing;
     }
     let mut themes: Vec<String> = Vec::new();
     let mut stack: Vec<String> = Vec::new();
@@ -112,15 +130,21 @@ pub fn resolve(dirs: &[PathBuf], theme: &str, name: &str) -> Option<PathBuf> {
         for theme in &themes {
             for dir in dirs {
                 let stereo = dir.join(theme).join("stereo");
+                if stereo.join(format!("{name}.disabled")).is_file() {
+                    return Lookup::Silenced;
+                }
                 for ext in EXTENSIONS {
                     let path = stereo.join(format!("{name}.{ext}"));
                     if path.is_file() {
-                        return Some(path);
+                        return Lookup::Found(path);
                     }
                 }
             }
         }
-        name = &name[..name.rfind('-')?];
+        let Some(dash) = name.rfind('-') else {
+            return Lookup::Missing;
+        };
+        name = &name[..dash];
     }
 }
 
@@ -185,13 +209,23 @@ impl Event {
 
 const EVENTS: usize = Event::ALL.len();
 
-/// Per event of [`Event::ALL`], the first of its [`Event::names`] that resolves.
+/// Per event of [`Event::ALL`], the one of its [`Event::names`] that plays.
 pub type EventSounds = [Option<&'static str>; EVENTS];
 
 pub fn event_sounds(dirs: &[PathBuf], theme: &str) -> EventSounds {
-    Event::ALL.map(|event| {
-        (event.names().iter().copied()).find(|name| resolve(dirs, theme, name).is_some())
-    })
+    Event::ALL.map(|event| Some(event_file(dirs, theme, event)?.0))
+}
+
+/// The first of `event`'s names that is not [`Lookup::Missing`], and its file.
+fn event_file(dirs: &[PathBuf], theme: &str, event: Event) -> Option<(&'static str, PathBuf)> {
+    for name in event.names() {
+        match resolve(dirs, theme, name) {
+            Lookup::Found(path) => return Some((name, path)),
+            Lookup::Silenced => return None,
+            Lookup::Missing => {}
+        }
+    }
+    None
 }
 
 /// An event comes again within this of its last sound silently, so a burst (a hub's devices, a
@@ -218,7 +252,7 @@ static GAPS: Mutex<Gaps> = Mutex::new(Gaps([None; EVENTS]));
 /// On its own thread. A sound asked for while another plays is skipped.
 pub fn play(sound: Sound, theme: String) {
     spawn_player(move || match &sound {
-        Sound::Name(name) => resolve(&sound_dirs(), &theme, name),
+        Sound::Name(name) => resolve(&sound_dirs(), &theme, name).file(),
         Sound::File(path) => (path.is_absolute() && path.is_file()).then(|| path.clone()),
     });
 }
@@ -227,10 +261,7 @@ pub fn play(sound: Sound, theme: String) {
 pub fn play_event(event: Event, theme: String) {
     let due = (GAPS.lock().unwrap_or_else(|e| e.into_inner())).due(event, Instant::now());
     if due {
-        spawn_player(move || {
-            let dirs = sound_dirs();
-            (event.names().iter()).find_map(|name| resolve(&dirs, &theme, name))
-        });
+        spawn_player(move || Some(event_file(&sound_dirs(), &theme, event)?.1));
     }
 }
 
@@ -364,10 +395,15 @@ mod tests {
     }
 
     #[test]
-    fn each_event_plays_its_first_name_the_theme_resolves() {
+    fn each_event_plays_its_first_name_the_theme_resolves_unless_the_theme_silences_it() {
         let root = tree(&[
             "sys/deep/stereo/service-login.oga",
             "sys/deep/stereo/dialog-warning.oga",
+            "sys/deep/stereo/screen-capture.disabled",
+            "sys/deep/stereo/screen-capture.oga",
+            "sys/deep/stereo/power-plug.disabled",
+            "sys/freedesktop/stereo/camera-shutter.oga",
+            "sys/freedesktop/stereo/power-plug.oga",
         ]);
         let got = event_sounds(&[root.join("sys")], "deep");
         let at = |e: Event| got[e as usize];
@@ -422,9 +458,8 @@ mod tests {
         ]);
         let dirs = [root.join("sys")];
         let got = |theme: &str, event: Event| {
-            (event.names().iter())
-                .find_map(|n| resolve(&dirs, theme, n))
-                .map(|p| p.strip_prefix(&*root).unwrap().to_path_buf())
+            let (_, path) = event_file(&dirs, theme, event)?;
+            Some(path.strip_prefix(&*root).unwrap().to_path_buf())
         };
         assert_eq!(
             got("ocean", Event::Login),
@@ -457,7 +492,8 @@ mod tests {
         .unwrap();
         let dirs = [root.join("user"), root.join("sys")];
         let got = |theme: &str, name: &str| {
-            resolve(&dirs, theme, name).map(|p| p.strip_prefix(&*root).unwrap().to_path_buf())
+            (resolve(&dirs, theme, name).file())
+                .map(|p| p.strip_prefix(&*root).unwrap().to_path_buf())
         };
         assert_eq!(
             got("ocean", "bell"),
@@ -512,7 +548,8 @@ mod tests {
         index("abyss", "ocean");
         let dirs = [root.join("sys")];
         let got = |name: &str| {
-            resolve(&dirs, "ocean", name).map(|p| p.strip_prefix(&*root).unwrap().to_path_buf())
+            (resolve(&dirs, "ocean", name).file())
+                .map(|p| p.strip_prefix(&*root).unwrap().to_path_buf())
         };
         assert_eq!(
             got("chime"),
